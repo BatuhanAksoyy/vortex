@@ -289,10 +289,10 @@ fn state_label(state: SkillState) -> &'static str {
 
 fn state_meaning(state: SkillState) -> &'static str {
     match state {
-        SkillState::On => "Claude sees it, and you can run it",
-        SkillState::NameOnly => "Claude sees its name only, not its description",
-        SkillState::UserOnly => "You can run it; Claude does not see it",
-        SkillState::Off => "Hidden from Claude and from the command list",
+        SkillState::On => "The agent sees it, and you can run it",
+        SkillState::NameOnly => "The agent sees its name only, not its description",
+        SkillState::UserOnly => "You can run it; the agent does not see it",
+        SkillState::Off => "Hidden from the agent and from the command list",
     }
 }
 

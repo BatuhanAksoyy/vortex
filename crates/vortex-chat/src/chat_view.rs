@@ -27,6 +27,7 @@ mod menu_keys;
 mod native;
 mod picture_viewer;
 mod processes_page;
+mod prompts;
 mod recap;
 mod session;
 mod skills;
@@ -41,8 +42,7 @@ use std::{cell::Cell, collections::HashSet, path::PathBuf, rc::Rc};
 
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyView, Context, Entity, EventEmitter, FocusHandle, Focusable, Pixels, Subscription, Task,
-    Window,
+    AnyView, Context, Entity, FocusHandle, Focusable, Pixels, Subscription, Task, Window,
     component::{input::TextareaState, message_scroller::MessageScrollerState},
 };
 use vortex_accounts::Accounts;
@@ -50,8 +50,6 @@ use vortex_agent::{AgentBackend, SessionCommand};
 
 use crate::{
     agent_state::AgentState,
-    permission_prompt::{Answered, PermissionPrompt},
-    question_prompt::QuestionPrompt,
     skill_menu::SkillMenu,
     spinner,
     transcript::{Change, Status, Transcript},
@@ -167,7 +165,7 @@ impl ChatView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let composer = composer_box::new_composer(window, cx);
+        let composer = composer_box::new_composer(backend.name(), window, cx);
         let subscription = Self::follow_composer(&composer, window, cx);
         let accounts_changed = Self::follow_accounts(&accounts, window, cx);
         let activation = cx.observe_window_activation(window, Self::watch_for_recap);
@@ -278,73 +276,6 @@ impl ChatView {
         }
         self.scroller.update(cx, MessageScrollerState::remeasure);
         self.refresh_find(false, cx);
-    }
-
-    fn answer(&mut self, answered: &Answered, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(request) = self.transcript.take_permission(&answered.request_id) else {
-            return;
-        };
-        self.send_command(SessionCommand::Permission {
-            request_id: request.id,
-            decision: answered.decision.clone(),
-        });
-        self.sync_prompt(window, cx);
-        cx.notify();
-    }
-
-    /// Shows the oldest unanswered permission request in place of the
-    /// composer. Focus follows only if the chat had it: a prompt must never
-    /// grab keys typed elsewhere, where a stray `1` would approve a tool call.
-    fn sync_prompt(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let pending = self.transcript.pending_permission();
-        let shown = self
-            .prompt
-            .as_ref()
-            .map(|prompt| prompt.request_id.as_str());
-        if pending.map(|request| request.id.as_str()) == shown {
-            return;
-        }
-        let had_focus = self.chat_focused(window, cx);
-        self.prompt = pending.cloned().map(|request| {
-            let request_id = request.id.clone();
-            if request.questions.is_empty() {
-                let prompt = cx.new(|cx| PermissionPrompt::new(request, &self.cwd, window, cx));
-                Self::show_prompt(request_id, prompt, window, cx)
-            } else {
-                let prompt = cx.new(|cx| QuestionPrompt::new(&request, window, cx));
-                Self::show_prompt(request_id, prompt, window, cx)
-            }
-        });
-        if had_focus {
-            let focus = self.focus_handle(cx);
-            window.focus(&focus, cx);
-        }
-        cx.notify();
-    }
-
-    fn show_prompt<P: Render + Focusable + EventEmitter<Answered>>(
-        request_id: String,
-        prompt: Entity<P>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> ShownPrompt {
-        let answered = cx.subscribe_in(&prompt, window, |this, _, answered, window, cx| {
-            this.answer(answered, window, cx);
-        });
-        ShownPrompt {
-            request_id,
-            focus: prompt.focus_handle(cx),
-            view: prompt.into(),
-            _answered: answered,
-        }
-    }
-
-    fn chat_focused(&self, window: &Window, cx: &gpui_kit::App) -> bool {
-        self.composer.read(cx).focus_handle(cx).is_focused(window)
-            || self
-                .prompt
-                .as_ref()
-                .is_some_and(|prompt| prompt.focus.contains_focused(window, cx))
     }
 
     fn apply_change(&mut self, change: Change, cx: &mut Context<Self>) {

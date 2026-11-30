@@ -231,7 +231,7 @@ fn usage_panel(usage: Usage, times: UsageTimes, cx: &gpui_kit::App) -> impl Into
     let updated = (times.updated).map(|at| format!("Updated {}", clock::reset_label(at, now)));
     let refused = times.refused_until.map(|until| {
         format!(
-            "Claude is not giving this account's usage right now, as it was asked too often. \
+            "This account's usage is not being given right now, as it was asked for too often. \
              Vortex asks again at {}; replies keep it current meanwhile.",
             clock::reset_label(until, now)
         )

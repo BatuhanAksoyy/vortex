@@ -45,7 +45,8 @@ impl ChatView {
             state,
         };
         if !self.send_command(change) {
-            self.skill_menu.fail(name, "Claude is not running.");
+            let error = format!("{} is not running.", self.agent_short_name());
+            self.skill_menu.fail(name, &error);
         }
         cx.notify();
     }

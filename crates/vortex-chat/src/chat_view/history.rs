@@ -161,7 +161,7 @@ impl ChatView {
         if self.session_id() == Some(id) || self.status() == Status::Running {
             return;
         }
-        if self.switch_backend(stored.agent, cx) {
+        if self.switch_backend(stored.agent, window, cx) {
             cx.emit(ChatEvent::AccountChanged);
         }
         self.session = None;

@@ -36,7 +36,7 @@ impl ChatView {
         let from = self.backend.name();
         let told = told(&self.transcript, title(from));
         let (mode, effort) = (self.agent.start_mode(), self.agent.start_effort());
-        if !self.switch_backend(agent, cx) {
+        if !self.switch_backend(agent, window, cx) {
             return;
         }
         if let Some(id) = account {

@@ -339,7 +339,7 @@ fn message_step(message: &str, id: SharedString, cx: &App) -> AnyElement {
             div()
                 .text_caption()
                 .text_color(theme.muted_foreground)
-                .child("Message from Claude"),
+                .child("Message from the main agent"),
         )
         .child(message.to_owned())
         .into_any_element()

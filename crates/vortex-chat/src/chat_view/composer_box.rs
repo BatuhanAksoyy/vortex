@@ -13,16 +13,20 @@ use vortex_agent::AgentEvent;
 use super::ChatView;
 
 const MAX_ROWS: usize = 10;
-const PLACEHOLDER: &str = "Ask Claude to edit, explain or run something…";
+/// What the empty composer shows, naming the agent as the chat does.
+fn placeholder(agent: &str) -> String {
+    format!("Ask {agent} to edit, explain or run something…")
+}
 
 pub(super) fn new_composer(
+    harness: &str,
     window: &mut Window,
     cx: &mut Context<ChatView>,
 ) -> Entity<TextareaState> {
     cx.new(|cx| {
         let mut state = TextareaState::new(window, cx)
             .auto_grow(1, MAX_ROWS)
-            .placeholder(PLACEHOLDER);
+            .placeholder(placeholder(super::agent_switch::short_name(harness)));
         state.set_submit_on_enter(true, cx);
         state
     })
@@ -85,10 +89,16 @@ impl ChatView {
 
     pub(super) fn drop_suggestion(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.suggestion.take().is_some() {
-            self.composer.update(cx, |composer, cx| {
-                composer.set_placeholder(PLACEHOLDER, window, cx);
-            });
+            self.name_agent_in_composer(window, cx);
         }
+    }
+
+    /// Puts back the placeholder that names the chat's agent.
+    pub(super) fn name_agent_in_composer(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let shown = placeholder(self.agent_short_name());
+        self.composer.update(cx, |composer, cx| {
+            composer.set_placeholder(shown, window, cx);
+        });
     }
 
     /// Puts the suggestion in the composer to send or change; `false` when

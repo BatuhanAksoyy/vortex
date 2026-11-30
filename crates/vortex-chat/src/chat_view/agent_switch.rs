@@ -35,7 +35,7 @@ impl ChatView {
         if !self.is_blank() {
             return;
         }
-        if self.switch_backend(name, cx) {
+        if self.switch_backend(name, window, cx) {
             // The empty conversation the other harness started stays its own.
             self.conversation = None;
             self.ensure_session(window, cx);
@@ -46,7 +46,12 @@ impl ChatView {
 
     /// Swaps in harness `name` and its first added account, with the
     /// process stopped; whether it was another harness.
-    pub(super) fn switch_backend(&mut self, name: &str, cx: &mut Context<Self>) -> bool {
+    pub(super) fn switch_backend(
+        &mut self,
+        name: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
         let Some(backend) = self.backends.as_ref().map(|backends| backends.get(name)) else {
             return false;
         };
@@ -61,6 +66,7 @@ impl ChatView {
         self.agent.tools = tools;
         self.account = super::first_added(self.accounts.read(cx), self.backend.name());
         self.recall_usage(cx);
+        self.name_agent_in_composer(window, cx);
         true
     }
 
@@ -86,10 +92,7 @@ impl ChatView {
 
     /// What the empty chat calls the agent: Claude, not Claude Code.
     pub(crate) fn agent_short_name(&self) -> &'static str {
-        match self.backend.name() {
-            "codex" => "Codex",
-            _ => "Claude",
-        }
+        short_name(self.backend.name())
     }
 
     /// The harness picker a blank chat shows; `None` with a single harness.
@@ -125,6 +128,14 @@ impl ChatView {
 
 /// A new process's state on harness `agent`, with the model last picked
 /// there.
+/// How the chat calls harness `name`'s agent in its sentences.
+pub(super) fn short_name(name: &str) -> &'static str {
+    match name {
+        "codex" => "Codex",
+        _ => "Claude",
+    }
+}
+
 pub(super) fn fresh_agent(agent: &str, cx: &gpui_kit::App) -> AgentState {
     let mut state = AgentState::default();
     if let Some(model) = crate::LastModels::of(agent, cx) {

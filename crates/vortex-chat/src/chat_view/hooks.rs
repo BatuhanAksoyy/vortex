@@ -287,7 +287,8 @@ impl ChatView {
             return false;
         }
         if !self.send_command(SessionCommand::EditHook(edit)) {
-            self.hooks.list.fail("Claude is not running.");
+            let error = format!("{} is not running.", self.agent_short_name());
+            self.hooks.list.fail(&error);
         }
         true
     }

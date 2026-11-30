@@ -44,11 +44,12 @@ impl PermissionPrompt {
     pub fn new(
         request: PermissionRequest,
         root: &Path,
+        agent: &str,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let feedback =
-            cx.new(|cx| InputState::new(window, cx).placeholder("Tell Claude what to do instead"));
+        let instead = format!("Tell {agent} what to do instead");
+        let feedback = cx.new(|cx| InputState::new(window, cx).placeholder(instead));
         let subscription = cx.subscribe_in(&feedback, window, |this, input, event, _, cx| {
             if let InputEvent::PressEnter { .. } = event {
                 let text = input.read(cx).value().trim().to_owned();
@@ -56,7 +57,7 @@ impl PermissionPrompt {
                 this.answer(Decision::Deny { feedback }, cx);
             }
         });
-        let (title, detail) = describe(&request, root);
+        let (title, detail) = describe(&request, root, agent);
         Self {
             request,
             title,
@@ -186,7 +187,7 @@ impl PermissionPrompt {
 }
 
 /// The question and the argument it is about, worded by tool.
-fn describe(request: &PermissionRequest, root: &Path) -> (String, String) {
+fn describe(request: &PermissionRequest, root: &Path, agent: &str) -> (String, String) {
     if let Some(described) = describe_terminal(request) {
         return described;
     }
@@ -202,7 +203,7 @@ fn describe(request: &PermissionRequest, root: &Path) -> (String, String) {
                 .get("command")
                 .and_then(serde_json::Value::as_str);
             (
-                "Allow Claude to run this command?".to_owned(),
+                format!("Allow {agent} to run this command?"),
                 command.unwrap_or(&detail).to_owned(),
             )
         }
@@ -217,7 +218,7 @@ fn describe(request: &PermissionRequest, root: &Path) -> (String, String) {
             )
         }
         (tool, _) => (
-            format!("Allow Claude to use {}?", tool_format::title(tool)),
+            format!("Allow {agent} to use {}?", tool_format::title(tool)),
             detail,
         ),
     }
@@ -262,7 +263,7 @@ impl Focusable for PermissionPrompt {
 }
 
 impl PermissionPrompt {
-    /// What the call would do: the command, or Claude's plan; scrolls when
+    /// What the call would do: the command, or the agent's plan; scrolls when
     /// long so the options stay in view.
     fn render_detail(&self, cx: &gpui_kit::App) -> impl IntoElement {
         let theme = cx.theme();
@@ -350,7 +351,7 @@ mod tests {
 
     use super::*;
 
-    fn card(tool: &str, input: serde_json::Value) -> (String, String) {
+    fn card(agent: &str, tool: &str, input: serde_json::Value) -> (String, String) {
         let request = PermissionRequest {
             id: "1".into(),
             tool: tool.into(),
@@ -360,12 +361,16 @@ mod tests {
             questions: Vec::new(),
             subagent: None,
         };
-        describe(&request, Path::new("/"))
+        describe(&request, Path::new("/"), agent)
     }
 
     #[test]
     fn terminal_calls_say_where_they_type() {
-        let run = card("mcp__vortex__terminal_run", json!({"command": "bun dev"}));
+        let run = card(
+            "Claude",
+            "mcp__vortex__terminal_run",
+            json!({"command": "bun dev"}),
+        );
         assert_eq!(
             run,
             (
@@ -374,6 +379,7 @@ mod tests {
             )
         );
         let send = card(
+            "Claude",
             "mcp__vortex__terminal_send",
             json!({"terminal": 2, "text": "y", "keys": ["enter"]}),
         );
@@ -381,5 +387,11 @@ mod tests {
             send,
             ("Type this into terminal 2?".into(), "y\nKeys: enter".into())
         );
+    }
+
+    #[test]
+    fn the_card_names_the_chats_own_agent() {
+        let (title, _) = card("Codex", "Bash", json!({"command": "ls"}));
+        assert_eq!(title, "Allow Codex to run this command?");
     }
 }
