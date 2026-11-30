@@ -172,3 +172,78 @@ fn named_keys_reach_the_program_and_its_output_is_counted() {
     assert_eq!(terminal.text(5), "hello\nhello", "typed, then printed back");
     assert!(terminal.output() > before);
 }
+
+mod mouse {
+    use super::*;
+    use crate::{Button, Mouse, MouseAction, mouse::report};
+
+    fn at(action: MouseAction, line: usize, column: usize) -> Mouse {
+        Mouse {
+            action,
+            spot: Spot {
+                line,
+                column,
+                right: false,
+            },
+            modifiers: Modifiers::default(),
+        }
+    }
+
+    #[test]
+    fn a_program_that_asks_for_nothing_gets_no_clicks() {
+        let term = emulator(b"");
+        assert_eq!(
+            report(&term, at(MouseAction::Press(Button::Left), 0, 0)),
+            None
+        );
+    }
+
+    #[test]
+    fn sgr_says_which_button_and_where_from_one() {
+        let term = emulator(b"\x1b[?1000h\x1b[?1006h");
+        let press = report(&term, at(MouseAction::Press(Button::Left), 1, 4));
+        assert_eq!(press.as_deref(), Some(&b"\x1b[<0;5;2M"[..]));
+        let release = report(&term, at(MouseAction::Release(Button::Right), 1, 4));
+        assert_eq!(release.as_deref(), Some(&b"\x1b[<2;5;2m"[..]));
+        let wheel = report(&term, at(MouseAction::Press(Button::WheelDown), 0, 0));
+        assert_eq!(wheel.as_deref(), Some(&b"\x1b[<65;1;1M"[..]));
+        let moved = report(&term, at(MouseAction::Move(Some(Button::Left)), 0, 0));
+        assert_eq!(moved, None, "clicks only, no drags");
+    }
+
+    #[test]
+    fn the_old_encoding_sends_bytes_and_drags_when_asked() {
+        let term = emulator(b"\x1b[?1002h");
+        let mut control = at(MouseAction::Move(Some(Button::Left)), 2, 30);
+        control.modifiers.control = true;
+        // Past the last column, the click lands on it.
+        let dragged = report(&term, control);
+        assert_eq!(
+            dragged.as_deref(),
+            Some(&[0x1b, b'[', b'M', 32 + 48, 32 + 20, 32 + 3][..])
+        );
+        let bare = report(&term, at(MouseAction::Move(None), 0, 0));
+        assert_eq!(bare, None, "motion without a button is not asked for");
+        let release = report(&term, at(MouseAction::Release(Button::Left), 0, 0));
+        assert_eq!(release.as_deref(), Some(&b"\x1b[M#!!"[..]));
+    }
+
+    #[test]
+    fn a_click_reaches_a_program_that_asked_for_the_mouse() {
+        let folder = tempfile::tempdir().unwrap();
+        let script =
+            r"stty -icanon -echo; printf '\033[?1000h\033[?1006h'; head -c 9 | tr '\033' E";
+        let shell = tty::Shell::new("/bin/sh".to_owned(), vec!["-c".into(), script.into()]);
+        let (terminal, events) = Terminal::spawn_shell(Some(shell), folder.path(), SIZE).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !terminal.wants_mouse(false) && Instant::now() < deadline {
+            let _ = futures::executor::block_on(events.recv());
+        }
+        assert!(!terminal.wants_mouse(true), "Shift leaves it to selecting");
+        terminal.mouse(at(MouseAction::Press(Button::Left), 1, 2));
+        while !terminal.text(4).contains('M') && Instant::now() < deadline {
+            let _ = futures::executor::block_on(events.recv());
+        }
+        assert_eq!(terminal.text(4), "E[<0;3;2M");
+    }
+}

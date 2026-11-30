@@ -47,6 +47,9 @@ pub struct TerminalPanel {
     grid: grid::Grid,
     /// Whether the mouse is held over the screen, selecting.
     selecting: bool,
+    /// The cell the program was last told the mouse moved to, so it hears
+    /// of each cell once rather than of every pixel.
+    pointed: Option<(usize, usize)>,
     /// Scrolling not yet a whole line, in pixels.
     scrolled: f32,
     _events: Task<()>,
@@ -100,6 +103,7 @@ impl TerminalPanel {
             focus: cx.focus_handle(),
             grid,
             selecting: false,
+            pointed: None,
             scrolled: 0.,
             _events: events,
         }

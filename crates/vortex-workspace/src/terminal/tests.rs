@@ -86,6 +86,16 @@ fn tabs_open_and_close(cx: &mut TestAppContext) {
     );
     let count = cx.update(|cx| tabs.read(cx).tabs().len());
     assert_eq!(count, 2);
+    click(cx, window, ("terminal-close-tab", 2_u32));
+    click(cx, window, ("terminal-close-tab", 3_u32));
+    cx.update_window(window, |_, window, cx| {
+        tabs.update(cx, |tabs, cx| tabs.shown(window, cx));
+    })
+    .expect("window");
+    assert!(
+        has(cx, window, ("terminal-close-tab", 1)),
+        "with every tab closed, counting starts again"
+    );
 }
 
 #[gpui_kit::test]

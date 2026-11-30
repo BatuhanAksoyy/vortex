@@ -3,6 +3,7 @@
 //! types here.
 
 mod keys;
+mod mouse;
 mod screen;
 
 use std::{
@@ -28,6 +29,7 @@ use alacritty_terminal::{
 use async_channel::{Receiver, Sender};
 
 pub use keys::{Key, Modifiers, encode, parse_key};
+pub use mouse::{Button, Mouse, MouseAction};
 pub use screen::{Cursor, CursorShape, Decoration, Ink, Screen, Span, Style};
 
 /// The grid in cells, and a cell in pixels, which some programs ask for.

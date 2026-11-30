@@ -34,8 +34,9 @@ pub struct TerminalTabs {
     folder: Option<PathBuf>,
     tabs: Vec<Entity<TerminalPanel>>,
     active: usize,
-    /// The number the next tab gets. Numbers are not reused, so one the
-    /// agent kept does not come to name another tab.
+    /// The number the next tab gets. Numbers are not reused while a tab is
+    /// open, so one the agent kept does not come to name another tab; with
+    /// every tab closed, counting starts again.
     next: u32,
     /// The harness the chat's agent runs on, as its tabs name it.
     pub(super) agent: &'static str,
@@ -132,6 +133,7 @@ impl TerminalTabs {
             self.active = self.active.saturating_sub(1);
         }
         if self.tabs.is_empty() {
+            self.next = 1;
             cx.emit(TerminalTabsEvent::Emptied);
         } else if focused {
             self.focus_content(window, cx);
