@@ -26,9 +26,11 @@ vortex-keymap = { path = "crates/vortex-keymap" }
 vortex-project = { path = "crates/vortex-project" }
 vortex-services = { path = "crates/vortex-services" }
 vortex-settings = { path = "crates/vortex-settings" }
+vortex-terminal = { path = "crates/vortex-terminal" }
 vortex-update = { path = "crates/vortex-update" }
 vortex-workspace = { path = "crates/vortex-workspace" }
 
+alacritty_terminal = { version = "0.26.0", default-features = false }
 anyhow = "1.0.104"
 async-channel = "2.5.0"
 async-process = "2.5.0"
