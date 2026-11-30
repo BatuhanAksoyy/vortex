@@ -5,7 +5,8 @@
 
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    Anchor, AnyElement, App, Context, Entity, Subscription, WeakEntity, Window,
+    Anchor, AnyElement, App, Context, Entity, Subscription, TestSupportExt as _, WeakEntity,
+    Window,
     component::{
         ActiveTheme as _, Sizable as _, WindowExt as _,
         button::{Button, ButtonVariants as _},
@@ -135,6 +136,7 @@ fn panel(updates: &Entity<Updates>, cx: &App) -> AnyElement {
     let muted = cx.theme().muted_foreground;
     v_flex()
         .id("update-panel-content")
+        .test_support()
         .w(px(PANEL_WIDTH))
         .gap_2()
         .text_sm()

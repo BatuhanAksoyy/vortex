@@ -38,7 +38,7 @@ mod workspace;
 use gpui_kit::App;
 
 pub use cli_version::{CliVersion, CliVersionEvent};
-pub use updates::watch as watch_updates;
+pub use updates::{watch as watch_updates, watch_with as watch_updates_with};
 pub use vortex_chat::Assets;
 pub use whats_new::show as show_whats_new;
 pub use windows::open_first as open_first_window;

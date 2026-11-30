@@ -12,9 +12,11 @@ use crate::config;
 
 /// Once the window is up, so the check does not slow the start.
 const FIRST_CHECK: Duration = Duration::from_secs(10);
+/// How often the watch wakes to see whether a check is due.
+const TICK: Duration = Duration::from_mins(5);
 /// A release is one small request away, and a Vortex left open for days
 /// should hear of one the same day.
-const CHECK_EVERY: Duration = Duration::from_hours(1);
+const CHECK_EVERY: u32 = 12;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum UpdateState {
@@ -30,13 +32,21 @@ pub enum UpdateState {
     Failed(String),
 }
 
+/// Where the newest release is looked up: GitHub, or a stand-in in tests.
+pub type Latest = fn() -> anyhow::Result<Release>;
+
 pub struct Updates {
+    latest: Latest,
     state: UpdateState,
     /// The window whose gear shows the panel, by its workspace.
     shown_in: Option<EntityId>,
     /// The newest release the panel opened for on its own, so it does so
     /// once for each.
     announced: Option<Version>,
+    /// Ticks since the last check started. A check that failed, say
+    /// before the network was up at login, is tried again on the next one
+    /// rather than an hour later.
+    ticks: u32,
     checking: Task<()>,
     _watch: Task<()>,
 }
@@ -48,23 +58,27 @@ impl Global for Shared {}
 /// Starts looking for updates, while the settings ask for it. Vortex calls
 /// it once; without it, as in tests, nothing is ever asked of GitHub.
 pub fn watch(cx: &mut App) {
+    watch_with(vortex_update::latest, cx);
+}
+
+/// [`watch`], with releases looked up by `latest`.
+pub fn watch_with(latest: Latest, cx: &mut App) {
     let updates = cx.new(|cx| Updates {
+        latest,
         state: UpdateState::Idle,
         shown_in: None,
         announced: None,
+        ticks: 0,
         checking: Task::ready(()),
         _watch: cx.spawn(async move |this, cx| {
             cx.background_executor().timer(FIRST_CHECK).await;
             loop {
                 let wanted = cx.update(|cx| config::settings(cx).update.check);
-                if wanted
-                    && this
-                        .update(cx, |this: &mut Updates, cx| this.check(None, cx))
-                        .is_err()
-                {
+                let ticked = this.update(cx, |this: &mut Updates, cx| this.tick(wanted, cx));
+                if ticked.is_err() {
                     return;
                 }
-                cx.background_executor().timer(CHECK_EVERY).await;
+                cx.background_executor().timer(TICK).await;
             }
         }),
     });
@@ -93,6 +107,27 @@ impl Updates {
         }
     }
 
+    /// The watch woke: looks again when it is due and `wanted`.
+    fn tick(&mut self, wanted: bool, cx: &mut Context<Self>) {
+        if wanted && self.due() {
+            self.check(None, cx);
+        }
+        self.ticks = self.ticks.saturating_add(1);
+    }
+
+    /// Whether the watch should look again: never looked, the last look
+    /// failed, or it was long enough ago.
+    fn due(&self) -> bool {
+        match self.state {
+            UpdateState::Idle | UpdateState::Failed(_) => true,
+            UpdateState::UpToDate => self.ticks >= CHECK_EVERY,
+            UpdateState::Checking
+            | UpdateState::Available(_)
+            | UpdateState::Installing(_)
+            | UpdateState::Ready(..) => false,
+        }
+    }
+
     /// Asks GitHub for the newest release. Asked from workspace `by`, the
     /// panel beside its gear shows how it goes.
     pub fn check(&mut self, by: Option<EntityId>, cx: &mut Context<Self>) {
@@ -106,8 +141,10 @@ impl Updates {
             return;
         }
         self.state = UpdateState::Checking;
+        self.ticks = 0;
         cx.notify();
-        let asked = cx.background_spawn(async { vortex_update::latest() });
+        let latest = self.latest;
+        let asked = cx.background_spawn(async move { latest() });
         self.checking = cx.spawn(async move |this, cx| {
             let found = asked.await;
             let _ = this.update(cx, |this, cx| this.checked(found, cx));
@@ -205,9 +242,11 @@ mod tests {
     #[gpui_kit::test]
     fn a_release_opens_the_panel_once_and_an_old_one_is_the_newest(cx: &mut TestAppContext) {
         let updates = cx.new(|_| Updates {
+            latest: || anyhow::bail!("not asked in tests"),
             state: UpdateState::Idle,
             shown_in: None,
             announced: None,
+            ticks: 0,
             checking: Task::ready(()),
             _watch: Task::ready(()),
         });

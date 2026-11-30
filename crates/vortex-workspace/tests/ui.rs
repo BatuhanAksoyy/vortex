@@ -15,6 +15,7 @@ mod workspace {
     use super::project::*;
 
     mod beside_chat;
+    mod updates;
     #[gpui_kit::test]
     async fn ctrl_p_opens_quick_open_and_enter_opens_the_file(cx: &mut TestAppContext) {
         let dir = project();
