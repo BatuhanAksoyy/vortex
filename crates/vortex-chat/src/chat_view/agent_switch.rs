@@ -55,7 +55,10 @@ impl ChatView {
         }
         self.backend = backend;
         self.session = None;
+        // Vortex's tools are the chat's, whichever harness runs it.
+        let tools = self.agent.tools.take();
         self.agent = fresh_agent(self.backend.name(), cx);
+        self.agent.tools = tools;
         self.account = super::first_added(self.accounts.read(cx), self.backend.name());
         self.recall_usage(cx);
         true

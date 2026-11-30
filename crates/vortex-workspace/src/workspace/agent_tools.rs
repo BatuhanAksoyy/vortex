@@ -1,6 +1,6 @@
 //! Vortex's tools for the chats' agents. Each chat's agent gets a token of its
-//! own, and a call carrying it goes to that chat: its browser, its commit
-//! review, or its project's settings.
+//! own, and a call carrying it goes to that chat: its browser, its terminals,
+//! its commit review, or its project's settings.
 
 use std::path::Path;
 
@@ -9,7 +9,9 @@ use gpui_kit::{Context, Entity, Task, WeakEntity, Window};
 use vortex_bridge::{Bridge, Call, Reply, Request};
 
 use super::Workspace;
-use crate::{browser::Browser, chat_panel::ChatPanel, commit_review::CommitCall};
+use crate::{
+    browser::Browser, chat_panel::ChatPanel, commit_review::CommitCall, side_panel::Aside,
+};
 
 pub(super) struct AgentTools {
     bridge: Bridge,
@@ -115,6 +117,21 @@ impl Workspace {
                     browser.serve(request, call.reply, window, cx);
                 });
             }
+            Request::Terminal(request) => {
+                // Not shown unasked: a command can run while the user reads.
+                let tabs = self.chat_terminals(&panel, window, cx);
+                let agent = panel.read(cx).chat().read(cx).agent_name();
+                tabs.update(cx, |tabs, cx| {
+                    tabs.set_agent(vortex_chat::agent_title(agent));
+                    tabs.serve(request, &call.reply, window, cx);
+                });
+                let shown = self.side_panel.aside == Some(Aside::Terminal)
+                    && self.active_chat.as_ref() == Some(&panel);
+                if shown {
+                    tabs.update(cx, |tabs, _| tabs.seen());
+                }
+                cx.notify();
+            }
         }
     }
 
@@ -135,12 +152,12 @@ impl Workspace {
             browser
         };
         let active = self.active_chat.as_ref() == Some(panel);
-        if active && !self.side_panel.browser_open {
+        if active && self.side_panel.aside != Some(Aside::Browser) {
             // So the user sees what the agent does; the keyboard stays put.
-            self.side_panel.browser_open = true;
+            self.side_panel.aside = Some(Aside::Browser);
             self.uncover_chats();
             self.save_side_panel(cx);
-            self.sync_browser(window, cx);
+            self.sync_aside(window, cx);
         }
         browser
     }

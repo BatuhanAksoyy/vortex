@@ -29,6 +29,7 @@ mod session_list;
 mod settings_page;
 mod shortcuts_page;
 mod side_panel;
+mod terminal;
 mod updates;
 mod whats_new;
 mod windows;
@@ -49,6 +50,7 @@ pub fn init(cx: &mut App) {
     appearance::register_themes(cx);
     // Before the configuration, which keeps the bindings it finds.
     browser::bind_keys(cx);
+    terminal::bind_keys(cx);
     config::init(cx);
     programs::init(cx);
     commands::register(cx);

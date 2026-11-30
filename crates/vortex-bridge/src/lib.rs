@@ -2,18 +2,20 @@
 //! which speaks MCP on its standard streams and hands every line on to the
 //! running Vortex over a local socket; no port is opened. Each chat gets a
 //! token of its own, which tells Vortex which chat a call is from: whose
-//! browser it drives, whose changes it commits, or whose project's settings
-//! it changes. No UI dependencies.
+//! browser it drives, whose changes it commits, whose terminals it runs
+//! commands in, or whose project's settings it changes. No UI dependencies.
 
 mod bridge;
 mod mcp;
 mod relay;
 mod settings_tools;
+mod terminal_tools;
 mod tools;
 
 pub use bridge::{Bridge, Call};
 pub use relay::relay;
 pub use settings_tools::{SettingsCall, SettingsScope};
+pub use terminal_tools::TerminalCall;
 pub use tools::{Answer, Browse, Content, Question, Reply, Request};
 
 /// Where `vortex mcp` finds Vortex, and who it speaks for.

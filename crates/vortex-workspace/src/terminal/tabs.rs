@@ -1,0 +1,223 @@
+//! A session's terminals, in tabs: the user's and those the chat's agent
+//! opened, which say so.
+
+use std::path::PathBuf;
+
+use gpui_kit::prelude::*;
+use gpui_kit::{
+    Context, Entity, EventEmitter, SharedString, TestSupportExt, Window,
+    assets::IconName as Lucide,
+    component::{
+        ActiveTheme, Icon, IconName, Sizable as _,
+        button::{Button, ButtonVariants as _},
+        h_flex,
+        tab::{Tab, TabBar},
+        tooltip::Tooltip,
+        v_flex,
+    },
+    div, px,
+};
+use vortex_chat::scale::ScaledButton as _;
+
+use super::{ShellExited, TerminalPanel};
+
+/// Every tab is this wide, so a long command does not crowd the others out.
+const TAB_WIDTH: f32 = 160.;
+
+pub enum TerminalTabsEvent {
+    Close,
+    /// The last tab closed.
+    Emptied,
+}
+
+pub struct TerminalTabs {
+    folder: Option<PathBuf>,
+    tabs: Vec<Entity<TerminalPanel>>,
+    active: usize,
+    /// The number the next tab gets. Numbers are not reused, so one the
+    /// agent kept does not come to name another tab.
+    next: u32,
+    /// The harness the chat's agent runs on, as its tabs name it.
+    pub(super) agent: &'static str,
+    /// Whether the agent ran, typed or closed something the user has not
+    /// looked at since.
+    pub(super) unseen: bool,
+}
+
+impl EventEmitter<TerminalTabsEvent> for TerminalTabs {}
+
+impl TerminalTabs {
+    /// Tabs whose shells start in `folder`; without one, they run none.
+    pub fn new(folder: Option<PathBuf>) -> Self {
+        Self {
+            folder,
+            tabs: Vec::new(),
+            active: 0,
+            next: 1,
+            agent: "The agent",
+            unseen: false,
+        }
+    }
+
+    pub fn is_unseen(&self) -> bool {
+        self.unseen
+    }
+
+    /// The user sees the terminals now.
+    pub fn seen(&mut self) {
+        self.unseen = false;
+    }
+
+    /// The user sees the tabs now; with none, a shell starts.
+    pub fn shown(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.seen();
+        if self.tabs.is_empty() {
+            self.open(None, window, cx);
+        }
+    }
+
+    /// Names the harness the chat's agent runs on, such as `Codex`.
+    pub fn set_agent(&mut self, title: &'static str) {
+        self.agent = title;
+    }
+
+    /// Opens a tab and shows it; `opener` names the agent that opened it.
+    pub fn open(
+        &mut self,
+        opener: Option<&'static str>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Entity<TerminalPanel> {
+        let number = self.next;
+        self.next += 1;
+        let folder = self.folder.clone();
+        let panel = cx.new(|cx| TerminalPanel::new(folder.as_deref(), number, opener, window, cx));
+        let exited = cx.subscribe_in(
+            &panel,
+            window,
+            |this, panel, _: &ShellExited, window, cx| {
+                this.remove(panel, window, cx);
+            },
+        );
+        exited.detach();
+        self.tabs.push(panel.clone());
+        self.active = self.tabs.len() - 1;
+        cx.notify();
+        panel
+    }
+
+    pub(super) fn tabs(&self) -> &[Entity<TerminalPanel>] {
+        &self.tabs
+    }
+
+    pub(super) fn find(&self, number: u32, cx: &Context<Self>) -> Option<Entity<TerminalPanel>> {
+        let mut tabs = self.tabs.iter();
+        tabs.find(|panel| panel.read(cx).number() == number)
+            .cloned()
+    }
+
+    /// Closes the tab, which ends its shell.
+    pub(super) fn remove(
+        &mut self,
+        panel: &Entity<TerminalPanel>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(index) = self.tabs.iter().position(|tab| tab == panel) else {
+            return;
+        };
+        let focused = panel.read(cx).focus.contains_focused(window, cx);
+        self.tabs.remove(index);
+        if index < self.active || self.active == self.tabs.len() {
+            self.active = self.active.saturating_sub(1);
+        }
+        if self.tabs.is_empty() {
+            cx.emit(TerminalTabsEvent::Emptied);
+        } else if focused {
+            self.focus_content(window, cx);
+        }
+        cx.notify();
+    }
+
+    fn activate(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
+        self.active = index.min(self.tabs.len().saturating_sub(1));
+        self.focus_content(window, cx);
+        cx.notify();
+    }
+
+    fn new_tab(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.open(None, window, cx);
+        self.focus_content(window, cx);
+    }
+
+    pub fn focus_content(&self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(panel) = self.tabs.get(self.active) {
+            panel.update(cx, |panel, cx| panel.focus_content(window, cx));
+        }
+    }
+
+    fn tab_bar(&self, cx: &mut Context<Self>) -> TabBar {
+        let tabs: Vec<Tab> = self.tabs.iter().map(|panel| tab(panel, cx)).collect();
+        let new = Button::new("terminal-new")
+            .ghost()
+            .control_icon(Lucide::Plus)
+            .tooltip("New Terminal")
+            .on_click(cx.listener(|this, _, window, cx| this.new_tab(window, cx)));
+        let close = Button::new("terminal-close")
+            .ghost()
+            .control_icon(IconName::Close)
+            .tooltip("Close Panel")
+            .on_click(cx.listener(|_, _, _, cx| cx.emit(TerminalTabsEvent::Close)));
+        TabBar::new("terminal-tabs")
+            .max_width(px(TAB_WIDTH))
+            .selected_index(self.active)
+            .on_click(cx.listener(|this, index: &usize, window, cx| {
+                this.activate(*index, window, cx);
+            }))
+            .children(tabs)
+            .suffix(h_flex().px_2().gap_1().child(new).child(close))
+    }
+}
+
+/// A tab; the agent's carry its mark and run its command as their label.
+fn tab(panel: &Entity<TerminalPanel>, cx: &Context<TerminalTabs>) -> Tab {
+    let read = panel.read(cx);
+    let closed = panel.clone();
+    let label: SharedString = format!("{} {}", read.number(), read.label()).into();
+    let mark = read
+        .opener()
+        .map(|_| div().pl_2().child(Icon::new(Lucide::Bot).small()));
+    let tip = label.clone();
+    Tab::new()
+        .w(px(TAB_WIDTH))
+        .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+        .label(label)
+        .when_some(mark, Tab::prefix)
+        .suffix(
+            Button::new(("terminal-close-tab", read.number()))
+                .ghost()
+                .row_icon(IconName::Close)
+                .tooltip("Close Terminal")
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    cx.stop_propagation();
+                    this.remove(&closed, window, cx);
+                })),
+        )
+}
+
+impl Render for TerminalTabs {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let tab_bar = self.tab_bar(cx);
+        let theme = cx.theme();
+        v_flex()
+            .id("terminal")
+            .test_support()
+            .aria_label("Terminal")
+            .size_full()
+            .border_l_1()
+            .border_color(theme.border)
+            .bg(theme.background)
+            .child(tab_bar)
+            .children(self.tabs.get(self.active).cloned())
+    }
+}

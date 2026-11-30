@@ -23,7 +23,7 @@ use vortex_agent::ToolServer;
 use crate::{
     SERVER_NAME, SOCKET_VAR, TOKEN_VAR,
     mcp::{self, Incoming},
-    tools::{Reply, Request},
+    tools::{self, Reply, Request},
 };
 
 /// Longer, a socket's path does not fit the address it is bound to.
@@ -101,6 +101,8 @@ impl Bridge {
             ],
             commits: false,
             commit_directives: Vec::new(),
+            tools: tools::names(),
+            asking: tools::ASKING.iter().map(|&name| name.to_owned()).collect(),
         };
         Ok((server, token))
     }

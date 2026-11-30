@@ -49,6 +49,26 @@ mod agents {
     }
 
     #[gpui_kit::test]
+    fn vortex_tools_go_with_the_chat_to_another_agent(cx: &mut TestAppContext) {
+        let (harness, codex) = offering_codex(cx);
+        let server = vortex_agent::ToolServer {
+            name: "vortex".into(),
+            command: "vortex".into(),
+            args: vec!["mcp".into()],
+            env: Vec::new(),
+            commits: false,
+            commit_directives: Vec::new(),
+            tools: vec!["terminal_run".into()],
+            asking: vec!["terminal_run".into()],
+        };
+        cx.update(|cx| harness.view.update(cx, |view, _| view.set_tools(server)));
+        click(&harness, cx, "chat-agent-codex");
+        let spec = codex.borrow().last_spec.clone().expect("Codex runs");
+        let tools = spec.tools.expect("Codex gets Vortex's tools");
+        assert_eq!(tools.tools, ["terminal_run"]);
+    }
+
+    #[gpui_kit::test]
     fn a_chat_that_said_something_keeps_its_agent(cx: &mut TestAppContext) {
         let (harness, codex) = offering_codex(cx);
         harness.type_and_send(cx, "hello");

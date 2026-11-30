@@ -2,7 +2,12 @@
 
 use serde_json::{Value, json};
 
-use crate::settings_tools::{self, SettingsCall};
+use crate::{
+    settings_tools::{self, SettingsCall},
+    terminal_tools::{self, TerminalCall},
+};
+
+pub(crate) use crate::terminal_tools::ASKING;
 
 /// What an agent asks of Vortex.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -16,6 +21,7 @@ pub enum Request {
         folder: Option<String>,
     },
     Settings(SettingsCall),
+    Terminal(TerminalCall),
 }
 
 /// What an agent asks of the browser beside its chat.
@@ -153,7 +159,16 @@ pub(crate) fn list() -> Value {
     tools.extend(question_tools());
     tools.push(commit_tool());
     tools.extend(settings_tools::list());
+    tools.extend(terminal_tools::list());
     Value::Array(tools)
+}
+
+/// Every tool's name.
+pub(crate) fn names() -> Vec<String> {
+    let tools = list();
+    let tools = tools.as_array().map_or(&[][..], Vec::as_slice);
+    let names = tools.iter().filter_map(|tool| tool["name"].as_str());
+    names.map(str::to_owned).collect()
 }
 
 /// For answering what the page asks the user.
@@ -206,6 +221,9 @@ pub(crate) fn parse(name: &str, arguments: &Value) -> Result<Request, String> {
         return commit(arguments);
     }
     if let Some(call) = settings_tools::parse(name, arguments) {
+        return call;
+    }
+    if let Some(call) = terminal_tools::parse(name, arguments) {
         return call;
     }
     browse(name, arguments).map(Request::Browse)
@@ -298,6 +316,7 @@ mod tests {
         let arguments = json!({
             "url": "x", "ref": 1, "text": "x", "key": "x", "expression": "x",
             "question": "device", "accept": true, "message": "x", "value": 1,
+            "command": "x", "terminal": 1,
         });
         let tools = list();
         for tool in tools.as_array().unwrap() {

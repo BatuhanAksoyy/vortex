@@ -19,6 +19,14 @@ pub enum Page {
     Search,
 }
 
+/// What the panel beside the chats shows: one at a time.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Aside {
+    Browser,
+    Terminal,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct SidePanel {
@@ -31,8 +39,9 @@ pub struct SidePanel {
     /// Whether the panel and the activity bar are put away, whatever `open`
     /// says.
     pub hidden: bool,
-    pub browser_open: bool,
-    /// The browser's width, in pixels; `None` until the user sizes it.
+    /// What the panel beside the chats shows; `None` while it is closed.
+    pub aside: Option<Aside>,
+    /// That panel's width, in pixels; `None` until the user sizes it.
     pub browser_width: Option<f32>,
     /// Its height while it is under the chats.
     pub browser_height: Option<f32>,
@@ -59,7 +68,7 @@ impl Default for SidePanel {
             page: Page::default(),
             open: false,
             hidden: false,
-            browser_open: false,
+            aside: None,
             browser_width: None,
             browser_height: None,
             put_away: PutAway::default(),
@@ -132,7 +141,7 @@ mod tests {
         panel.page = Page::Git;
         panel.page_width = Some(700.);
         panel.open = true;
-        panel.browser_open = true;
+        panel.aside = Some(Aside::Terminal);
         panel.put_away.toggle_git_diff();
         panel.save(&path).unwrap();
         assert_eq!(SidePanel::load(&path), panel);

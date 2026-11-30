@@ -187,6 +187,9 @@ impl PermissionPrompt {
 
 /// The question and the argument it is about, worded by tool.
 fn describe(request: &PermissionRequest, root: &Path) -> (String, String) {
+    if let Some(described) = describe_terminal(request) {
+        return described;
+    }
     let detail = tool_format::detail(&request.input, root);
     let file = tool_format::file_name(&request.input);
     match (request.tool.as_str(), file) {
@@ -217,6 +220,38 @@ fn describe(request: &PermissionRequest, root: &Path) -> (String, String) {
             format!("Allow Claude to use {}?", tool_format::title(tool)),
             detail,
         ),
+    }
+}
+
+/// Vortex's terminal tools, which type into a shell the user sees.
+fn describe_terminal(request: &PermissionRequest) -> Option<(String, String)> {
+    let input = &request.input;
+    let text = |key: &str| input.get(key).and_then(serde_json::Value::as_str);
+    let terminal = input.get("terminal").and_then(serde_json::Value::as_u64);
+    match request.tool.as_str() {
+        "mcp__vortex__terminal_run" => {
+            let place = terminal.map_or_else(
+                || "a new terminal".to_owned(),
+                |number| format!("terminal {number}"),
+            );
+            let command = text("command").unwrap_or_default().to_owned();
+            Some((format!("Run this command in {place}?"), command))
+        }
+        "mcp__vortex__terminal_send" => {
+            let keys: Vec<&str> = input
+                .get("keys")
+                .and_then(serde_json::Value::as_array)
+                .map_or_default(|keys| keys.iter().filter_map(serde_json::Value::as_str).collect());
+            let typed = text("text").map(str::to_owned);
+            let pressed = (!keys.is_empty()).then(|| format!("Keys: {}", keys.join(", ")));
+            let detail: Vec<String> = typed.into_iter().chain(pressed).collect();
+            let number = terminal.unwrap_or_default();
+            Some((
+                format!("Type this into terminal {number}?"),
+                detail.join("\n"),
+            ))
+        }
+        _ => None,
     }
 }
 
@@ -306,5 +341,45 @@ impl Render for PermissionPrompt {
                     .bg(theme.background)
                     .child(Input::new(&self.feedback).appearance(false)),
             )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    fn card(tool: &str, input: serde_json::Value) -> (String, String) {
+        let request = PermissionRequest {
+            id: "1".into(),
+            tool: tool.into(),
+            input,
+            description: None,
+            remember: None,
+            questions: Vec::new(),
+            subagent: None,
+        };
+        describe(&request, Path::new("/"))
+    }
+
+    #[test]
+    fn terminal_calls_say_where_they_type() {
+        let run = card("mcp__vortex__terminal_run", json!({"command": "bun dev"}));
+        assert_eq!(
+            run,
+            (
+                "Run this command in a new terminal?".into(),
+                "bun dev".into()
+            )
+        );
+        let send = card(
+            "mcp__vortex__terminal_send",
+            json!({"terminal": 2, "text": "y", "keys": ["enter"]}),
+        );
+        assert_eq!(
+            send,
+            ("Type this into terminal 2?".into(), "y\nKeys: enter".into())
+        );
     }
 }

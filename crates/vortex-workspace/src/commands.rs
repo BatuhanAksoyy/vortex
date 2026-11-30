@@ -20,6 +20,7 @@ actions!(
         ShowSearch,
         ToggleSidePanel,
         ToggleBrowser,
+        ToggleTerminal,
         ToggleChanges,
         ShowSettings,
         ShowShortcuts,
@@ -81,6 +82,11 @@ pub const COMMANDS: &[CommandSpec] = &[
     spec("simpleBrowser.show", "Toggle Browser", || {
         Box::new(ToggleBrowser)
     }),
+    spec(
+        "workbench.action.terminal.toggleTerminal",
+        "Toggle Terminal",
+        || Box::new(ToggleTerminal),
+    ),
     spec("git.openChange", "Show File Changes", || {
         Box::new(ToggleChanges)
     }),
@@ -178,6 +184,7 @@ pub fn register(cx: &mut App) {
     on::<ShowSearch>(cx, Workspace::show_search);
     on::<ToggleSidePanel>(cx, Workspace::toggle_side_panel);
     on::<ToggleBrowser>(cx, Workspace::toggle_browser);
+    on::<ToggleTerminal>(cx, Workspace::toggle_terminal);
     on::<ToggleChanges>(cx, Workspace::toggle_changes);
     on::<ShowSettings>(cx, Workspace::toggle_settings_page);
     on::<ShowShortcuts>(cx, Workspace::toggle_shortcuts_page);

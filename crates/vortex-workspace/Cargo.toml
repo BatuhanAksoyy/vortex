@@ -26,6 +26,7 @@ vortex-keymap.workspace = true
 vortex-project.workspace = true
 vortex-services.workspace = true
 vortex-settings.workspace = true
+vortex-terminal.workspace = true
 vortex-update.workspace = true
 log.workspace = true
 serde.workspace = true

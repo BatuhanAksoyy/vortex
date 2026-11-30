@@ -31,6 +31,8 @@ impl Workspace {
         };
         self.chats.remove(ix);
         self.browsers.retain(|(chat, _)| *chat != panel.entity_id());
+        self.terminals
+            .retain(|(chat, _)| *chat != panel.entity_id());
         self.sync_alone(cx);
         if self.active_chat.as_ref() == Some(panel) {
             let next = self.displayed_chat(cx);

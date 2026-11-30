@@ -16,8 +16,11 @@ fn settings() -> Value {
 }
 
 /// Added to the user's own servers, whose tools Vortex leaves to the CLI's
-/// rules. Vortex's tools the CLI does not ask about: Vortex asks the user itself,
-/// about what matters, such as which sites the browser may open.
+/// rules. Most of Vortex's tools the CLI does not ask about: Vortex asks the
+/// user itself about what matters, such as which sites the browser may open.
+/// The ones that run commands are left out of the allowed list, so the CLI
+/// decides on them as on its own commands: by its mode (Auto's checks too)
+/// and its rules.
 /// The CLI's arguments for `server`; `handoff` goes after its instructions,
 /// as the CLI takes one appended prompt.
 pub(crate) fn args(server: &ToolServer, handoff: Option<&str>) -> Vec<String> {
@@ -36,7 +39,7 @@ pub(crate) fn args(server: &ToolServer, handoff: Option<&str>) -> Vec<String> {
         "--mcp-config".to_owned(),
         config.to_string(),
         "--allowedTools".to_owned(),
-        format!("mcp__{}", server.name),
+        allowed(server),
         "--append-system-prompt".to_owned(),
         handoff.map_or_else(
             || server.instructions(),
@@ -54,6 +57,20 @@ pub(crate) fn args(server: &ToolServer, handoff: Option<&str>) -> Vec<String> {
     args
 }
 
+/// Vortex's tools that run unasked, as the CLI names them.
+fn allowed(server: &ToolServer) -> String {
+    let name = &server.name;
+    if server.tools.is_empty() {
+        return format!("mcp__{name}");
+    }
+    let unasked = server
+        .tools
+        .iter()
+        .filter(|tool| !server.asking.contains(tool));
+    let allowed: Vec<String> = unasked.map(|tool| format!("mcp__{name}__{tool}")).collect();
+    allowed.join(",")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -67,6 +84,8 @@ mod tests {
             env: vec![("VORTEX_BRIDGE_TOKEN".into(), "abc".into())],
             commits: true,
             commit_directives: vec!["Write in English.".into()],
+            tools: vec!["browser_click".into(), "terminal_run".into()],
+            asking: vec!["terminal_run".into()],
         };
         let [
             flag,
@@ -95,7 +114,10 @@ mod tests {
         let vortex = &config["mcpServers"]["vortex"];
         assert_eq!(vortex["command"], "/Applications/Vortex");
         assert_eq!(vortex["env"]["VORTEX_BRIDGE_TOKEN"], "abc");
-        assert_eq!(allowed, "mcp__vortex");
+        assert_eq!(
+            allowed, "mcp__vortex__browser_click",
+            "the CLI asks about the rest"
+        );
 
         let own_git = ToolServer {
             commits: false,

@@ -17,6 +17,8 @@ pub(crate) enum Kind {
     /// A command; the words of the rule an "always" answer adds.
     Command(Option<Vec<String>>),
     FileChange,
+    /// A tool of an MCP server that asks before it runs.
+    McpTool,
 }
 
 /// The approval policy and sandbox mode for `mode`. Codex has no mode of
@@ -52,6 +54,7 @@ impl Translator {
             }
             "item/fileChange/requestApproval" => decode::<FileChangeRequestApprovalParams>(params)
                 .map(|asked| self.change_card(&asked)),
+            "mcpServer/elicitation/request" => tool_card(&params),
             _ => None,
         };
         let Some((mut card, kind)) = asked else {
@@ -89,6 +92,14 @@ impl Translator {
     /// The response to approval `request_id`; `None` for one already gone.
     pub(crate) fn decide(&mut self, request_id: &str, decision: &Decision) -> Option<Value> {
         let (id, kind) = self.approvals.remove(request_id)?;
+        if kind == Kind::McpTool {
+            let allowed = !matches!(decision, Decision::Deny { .. });
+            let action = if allowed { "accept" } else { "decline" };
+            return Some(rpc::response(
+                id,
+                json!({ "action": action, "content": null }),
+            ));
+        }
         let decision = match (decision, kind) {
             (Decision::Allow | Decision::Answer(_), _) => json!("accept"),
             (Decision::AllowAlways(RuleScope::Session), _)
@@ -98,10 +109,31 @@ impl Translator {
             (Decision::AllowAlways(_), Kind::Command(Some(rule))) => {
                 json!({ "acceptWithExecpolicyAmendment": { "execpolicy_amendment": rule } })
             }
-            (Decision::Deny { .. }, _) => json!("decline"),
+            (Decision::Deny { .. }, _) | (_, Kind::McpTool) => json!("decline"),
         };
         Some(rpc::response(id, json!({ "decision": decision })))
     }
+}
+
+/// An MCP tool call Codex asks about, as the same card a call of Claude's
+/// asks with. Other elicitations a server makes are refused.
+fn tool_card(params: &Value) -> Option<(PermissionRequest, Kind)> {
+    let meta = &params["_meta"];
+    if meta["codex_approval_kind"] != "mcp_tool_call" {
+        return None;
+    }
+    let server = params["serverName"].as_str()?;
+    let tool = meta["tool_name"].as_str()?;
+    let card = PermissionRequest {
+        id: String::new(),
+        tool: format!("mcp__{server}__{tool}"),
+        input: meta["tool_params"].clone(),
+        description: params["message"].as_str().map(str::to_owned),
+        remember: None,
+        questions: Vec::new(),
+        subagent: None,
+    };
+    Some((card, Kind::McpTool))
 }
 
 fn command_card(asked: CommandExecutionRequestApprovalParams) -> (PermissionRequest, Kind) {

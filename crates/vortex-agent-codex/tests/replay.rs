@@ -29,6 +29,7 @@ mod replay {
         "thinking",
         "mcp",
         "login",
+        "mcp_approval",
     ];
 
     fn permission(events: &[AgentEvent]) -> &PermissionRequest {
@@ -277,6 +278,29 @@ mod replay {
     }
 
     #[test]
+    fn an_mcp_tool_that_asks_shows_the_permission_card_and_gets_the_answer() {
+        let mut translator = Translator::new(Start::default());
+        let (_, asked) = records("mcp_approval")
+            .into_iter()
+            .find(|(dir, msg)| dir == "out" && msg["method"] == "mcpServer/elicitation/request")
+            .unwrap();
+        let step = translator.on_line(&asked.to_string());
+        let card = permission(&step.events).clone();
+        assert_eq!(card.tool, "mcp__vortex__page_title");
+        assert!(card.remember.is_none());
+        let answer = translator.on_command(SessionCommand::Permission {
+            request_id: card.id.clone(),
+            decision: Decision::Allow,
+        });
+        let accepted =
+            serde_json::json!({"id": 0, "result": {"action": "accept", "content": null}});
+        assert_eq!(answer.out, [accepted]);
+        let events = translate("mcp_approval");
+        let (output, is_error, _) = result(&events);
+        assert_eq!((output, is_error), ("The page is titled Vortex.", false));
+    }
+
+    #[test]
     fn vortexs_tool_server_is_given_with_its_tools_approved() {
         let tools = vortex_agent::ToolServer {
             name: "vortex".into(),
@@ -285,6 +309,8 @@ mod replay {
             env: vec![("VORTEX_BRIDGE_TOKEN".into(), "abc".into())],
             commits: true,
             commit_directives: Vec::new(),
+            tools: Vec::new(),
+            asking: Vec::new(),
         };
         let mut translator = Translator::new(Start {
             tools: Some(tools),

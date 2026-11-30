@@ -4,11 +4,9 @@ use std::{
     time::Duration,
 };
 
-use futures::StreamExt as _;
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    BackgroundExecutor, Context, Entity, EntityId, FocusHandle, Focusable, Subscription, Task,
-    Window,
+    Context, Entity, EntityId, FocusHandle, Focusable, Subscription, Task, Window,
     component::{
         ActiveTheme, TitleBar, WindowExt,
         dock::{DockArea, DockEvent},
@@ -33,6 +31,7 @@ use crate::{
     settings_page::SettingsPage,
     shortcuts_page::ShortcutsPage,
     side_panel::SidePanel,
+    terminal::TerminalTabs,
 };
 
 mod actions;
@@ -44,6 +43,7 @@ mod browsers;
 mod chat_look;
 mod chats;
 mod cli_update;
+mod config_watch;
 mod layout;
 mod processes;
 mod projects;
@@ -53,6 +53,7 @@ mod shortcuts;
 mod side;
 mod switcher;
 mod tabs;
+mod terminals;
 mod update_offer;
 mod worktrees;
 
@@ -82,8 +83,11 @@ pub struct Workspace {
     side_panel: SidePanel,
     /// The sessions' browsers, by chat.
     browsers: Vec<(EntityId, Entity<Browser>)>,
+    /// The sessions' terminals, by chat.
+    terminals: Vec<(EntityId, Entity<TerminalTabs>)>,
     /// Where Vortex keeps its data: the browsers' profile, and what chats keep
-    /// of a conversation that the agent does not store; `None` keeps none.
+    /// of a conversation that the agent does not store; `None` keeps none,
+    /// and runs no browser or shell, as in tests.
     data_dir: Option<PathBuf>,
     agent_tools: Option<agent_tools::AgentTools>,
     /// Whether the side panel fills the window while open; not kept across restarts.
@@ -146,19 +150,8 @@ impl Workspace {
                     this.save_layout(cx);
                 }
             }),
-            cx.observe_window_activation(window, |this, window, cx| {
-                if window.is_window_active() {
-                    crate::windows::make_active(window, cx);
-                    this.sync_brand(cx);
-                    this.refresh_project(window, cx);
-                }
-            }),
-            cx.observe_window_appearance(window, |_, window, cx| {
-                if config::settings(cx).theme.mode == vortex_settings::ThemeMode::System {
-                    gpui_kit::component::Theme::sync_system_appearance(Some(window), cx);
-                }
-            }),
         ];
+        subscriptions.extend(Self::watch_window(window, cx));
         subscriptions.extend(Self::follow_updates(window, cx));
         // Deferred: notifications need the window's Root, which exists only
         // after this constructor returns, and the chats wait for
@@ -176,6 +169,7 @@ impl Workspace {
             cli_versions: Vec::new(),
             side_panel: SidePanel::default(),
             browsers: Vec::new(),
+            terminals: Vec::new(),
             data_dir: None,
             agent_tools: None,
             side_maximized: false,
@@ -195,6 +189,24 @@ impl Workspace {
             config_watch: None,
             _subscriptions: subscriptions,
         }
+    }
+
+    /// Follows the window coming to the front and the system's appearance.
+    fn watch_window(window: &mut Window, cx: &mut Context<Self>) -> [Subscription; 2] {
+        [
+            cx.observe_window_activation(window, |this, window, cx| {
+                if window.is_window_active() {
+                    crate::windows::make_active(window, cx);
+                    this.sync_brand(cx);
+                    this.refresh_project(window, cx);
+                }
+            }),
+            cx.observe_window_appearance(window, |_, window, cx| {
+                if config::settings(cx).theme.mode == vortex_settings::ThemeMode::System {
+                    gpui_kit::component::Theme::sync_system_appearance(Some(window), cx);
+                }
+            }),
+        ]
     }
 
     /// Keeps the chat layout in the file at `path`, to reopen it on the next
@@ -299,43 +311,6 @@ impl Workspace {
         self.reread_shortcuts_page(cx);
         cx.notify();
     }
-
-    /// Reloads configuration whenever a settings or keybindings file changes.
-    fn watch_config(window: &mut Window, cx: &mut Context<Self>) -> Task<()> {
-        let (sender, mut receiver) = futures::channel::mpsc::unbounded::<()>();
-        let files = config::watched_files(cx);
-        let watcher = vortex_settings::FileWatcher::new(&files, move || {
-            let _ = sender.unbounded_send(());
-        });
-        let watcher = match watcher {
-            Ok(watcher) => watcher,
-            Err(error) => {
-                let message = format!("Settings will not reload automatically: {error:#}");
-                window.push_notification(Notification::warning(message), cx);
-                return Task::ready(());
-            }
-        };
-        cx.spawn_in(window, async move |this, cx| {
-            let _watcher = watcher;
-            while next_change(&mut receiver, cx.background_executor()).await
-                && this.update_in(cx, Self::reload_config).is_ok()
-            {}
-        })
-    }
-}
-
-/// Waits for a file change, then for the burst of follow-up events an editor
-/// save produces to settle. Returns `false` once the watcher is gone.
-async fn next_change(
-    receiver: &mut futures::channel::mpsc::UnboundedReceiver<()>,
-    executor: &BackgroundExecutor,
-) -> bool {
-    if receiver.next().await.is_none() {
-        return false;
-    }
-    executor.timer(CONFIG_DEBOUNCE).await;
-    while receiver.try_recv().is_ok() {}
-    true
 }
 
 impl Focusable for Workspace {
@@ -375,7 +350,7 @@ impl Render for Workspace {
                             bar.children(self.render_panel_toggle(cx))
                         })
                         .when(browser_left, |bar| {
-                            bar.children(self.render_browser_toggle(cx))
+                            bar.children(self.render_aside_toggles(cx))
                         })
                         .child(
                             // A row, so the menu's button keeps to the left.
@@ -386,7 +361,7 @@ impl Render for Workspace {
                                 .child(self.render_switcher(name, cx)),
                         )
                         .when(!browser_left, |bar| {
-                            bar.children(self.render_browser_toggle(cx))
+                            bar.children(self.render_aside_toggles(cx))
                         })
                         .when(side_right, |bar| bar.children(self.render_panel_toggle(cx))),
                 ),

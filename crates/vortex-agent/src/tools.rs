@@ -13,6 +13,12 @@ pub struct ToolServer {
     /// What the project asks of every commit message, told to the agent
     /// as it starts.
     pub commit_directives: Vec<String>,
+    /// Every tool the server offers, by its own name.
+    pub tools: Vec<String>,
+    /// The tools that run commands on the user's machine. The harness asks
+    /// about them as it asks before a command of its own, so its permission
+    /// mode and rules hold for them; the others run unasked.
+    pub asking: Vec<String>,
 }
 
 impl ToolServer {
@@ -26,7 +32,9 @@ impl ToolServer {
             "This session runs in Vortex, an IDE whose tools are named mcp__{name}__*. When the \
              user asks to change how Vortex looks or works (fonts, theme, editor, layout, auto \
              save), use mcp__{name}__settings_get and mcp__{name}__settings_set rather than \
-             editing its settings files."
+             editing its settings files. Start servers, watchers and other long-running \
+             commands with mcp__{name}__terminal_run, in a terminal the user sees and can stop, \
+             rather than in the background."
         );
         if !self.commits {
             return told;

@@ -220,10 +220,11 @@ impl Workspace {
             .into_any_element()
     }
 
-    /// The browser is open beside the chats, rather than under them.
+    /// The browser or the terminal is open beside the chats, rather than
+    /// under them.
     fn browser_beside(&self, cx: &App) -> bool {
         let place = crate::config::settings(cx).layout.browser;
-        self.side_panel.browser_open && place != vortex_settings::BrowserPlace::Bottom
+        self.side_panel.aside.is_some() && place != vortex_settings::BrowserPlace::Bottom
     }
 
     pub(super) fn side_on_right(cx: &App) -> bool {
