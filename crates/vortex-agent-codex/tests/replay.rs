@@ -30,6 +30,7 @@ mod replay {
         "mcp",
         "login",
         "mcp_approval",
+        "mcp_auto_review",
     ];
 
     fn permission(events: &[AgentEvent]) -> &PermissionRequest {
@@ -296,6 +297,34 @@ mod replay {
             serde_json::json!({"id": 0, "result": {"action": "accept", "content": null}});
         assert_eq!(answer.out, [accepted]);
         let events = translate("mcp_approval");
+        let (output, is_error, _) = result(&events);
+        assert_eq!((output, is_error), ("The page is titled Vortex.", false));
+    }
+
+    #[test]
+    fn in_auto_codex_reviews_an_asking_tool_itself_and_the_user_is_not_asked() {
+        let mut translator = Translator::new(Start {
+            mode: vortex_agent::PermissionMode::Auto,
+            ..Start::default()
+        });
+        let initialize = translator.begin();
+        let (_, answered) = records("mcp_auto_review")
+            .into_iter()
+            .find(|(dir, msg)| dir == "out" && msg["result"]["userAgent"].is_string())
+            .unwrap();
+        let answered = serde_json::json!({"id": initialize["id"], "result": answered["result"]});
+        let out = translator.on_line(&answered.to_string()).out;
+        let thread = out
+            .iter()
+            .find(|msg| msg["method"] == "thread/start")
+            .unwrap();
+        assert_eq!(thread["params"]["approvalsReviewer"], "auto_review");
+        let events = translate("mcp_auto_review");
+        assert!(
+            !events
+                .iter()
+                .any(|event| matches!(event, AgentEvent::PermissionRequest(_)))
+        );
         let (output, is_error, _) = result(&events);
         assert_eq!((output, is_error), ("The page is titled Vortex.", false));
     }

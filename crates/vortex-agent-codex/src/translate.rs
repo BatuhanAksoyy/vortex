@@ -213,6 +213,7 @@ impl Translator {
         let mut params = json!({
             "cwd": self.start.cwd,
             "approvalPolicy": approval,
+            "approvalsReviewer": crate::approval::reviewer(self.start.mode),
             "sandbox": sandbox,
         });
         if let Some(model) = &self.start.model {

@@ -37,6 +37,16 @@ pub fn policy(mode: PermissionMode) -> (&'static str, &'static str) {
     }
 }
 
+/// Who answers Codex's approval requests in `mode`. In Auto, Codex's own
+/// auto review weighs each request, MCP tool calls included, and only what
+/// it cannot settle reaches the user.
+pub fn reviewer(mode: PermissionMode) -> &'static str {
+    match mode {
+        PermissionMode::Auto => "auto_review",
+        _ => "user",
+    }
+}
+
 /// The sandbox as `turn/start` takes it, for the same mode.
 pub fn sandbox_policy(mode: PermissionMode) -> Value {
     match policy(mode).1 {

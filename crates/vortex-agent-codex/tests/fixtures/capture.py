@@ -4,7 +4,8 @@ directions as JSONL, one `{"dir": "in"|"out", "msg": ...}` per line.
 
 usage: capture.py <case> <out.jsonl>
   case: controls | turn | command | deny | edit | interrupt | resume | history
-        | picture | thinking | subagent | mcp | mcp_approval | login
+        | picture | thinking | subagent | mcp | mcp_approval | mcp_auto_review
+        | login
 
 "controls" sends no prompt, so it spends no usage: it lists the models and
 reads the account and its rate limits, then starts a thread.
@@ -30,6 +31,9 @@ with its tools approved, while every command needs approval; the model
 calls its one tool, whose result holds text and a picture.
 "mcp_approval" gives the same server with its tool asking before it runs,
 as Vortex gives its terminal tools, and accepts when Codex asks.
+"mcp_auto_review" gives the same asking tool with Codex's auto review
+reviewing approvals, as Vortex's Auto mode does; whatever still reaches the
+client is accepted.
 "login" sends no prompt: it starts a ChatGPT sign-in in a CODEX_HOME of its
 own (`./codex-home`, so the usual login is not touched), prints the sign-in
 URL and waits until the sign-in in the browser completes.
@@ -240,7 +244,7 @@ def run():
         items = text("What color is this square? Reply with the color alone.")
         items.append({"type": "localImage", "path": os.path.abspath("square.png")})
         turn(server, thread(server), items)
-    elif case in ("mcp", "mcp_approval"):
+    elif case in ("mcp", "mcp_approval", "mcp_auto_review"):
         square_png("square.png")
         with open("tool_server.py", "w") as file:
             file.write(TOOL_SERVER)
@@ -250,11 +254,15 @@ def run():
             "default_tools_approval_mode": "approve",
         }
         policy, answer = "untrusted", None
-        if case == "mcp_approval":
+        extra = {}
+        if case in ("mcp_approval", "mcp_auto_review"):
             vortex["tools"] = {"page_title": {"approval_mode": "prompt"}}
             policy, answer = "on-request", accept_tool
+        if case == "mcp_auto_review":
+            extra["approvalsReviewer"] = "auto_review"
         config = {"mcp_servers": {"vortex": vortex}}
-        thread_id = thread(server, approvalPolicy=policy, sandbox="workspace-write", config=config)
+        thread_id = thread(server, approvalPolicy=policy, sandbox="workspace-write", config=config,
+                           **extra)
         turn(server, thread_id, text(
             "Call the page_title tool of the vortex MCP server once, then reply with the title it "
             "gave and the color of the picture it returned."), answer)

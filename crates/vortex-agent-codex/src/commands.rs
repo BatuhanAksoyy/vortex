@@ -74,6 +74,7 @@ impl Translator {
             "threadId": thread,
             "input": input,
             "approvalPolicy": approval::policy(self.start.mode).0,
+            "approvalsReviewer": approval::reviewer(self.start.mode),
             "sandboxPolicy": approval::sandbox_policy(self.start.mode),
             "summary": "auto",
         });
