@@ -14,7 +14,7 @@ use gpui_kit::{
         tooltip::Tooltip,
         v_flex,
     },
-    div, px, relative,
+    div, px,
 };
 use vortex_agent::{Message, ToolCall};
 
@@ -133,8 +133,6 @@ fn show_more(lines: usize, context: &EntryContext, cx: &App) -> impl IntoElement
 /// A long message, such as a pasted document, shows its first lines until
 /// expanded, so it cannot fill the panel.
 const USER_PREVIEW_LINES: usize = 8;
-/// The share of the transcript's width a message may take.
-const USER_MAX_WIDTH: f32 = 0.85;
 
 /// The markdown `entry` shows in full, which a search highlights its
 /// matches in; `toggled` as in [`EntryContext`].
@@ -169,15 +167,13 @@ fn user(message: &Message, context: &EntryContext, cx: &App) -> AnyElement {
         .id(("user", context.id))
         .test_support()
         .aria_label(SharedString::from(text.to_owned()))
-        .justify_end()
         .pb_3()
         .child(
-            // On the right and tinted, so a message never reads as a
-            // tool's output box.
+            // Tinted, so a message never reads as a tool's output box.
             v_flex()
                 .id(SharedString::from(format!("user-bubble-{}", context.id)))
                 .test_support()
-                .max_w(relative(USER_MAX_WIDTH))
+                .w_full()
                 .min_w_0()
                 .px_3()
                 .py_1p5()

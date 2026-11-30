@@ -218,6 +218,22 @@ mod history {
     }
 
     #[gpui_kit::test]
+    fn a_short_message_takes_the_transcripts_full_width(cx: &mut TestAppContext) {
+        let harness = Harness::new(cx);
+        let stored = vec![PastMessage::User("hi".to_owned().into())];
+        harness.script.borrow_mut().stored = vec![("s-short".into(), stored)];
+        open(&harness, cx, "s-short");
+        let (row, bubble) = harness.with_window(cx, |window, _| {
+            let row = window.find_by_label("hi");
+            let id = row.path().last().cloned().expect("an id");
+            let bubble = format!("user-bubble-{}", id_number(&id));
+            let bubble = window.find(gpui_kit::ElementId::Name(bubble.into()));
+            (row.bounds().size.width, bubble.bounds().size.width)
+        });
+        assert_eq!(bubble, row);
+    }
+
+    #[gpui_kit::test]
     fn a_message_widens_again_with_its_panel(cx: &mut TestAppContext) {
         let harness = Harness::new(cx);
         let text = "a message long enough to wrap when the panel is narrowed ".repeat(4);
