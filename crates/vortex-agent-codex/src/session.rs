@@ -34,6 +34,10 @@ impl AgentBackend for CodexBackend {
         "codex"
     }
 
+    fn aside(&self, text: &str) -> String {
+        vortex_agent::aside("spawn one subagent with the task below", text)
+    }
+
     fn spawn(&self, spec: SessionSpec) -> anyhow::Result<Session> {
         let mut command = client::command(&self.program.path(), spec.env);
         command.current_dir(&spec.cwd).stderr(Stdio::piped());

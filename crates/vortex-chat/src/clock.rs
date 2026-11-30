@@ -4,17 +4,37 @@ use std::time::{Duration, SystemTime};
 
 /// "15:00" today, "Mon 11:00" on another day, in local time.
 pub fn reset_label(at: SystemTime, now: SystemTime) -> String {
-    let local = |time: SystemTime| {
-        jiff::Timestamp::try_from(time)
-            .unwrap_or(jiff::Timestamp::UNIX_EPOCH)
-            .to_zoned(jiff::tz::TimeZone::system())
-    };
     let (at, now) = (local(at), local(now));
     if at.date() == now.date() {
         at.strftime("%H:%M").to_string()
     } else {
         at.strftime("%a %H:%M").to_string()
     }
+}
+
+fn local(time: SystemTime) -> jiff::Zoned {
+    jiff::Timestamp::try_from(time)
+        .unwrap_or(jiff::Timestamp::UNIX_EPOCH)
+        .to_zoned(jiff::tz::TimeZone::system())
+}
+
+/// When a message was sent: "14:32" today, "28 Nov 14:32" earlier this
+/// year, "28 Nov 2025 14:32" before.
+pub fn sent_label(at: SystemTime, now: SystemTime) -> String {
+    let (at, now) = (local(at), local(now));
+    let format = if at.date() == now.date() {
+        "%H:%M"
+    } else if at.year() == now.year() {
+        "%-d %b %H:%M"
+    } else {
+        "%-d %b %Y %H:%M"
+    };
+    at.strftime(format).to_string()
+}
+
+/// "Saturday, 28 November 2026 at 14:32:05", for a tooltip.
+pub fn full_label(at: SystemTime) -> String {
+    local(at).strftime("%A, %-d %B %Y at %H:%M:%S").to_string()
 }
 
 /// `4m 36s`, or `1.2s` for a short time.
@@ -38,6 +58,21 @@ mod tests {
         assert_eq!(reset_label(now, now).len(), "15:00".len());
         let next_week = now + Duration::from_hours(72);
         assert!(reset_label(next_week, now).contains(' '));
+    }
+
+    #[test]
+    fn a_message_from_another_day_names_the_day_and_another_year_the_year() {
+        let now = SystemTime::now();
+        assert_eq!(sent_label(now, now).len(), "14:32".len());
+        let last_week = now - Duration::from_hours(24 * 8);
+        let older = sent_label(last_week, now);
+        assert!(
+            older.ends_with(&sent_label(last_week, last_week)),
+            "{older}"
+        );
+        let years_ago = now - Duration::from_hours(24 * 800);
+        let year = local(years_ago).year().to_string();
+        assert!(sent_label(years_ago, now).contains(&year));
     }
 
     #[test]

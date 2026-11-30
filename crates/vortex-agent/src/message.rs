@@ -1,7 +1,7 @@
 //! What the user sends, and the pictures that travel in messages and tool
 //! output.
 
-use std::{path::PathBuf, sync::Arc};
+use std::{path::PathBuf, sync::Arc, time::SystemTime};
 
 /// A picture in a message or in a tool's output, as its file holds it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -19,6 +19,10 @@ pub struct Message {
     pub pictures: Vec<Picture>,
     /// Named for the agent to read; their contents are not sent.
     pub files: Vec<PathBuf>,
+    /// When the user sent it, once known: the chat stamps what it sends,
+    /// and a stored conversation tells when its messages were sent. Not
+    /// sent to the agent.
+    pub sent_at: Option<SystemTime>,
 }
 
 impl Message {
@@ -26,6 +30,17 @@ impl Message {
     pub fn is_empty(&self) -> bool {
         self.text.trim().is_empty() && self.pictures.is_empty() && self.files.is_empty()
     }
+}
+
+/// `text`, a message the user sent while the agent works, worded so the
+/// agent hands it to a subagent in the background and carries on with its
+/// own task; `how` tells it how its harness starts one.
+#[must_use]
+pub fn aside(how: &str, text: &str) -> String {
+    format!(
+        "The user sent this while you work. Before your next step, {how}, and do not wait for \
+         it; then carry on with your own task as before. The task:\n\n{text}"
+    )
 }
 
 impl From<String> for Message {

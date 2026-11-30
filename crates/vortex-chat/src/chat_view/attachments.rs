@@ -53,25 +53,40 @@ impl ChatView {
             self.run_native(command, window, cx);
             return;
         }
-        let message = message(text, &self.attachments);
+        let message = self.box_message(cx);
         if self.submit(message, window, cx) {
-            self.attachments.clear();
-            self.composer
-                .update(cx, |composer, cx| composer.clean(window, cx));
+            self.clear_box(window, cx);
         }
     }
 
-    /// Sends `message` as the next one; `false` if it cannot be sent now
-    /// (empty, a turn is running, a usage limit is reached, or the agent
-    /// failed to start).
+    /// The message the box's text and attachments make.
+    pub(super) fn box_message(&self, cx: &Context<Self>) -> Message {
+        let text = self.composer.read(cx).value().trim().to_owned();
+        message(text, &self.attachments)
+    }
+
+    /// Empties the box once its message is sent.
+    pub(super) fn clear_box(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.attachments.clear();
+        self.composer
+            .update(cx, |composer, cx| composer.clean(window, cx));
+    }
+
+    /// Sends `message` as the next one, or while a turn runs as
+    /// [`Self::send_while_running`] does; `false` if it is not sent now
+    /// (empty, a usage limit is reached, the agent failed to start, or the
+    /// user is asked first).
     pub fn submit(
         &mut self,
         message: Message,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        if message.is_empty() || self.status() == Status::Running || self.is_limited() {
+        if message.is_empty() || self.is_limited() {
             return false;
+        }
+        if self.status() == Status::Running {
+            return self.send_while_running(message, None, window, cx);
         }
         let Some(commands) = self.ensure_session(window, cx) else {
             return false;

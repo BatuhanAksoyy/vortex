@@ -95,6 +95,13 @@ impl AgentBackend for ClaudeBackend {
         "claude"
     }
 
+    fn aside(&self, text: &str) -> String {
+        vortex_agent::aside(
+            "hand the task below to a subagent with the Agent tool and run_in_background true",
+            text,
+        )
+    }
+
     fn spawn(&self, spec: SessionSpec) -> anyhow::Result<Session> {
         let mut command = Command::new(self.program.path());
         command.args(ARGS);

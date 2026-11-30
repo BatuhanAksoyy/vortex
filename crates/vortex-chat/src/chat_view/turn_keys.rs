@@ -86,7 +86,11 @@ impl ChatView {
         }
         let in_box = self.composer.read(cx).focus_handle(cx).is_focused(window);
         let panel_open = self.open_panel.is_some();
-        if event.keystroke.key == "escape" && !in_box && !panel_open && self.stop_turn(window, cx) {
+        if event.keystroke.key == "escape"
+            && !in_box
+            && !panel_open
+            && (self.close_while_running(cx) || self.stop_turn(window, cx))
+        {
             cx.stop_propagation();
         }
     }

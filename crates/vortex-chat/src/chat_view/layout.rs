@@ -1,7 +1,8 @@
 //! The chat panel's layout, after the Claude Code VS Code panel: a title
 //! bar (in `header`), the transcript timeline, and the composer (in
-//! `composer`) or the permission prompt in its place. Once the last message
-//! the user sent scrolls out of view, it stays pinned over the transcript.
+//! `composer`) or the permission prompt in its place. Over the transcript
+//! stays pinned the last message the user sent above its view: the latest
+//! once it scrolls away, an earlier one as the user scrolls up past it.
 
 use gpui_kit::prelude::*;
 use gpui_kit::{
@@ -70,19 +71,18 @@ impl ChatView {
             .into_any_element()
     }
 
-    /// The last message the user sent, while it is above the transcript's
-    /// view; a click scrolls back to it. Read each frame, as scrolling
-    /// redraws the window anyway.
+    /// The last message the user sent above the transcript's view, which
+    /// the rows in view answer; a click scrolls back to it. Read each frame,
+    /// as scrolling redraws the window anyway.
     fn render_pinned_prompt(&self, cx: &Context<Self>) -> Option<AnyElement> {
-        let row = (0..self.transcript.len())
-            .rev()
-            .find(|row| matches!(self.transcript.entry(*row), Some((_, Entry::User(_)))))?;
-        let Some((_, Entry::User(message))) = self.transcript.entry(row) else {
-            return None;
-        };
-        if self.scroller.read(cx).logical_scroll_top().item_ix <= row {
-            return None;
-        }
+        let top = self.scroller.read(cx).logical_scroll_top().item_ix;
+        let (row, message) =
+            (0..top.min(self.transcript.len())).rev().find_map(|row| {
+                match self.transcript.entry(row) {
+                    Some((_, Entry::User(message))) => Some((row, message)),
+                    _ => None,
+                }
+            })?;
         let line = message
             .text
             .lines()
@@ -94,7 +94,7 @@ impl ChatView {
         let pinned = div()
             .id("chat-pinned-prompt")
             .test_support()
-            .aria_label(SharedString::from(format!("Your last message: {line}")))
+            .aria_label(SharedString::from(format!("Your message: {line}")))
             .absolute()
             .top_0()
             .left_0()
@@ -243,6 +243,7 @@ impl Render for ChatView {
                     .px_3()
                     .pb_3()
                     .children(self.render_limit_notice(cx))
+                    .children(self.render_while_running(cx))
                     .child(bottom),
             )
             .children(self.render_agents(cx))

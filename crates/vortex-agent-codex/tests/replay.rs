@@ -31,6 +31,8 @@ mod replay {
         "login",
         "mcp_approval",
         "mcp_auto_review",
+        "steer",
+        "aside",
     ];
 
     fn permission(events: &[AgentEvent]) -> &PermissionRequest {

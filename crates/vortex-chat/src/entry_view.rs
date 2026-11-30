@@ -1,6 +1,7 @@
 //! One transcript entry, laid out like the Claude Code VS Code panel: user
 //! messages in a box, agent steps as a timeline of dots joined by a line.
 
+mod sent;
 mod thinking;
 
 use std::{collections::HashSet, path::Path};
@@ -163,11 +164,13 @@ fn user(message: &Message, context: &EntryContext, cx: &App) -> AnyElement {
         text.to_owned()
     };
     let more = long.then(|| show_more(lines, context, cx));
-    h_flex()
+    v_flex()
         .id(("user", context.id))
         .test_support()
         .aria_label(SharedString::from(text.to_owned()))
         .pb_3()
+        .gap_0p5()
+        .children(message.sent_at.map(|at| sent::time(context.id, at, cx)))
         .child(
             // Tinted, so a message never reads as a tool's output box.
             v_flex()

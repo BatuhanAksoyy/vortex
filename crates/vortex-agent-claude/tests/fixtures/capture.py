@@ -5,7 +5,7 @@ usage: capture.py <case> <out.jsonl>
   case: allow | edit | deny | interrupt | controls | plan | usage | fallback | commands | ask
         | questions | skills | hooks | effort | subagent | resume | login | history
         | running | attach | followup | models | suggestion | thinking | recap
-        | nested | stop | background | compact | advisor
+        | nested | stop | background | compact | advisor | queued | aside
 
 "background" has the model start a short shell command in the background and
 end its turn while it runs, to record how the CLI reports a backgrounded
@@ -91,6 +91,14 @@ CLI reports compacting the conversation and the boundary it leaves.
 "advisor" runs one turn on Sonnet with Opus as the advisor model (the
 `advisorModel` setting), whose model is asked to consult the advisor once, to
 record how the server-side advisor tool's call and answer arrive.
+"queued" has the model run two short shell commands one after the other and,
+once the first has started, sends a second message while the turn runs, as
+Vortex does with a message the user sends meanwhile. The CLI hands it to the
+model with the next tool result, and one turn answers both.
+"aside" does the same with a second message asking for a task to be handed
+to a background subagent while the model carries on, as Vortex words such a
+message; recording goes on until the subagent has reported, which starts a
+turn of its own.
 "running" sends no prompt, so it spends no usage: it starts a process and
 copies the record the CLI keeps of it under `<config>/sessions/` while it
 runs, which tells other clients the conversation is open.
@@ -123,10 +131,18 @@ PROMPTS = {
     "edit": "Read lines.txt with the Read tool, then use the Edit tool once to replace the line `four` with `FOUR` and the line `five` with `5`, then reply with the single word done.",
     "background": "Run the shell command `perl -e \"sleep 5\"` with the Bash tool and run_in_background true, then reply with the single word started without waiting for it.",
     "compact": "Reply with the single word ok.",
+    "queued": "Run the shell command `perl -e \"sleep 4\"` with the Bash tool, then run it once more, then reply with the single word done.",
+    "aside": "Run the shell command `perl -e \"sleep 4\"` with the Bash tool, then run it once more, then reply with the single word done.",
     "advisor": "Consult the advisor tool once about whether a function named add should take two numbers or a list. Then reply with one sentence saying what it advised.",
     "plan": "Plan how to create the file vortex-plan.txt containing the word hi. Keep the plan to one sentence and present it right away without exploring, then carry it out.",
 }
 
+
+QUEUED = "Also reply with the word extra on a line of its own when you are done."
+# As Vortex wraps a message the user asks to run beside the turn.
+ASIDE = ("The user sent this while you work. Before your next step, hand the task below to a subagent with the Agent tool and run_in_background true, "
+         "and do not wait for it; then carry on with your own task as before. The task:\n\n"
+         "Read the file note.txt with the Read tool and report its first word.")
 
 SECOND_SUGGESTION = "Now make it ignore values that are not numbers. Reply with only the code."
 
@@ -143,6 +159,9 @@ def square_png(rgb, size=16):
 
 
 case, out_path = sys.argv[1], sys.argv[2]
+if case == "aside":
+    with open("note.txt", "w") as note:
+        note.write("lantern is the first word\n")
 if case == "attach":
     with open("note.txt", "w") as note:
         note.write("lantern\n")
@@ -294,6 +313,8 @@ notified = False
 # follow-up was sent; and the session to copy.
 reports = 0
 followed_up = False
+# For "aside": the subagents started, by task id.
+agent_tasks = set()
 session_id = None
 log = open(out_path, "w")
 lock = threading.Lock()
@@ -382,7 +403,8 @@ for line in proc.stdout:
     kind = msg.get("type")
     if kind == "control_request" and msg["request"].get("subtype") == "can_use_tool":
         req = msg["request"]
-        if case in ("allow", "edit", "plan", "subagent", "attach", "followup", "nested", "stop", "background"):
+        if case in ("allow", "edit", "plan", "subagent", "attach", "followup", "nested", "stop",
+                    "background", "queued", "aside"):
             response = {"behavior": "allow", "updatedInput": req["input"]}
         elif case == "questions":
             answers = {}
@@ -406,6 +428,12 @@ for line in proc.stdout:
             interrupted = True
             send({"type": "control_request", "request_id": "interrupt-1",
                   "request": {"subtype": "interrupt"}})
+    if case in ("queued", "aside") and not followed_up and kind == "control_request" \
+            and msg["request"].get("subtype") == "can_use_tool":
+        followed_up = True
+        send({"type": "user", "message": {"role": "user",
+              "content": QUEUED if case == "queued" else ASIDE},
+              "parent_tool_use_id": None, "session_id": ""})
     if case == "stop":
         if msg.get("subtype") == "task_started" and msg.get("task_type") == "local_agent":
             stopped_task = msg["task_id"]
@@ -479,12 +507,17 @@ for line in proc.stdout:
         continue
     # The subagent runs in the background: the turn that started it may end
     # first, and its report starts another turn once it finishes.
-    if kind == "system" and msg.get("subtype") == "task_notification":
+    if kind == "system" and msg.get("subtype") == "task_started" \
+            and msg.get("task_type") == "local_agent":
+        agent_tasks.add(msg.get("task_id"))
+    # A shell's ending is notified too; only an agent's report counts.
+    if kind == "system" and msg.get("subtype") == "task_notification" \
+            and (case != "aside" or msg.get("task_id") in agent_tasks):
         notified = True
         reports += 1
     if kind == "system" and msg.get("subtype") == "init":
         session_id = msg.get("session_id")
-    if kind == "result" and case == "subagent" and not notified:
+    if kind == "result" and case in ("subagent", "aside") and not notified:
         continue
     if case == "background" and kind == "system" and msg.get("subtype") == "task_notification":
         deadline = min(deadline, time.time() + 30)

@@ -251,6 +251,7 @@ impl ChatView {
 
     /// Times what a report makes expire: a usage limit, the prompt cache.
     pub(super) fn start_timers(&mut self, event: &AgentEvent, cx: &mut Context<Self>) {
+        self.count_share(event, cx);
         match event {
             AgentEvent::Usage(_) => {
                 self.remember_usage(cx);
@@ -315,6 +316,9 @@ impl ChatView {
         self.follow_sleep(sleep, cx);
         if turn_ended {
             self.after_turn(turn_ran, window, cx);
+        }
+        if turn_ended || exited {
+            self.send_after_stop(exited, window, cx);
         }
     }
 

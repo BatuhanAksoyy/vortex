@@ -42,6 +42,7 @@ mod attach {
                 data: data.into(),
             }],
             files: vec![PathBuf::from("note.txt")],
+            sent_at: None,
         };
         let mut translator = Translator::default();
         let out = translator
@@ -69,6 +70,7 @@ mod attach {
             text: String::new(),
             pictures: Vec::new(),
             files: vec![PathBuf::from("/tmp/my notes.txt")],
+            sent_at: None,
         };
         let mut translator = Translator::default();
         let out = translator

@@ -27,11 +27,15 @@ mod spinner;
 mod subagent_view;
 mod tool_format;
 mod transcript;
+mod usage_share;
 
 pub use agent_setup::{AgentSetup, Setup};
 pub use assets::Assets;
 pub use backends::{Backends, title as agent_title};
-pub use chat_view::{ChatEvent, ChatView, Stored, asking::Question, attachments::Attachment};
+pub use chat_view::{
+    ChatEvent, ChatView, Stored, asking::Question, attachments::Attachment,
+    while_running::WhileRunning,
+};
 pub use last_models::LastModels;
 pub use look::{ChatLook, Item as ChatItem, Spot as ChatSpot, UsageShown};
 pub use processes::{

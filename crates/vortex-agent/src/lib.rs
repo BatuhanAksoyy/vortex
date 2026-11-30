@@ -22,7 +22,7 @@ pub use effort::{Effort, PromptTokens, SpentTokens};
 pub use features::Features;
 pub use hooks::{Hook, HookEdit, HookEvent, HookScope, Hooks, StoredHook};
 pub use install::{Cli, Install, Method, fetch, is_newer, parse_version};
-pub use message::{Message, Picture};
+pub use message::{Message, Picture, aside};
 pub use one_shot::OneShot;
 pub use past::{PastMessage, PastSession};
 pub use permission::{Decision, PermissionRequest, Question, QuestionOption, Remember, RuleScope};
@@ -105,6 +105,12 @@ pub trait AgentBackend {
     /// rest rather than show them empty.
     fn features(&self) -> Features {
         Features::ALL
+    }
+
+    /// `text`, sent while a turn runs, worded so the agent runs it in a
+    /// background subagent and carries on; see [`aside`].
+    fn aside(&self, text: &str) -> String {
+        aside("start a subagent with the task below", text)
     }
 
     /// One answer to `ask.prompt`, from a model run for it alone, with no

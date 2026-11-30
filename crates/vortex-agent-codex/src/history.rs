@@ -46,6 +46,14 @@ pub async fn read(program: &Path, thread_id: &str) -> anyhow::Result<Vec<PastMes
 /// A stored turn told as a live one would have shown it.
 pub fn turn_messages(turn: &Turn) -> Vec<PastMessage> {
     let mut messages: Vec<PastMessage> = turn.items.iter().flat_map(item_messages).collect();
+    // A stored turn says when it started, which is when its message was
+    // sent; a message that joined it while it ran is not told apart.
+    let started = turn.started_at.map(report::at);
+    for message in &mut messages {
+        if let PastMessage::User(message) = message {
+            message.sent_at = started;
+        }
+    }
     if let Some(took) = turn.duration_ms.and_then(|ms| u64::try_from(ms).ok()) {
         messages.push(PastMessage::Agent(AgentEvent::TurnTook {
             duration: Duration::from_millis(took),
@@ -95,4 +103,30 @@ fn user_message(content: &[UserInput]) -> Message {
         }
     }
     message
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_stored_message_is_sent_when_its_turn_started() {
+        let turn: Turn = serde_json::from_value(json!({
+            "id": "turn-1",
+            "status": "completed",
+            "startedAt": 1_795_701_244,
+            "items": [{
+                "type": "userMessage",
+                "id": "item-1",
+                "content": [{"type": "text", "text": "hi", "text_elements": []}],
+            }],
+        }))
+        .unwrap();
+        let messages = turn_messages(&turn);
+        let [PastMessage::User(message)] = messages.as_slice() else {
+            panic!("one message: {messages:?}");
+        };
+        assert_eq!(message.text, "hi");
+        assert_eq!(message.sent_at, Some(report::at(1_795_701_244)));
+    }
 }

@@ -74,6 +74,7 @@ impl ChatView {
             || self.dismiss_slash_menu(cx)
             || self.close_usage(cx)
             || self.close_context(cx)
+            || self.close_while_running(cx)
             || self.stop_turn(window, cx)
         {
             cx.stop_propagation();

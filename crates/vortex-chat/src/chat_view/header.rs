@@ -83,7 +83,7 @@ impl ChatView {
             UsageTimes {
                 updated: self.agent.usage_updated_at(),
                 refused_until: self.usage_refused_until(cx),
-                this_chat: self.this_chat(),
+                this_chat: self.this_chat(cx),
             },
             self.is_open(StripPanel::Usage),
             cx.entity().downgrade(),
@@ -95,7 +95,7 @@ impl ChatView {
 
 impl ChatView {
     /// What this chat did with the plan, for the usage panel.
-    fn this_chat(&self) -> ThisChat {
+    fn this_chat(&self, cx: &Context<Self>) -> ThisChat {
         let mut files = std::collections::HashSet::new();
         for row in 0..self.transcript.len() {
             let Some((_, Entry::Tool { call, result })) = self.transcript.entry(row) else {
@@ -110,7 +110,7 @@ impl ChatView {
             }
         }
         ThisChat {
-            share: self.agent.session_share(),
+            share: crate::usage_share::share(cx, &self.share_key(), cx.entity_id()),
             turns: self.transcript.turns(),
             tokens: self.agent.spent(),
             files: files.len(),

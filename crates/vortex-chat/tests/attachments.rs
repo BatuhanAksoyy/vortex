@@ -48,6 +48,7 @@ mod attachments {
             text: "what is this?".into(),
             pictures: vec![picture],
             files: Vec::new(),
+            sent_at: None,
         };
         assert_eq!(harness.commands(), [SessionCommand::Send(sent)]);
         assert_eq!(harness.status(cx), Status::Running);
@@ -77,6 +78,7 @@ mod attachments {
             text: String::new(),
             pictures: Vec::new(),
             files: vec![file],
+            sent_at: None,
         };
         assert_eq!(harness.commands(), [SessionCommand::Send(sent)]);
     }

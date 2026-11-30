@@ -53,7 +53,13 @@
     // "fuller" (the window nearer its limit), "session", "weekly" or "both".
     "usage_meter": "fuller",
     // Each harness's color as "#rrggbb"; empty keeps its own.
-    "colors": { "claude": "", "codex": "" }
+    "colors": { "claude": "", "codex": "" },
+    // A message sent while the agent works: "queue" (it takes the message
+    // at its next step and carries on), "interrupt" (the turn stops and the
+    // message starts the next) or "subagent" (it hands the message to a
+    // subagent in the background and carries on). With `ask`, the chat asks
+    // each time, offering `send` first.
+    "while_running": { "send": "queue", "ask": true }
   },
   "files": {
     // Hidden from the file tree and quick open, in addition to .gitignore rules.

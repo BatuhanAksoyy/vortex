@@ -5,7 +5,7 @@ directions as JSONL, one `{"dir": "in"|"out", "msg": ...}` per line.
 usage: capture.py <case> <out.jsonl>
   case: controls | turn | command | deny | edit | interrupt | resume | history
         | picture | thinking | subagent | mcp | mcp_approval | mcp_auto_review
-        | login
+        | steer | aside | login
 
 "controls" sends no prompt, so it spends no usage: it lists the models and
 reads the account and its rate limits, then starts a thread.
@@ -34,6 +34,12 @@ as Vortex gives its terminal tools, and accepts when Codex asks.
 "mcp_auto_review" gives the same asking tool with Codex's auto review
 reviewing approvals, as Vortex's Auto mode does; whatever still reaches the
 client is accepted.
+"steer" has the model run two short shell commands one after the other and,
+once the first has started, sends a second message with `turn/steer`, as
+Vortex does with a message the user sends while a turn runs.
+"aside" does the same with a second message asking for a task to be handed
+to a subagent while the model carries on, as Vortex words such a message;
+the capture runs until the main thread's turn completes.
 "login" sends no prompt: it starts a ChatGPT sign-in in a CODEX_HOME of its
 own (`./codex-home`, so the usual login is not touched), prints the sign-in
 URL and waits until the sign-in in the browser completes.
@@ -108,6 +114,13 @@ class Server:
     def close(self):
         self.proc.stdin.close()
         self.proc.wait(timeout=30)
+
+
+STEER = "Also reply with the word extra on a line of its own when you are done."
+# As Vortex wraps a message the user asks to run beside the turn.
+ASIDE = ("The user sent this while you work. Before your next step, spawn one subagent with the task below, "
+         "and do not wait for it; then carry on with your own task as before. The task:\n\n"
+         "Read the file note.txt and report its first word.")
 
 
 def text(words):
@@ -230,6 +243,23 @@ def run():
             "Think it through carefully: how many weekdays fall between 3 March 2031 and 17 April "
             "2031 inclusive? Then run `date +%Y` and reply with the count and the year."),
             accept, summary="auto", effort="high")
+    elif case in ("steer", "aside"):
+        if case == "aside":
+            with open("note.txt", "w") as note:
+                note.write("lantern is the first word\n")
+        thread_id = thread(server, approvalPolicy="never", sandbox="workspace-write")
+        started = server.request("turn/start", {"threadId": thread_id, "input": text(
+            "Run the shell command `sleep 4`, then run it once more, then reply with the single "
+            "word done.")})
+        while server.until("item/started")["params"]["item"]["type"] != "commandExecution":
+            pass
+        server.request("turn/steer", {"threadId": thread_id,
+                                      "expectedTurnId": started["turn"]["id"],
+                                      "input": text(STEER if case == "steer" else ASIDE)})
+        while True:
+            done = server.until("turn/completed")
+            if done["params"]["threadId"] == thread_id:
+                break
     elif case == "subagent":
         thread_id = thread(server)
         server.request("turn/start", {"threadId": thread_id, "input": text(

@@ -37,6 +37,7 @@ mod sleep;
 mod tokens_panel;
 mod turn_keys;
 mod usage_ask;
+pub mod while_running;
 
 use std::{cell::Cell, collections::HashSet, path::PathBuf, rc::Rc};
 
@@ -154,6 +155,7 @@ pub struct ChatView {
     /// Redraws the cache button when the prompt cache expires.
     cache_timer: Option<Task<()>>,
     usage_asks: usage_ask::UsageAsks,
+    busy: while_running::Busy,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -167,7 +169,7 @@ impl ChatView {
     ) -> Self {
         let composer = composer_box::new_composer(backend.name(), window, cx);
         let subscription = Self::follow_composer(&composer, window, cx);
-        let accounts_changed = Self::follow_accounts(&accounts, window, cx);
+        let [accounts_changed, closed] = Self::follow_accounts(&accounts, window, cx);
         let activation = cx.observe_window_activation(window, Self::watch_for_recap);
         let (process_meter, meter_opened) = Self::new_meter(window, cx);
         let account = accounts::first_added(accounts.read(cx), backend.name());
@@ -214,7 +216,8 @@ impl ChatView {
             cut_by_limit: false,
             cache_timer: None,
             usage_asks: usage_ask::UsageAsks::new(cx),
-            _subscriptions: [subscription, accounts_changed, activation]
+            busy: while_running::Busy::default(),
+            _subscriptions: [subscription, accounts_changed, closed, activation]
                 .into_iter()
                 .chain(meter_opened)
                 .collect(),
@@ -223,11 +226,13 @@ impl ChatView {
         // models, mode and context the agent reports when it starts.
         // Deferred, so a chat created to reopen a conversation starts only
         // the process that resumes it.
-        cx.defer_in(window, |this, window, cx| {
-            this.ensure_session(window, cx);
-        });
+        cx.defer_in(window, Self::start_first_session);
         view.recall_usage(cx);
         view
+    }
+
+    fn start_first_session(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.ensure_session(window, cx);
     }
 
     /// The chat's process meter, where the app reads processes, and the
@@ -246,18 +251,21 @@ impl ChatView {
         (meter, opened)
     }
 
+    /// Follows the accounts, and leaves their usage ledgers once closed.
     fn follow_accounts(
         accounts: &Entity<Accounts>,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Subscription {
-        cx.observe_in(accounts, window, |this, _, window, cx| {
+    ) -> [Subscription; 2] {
+        let closed = Self::forget_share_when_closed(cx);
+        let changed = cx.observe_in(accounts, window, |this, _, window, cx| {
             this.adopt_added_account(window, cx);
             // Another chat with the same account may have learned newer
             // usage.
             this.recall_usage(cx);
             cx.notify();
-        })
+        });
+        [changed, closed]
     }
 
     #[must_use]

@@ -166,15 +166,19 @@ mod pinned {
         })
     }
 
-    #[gpui_kit::test]
-    fn the_last_message_stays_pinned_once_it_scrolls_away(cx: &mut TestAppContext) {
-        let harness = Harness::new(cx);
-        harness.type_and_send(cx, "Fix the build\nand the tests");
+    fn shows(harness: &Harness, cx: &mut TestAppContext, line: &str) -> bool {
+        let label = format!("Your message: {line}");
+        harness.with_window(cx, |window, _| !window.find_all_by_label(&label).is_empty())
+    }
+
+    /// Sends `text`, and the agent answers it with a long run of tool calls.
+    fn long_turn(harness: &Harness, cx: &mut TestAppContext, text: &str) {
+        harness.type_and_send(cx, text);
         for call in 0..80 {
             harness.emit(
                 cx,
                 AgentEvent::ToolCall(ToolCall {
-                    id: format!("tool-{call}"),
+                    id: format!("{text}-{call}"),
                     parent: None,
                     name: "Bash".into(),
                     input: json!({ "command": format!("echo {call}") }),
@@ -182,18 +186,40 @@ mod pinned {
             );
         }
         harness.emit(cx, AgentEvent::TurnEnded(TurnOutcome::Completed));
-        // The transcript follows its end, which leaves the message above.
-        harness.with_window(cx, gpui_kit::test::TestWindowExt::render_frame);
-        assert!(pinned(&harness, cx), "the message is out of view");
-        assert!(harness.with_window(cx, |window, _| {
-            !window
-                .find_all_by_label("Your last message: Fix the build")
-                .is_empty()
-        }));
+    }
+
+    fn click_pinned(harness: &Harness, cx: &mut TestAppContext) {
         harness.with_window(cx, |window, cx| {
             window.click("chat-pinned-prompt", cx);
             window.render_frame(cx);
         });
+    }
+
+    #[gpui_kit::test]
+    fn the_last_message_stays_pinned_once_it_scrolls_away(cx: &mut TestAppContext) {
+        let harness = Harness::new(cx);
+        long_turn(&harness, cx, "Fix the build\nand the tests");
+        // The transcript follows its end, which leaves the message above.
+        harness.with_window(cx, gpui_kit::test::TestWindowExt::render_frame);
+        assert!(pinned(&harness, cx), "the message is out of view");
+        assert!(shows(&harness, cx, "Fix the build"));
+        click_pinned(&harness, cx);
         assert!(!pinned(&harness, cx), "back at the message");
+    }
+
+    #[gpui_kit::test]
+    fn scrolling_up_past_a_message_pins_the_one_before(cx: &mut TestAppContext) {
+        let harness = Harness::new(cx);
+        long_turn(&harness, cx, "Fix the build");
+        long_turn(&harness, cx, "Now the tests");
+        harness.with_window(cx, gpui_kit::test::TestWindowExt::render_frame);
+        assert!(shows(&harness, cx, "Now the tests"));
+        click_pinned(&harness, cx);
+        assert!(
+            shows(&harness, cx, "Fix the build"),
+            "above the latest message, the one before it is pinned"
+        );
+        click_pinned(&harness, cx);
+        assert!(!pinned(&harness, cx), "back at the first message");
     }
 }

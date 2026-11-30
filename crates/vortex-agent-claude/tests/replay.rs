@@ -14,7 +14,7 @@ mod replay {
     };
     use vortex_agent_claude::{ClaudeBackend, Translator};
 
-    const FIXTURES: [&str; 17] = [
+    const FIXTURES: [&str; 19] = [
         "allow",
         "background",
         "edit",
@@ -32,6 +32,8 @@ mod replay {
         "resume",
         "followup",
         "models",
+        "queued",
+        "aside",
     ];
 
     fn translate(name: &str) -> Vec<AgentEvent> {

@@ -4,7 +4,10 @@
 //! message starts a new branch in the same file. The conversation is the
 //! branch that ends at the last message, walked back to its start.
 
-use std::collections::{HashMap, HashSet};
+use std::{
+    collections::{HashMap, HashSet},
+    time::SystemTime,
+};
 
 use serde::Deserialize;
 use serde_json::Value;
@@ -125,7 +128,7 @@ pub fn messages(text: &str) -> Vec<PastMessage> {
         .zip(&chain)
         .flat_map(|(before, &line)| match Stored::deserialize(line) {
             Ok(Stored::System(note)) => note.shown(before).into_iter().collect(),
-            Ok(stored) => shown(stored),
+            Ok(stored) => stamped(shown(stored), line),
             Err(_) => Vec::new(),
         })
         .collect()
@@ -187,6 +190,19 @@ fn is_main_message(line: &Value) -> bool {
 
 fn field<'a>(line: &'a Value, key: &str) -> Option<&'a str> {
     line.get(key)?.as_str()
+}
+
+/// The user's messages on `line` with the time the line was written.
+fn stamped(mut messages: Vec<PastMessage>, line: &Value) -> Vec<PastMessage> {
+    let at = field(line, "timestamp")
+        .and_then(|stamp| stamp.parse::<jiff::Timestamp>().ok())
+        .map(SystemTime::from);
+    for message in &mut messages {
+        if let PastMessage::User(message) = message {
+            message.sent_at = at;
+        }
+    }
+    messages
 }
 
 fn shown(line: Stored) -> Vec<PastMessage> {

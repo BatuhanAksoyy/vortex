@@ -396,3 +396,5 @@ fn a_subagent_that_never_finished_shows_stopped() {
         .unwrap();
     assert_eq!(stopped.1, SubagentEnd::Stopped);
 }
+
+mod sent;

@@ -109,9 +109,11 @@ impl Transcript {
             return None;
         };
         let (_, entry) = self.entries.pop()?;
-        let Entry::User(message) = entry else {
+        let Entry::User(mut message) = entry else {
             return None;
         };
+        // Sent again, it is sent then.
+        message.sent_at = None;
         // Taken back from behind a turn that answered already, it leaves
         // that turn to end as interrupted.
         self.withdrawn = !self.answered;
@@ -164,6 +166,10 @@ impl Transcript {
             self.answered = false;
         }
         self.status = Status::Running;
+        let mut message = message;
+        message
+            .sent_at
+            .get_or_insert_with(std::time::SystemTime::now);
         self.push(Entry::User(message))
     }
 

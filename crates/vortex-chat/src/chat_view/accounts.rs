@@ -1,11 +1,15 @@
 //! Which account the chat runs with: moving the conversation to another
 //! account, and adding one by signing in through the browser.
 
-use gpui_kit::{AppContext as _, Context, Task, Window};
+use gpui_kit::{AppContext as _, Context, Subscription, Task, Window};
 use vortex_accounts::{Account, Accounts, KnownUsage};
+use vortex_agent::AgentEvent;
 
 use super::ChatView;
-use crate::transcript::Status;
+use crate::{
+    transcript::Status,
+    usage_share::{self, AccountKey},
+};
 
 /// A sign-in in progress; dropping it ends the CLI and with it the sign-in.
 pub(super) struct PendingSignIn {
@@ -24,6 +28,29 @@ pub(super) struct AccountsPanel {
 }
 
 impl ChatView {
+    /// Whose session window the chat's requests count in.
+    pub(super) fn share_key(&self) -> AccountKey {
+        (self.backend.name(), self.account.clone())
+    }
+
+    /// Tells the account's ledger of this chat's requests and reports.
+    pub(super) fn count_share(&self, event: &AgentEvent, cx: &mut Context<Self>) {
+        let (key, chat) = (self.share_key(), cx.entity_id());
+        let ledger = usage_share::ledger(cx);
+        match event {
+            AgentEvent::PromptTokens(_) => ledger.request_started(key, chat),
+            AgentEvent::TurnEnded(_) => ledger.turn_ended(&key, chat),
+            AgentEvent::Usage(usage) => ledger.reported(key, usage.session),
+            _ => {}
+        }
+    }
+
+    /// Takes the chat out of its accounts' ledgers once it closes.
+    pub(super) fn forget_share_when_closed(cx: &mut Context<Self>) -> Subscription {
+        let chat = cx.entity_id();
+        cx.on_release(move |_, cx| usage_share::ledger(cx).forget(chat))
+    }
+
     /// Keeps the usage an added account just reported, for the other chats
     /// and the next start. The usual sign-in is asked for its usage instead.
     pub(super) fn remember_usage(&self, cx: &mut Context<Self>) {

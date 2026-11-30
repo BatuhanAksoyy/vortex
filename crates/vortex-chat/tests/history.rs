@@ -234,6 +234,26 @@ mod history {
     }
 
     #[gpui_kit::test]
+    fn a_stored_message_shows_when_it_was_sent(cx: &mut TestAppContext) {
+        let harness = Harness::new(cx);
+        let mut sent = vortex_agent::Message::from("hello");
+        sent.sent_at = Some(std::time::SystemTime::now());
+        let unknown = vortex_agent::Message::from("no time");
+        let stored = vec![PastMessage::User(sent), PastMessage::User(unknown)];
+        harness.script.borrow_mut().stored = vec![("s-sent".into(), stored)];
+        open(&harness, cx, "s-sent");
+        let shown = harness.with_window(cx, |window, _| {
+            ["hello", "no time"].map(|text| {
+                let row = window.find_by_label(text);
+                let id = row.path().last().cloned().expect("an id");
+                let sent = gpui_kit::ElementId::NamedInteger("user-sent".into(), id_number(&id));
+                window.try_find(sent).is_some()
+            })
+        });
+        assert_eq!(shown, [true, false]);
+    }
+
+    #[gpui_kit::test]
     fn a_message_widens_again_with_its_panel(cx: &mut TestAppContext) {
         let harness = Harness::new(cx);
         let text = "a message long enough to wrap when the panel is narrowed ".repeat(4);
