@@ -1,5 +1,27 @@
 # Changelog
 
+## 1.3.0 — 2026-11-30
+
+### Added
+
+- Send a message while an agent works: queue it, stop and send it, or hand
+  it to a background subagent. Choose a default or decide each time.
+- User messages show when they were sent. The pinned prompt follows the
+  nearest earlier message as you scroll up.
+- Full-screen terminal programs can receive mouse clicks, drags, motion and
+  wheel input; terminal numbering starts over after every tab closes.
+- Open user and agent terminals beside their chats, and identify each chat's
+  own agent in the UI.
+- Codex can handle its own approval reviews in Auto mode.
+
+### Fixed
+
+- Usage growth is shared once among chats that were active during the
+  reporting interval; idle chats no longer claim another chat's usage.
+- Failed update checks are retried after five minutes instead of waiting an
+  hour.
+- Long user messages use the transcript's full width.
+
 ## 1.2.0 — 2026-11-28
 
 ### Fixed
