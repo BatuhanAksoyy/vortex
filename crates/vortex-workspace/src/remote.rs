@@ -124,13 +124,30 @@ impl Hub {
             (Some(_), Some(_), false, true) => Link::Retrying,
             (Some(_), Some(_), false, false) => Link::Connecting,
         };
-        Status::of(self.saved.enabled, !self.saved.relay.is_empty(), link)
+        Status::of(self.saved.enabled, !self.saved.in_use().is_empty(), link)
     }
 
     /// The relay address kept, or empty.
     #[must_use]
     pub fn relay(&self) -> &str {
-        &self.saved.relay
+        self.saved.in_use()
+    }
+
+    /// Whether the relay in use is the default one, with one to use.
+    #[must_use]
+    pub fn uses_default(&self) -> bool {
+        self.saved.relay.is_empty() && !vortex_remote::DEFAULT_RELAY.is_empty()
+    }
+
+    /// Goes back to the default relay.
+    pub fn use_default(&mut self, cx: &mut Context<Self>) -> anyhow::Result<()> {
+        self.change(
+            |saved| {
+                saved.use_default();
+                Ok(())
+            },
+            cx,
+        )
     }
 
     #[must_use]
@@ -188,7 +205,10 @@ impl Hub {
 
     /// Pairs a new phone, which unpairs the one before.
     pub fn pair(&mut self, cx: &mut Context<Self>) -> anyhow::Result<()> {
-        anyhow::ensure!(!self.saved.relay.is_empty(), "set the relay address first");
+        anyhow::ensure!(
+            !self.saved.in_use().is_empty(),
+            "set the relay address first"
+        );
         self.change(
             |saved| {
                 saved.pairing = Some(Pairing::generate()?);
@@ -211,8 +231,8 @@ impl Hub {
 
     /// Connects, or disconnects, to match what is kept.
     fn sync(&mut self, cx: &mut Context<Self>) {
-        let wanted =
-            (self.saved.enabled && !self.saved.relay.is_empty()).then(|| self.saved.relay.clone());
+        let wanted = (self.saved.enabled && !self.saved.in_use().is_empty())
+            .then(|| self.saved.in_use().to_owned());
         let running = self.remote.as_ref().map(|it| it.relay.as_str());
         if wanted.is_some() && running == wanted.as_deref() {
             return;

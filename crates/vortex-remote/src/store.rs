@@ -11,10 +11,16 @@ use serde::{Deserialize, Serialize};
 
 use crate::pairing::{Pairing, decode, relay_address};
 
+/// The relay Vortex uses unless the user chose one of their own: the
+/// maintainers' deployment of `web/`, empty until there is one. Only this
+/// constant and the user, in the setup dialog, decide it; a project's
+/// settings or an agent cannot.
+pub const DEFAULT_RELAY: &str = "https://vortex-remote.info-7b3.workers.dev";
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Saved {
     pub enabled: bool,
-    /// A usable relay address, or empty.
+    /// The user's own relay, a usable address, or empty for the default.
     pub relay: String,
     pub pairing: Option<Pairing>,
     /// The version of the relay Vortex deployed to the user's account, or
@@ -87,17 +93,42 @@ impl Saved {
     #[must_use]
     pub fn link(&self) -> Option<String> {
         let pairing = self.pairing.as_ref()?;
-        (!self.relay.is_empty()).then(|| pairing.link(&self.relay))
+        let relay = self.in_use();
+        (!relay.is_empty()).then(|| pairing.link(relay))
+    }
+
+    /// The relay in use: the user's own, else the default.
+    #[must_use]
+    pub fn in_use(&self) -> &str {
+        self.in_use_or(DEFAULT_RELAY)
+    }
+
+    fn in_use_or<'a>(&'a self, default: &'a str) -> &'a str {
+        if self.relay.is_empty() {
+            default
+        } else {
+            &self.relay
+        }
+    }
+
+    /// Goes back to the default relay. A phone paired through the user's own
+    /// is unpaired.
+    pub fn use_default(&mut self) {
+        if self.in_use() != DEFAULT_RELAY {
+            self.pairing = None;
+        }
+        self.relay.clear();
+        self.deployed.clear();
     }
 
     /// Takes `text` as the relay's address. A phone paired through another
     /// relay is unpaired, as its code points there.
     pub fn set_relay(&mut self, text: &str) -> anyhow::Result<()> {
         let relay = relay_address(text)?;
-        if relay != self.relay {
+        if relay != self.in_use() {
             self.pairing = None;
-            self.relay = relay;
         }
+        self.relay = relay;
         self.deployed.clear();
         Ok(())
     }
@@ -107,7 +138,7 @@ impl Saved {
     /// their own deploy, and a phone paired through another is unpaired.
     pub fn set_deployed(&mut self, address: &str, version: &str) -> anyhow::Result<()> {
         let relay = relay_address(address)?;
-        if relay != self.relay {
+        if relay != self.in_use() {
             self.pairing = None;
         }
         self.relay = relay;
@@ -175,6 +206,21 @@ mod tests {
         );
         saved.set_relay("https://mine.example").unwrap();
         assert_eq!(saved.deployed, "");
+    }
+
+    #[test]
+    fn the_default_relay_is_used_until_the_user_chooses_another() {
+        let mut saved = Saved::default();
+        assert_eq!(saved.in_use_or("https://shared.dev"), "https://shared.dev");
+        saved.set_relay("https://mine.dev").unwrap();
+        assert_eq!(saved.in_use_or("https://shared.dev"), "https://mine.dev");
+        saved.pairing = Some(Pairing::generate().unwrap());
+        saved.use_default();
+        assert_eq!(saved.relay, "");
+        assert!(
+            saved.pairing.is_none(),
+            "a code for the user's relay no longer fits"
+        );
     }
 
     #[test]

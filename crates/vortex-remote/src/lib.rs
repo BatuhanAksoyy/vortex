@@ -16,5 +16,5 @@ pub use pairing::{Pairing, relay_address};
 pub use protocol::{
     Entry, EntryKind, FromPhone, PROTOCOL, Palette, Session, SessionStatus, ToPhone,
 };
-pub use store::Saved;
+pub use store::{DEFAULT_RELAY, Saved};
 pub use transport::{Event, Remote};

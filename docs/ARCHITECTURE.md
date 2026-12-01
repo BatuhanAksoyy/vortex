@@ -33,7 +33,7 @@ Aşağıdakiler 2026-11-19'da Linux üzerinde (Claude Code 2.1.325, Codex CLI 0.
 - macOS + Linux zorunlu, Windows hedef.
 
 **Hedef olmayanlar** (YAGNI)
-- Herkese açık barındırılan bir röle (kullanıcı kendi Worker'ını kurar), LSP, eklenti sistemi, terminal bölmeleri (terminaller panelde sekmelerdedir, §13), ortak düzenleme, herkese dağıtım, API anahtarıyla ücretlendirme.
+- LSP, eklenti sistemi, terminal bölmeleri (terminaller panelde sekmelerdedir, §13), ortak düzenleme, herkese dağıtım, API anahtarıyla ücretlendirme.
 
 ## 2. Süreç modeli
 
@@ -503,4 +503,6 @@ Açık Vortex'i telefondan (PWA) izlemek ve ona mesaj göndermek. İlk sürümü
 **Risk: uzaktan onay.** QR'ı elinde tutan herkes araç kullanımını onaylayabilir. Bu yüzden eşleşme durumu Vortex'te açıkça görünür, iptal tek tıktır ve izin onayı telefondan açıkça ayrı bir adımdır.
 
 **Dağıtım.** Vortex hiçbir şey dağıtmaz. `web/README.md` kullanıcının kendi Cloudflare hesabına nasıl kuracağını anlatır. Web denetimleri (`tsc --noEmit`, testler) `web/` içinde `npm run check` ile çalışır.
+
+**Ortak röle.** Röleyi her kullanıcının kurması gerekmesin diye Vortex bir varsayılan röle adresiyle gelir (`vortex_remote::DEFAULT_RELAY`; bakımcının kendi Cloudflare hesabındaki `web/` dağıtımı, `cd web && npm run deploy`). Kullanıcı yalnızca açar ve eşleşir; "Use my own relay" ile kendi rölesini (elle ya da tek tıkla kendi hesabına kurarak) kullanabilir ve "Use Vortex's relay" ile döner. Varsayılan adresi yalnızca bu sabit ve kullanıcının pencerede yaptığı seçim belirler. Güven modeli: mesajlar uçtan uca şifreli olduğu için röle içeriği göremez, ama telefon uygulamasını (eşleşme anahtarını URL parçasından okuyan kodu) röleyi sunan hesap sağlar; bu yüzden o hesap sürüm ikilileri gibi bir güven noktasıdır. Ücretsiz katmanın günlük Durable Object kotası tüm kullanıcılarca paylaşılır ve oda açmak herkese açıktır; bağlantı başına çerçeve boyutu ve hız sınırı vardır, oda başına sınır yoktur. Telefon uygulaması sunucudan geldiği için Vortex'ten yeni ya da eski olabilir; protokol sürümü ve isteğe bağlı alanlar bunun içindir.
 

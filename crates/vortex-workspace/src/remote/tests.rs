@@ -14,11 +14,20 @@ fn the_state_is_kept_in_the_data_folder_and_only_the_dialog_changes_it(
     let hub = cx.update(|cx| hub(cx));
     let data = dir.path().to_path_buf();
     hub.update(cx, |hub, cx| hub.use_data_dir(data, cx));
-    let error = hub.update(cx, Hub::pair).unwrap_err();
-    assert!(error.to_string().contains("relay"), "{error:#}");
+    // With nothing chosen, the relay Vortex comes with is used.
+    assert!(hub.read_with(cx, |hub, _| hub.uses_default()));
+    hub.update(cx, Hub::pair).unwrap();
+    let first = hub.read_with(cx, |hub, _| hub.link()).expect("paired");
+    assert!(first.starts_with(vortex_remote::DEFAULT_RELAY), "{first}");
     assert!(hub.update(cx, |hub, cx| hub.set_relay("nope", cx)).is_err());
     hub.update(cx, |hub, cx| hub.set_relay("https://relay.example.dev", cx))
         .unwrap();
+    assert_eq!(
+        hub.read_with(cx, |hub, _| hub.link()),
+        None,
+        "the first code no longer fits"
+    );
+    assert!(!hub.read_with(cx, |hub, _| hub.uses_default()));
     hub.update(cx, Hub::pair).unwrap();
     let link = hub.read_with(cx, |hub, _| hub.link()).expect("paired");
     let kept = Saved::load(&dir.path().join(STATE_FILE));

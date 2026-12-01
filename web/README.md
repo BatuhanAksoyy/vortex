@@ -5,7 +5,20 @@ The relay and the phone app for Vortex's remote control. Design: `docs/ARCHITECT
 You run your own relay on your own Cloudflare account; the free plan is enough. The relay only passes
 encrypted frames between Vortex and your phone and cannot read them.
 
-## Set up
+## Hosting for everyone (maintainers)
+
+Vortex uses one relay for everybody unless a user picks their own. Deploy it once to your Cloudflare account and
+put its address in `DEFAULT_RELAY` in `crates/vortex-remote/src/store.rs`:
+
+```sh
+cd web && npm install && npx wrangler login && npm run deploy
+```
+
+Messages are end-to-end encrypted, so the relay cannot read them, but it serves the phone app that reads the
+pairing key: treat the account like the one that signs releases. The free plan's daily Durable Object quota is
+shared by every user.
+
+## Set up (for your own relay)
 
 You need a Cloudflare account (the free plan is enough) and Node.js. In Vortex, click the phone button at the
 bottom of the activity bar and choose **Deploy to my Cloudflare account**. Vortex carries the relay's files, so

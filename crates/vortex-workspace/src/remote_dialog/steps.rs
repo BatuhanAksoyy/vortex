@@ -20,6 +20,7 @@ use super::{DEPLOY, SetupView, qr};
 use crate::remote::{Hub, Status};
 
 const INTRO: &str = "Vortex puts a small relay on your own Cloudflare account (the free plan is enough) and uses it, so nothing of yours goes through anyone else's. It needs Node.js, and the first run downloads Cloudflare's wrangler tool.";
+const SHARED_NOTE: &str = "Vortex uses its own relay, which only passes encrypted data between Vortex and your phone and cannot read it.";
 const REPLACE_NOTE: &str = "Pairing a new phone replaces this one, which then stops working.";
 
 fn error_line(id: &'static str, error: SharedString, cx: &App) -> impl IntoElement {
@@ -90,18 +91,25 @@ impl SetupView {
     pub(super) fn render_relay(&self, cx: &Context<Self>) -> impl IntoElement {
         let hub = self.hub.read(cx);
         let saved = !hub.relay().is_empty();
+        let default = hub.uses_default();
         let deploying = hub.deploying();
         let theme = cx.theme();
         let muted = theme.muted_foreground;
         let body = v_flex()
             .gap_2()
+            .when(default, |this| {
+                this.child(div().text_color(muted).child(SHARED_NOTE))
+            })
             .when(deploying, |this| this.child(Self::deploying_note(cx)))
-            .when(!deploying && saved, |this| this.child(self.saved_note(cx)))
+            .when(!deploying && saved && !default, |this| {
+                this.child(self.saved_note(cx))
+                    .children(Self::use_default_button(cx))
+            })
             .when(!deploying && !saved, |this| {
                 this.child(div().text_color(muted).child(INTRO))
                     .child(Self::deploy_button("Deploy to my Cloudflare account", cx))
             })
-            .child(self.manual_toggle(cx))
+            .child(self.manual_toggle(cx, default))
             .when(self.manual, |this| {
                 this.child(Self::deploy_command(cx))
                     .child(self.address_row(cx))
@@ -113,10 +121,26 @@ impl SetupView {
             );
         step(
             1,
-            "Put the relay on your Cloudflare account",
+            if default {
+                "Relay"
+            } else {
+                "Put the relay on your Cloudflare account"
+            },
             saved,
             body,
             cx,
+        )
+    }
+
+    /// Back to the relay Vortex comes with, when it comes with one.
+    fn use_default_button(cx: &Context<Self>) -> Option<impl IntoElement> {
+        if vortex_remote::DEFAULT_RELAY.is_empty() {
+            return None;
+        }
+        Some(
+            Button::new("remote-use-default")
+                .label("Use Vortex's relay")
+                .on_click(cx.listener(|this, _, _, cx| this.use_default(cx))),
         )
     }
 
@@ -171,13 +195,13 @@ impl SetupView {
 
     /// The commands and the address field, for a relay the user already has
     /// or deploys by hand.
-    fn manual_toggle(&self, cx: &Context<Self>) -> impl IntoElement {
+    fn manual_toggle(&self, cx: &Context<Self>, default: bool) -> impl IntoElement {
         Button::new("remote-manual")
             .ghost()
-            .label(if self.manual {
-                "Hide the address field"
-            } else {
-                "I already have a relay"
+            .label(match (self.manual, default) {
+                (true, _) => "Hide the address field",
+                (false, true) => "Use my own relay",
+                (false, false) => "I already have a relay",
             })
             .on_click(cx.listener(|this, _, _, cx| {
                 this.manual = !this.manual;

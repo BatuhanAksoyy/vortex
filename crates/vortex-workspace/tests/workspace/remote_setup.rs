@@ -35,7 +35,10 @@ fn the_remote_button_opens_a_setup_that_checks_the_address(cx: &mut TestAppConte
             .expect("window");
         assert!(found, "step {step}");
     }
-    assert!(has(cx, window, "remote-deploy"), "one click to deploy");
+    assert!(
+        !has(cx, window, "remote-deploy"),
+        "nothing to deploy: Vortex's own relay is used"
+    );
     assert!(
         !has(cx, window, "remote-relay-field"),
         "the address field waits"

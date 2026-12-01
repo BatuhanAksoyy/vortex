@@ -61,7 +61,12 @@ impl SetupView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let kept = hub.read(cx).relay().to_owned();
+        // The field is for a relay of the user's own; the default is not typed.
+        let kept = if hub.read(cx).uses_default() {
+            String::new()
+        } else {
+            hub.read(cx).relay().to_owned()
+        };
         let relay = cx.new(|cx| {
             InputState::new(window, cx)
                 .placeholder("https://vortex-remote.example.workers.dev")
@@ -129,6 +134,12 @@ impl SetupView {
                 self.error = Some(error.into());
             }
         }
+        cx.notify();
+    }
+
+    fn use_default(&mut self, cx: &mut Context<Self>) {
+        let result = self.hub.update(cx, Hub::use_default);
+        self.error = result.err().map(|error| format!("{error:#}").into());
         cx.notify();
     }
 
