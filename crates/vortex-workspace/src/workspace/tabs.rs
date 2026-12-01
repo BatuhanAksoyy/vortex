@@ -4,7 +4,7 @@
 use gpui_kit::{Context, Entity, Window};
 
 use super::Workspace;
-use crate::chat_panel::ChatPanel;
+use crate::{chat_panel::ChatPanel, remote};
 
 impl Workspace {
     /// Closes `panel`'s tab; the dock tells it so, and its process ends.
@@ -30,6 +30,7 @@ impl Workspace {
             return;
         };
         self.chats.remove(ix);
+        remote::hub(cx).update(cx, |hub, cx| hub.forget_chat(panel.entity_id(), cx));
         self.browsers.retain(|(chat, _)| *chat != panel.entity_id());
         self.terminals
             .retain(|(chat, _)| *chat != panel.entity_id());

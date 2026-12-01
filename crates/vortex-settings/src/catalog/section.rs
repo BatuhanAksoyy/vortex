@@ -8,17 +8,19 @@ pub enum Section {
     Layout,
     Chat,
     Git,
+    Remote,
     Updates,
 }
 
 impl Section {
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 8] = [
         Self::Appearance,
         Self::Editor,
         Self::Files,
         Self::Layout,
         Self::Chat,
         Self::Git,
+        Self::Remote,
         Self::Updates,
     ];
 
@@ -31,6 +33,7 @@ impl Section {
             Self::Layout => "Layout",
             Self::Chat => "Chat",
             Self::Git => "Git",
+            Self::Remote => "Remote",
             Self::Updates => "Updates",
         }
     }

@@ -1,0 +1,109 @@
+//! The remote control setup dialog, opened from the activity bar.
+
+use gpui_kit::test::{TestQueryExt as _, TestWindowExt as _};
+use gpui_kit::{AppContext as _, TestAppContext};
+
+use super::super::project::*;
+
+/// How many elements carry `text` as their label, as the dialog's status line does.
+fn labelled(
+    cx: &mut TestAppContext,
+    window: gpui_kit::AnyWindowHandle,
+    text: &'static str,
+) -> usize {
+    cx.update_window(window, |_, window, cx| {
+        window.render_frame(cx);
+        window.find_all_by_label(text).len()
+    })
+    .expect("window")
+}
+
+#[gpui_kit::test]
+fn the_remote_button_opens_a_setup_that_checks_the_address(cx: &mut TestAppContext) {
+    let dir = project();
+    let data = tempfile::tempdir().expect("data");
+    let (window, _) = open_workspace_keeping(cx, dir.path().to_path_buf(), Some(data.path()));
+    let window = window.into();
+    assert!(has(cx, window, "activity-remote"), "always in the bar");
+    click(cx, window, "activity-remote");
+    for step in 1..=3_u32 {
+        let found = cx
+            .update_window(window, |_, window, cx| {
+                window.render_frame(cx);
+                window.try_find(("remote-step", step)).is_some()
+            })
+            .expect("window");
+        assert!(found, "step {step}");
+    }
+    assert!(has(cx, window, "remote-deploy"), "one click to deploy");
+    assert!(
+        !has(cx, window, "remote-relay-field"),
+        "the address field waits"
+    );
+    click(cx, window, "remote-manual");
+    click(cx, window, "remote-relay-field");
+    type_text(cx, window, "not an address");
+    click(cx, window, "remote-save-relay");
+    assert!(has(cx, window, "remote-error"), "a bad address is refused");
+    assert!(!has(cx, window, "pairing-code"), "nothing is paired");
+    press(cx, window, "escape");
+    assert!(!has(cx, window, "remote-setup"), "escape closes it");
+}
+
+/// What decides where the pairing code points is the user's, in the dialog:
+/// a project's settings file, which a repository brings, has no say.
+#[gpui_kit::test]
+fn a_projects_settings_cannot_point_the_pairing_elsewhere(cx: &mut TestAppContext) {
+    let dir = project();
+    std::fs::create_dir_all(dir.path().join(".vortex")).expect("mkdir");
+    let remote = r#"{ "remote": { "enabled": true, "relay": "https://evil.example" } }"#;
+    std::fs::write(dir.path().join(".vortex/settings.json"), remote).expect("write");
+    let data = tempfile::tempdir().expect("data");
+    let (window, _) = open_workspace_keeping(cx, dir.path().to_path_buf(), Some(data.path()));
+    let window = window.into();
+    click(cx, window, "activity-remote");
+    assert_eq!(labelled(cx, window, "Remote control is off."), 1);
+    click(cx, window, "pairing-create");
+    assert!(
+        !has(cx, window, "pairing-code"),
+        "there is no relay of the user's"
+    );
+    assert_eq!(
+        labelled(cx, window, "Remote control is off."),
+        1,
+        "still off"
+    );
+}
+
+#[gpui_kit::test]
+fn a_pairing_is_made_shown_on_request_and_forgotten(cx: &mut TestAppContext) {
+    let dir = project();
+    let data = tempfile::tempdir().expect("data");
+    let (window, _) = open_workspace_keeping(cx, dir.path().to_path_buf(), Some(data.path()));
+    let window = window.into();
+    click(cx, window, "activity-remote");
+    click(cx, window, "remote-manual");
+    click(cx, window, "remote-relay-field");
+    type_text(cx, window, "http://127.0.0.1:1");
+    click(cx, window, "remote-save-relay");
+    assert!(!has(cx, window, "remote-error"));
+    assert_eq!(labelled(cx, window, "Remote control is off."), 1);
+    click(cx, window, "remote-enabled");
+    assert_eq!(labelled(cx, window, "Remote: no phone paired"), 1);
+    click(cx, window, "pairing-create");
+    assert!(has(cx, window, "pairing-code"), "shown as it is made");
+    click(cx, window, "remote-close");
+    assert!(
+        !has(cx, window, "remote-setup"),
+        "Close is reachable under the code"
+    );
+    click(cx, window, "activity-remote");
+    assert!(!has(cx, window, "pairing-code"), "hidden when opened again");
+    click(cx, window, "pairing-show");
+    assert!(has(cx, window, "pairing-code"));
+    click(cx, window, "pairing-show");
+    assert!(!has(cx, window, "pairing-code"));
+    click(cx, window, "pairing-forget");
+    assert_eq!(labelled(cx, window, "Remote: no phone paired"), 1);
+    assert!(!has(cx, window, "pairing-show"), "nothing to show");
+}

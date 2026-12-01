@@ -58,6 +58,10 @@ impl Workspace {
                 this.open_user_settings(window, cx);
             }
             // Its sheet opens in the window's own layer, under this dialog.
+            SettingsPageEvent::PairPhone => {
+                this.close_settings_page(window, cx);
+                Self::open_remote_setup(window, cx);
+            }
             SettingsPageEvent::OpenCommitSettings => {
                 this.close_settings_page(window, cx);
                 this.commit_settings(Scope::Global, window, cx);
@@ -217,6 +221,11 @@ impl Workspace {
                 menu.separator()
                     .item(Workspace::update_menu_item(&view, cx))
             })
+    }
+
+    /// The dialog that sets remote control up and pairs a phone.
+    pub(crate) fn open_remote_setup(window: &mut Window, cx: &mut Context<Self>) {
+        crate::remote_dialog::open(window, cx.entity().downgrade(), cx);
     }
 
     /// Sets `theme.mode` for every project, as the settings page would.

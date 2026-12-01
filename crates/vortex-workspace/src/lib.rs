@@ -22,6 +22,8 @@ mod project;
 mod project_picker;
 mod pushing;
 mod recent_projects;
+mod remote;
+mod remote_dialog;
 mod repo_status;
 mod saved_layout;
 mod search_page;
@@ -53,5 +55,6 @@ pub fn init(cx: &mut App) {
     terminal::bind_keys(cx);
     config::init(cx);
     programs::init(cx);
+    remote::init(cx);
     commands::register(cx);
 }

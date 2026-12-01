@@ -12,6 +12,7 @@ use vortex_chat::ChatView;
 use super::Workspace;
 use crate::{
     chat_panel::ChatPanel,
+    remote,
     saved_layout::{Pane, SavedChat, Slot},
 };
 
@@ -47,6 +48,9 @@ impl Workspace {
     /// listed, then the folder Vortex was started in.
     pub(super) fn start_chats(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.serve_agent_tools(window, cx);
+        if let Some(dir) = self.data_dir.clone() {
+            remote::hub(cx).update(cx, |hub, cx| hub.use_data_dir(dir, cx));
+        }
         let folder = self.first_folder.clone();
         let kept = self.layouts.as_ref();
         let pane = kept.and_then(|file| file.load(folder.as_deref()));

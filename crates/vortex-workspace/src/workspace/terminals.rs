@@ -79,6 +79,26 @@ impl Workspace {
         cx.notify();
     }
 
+    /// Shows the terminal and runs `command` in a tab of its own, which the
+    /// user watches and answers in.
+    pub(crate) fn run_in_terminal(
+        &mut self,
+        command: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Result<(), &'static str> {
+        let Some(chat) = self.active_chat.clone() else {
+            return Err("Open a session first: the terminal belongs to it.");
+        };
+        let tabs = self.chat_terminals(&chat, window, cx);
+        tabs.update(cx, |tabs, cx| tabs.run_visible(command, window, cx));
+        self.side_panel.set_open(Aside::Terminal, true);
+        self.uncover_chats();
+        self.save_side_panel(cx);
+        self.sync_aside(window, cx);
+        Ok(())
+    }
+
     pub fn toggle_terminal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.project(cx).is_none() {
             Self::needs_project(window, cx);

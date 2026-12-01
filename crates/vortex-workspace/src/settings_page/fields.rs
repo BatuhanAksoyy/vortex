@@ -182,6 +182,23 @@ fn themes(entry: &Entry, cx: &App) -> Vec<(SharedString, SharedString)> {
         .collect()
 }
 
+/// Remote control is set up in a dialog of its own, with the code to scan.
+pub(super) fn pair_phone_link(handle: &Entity<SettingsPage>) -> SettingItem {
+    let handle = handle.downgrade();
+    SettingItem::render(move |_, _, _| {
+        let handle = handle.clone();
+        Button::new("settings-pair-phone")
+            .outline()
+            .control()
+            .label("Set up remote control…")
+            .on_click(move |_, _, cx| {
+                let _ = handle.update(cx, |_, cx| cx.emit(SettingsPageEvent::PairPhone));
+            })
+            .into_any_element()
+    })
+    .keywords(["remote", "phone", "pair", "qr", "mobile"])
+}
+
 /// The commit rules are lists the commit settings page edits.
 pub(super) fn commit_settings_link(handle: &Entity<SettingsPage>) -> SettingItem {
     let handle = handle.downgrade();

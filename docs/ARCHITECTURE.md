@@ -33,7 +33,7 @@ Aşağıdakiler 2026-11-19'da Linux üzerinde (Claude Code 2.1.325, Codex CLI 0.
 - macOS + Linux zorunlu, Windows hedef.
 
 **Hedef olmayanlar** (YAGNI)
-- LSP, eklenti sistemi, terminal bölmeleri (terminaller panelde sekmelerdedir, §13), ortak düzenleme, herkese dağıtım, API anahtarıyla ücretlendirme.
+- Herkese açık barındırılan bir röle (kullanıcı kendi Worker'ını kurar), LSP, eklenti sistemi, terminal bölmeleri (terminaller panelde sekmelerdedir, §13), ortak düzenleme, herkese dağıtım, API anahtarıyla ücretlendirme.
 
 ## 2. Süreç modeli
 
@@ -73,6 +73,7 @@ vortex/
 │   ├── vortex-agent-codex/   app-server JSON-RPC (şemadan üretilmiş tipler)
 │   ├── vortex-accounts/      profiller, giriş akışı, kota anlık görüntüsü
 │   ├── vortex-bridge/        ajanlara açılan MCP araçları + IPC
+│   ├── vortex-remote/        telefondan uzaktan izleme: eşleşme, uçtan uca şifreleme, röle bağlantısı
 │   ├── vortex-services/      çalıştırma konfigleri, süreç denetleyici, süreç ağacı izleme
 │   ├── vortex-file-icons/    renkli dosya/klasör ikonları (Material Icon Theme, MIT) ve isimden ikona eşleme
 │   ├── vortex-browser/       kurulu Chromium tarayıcıyı DevTools Protocol ile sürer: sayfa, kareler, fare, klavye
@@ -479,3 +480,27 @@ allow-expect-in-tests = true
 - Veri: oturum veritabanı, olay günlükleri, hesap dizinleri, worktree'ler, sohbet yerleşimleri (`layouts.json`).
 - Proje: `.vortex/settings.json`, `.vortex/run.json` (commit'lenebilir), `.vortex/local.json` (gitignore).
 - Eski ad: Vortex'in önceki adı Kiln'di. `vortex` klasörü yoksa `kiln` klasörü okunur (yapılandırma, veri, proje `.kiln/`), hiçbir şey taşınmaz. `kiln/` dallı ve `kilnBase` anahtarlı worktree'ler tanınmaya devam eder. Ayarlardaki "Kiln Dark"/"Kiln Light" "Vortex Dark"/"Vortex Light" olarak okunur.
+
+## 21. Uzaktan kontrol
+
+Açık Vortex'i telefondan (PWA) izlemek ve ona mesaj göndermek. İlk sürümün kapsamı: açık oturumları listele, transcript'i canlı izle, mevcut oturuma mesaj gönder, izin isteklerini cevapla. Yeni oturum, model, efor ve hesap değiştirme sonraki aşamadır.
+
+**Parçalar**
+- `crates/vortex-remote/` (GPUI'siz): eşleşme bağlantısı, şifreleme, mesaj tipleri, röleye bağlanan istemci. Vortex'in ana iş parçacığı ile arasında `async-channel` vardır, Tokio yoktur.
+- `web/`: Cloudflare Worker (röle) ve PWA. Worker, PWA'yı da statik dosya olarak sunar: aynı köken, sıkı CSP, üçüncü taraf script yok.
+- `vortex-workspace`: kurulum penceresi (röle adresi, açma, QR ile eşleşme), aktivite çubuğundaki düğme, oturumların `vortex-remote`'a bağlanması.
+
+**Eşleşme.** Vortex 128 bit rastgele bir `room` ve 256 bit rastgele bir `secret` üretir. QR şunu taşır: `https://<röle>/#v=1&room=<room>&key=<secret>`. Sır URL'nin **fragment**'indedir, bu yüzden Worker'a ve günlüklerine hiç ulaşmaz. Bir eşleşme bir cihazdır; iptal, o `room` ve `secret`'ı Vortex'in unutmasıdır. Röle adresi, uzaktan kontrolün açık olup olmadığı ve eşleşme Vortex'in veri klasöründeki `remote.json`'dadır (yalnız kullanıcı okuyabilir) ve yalnızca Vortex'in kurulum penceresinden değişir. Ayar dosyalarında ya da ajan araçlarında karşılığı yoktur: bir deponun `.vortex/settings.json`'ı ya da bir ajan, kodun gösterildiği röleyi değiştirebilseydi, o röle sayfayı sunup fragment'taki anahtarı okur ve onay yetkisini ele geçirirdi. Röle değişince eşleşme düşer. Uzaktan kontrol varsayılan olarak kapalıdır.
+
+**Şifreleme.** QR zaten ortak sır taşıdığı için anahtar değişimi yoktur. HKDF-SHA256 ile `secret`'tan iki ayrı AES-256-GCM anahtarı türetilir (bilgi alanı `vortex-remote v1 desktop->phone` ve `... phone->desktop`). Her uç başlayınca 4 baytlık rastgele bir önek seçer ve sayacı sıfırdan sayar; nonce, önek ve 64 bit sayaçtır, çerçeve `önek ‖ sayaç ‖ şifreli metin ‖ etiket`tir. Alıcı her önek (uçun her çalışması) için son sayacı tutar (en çok 32 çalışma) ve artmayan sayacı reddeder: bu, bir çalışma içinde tekrarı önler, yeniden başlayan telefon da duyulur. Sınır: bu liste bellektedir; Vortex yeniden başlarsa yakalanmış eski bir telefon çerçevesi bir kez daha kabul edilebilir. Tekrarın etkisi bir mesajın ya da bir izin cevabının yinelenmesiyle sınırlıdır (izin cevabı yalnız o an bekleyen istek içindir). Telefon WebCrypto kullanır, JS şifreleme bağımlılığı yoktur; Rust tarafı RustCrypto (`aes-gcm`, `hkdf`, `sha2`). Kendi ilkelimiz yoktur. Aynı sabit anahtar, sayaç ve düz metin için beklenen şifreli metin hem Rust hem node testinde denetlenir: iki uç sessizce ayrışamaz.
+
+**Röle.** `room` başına bir Durable Object, bir masaüstü ve bir telefon WebSocket'i arasında opak çerçeveleri iletir (hibernation API). İçeriği göremez. Bağlanan taraf rolünü (`?role=desktop|phone`) söyler; bir odada rol başına tek bağlantı vardır, yenisi eskisinin yerini alır. Oda kimliği tahmin edilemez olduğu için erişim denetimi budur; çerçeve boyutu ve hız sınırlıdır.
+
+**Mesajlar** (JSON, şifrelenmeden önce): masaüstü → telefon `sessions` (liste), `entries` (bir oturumun yeni ya da değişen satırları: kullanıcı, ajan metni, araç adı, bildirim), `status`, `permission` (bekleyen istek); telefon → masaüstü `watch` (oturum seç), `send` (mesaj), `answer` (izni ver ya da reddet). Tam metin satırları ve araç adları yeterlidir; diff ve terminal çıktısı yoktur. Protokol sürümlüdür: Vortex `hello{protocol, vortex}` ile başlar, telefon uygulaması relay'den sunulduğu için Vortex'ten yeni ya da eski olabilir; bu yüzden yeni alanlar isteğe bağlıdır (`serde(default)`) ve iki uç da tanımadığı türdeki mesajı yok sayar. `theme{name, light, dark}` kullanıcının Vortex temasının iki görünümünü (zemin, yüzey, metin, soluk metin, kenarlık, vurgu, vurgu üstü metin, hata, başarı; `#rrggbb`) taşır, telefon her rengi `#rrggbb` olarak doğrular, yalnızca stil nesnesinden uygular (hiçbir yerde stil metni üretilmez) ve açılışta boyamadan önce yerel depodan yükler; telefon Sistem, Açık ya da Koyu'yu kendi seçer. Oturumlar proje, harness, model ve hesapla, araç satırları girdi özeti ve kısaltılmış sonuçla (`detail`) listelenir.
+
+**Kurulum arayüzü.** Aktivite çubuğunun dibinde, ayar çarkının üstünde bir telefon düğmesi (`activity-remote`) vardır; her zaman görünür ve ipucu durumu söyler. Düğme üç adımlı bir pencere açar ve her adım tamamlanınca daralır: (1) röle: "Deploy to my Cloudflare account" tek düğmedir. Vortex röleyi kendi taşıdığı dosyalardan (`web/` içeriği `vortex-remote/build.rs` ile derlemeye girer; depoyu indirmek gerekmez) veri klasörüne (`<data>/relay`) yazar ve terminal panelinde, kullanıcının gördüğü bir sekmede `npx --yes wrangler@4.169.1 deploy` çalıştırır (Node.js gerekir; ilk çalıştırma wrangler'ı indirir). Wrangler gerekirse Cloudflare girişini tarayıcıda yaptırır ve ilk dağıtımın sorularını terminalde sorar. Adres, wrangler'ın `WRANGLER_OUTPUT_FILE_PATH` çıktı dosyasındaki `deploy` kaydından alınır (ekran metninden değil); yalnızca `https://….workers.dev` kabul edilir, kaydedilir ve uzaktan kontrol açılır. Kaydedilen sürüm Vortex'inkinden eskiyse (röle telefon uygulamasını da sunar) aynı tek tıkla "Update the relay" sunulur. Kendi rölesi olan "I already have a relay" ile adresi elle girer (adres `https://` ya da bu makinede `http://localhost` olmalı, yanlışsa satır içinde söylenir); (2) açma anahtarı, adres kaydedilmeden kapalıdır; (3) eşleştirme. Pencere bu durumu doğrudan `remote.json`'a yazar. Eşleşme kodu gizli anahtarı taşır; bu yüzden yalnızca yeni oluşturulunca ya da "Show code" ile gösterilir, pencere her açıldığında gizlidir. Yeni eşleşme öncekini geçersiz kılar ("Replace pairing"). Durum çubuğu ve düğmenin ipucu durumu söyler: kapalı, adres yok, telefon eşleşmemiş, bağlantı başlatılamadı, bağlanıyor, röleye ulaşılamıyor (yeniden deniyor), röleye bağlı. "Röleye bağlı", telefonun orada olduğu anlamına gelmez. Dağıtımın kendisi (Cloudflare hesabına gerçek bir `wrangler deploy`) otomatik testte çalıştırılmaz; dosyaların wrangler'a kuru çalıştırmada (`--dry-run`) kabul edildiği elle çalıştırılan bir testle doğrulanır.
+
+**Risk: uzaktan onay.** QR'ı elinde tutan herkes araç kullanımını onaylayabilir. Bu yüzden eşleşme durumu Vortex'te açıkça görünür, iptal tek tıktır ve izin onayı telefondan açıkça ayrı bir adımdır.
+
+**Dağıtım.** Vortex hiçbir şey dağıtmaz. `web/README.md` kullanıcının kendi Cloudflare hesabına nasıl kuracağını anlatır. Web denetimleri (`tsc --noEmit`, testler) `web/` içinde `npm run check` ile çalışır.
+

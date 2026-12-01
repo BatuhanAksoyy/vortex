@@ -16,6 +16,7 @@ mod workspace {
 
     mod beside_chat;
     mod middle_click;
+    mod remote_setup;
     mod updates;
     #[gpui_kit::test]
     async fn ctrl_p_opens_quick_open_and_enter_opens_the_file(cx: &mut TestAppContext) {

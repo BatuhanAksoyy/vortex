@@ -33,7 +33,10 @@ pub use agent_setup::{AgentSetup, Setup};
 pub use assets::Assets;
 pub use backends::{Backends, title as agent_title};
 pub use chat_view::{
-    ChatEvent, ChatView, Stored, asking::Question, attachments::Attachment,
+    ChatEvent, ChatView, Stored,
+    asking::Question,
+    attachments::Attachment,
+    remote::{Ask, Facts, Row, RowKind},
     while_running::WhileRunning,
 };
 pub use last_models::LastModels;

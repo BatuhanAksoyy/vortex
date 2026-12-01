@@ -1,0 +1,170 @@
+//! What a paired phone may see of the chat and do with it: the transcript
+//! as plain rows, the permission question, and its answer.
+
+use std::fmt::Write as _;
+
+use gpui_kit::{Context, Window};
+use vortex_agent::{Decision, Message};
+
+use super::ChatView;
+use crate::{
+    permission_prompt::{self, Answered},
+    tool_format,
+    transcript::{Entry, Status, ToolResult},
+};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RowKind {
+    User,
+    Agent,
+    Tool,
+    Notice,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Row {
+    pub id: u64,
+    pub kind: RowKind,
+    pub text: String,
+    /// For a tool call: what it was given and what came of it, cut short.
+    pub detail: String,
+}
+
+/// What a phone lists a chat by, beside its title.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Facts {
+    pub harness: String,
+    pub model: String,
+    pub account: String,
+}
+
+/// How much of a tool's result goes to the phone.
+const RESULT_CHARS: usize = 1_200;
+
+/// A request the agent waits on, worded as the prompt on the desktop is.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Ask {
+    pub request: String,
+    pub title: String,
+    pub detail: String,
+}
+
+impl ChatView {
+    /// The rows a phone shows: what the user and the agent said, the tools
+    /// used and the notices. Thoughts and subagent cards stay on the desktop.
+    #[must_use]
+    pub fn remote_rows(&self) -> Vec<Row> {
+        (0..self.transcript.len())
+            .filter_map(|index| self.transcript.entry(index))
+            .filter_map(|(id, entry)| {
+                let (kind, text, detail) = match entry {
+                    Entry::User(message) => (RowKind::User, message.text.clone(), String::new()),
+                    Entry::Text { text, .. } => (RowKind::Agent, text.clone(), String::new()),
+                    Entry::Tool { call, result } => (
+                        RowKind::Tool,
+                        tool_format::title(&call.name),
+                        self.tool_detail(call, result.as_ref()),
+                    ),
+                    Entry::Notice { text, .. } => (RowKind::Notice, text.clone(), String::new()),
+                    Entry::Thinking { .. } | Entry::Subagent => return None,
+                };
+                Some(Row {
+                    id,
+                    kind,
+                    text,
+                    detail,
+                })
+            })
+            .collect()
+    }
+
+    /// What the call was given, then what came of it.
+    fn tool_detail(&self, call: &vortex_agent::ToolCall, result: Option<&ToolResult>) -> String {
+        let mut detail = tool_format::detail(&call.input, &self.cwd);
+        if let Some(result) = result.filter(|result| !result.output.is_empty()) {
+            let shown: String = result.output.chars().take(RESULT_CHARS).collect();
+            let more = if shown.len() < result.output.len() {
+                "…"
+            } else {
+                ""
+            };
+            let label = if result.is_error { "Error" } else { "Result" };
+            let _ = write!(detail, "\n\n{label}:\n{shown}{more}");
+        }
+        detail
+    }
+
+    /// The harness, model and account the phone lists the chat with.
+    #[must_use]
+    pub fn remote_facts(&self, cx: &gpui_kit::App) -> Facts {
+        Facts {
+            harness: crate::agent_title(self.agent_name()).to_owned(),
+            model: self
+                .agent
+                .selected_model()
+                .map_or_else(String::new, |model| model.name.clone()),
+            account: self
+                .account()
+                .map_or_else(String::new, |id| self.account_label(id, cx)),
+        }
+    }
+
+    /// The permission question to answer next. A question with options to
+    /// choose from is answered on the desktop, not here.
+    #[must_use]
+    pub fn remote_ask(&self) -> Option<Ask> {
+        let request = self.transcript.pending_permission()?;
+        if !request.questions.is_empty() {
+            return None;
+        }
+        let agent = self.agent_short_name();
+        let (title, detail) = permission_prompt::describe(request, &self.cwd, agent);
+        Some(Ask {
+            request: request.id.clone(),
+            title,
+            detail,
+        })
+    }
+
+    /// Whether the agent waits for an answer to something.
+    #[must_use]
+    pub fn remote_asking(&self) -> bool {
+        self.transcript.pending_permission().is_some()
+    }
+
+    /// Whether a turn is running.
+    #[must_use]
+    pub fn remote_running(&self) -> bool {
+        self.status() == Status::Running
+    }
+
+    /// Answers `request` for the phone, if it is the one still asked: once
+    /// only, never a rule that lasts.
+    pub fn remote_answer(
+        &mut self,
+        request: &str,
+        allow: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let asked = self.remote_ask().is_some_and(|ask| ask.request == request);
+        if !asked {
+            return;
+        }
+        let decision = if allow {
+            Decision::Allow
+        } else {
+            Decision::Deny { feedback: None }
+        };
+        let answered = Answered {
+            request_id: request.to_owned(),
+            decision,
+        };
+        self.answer(&answered, window, cx);
+    }
+
+    /// Sends `text` as the user's next message; false when it is not sent.
+    pub fn remote_send(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        self.submit(Message::from(text), window, cx)
+    }
+}

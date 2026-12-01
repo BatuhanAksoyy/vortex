@@ -23,7 +23,7 @@ use vortex_settings::{ActivityPage, Scope, Side};
 
 use super::Workspace;
 use crate::{
-    config,
+    config, remote,
     side_panel::{DEFAULT_BAR, Page},
 };
 
@@ -177,6 +177,11 @@ impl Workspace {
             )
             .children(buttons)
             .child(div().flex_1())
+            .child(Self::render_remote_button(
+                width * BUTTON_SHARE,
+                width * ICON_SHARE,
+                cx,
+            ))
             .child(div().flex().justify_center().child(Self::render_gear(
                 width * BUTTON_SHARE,
                 width * ICON_SHARE,
@@ -185,6 +190,45 @@ impl Workspace {
             )))
             .child(Self::render_bar_edge(right, cx));
         Some(bar)
+    }
+
+    /// The way into setting up remote control, with a dot while Vortex is
+    /// connected to the relay (not necessarily to a phone).
+    fn render_remote_button(
+        button: Pixels,
+        icon: Pixels,
+        cx: &Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let status = remote::hub(cx).read(cx).status();
+        let tooltip = status.label().unwrap_or("Remote control");
+        let online = status == remote::Status::Online;
+        let dot = online.then(|| {
+            div()
+                .id("activity-remote-dot")
+                .test_support()
+                .absolute()
+                .top(button * 0.18)
+                .right(button * 0.18)
+                .size(px(7.))
+                .rounded_full()
+                .bg(cx.theme().success)
+        });
+        div().flex().justify_center().child(
+            div()
+                .relative()
+                .child(
+                    Button::new("activity-remote")
+                        .ghost()
+                        .size(button)
+                        .p_0()
+                        .child(Icon::new(Lucide::Smartphone).with_size(Size::Size(icon)))
+                        .tooltip(tooltip)
+                        .on_click(cx.listener(|_, _, window, cx| {
+                            Self::open_remote_setup(window, cx);
+                        })),
+                )
+                .children(dot),
+        )
     }
 
     /// The edge toward the panels, dragged to size the bar.

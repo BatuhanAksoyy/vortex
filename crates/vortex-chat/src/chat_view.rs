@@ -29,6 +29,7 @@ mod picture_viewer;
 mod processes_page;
 mod prompts;
 mod recap;
+pub mod remote;
 mod session;
 mod skills;
 mod skills_panel;

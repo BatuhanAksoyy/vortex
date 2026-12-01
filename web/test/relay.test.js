@@ -1,0 +1,96 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import {
+  CLOSE_RATE,
+  CLOSE_REPLACED,
+  CLOSE_TOO_BIG,
+  MAX_FRAME,
+  MAX_PER_SECOND,
+  PHONE_JOINED,
+  forward,
+  isRole,
+  join,
+  other,
+} from '../src/relay.js';
+
+/** A socket that remembers what it was given. */
+function peer() {
+  /** @type {(string | ArrayBuffer)[]} */
+  const sent = [];
+  /** @type {number[]} */
+  const closed = [];
+  return { sent, closed, send: (/** @type {string | ArrayBuffer} */ d) => sent.push(d), close: (/** @type {number} */ c) => closed.push(c) };
+}
+
+test('roles are the desktop and the phone, each the other of the other', () => {
+  assert.ok(isRole('desktop') && isRole('phone'));
+  assert.ok(!isRole('admin') && !isRole(''));
+  assert.equal(other('desktop'), 'phone');
+  assert.equal(other('phone'), 'desktop');
+});
+
+test('a newer socket replaces the older of its role', () => {
+  const old = peer();
+  join('desktop', peer(), [old], () => []);
+  assert.deepEqual(old.closed, [CLOSE_REPLACED]);
+});
+
+test('the desktop is told when the phone joins, and not the other way', () => {
+  const desktop = peer();
+  const phone = peer();
+  join('phone', phone, [], (role) => (role === 'desktop' ? [desktop] : []));
+  assert.deepEqual(desktop.sent, [PHONE_JOINED]);
+  assert.deepEqual(phone.sent, []);
+});
+
+test('a desktop that comes second is told the phone is already there', () => {
+  const desktop = peer();
+  const phone = peer();
+  join('desktop', desktop, [], (role) => (role === 'phone' ? [phone] : []));
+  assert.deepEqual(desktop.sent, [PHONE_JOINED]);
+  assert.deepEqual(phone.sent, []);
+  const alone = peer();
+  join('desktop', alone, [], () => []);
+  assert.deepEqual(alone.sent, []);
+});
+
+test('a frame goes to the other role only, as it came', () => {
+  const desktop = peer();
+  const phone = peer();
+  const inRole = (/** @type {string} */ role) => (role === 'desktop' ? [desktop] : [phone]);
+  const frame = new Uint8Array([1, 2, 3]).buffer;
+  forward('desktop', /** @type {any} */ (desktop), frame, inRole, new Map(), 0);
+  assert.deepEqual(phone.sent, [frame]);
+  assert.deepEqual(desktop.sent, []);
+});
+
+test('text from a client never passes: only the relay speaks in text', () => {
+  const desktop = peer();
+  const phone = peer();
+  const inRole = (/** @type {string} */ role) => (role === 'desktop' ? [desktop] : [phone]);
+  forward('phone', /** @type {any} */ (phone), PHONE_JOINED, inRole, new Map(), 0);
+  assert.deepEqual(desktop.sent, []);
+});
+
+test('a frame too big closes its sender', () => {
+  const desktop = peer();
+  forward('desktop', /** @type {any} */ (desktop), new ArrayBuffer(MAX_FRAME + 1), () => [], new Map(), 0);
+  assert.deepEqual(desktop.closed, [CLOSE_TOO_BIG]);
+});
+
+test('a socket that sends too fast is closed, and the next second is a fresh count', () => {
+  const phone = peer();
+  const desktop = peer();
+  const rates = new Map();
+  const frame = new ArrayBuffer(1);
+  for (let i = 0; i < MAX_PER_SECOND; i++) {
+    forward('phone', /** @type {any} */ (phone), frame, () => [desktop], rates, 5000);
+  }
+  assert.deepEqual(phone.closed, []);
+  forward('phone', /** @type {any} */ (phone), frame, () => [desktop], rates, 5999);
+  assert.deepEqual(phone.closed, [CLOSE_RATE]);
+  assert.equal(desktop.sent.length, MAX_PER_SECOND);
+  const later = peer();
+  forward('phone', /** @type {any} */ (later), frame, () => [desktop], rates, 6000);
+  assert.deepEqual(later.closed, []);
+});

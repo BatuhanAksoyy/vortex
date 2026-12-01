@@ -1,0 +1,45 @@
+# Vortex Remote
+
+The relay and the phone app for Vortex's remote control. Design: `docs/ARCHITECTURE.md`, section 21.
+
+You run your own relay on your own Cloudflare account; the free plan is enough. The relay only passes
+encrypted frames between Vortex and your phone and cannot read them.
+
+## Set up
+
+You need a Cloudflare account (the free plan is enough) and Node.js. In Vortex, click the phone button at the
+bottom of the activity bar and choose **Deploy to my Cloudflare account**. Vortex carries the relay's files, so
+you do not need this repository. It runs Cloudflare's `wrangler` in a terminal you can see: sign in in your
+browser if it asks, and answer its questions the first time. When it is done, Vortex takes the address itself,
+turns remote control on, and you choose **Create pairing** and scan the code with your phone's camera.
+
+The first run downloads `wrangler`, so allow a minute. When a new Vortex carries a newer phone app, the dialog
+offers **Update the relay**, the same one click.
+
+If you would rather deploy by hand from a clone of this repository:
+
+```sh
+cd web
+npm install
+npx wrangler login
+npm run deploy
+```
+
+then paste the address it prints under **I already have a relay**.
+
+Anyone who has the code can follow your sessions and answer their permission requests. Show it only to
+your own phone. **Unpair** in the same dialog revokes it.
+
+The relay address is kept by Vortex alone (not in settings files), so a project you open cannot change
+where the code points.
+
+## Develop
+
+```sh
+npm run dev      # the relay and the app on http://localhost:8787
+node scripts/desktop.mjs   # plays Vortex: prints a pairing link and sends sample sessions
+npm run check    # types and tests
+```
+
+`cargo test -p vortex-remote -- --ignored` runs Vortex's end against a relay from `npm run dev`, with
+a phone in node (`scripts/phone.mjs`).

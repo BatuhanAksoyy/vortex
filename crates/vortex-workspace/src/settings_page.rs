@@ -35,6 +35,7 @@ pub enum SettingsPageEvent {
     Close,
     OpenSettingsFile,
     OpenCommitSettings,
+    PairPhone,
 }
 
 pub struct SettingsPage {
@@ -166,6 +167,9 @@ impl SettingsPage {
                 if *section == Section::Git {
                     group = group.item(fields::commit_settings_link(&page));
                 }
+                if *section == Section::Remote {
+                    group = group.item(fields::pair_phone_link(&page));
+                }
                 SettingPage::new(section.title())
                     .icon(icon(*section))
                     .group(group)
@@ -191,6 +195,7 @@ fn icon(section: Section) -> Lucide {
         Section::Layout => Lucide::PanelsTopLeft,
         Section::Chat => Lucide::MessageSquare,
         Section::Git => Lucide::GitBranch,
+        Section::Remote => Lucide::Smartphone,
         Section::Updates => Lucide::CircleArrowUp,
     }
 }

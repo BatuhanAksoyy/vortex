@@ -17,6 +17,7 @@ use super::Workspace;
 use crate::{
     chat_panel::{ChatPanel, ChatPanelEvent},
     project::Project,
+    remote,
 };
 
 pub(super) struct ChatTab {
@@ -76,6 +77,7 @@ impl Workspace {
             panel: panel.clone(),
             _subscriptions: subscriptions,
         });
+        remote::hub(cx).update(cx, |hub, cx| hub.register(&panel, window, cx));
         self.sync_alone(cx);
         panel
     }

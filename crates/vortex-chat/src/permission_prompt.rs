@@ -187,7 +187,7 @@ impl PermissionPrompt {
 }
 
 /// The question and the argument it is about, worded by tool.
-fn describe(request: &PermissionRequest, root: &Path, agent: &str) -> (String, String) {
+pub(crate) fn describe(request: &PermissionRequest, root: &Path, agent: &str) -> (String, String) {
     if let Some(described) = describe_terminal(request) {
         return described;
     }

@@ -1,0 +1,31 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { MAX_ENTRIES, mergeEntries, parseFragment } from '../public/state.js';
+
+/** @param {number} id @param {string} text @returns {import('../public/state.js').Entry} */
+const entry = (id, text) => ({ id, kind: 'agent', text });
+
+test('a changed entry replaces the old one in place and a new one is added', () => {
+  const first = [entry(1, 'a'), entry(2, 'b')];
+  const merged = mergeEntries(first, [entry(2, 'B'), entry(3, 'c')], false);
+  assert.deepEqual(merged.map((e) => e.text), ['a', 'B', 'c']);
+  assert.deepEqual(first.map((e) => e.text), ['a', 'b'], 'the old list is kept as it was');
+});
+
+test('the whole transcript replaces what was there, and only the last entries are kept', () => {
+  assert.deepEqual(mergeEntries([entry(9, 'old')], [entry(1, 'new')], true), [entry(1, 'new')]);
+  const many = Array.from({ length: MAX_ENTRIES + 5 }, (_, i) => entry(i, String(i)));
+  const kept = mergeEntries([], many, true);
+  assert.equal(kept.length, MAX_ENTRIES);
+  assert.equal(kept[0].id, 5);
+});
+
+test('a pairing link is read, and one that is not ours is not', () => {
+  const room = 'A'.repeat(22);
+  const key = 'B'.repeat(43);
+  assert.deepEqual(parseFragment(`#v=1&room=${room}&key=${key}`), { room, key });
+  assert.equal(parseFragment(`#v=2&room=${room}&key=${key}`), null);
+  assert.equal(parseFragment(`#v=1&room=${room}`), null);
+  assert.equal(parseFragment(`#v=1&room=short&key=${key}`), null);
+  assert.equal(parseFragment(''), null);
+});

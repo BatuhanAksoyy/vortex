@@ -12,7 +12,12 @@ use crate::{
 };
 
 impl ChatView {
-    fn answer(&mut self, answered: &Answered, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn answer(
+        &mut self,
+        answered: &Answered,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let Some(request) = self.transcript.take_permission(&answered.request_id) else {
             return;
         };

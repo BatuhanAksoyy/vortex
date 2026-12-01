@@ -28,6 +28,7 @@ use crate::{
     project::{Project, folder_name},
     project_picker::ProjectPicker,
     recent_projects::RecentProjects,
+    remote,
     saved_layout::{LayoutFile, Pane},
     settings_page::SettingsPage,
     shortcuts_page::ShortcutsPage,
@@ -155,6 +156,18 @@ impl Workspace {
         ];
         subscriptions.extend(Self::watch_window(window, cx));
         subscriptions.extend(Self::follow_updates(window, cx));
+        // The status bar and the bar's phone button show remote control's state.
+        subscriptions.push(cx.observe(&remote::hub(cx), |_, _, cx| cx.notify()));
+        // Back to the setup once the relay is deployed, where the user left it.
+        subscriptions.push(cx.subscribe_in(
+            &remote::hub(cx),
+            window,
+            |_, _, event: &remote::Deployed, window, cx| {
+                if window.window_handle() == event.window {
+                    Self::open_remote_setup(window, cx);
+                }
+            },
+        ));
         // Deferred: notifications need the window's Root, which exists only
         // after this constructor returns, and the chats wait for
         // `keeping_layouts_in`.
@@ -309,6 +322,7 @@ impl Workspace {
         for tab in &self.chats {
             tab.panel.update(cx, ChatPanel::settings_changed);
         }
+        remote::hub(cx).read(cx).theme_changed(cx);
         self.reread_settings_page(cx);
         self.reread_shortcuts_page(cx);
         cx.notify();
