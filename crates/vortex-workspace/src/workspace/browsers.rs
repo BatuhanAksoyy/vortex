@@ -3,7 +3,7 @@
 
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyElement, App, Context, Entity, Pixels, TestSupportExt, Window,
+    App, Context, Entity, TestSupportExt, Window,
     assets::IconName as Lucide,
     base::Selectable as _,
     component::{
@@ -11,114 +11,24 @@ use gpui_kit::{
         badge::Badge,
         button::{Button, ButtonVariants as _},
         h_flex,
-        resizable::{ResizableState, h_resizable, resizable_panel, v_resizable},
     },
-    div, px,
+    div,
 };
 use vortex_chat::scale::ScaledButton as _;
 
-use super::{
-    Workspace, chats,
-    side::{MIN_WIDTH, share},
-};
+use super::{Workspace, chats};
 use vortex_settings::BrowserPlace;
 
 use crate::{
     browser::{Browser, BrowserEvent},
     chat_panel::ChatPanel,
     config,
-    side_panel::{Aside, MAX_BAR},
+    side_panel::Aside,
 };
 
-/// Lower, the browser's page or the chats cannot be used.
-const MIN_HEIGHT: f32 = 200.;
-
 impl Workspace {
-    /// The chats and, while it is open, the browser on the side the
-    /// settings put it.
-    pub(super) fn render_chats(&self, window: &Window, cx: &Context<Self>) -> AnyElement {
-        let chats = self.dock.clone();
-        let Some(aside) = self.aside() else {
-            return chats.into_any_element();
-        };
-        let place = config::settings(cx).layout.browser;
-        let first = place == BrowserPlace::Left;
-        let this = cx.entity().downgrade();
-        let resized = move |state: &Entity<ResizableState>, _: &mut Window, cx: &mut App| {
-            let size = state.read(cx).sizes().get(usize::from(!first)).copied();
-            let size = size.map(f32::from);
-            let _ = this.update(cx, |this, cx| this.keep_browser_size(place, size, cx));
-        };
-        let (size, least) = if place == BrowserPlace::Bottom {
-            (self.browser_height(window), px(MIN_HEIGHT))
-        } else {
-            (self.browser_width(window, cx), px(MIN_WIDTH))
-        };
-        let browser = resizable_panel()
-            .size(size)
-            .fixed()
-            .size_range(least..Pixels::MAX)
-            .child(aside);
-        let chats = resizable_panel()
-            .size_range(least..Pixels::MAX)
-            .child(chats);
-        let (one, two) = if first {
-            (browser, chats)
-        } else {
-            (chats, browser)
-        };
-        let split = match place {
-            BrowserPlace::Bottom => v_resizable("chats-over-browser"),
-            BrowserPlace::Left => h_resizable("browser-and-chats"),
-            BrowserPlace::Right => h_resizable("chats-and-browser"),
-        };
-        split
-            .child(one)
-            .child(two)
-            .on_resize(resized)
-            .into_any_element()
-    }
-
-    fn keep_browser_size(
-        &mut self,
-        place: BrowserPlace,
-        size: Option<f32>,
-        cx: &mut Context<Self>,
-    ) {
-        if place == BrowserPlace::Bottom {
-            self.side_panel.browser_height = size;
-        } else {
-            self.side_panel.browser_width = size;
-        }
-        self.save_side_panel(cx);
-    }
-
-    fn browser_height(&self, window: &Window) -> Pixels {
-        let height = window.viewport_size().height;
-        let kept = self.side_panel.browser_height.map_or(height * 0.4, px);
-        kept.min(height - px(MIN_HEIGHT * 2.)).max(px(MIN_HEIGHT))
-    }
-
-    fn browser_width(&self, window: &Window, cx: &App) -> Pixels {
-        let side = if self.side_open() {
-            self.side_width(window, cx)
-        } else {
-            px(0.)
-        };
-        let width = self.side_panel.browser_width;
-        share(width, side + px(MIN_WIDTH + MAX_BAR), window)
-    }
-
-    /// What the panel shows, while it is open.
-    fn aside(&self) -> Option<AnyElement> {
-        match self.side_panel.aside? {
-            Aside::Browser => self.browser().cloned().map(IntoElement::into_any_element),
-            Aside::Terminal => self.terminal().map(IntoElement::into_any_element),
-        }
-    }
-
     /// The active session's browser, once it was shown.
-    fn browser(&self) -> Option<&Entity<Browser>> {
+    pub(super) fn browser(&self) -> Option<&Entity<Browser>> {
         let chat = self.active_chat.as_ref()?.entity_id();
         let mut browsers = self.browsers.iter();
         browsers.find_map(|(id, browser)| (*id == chat).then_some(browser))
@@ -131,7 +41,7 @@ impl Workspace {
     }
 
     fn sync_browser(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let open = self.side_panel.aside == Some(Aside::Browser);
+        let open = self.side_panel.is_open(Aside::Browser);
         if let Some(chat) = self.active_chat.clone().filter(|_| open)
             && self.browser().is_none()
         {
@@ -179,8 +89,8 @@ impl Workspace {
             Self::needs_project(window, cx);
             return;
         }
-        let open = self.side_panel.aside != Some(Aside::Browser);
-        self.side_panel.aside = open.then_some(Aside::Browser);
+        let open = !self.side_panel.is_open(Aside::Browser);
+        self.side_panel.set_open(Aside::Browser, open);
         // Opened while the side panel fills the window, it would not show.
         self.uncover_chats();
         self.save_side_panel(cx);
@@ -200,7 +110,12 @@ impl Workspace {
 
     /// The terminal's button, with a dot while the agent did something there
     /// the user has not seen.
-    fn terminal_toggle(&self, shown: bool, cx: &Context<Self>) -> impl IntoElement + use<> {
+    fn terminal_toggle(
+        &self,
+        shown: bool,
+        slot: Slot,
+        cx: &Context<Self>,
+    ) -> impl IntoElement + use<> {
         let unseen = !shown
             && self
                 .terminal()
@@ -210,9 +125,8 @@ impl Workspace {
             (false, true) => "Show Terminal: the agent used it",
             (false, false) => "Show Terminal",
         };
-        let button = Button::new("toggle-terminal")
-            .ghost()
-            .control_icon(Lucide::SquareTerminal)
+        let button = slot
+            .button(Button::new("toggle-terminal"), Lucide::SquareTerminal)
             .selected(shown)
             .tooltip(tooltip)
             .on_click(cx.listener(|this, _, window, cx| this.toggle_terminal(window, cx)));
@@ -234,34 +148,65 @@ impl Workspace {
             })
     }
 
-    /// The browser's and the terminal's buttons, on the side the panel
-    /// opens.
+    fn browser_toggle(shown: bool, slot: Slot, cx: &Context<Self>) -> impl IntoElement {
+        slot.button(Button::new("toggle-browser"), Lucide::Globe)
+            .selected(shown)
+            .tooltip(if shown {
+                "Hide Browser"
+            } else {
+                "Show Browser"
+            })
+            .on_click(cx.listener(|this, _, window, cx| this.toggle_browser(window, cx)))
+    }
+
+    /// Which bar the toggle of the panel that opens at `place` is in: beside
+    /// the chats on the side it opens, and for the bottom in the status bar
+    /// under the chats, or in the title bar when that is hidden.
+    fn slot(place: BrowserPlace, cx: &App) -> Slot {
+        match place {
+            BrowserPlace::Left => Slot::TitleLeft,
+            BrowserPlace::Bottom if config::settings(cx).layout.status_bar => Slot::Status,
+            BrowserPlace::Right | BrowserPlace::Bottom => Slot::TitleRight,
+        }
+    }
+
+    /// The browser's and the terminal's buttons that belong in `slot`.
     pub(super) fn render_aside_toggles(
         &self,
+        slot: Slot,
         cx: &Context<Self>,
     ) -> Option<impl IntoElement + use<>> {
         self.project(cx)?;
-        if !config::settings(cx).layout.title_bar_buttons {
+        let layout = &config::settings(cx).layout;
+        if !layout.title_bar_buttons {
             return None;
         }
-        let shown = self.side_panel.aside;
-        let browser = shown == Some(Aside::Browser);
-        let terminal = shown == Some(Aside::Terminal);
-        let toggles = h_flex()
-            .gap_1()
-            .child(
-                Button::new("toggle-browser")
-                    .ghost()
-                    .control_icon(Lucide::Globe)
-                    .selected(browser)
-                    .tooltip(if browser {
-                        "Hide Browser"
-                    } else {
-                        "Show Browser"
-                    })
-                    .on_click(cx.listener(|this, _, window, cx| this.toggle_browser(window, cx))),
-            )
-            .child(self.terminal_toggle(terminal, cx));
-        Some(toggles)
+        let browser = (Self::slot(layout.browser, cx) == slot)
+            .then(|| Self::browser_toggle(self.side_panel.is_open(Aside::Browser), slot, cx));
+        let terminal = (Self::slot(layout.terminal, cx) == slot)
+            .then(|| self.terminal_toggle(self.side_panel.is_open(Aside::Terminal), slot, cx));
+        if browser.is_none() && terminal.is_none() {
+            return None;
+        }
+        Some(h_flex().gap_1().children(browser).children(terminal))
+    }
+}
+
+/// Where a toggle is drawn.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Slot {
+    TitleLeft,
+    TitleRight,
+    Status,
+}
+
+impl Slot {
+    /// `button` with `icon`, sized for the bar.
+    fn button(self, button: Button, icon: Lucide) -> Button {
+        let button = button.ghost();
+        match self {
+            Self::Status => button.row_icon(icon),
+            Self::TitleLeft | Self::TitleRight => button.control_icon(icon),
+        }
     }
 }

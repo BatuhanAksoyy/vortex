@@ -19,9 +19,8 @@ pub enum Page {
     Search,
 }
 
-/// What the panel beside the chats shows: one at a time.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
+/// The panels beside or under the chats; each opens and closes on its own.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Aside {
     Browser,
     Terminal,
@@ -39,13 +38,24 @@ pub struct SidePanel {
     /// Whether the panel and the activity bar are put away, whatever `open`
     /// says.
     pub hidden: bool,
-    /// What the panel beside the chats shows; `None` while it is closed.
-    pub aside: Option<Aside>,
-    /// That panel's width, in pixels; `None` until the user sizes it.
-    pub browser_width: Option<f32>,
-    /// Its height while it is under the chats.
-    pub browser_height: Option<f32>,
+    /// Which of the panels beside or under the chats are open.
+    open_asides: OpenAsides,
+    /// The width of the panels on the chats' left and right, and the height
+    /// of those under them, in pixels; `None` until the user sizes them.
+    /// Kept by place, so a browser and a terminal in different places each
+    /// keep theirs.
+    pub aside_left: Option<f32>,
+    pub aside_right: Option<f32>,
+    pub aside_bottom: Option<f32>,
     pub put_away: PutAway,
+}
+
+/// Which panels are open.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+struct OpenAsides {
+    browser: bool,
+    terminal: bool,
 }
 
 /// The parts of the pages the user put away.
@@ -68,9 +78,10 @@ impl Default for SidePanel {
             page: Page::default(),
             open: false,
             hidden: false,
-            aside: None,
-            browser_width: None,
-            browser_height: None,
+            open_asides: OpenAsides::default(),
+            aside_left: None,
+            aside_right: None,
+            aside_bottom: None,
             put_away: PutAway::default(),
         }
     }
@@ -101,6 +112,21 @@ impl PutAway {
 }
 
 impl SidePanel {
+    #[must_use]
+    pub fn is_open(self, aside: Aside) -> bool {
+        match aside {
+            Aside::Browser => self.open_asides.browser,
+            Aside::Terminal => self.open_asides.terminal,
+        }
+    }
+
+    pub fn set_open(&mut self, aside: Aside, open: bool) {
+        match aside {
+            Aside::Browser => self.open_asides.browser = open,
+            Aside::Terminal => self.open_asides.terminal = open,
+        }
+    }
+
     pub fn bar_width(self) -> f32 {
         self.bar_width.clamp(MIN_BAR, MAX_BAR)
     }
@@ -141,7 +167,8 @@ mod tests {
         panel.page = Page::Git;
         panel.page_width = Some(700.);
         panel.open = true;
-        panel.aside = Some(Aside::Terminal);
+        panel.set_open(Aside::Terminal, true);
+        panel.aside_right = Some(420.);
         panel.put_away.toggle_git_diff();
         panel.save(&path).unwrap();
         assert_eq!(SidePanel::load(&path), panel);
@@ -149,6 +176,19 @@ mod tests {
         assert!((panel.bar_width() - MAX_BAR).abs() < 0.1);
         std::fs::write(&path, "{").unwrap();
         assert_eq!(SidePanel::load(&path), SidePanel::default());
+    }
+
+    #[test]
+    fn each_panel_opens_on_its_own_and_an_old_file_loads_closed() {
+        let mut panel = SidePanel::default();
+        panel.set_open(Aside::Browser, true);
+        assert!(panel.is_open(Aside::Browser) && !panel.is_open(Aside::Terminal));
+        panel.set_open(Aside::Terminal, true);
+        assert!(panel.is_open(Aside::Browser), "the browser stays");
+        let old = r#"{ "aside": "terminal", "browser_width": 500.0, "page_width": 300.0 }"#;
+        let loaded: SidePanel = serde_json::from_str(old).unwrap();
+        assert!(!loaded.is_open(Aside::Browser) && !loaded.is_open(Aside::Terminal));
+        assert_eq!(loaded.page_width, Some(300.));
     }
 
     #[test]

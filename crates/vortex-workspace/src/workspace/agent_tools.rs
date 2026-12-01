@@ -125,7 +125,7 @@ impl Workspace {
                     tabs.set_agent(vortex_chat::agent_title(agent));
                     tabs.serve(request, &call.reply, window, cx);
                 });
-                let shown = self.side_panel.aside == Some(Aside::Terminal)
+                let shown = self.side_panel.is_open(Aside::Terminal)
                     && self.active_chat.as_ref() == Some(&panel);
                 if shown {
                     tabs.update(cx, |tabs, _| tabs.seen());
@@ -152,9 +152,9 @@ impl Workspace {
             browser
         };
         let active = self.active_chat.as_ref() == Some(panel);
-        if active && self.side_panel.aside != Some(Aside::Browser) {
+        if active && !self.side_panel.is_open(Aside::Browser) {
             // So the user sees what the agent does; the keyboard stays put.
-            self.side_panel.aside = Some(Aside::Browser);
+            self.side_panel.set_open(Aside::Browser, true);
             self.uncover_chats();
             self.save_side_panel(cx);
             self.sync_aside(window, cx);

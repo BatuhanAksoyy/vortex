@@ -8,41 +8,9 @@ use serde_json::Value;
 
 use crate::{edit::get, load::DEFAULT_SETTINGS, load::parse_jsonc, merge::merge, model::Settings};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Section {
-    Appearance,
-    Editor,
-    Files,
-    Layout,
-    Chat,
-    Git,
-    Updates,
-}
+mod section;
 
-impl Section {
-    pub const ALL: [Self; 7] = [
-        Self::Appearance,
-        Self::Editor,
-        Self::Files,
-        Self::Layout,
-        Self::Chat,
-        Self::Git,
-        Self::Updates,
-    ];
-
-    #[must_use]
-    pub const fn title(self) -> &'static str {
-        match self {
-            Self::Appearance => "Appearance",
-            Self::Editor => "Editor",
-            Self::Files => "Files",
-            Self::Layout => "Layout",
-            Self::Chat => "Chat",
-            Self::Git => "Git",
-            Self::Updates => "Updates",
-        }
-    }
-}
+pub use section::Section;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Kind {
@@ -238,8 +206,15 @@ pub const CATALOG: &[Entry] = &[
         Layout,
         "layout.browser",
         "Browser",
-        "Where the browser panel opens beside the chats.",
+        "Where the browser panel opens, beside or under the chats.",
         Choice(&[("right", "Right"), ("left", "Left"), ("bottom", "Bottom")]),
+    ),
+    entry(
+        Layout,
+        "layout.terminal",
+        "Terminal",
+        "Where the terminal panel opens, beside or under the chats.",
+        Choice(&[("bottom", "Bottom"), ("right", "Right"), ("left", "Left")]),
     ),
     entry(
         Layout,
@@ -260,7 +235,7 @@ pub const CATALOG: &[Entry] = &[
         Layout,
         "layout.title_bar_buttons",
         "Title bar buttons",
-        "The buttons that show the side panel and the browser.",
+        "The buttons that show the side panel, the browser and the terminal; those that open under the chats sit in the status bar.",
         Toggle,
     ),
     entry(

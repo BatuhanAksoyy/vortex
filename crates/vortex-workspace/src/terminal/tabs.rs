@@ -5,7 +5,7 @@ use std::path::PathBuf;
 
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    Context, Entity, EventEmitter, SharedString, TestSupportExt, Window,
+    Context, Entity, EventEmitter, SharedString, Subscription, TestSupportExt, Window,
     assets::IconName as Lucide,
     component::{
         ActiveTheme, Icon, IconName, Sizable as _,
@@ -17,12 +17,15 @@ use gpui_kit::{
     },
     div, px,
 };
-use vortex_chat::scale::ScaledButton as _;
+use vortex_chat::{ChatView, scale::ScaledButton as _};
 
 use super::{ShellExited, TerminalPanel};
+use crate::chat_panel::tab_title;
 
 /// Every tab is this wide, so a long command does not crowd the others out.
 const TAB_WIDTH: f32 = 160.;
+/// The session's name stops here, leaving the tabs room.
+const SESSION_WIDTH: f32 = 180.;
 
 pub enum TerminalTabsEvent {
     Close,
@@ -43,6 +46,9 @@ pub struct TerminalTabs {
     /// Whether the agent ran, typed or closed something the user has not
     /// looked at since.
     pub(super) unseen: bool,
+    /// The session these terminals belong to, named in the tab bar since the
+    /// panel changes with the active chat.
+    session: Option<(Entity<ChatView>, Subscription)>,
 }
 
 impl EventEmitter<TerminalTabsEvent> for TerminalTabs {}
@@ -57,7 +63,18 @@ impl TerminalTabs {
             next: 1,
             agent: "The agent",
             unseen: false,
+            session: None,
         }
+    }
+
+    /// Names `chat`, whose title may change, as the session these belong to.
+    pub fn belong_to(&mut self, chat: &Entity<ChatView>, cx: &mut Context<Self>) {
+        let watch = cx.observe(chat, |_, _, cx| cx.notify());
+        self.session = Some((chat.clone(), watch));
+    }
+
+    pub fn count(&self) -> usize {
+        self.tabs.len()
     }
 
     pub fn is_unseen(&self) -> bool {
@@ -170,6 +187,22 @@ impl TerminalTabs {
             .control_icon(IconName::Close)
             .tooltip("Close Panel")
             .on_click(cx.listener(|_, _, _, cx| cx.emit(TerminalTabsEvent::Close)));
+        // Plain caption in the bar's end, not among the tabs: it is not
+        // something to click.
+        let session = self.session.as_ref().map(|(chat, _)| {
+            let title = tab_title(chat.read(cx).title());
+            let caption: SharedString = format!("Session: {title}").into();
+            div()
+                .id("terminal-session")
+                .test_support()
+                .min_w_0()
+                .max_w(px(SESSION_WIDTH))
+                .truncate()
+                .text_xs()
+                .text_color(cx.theme().muted_foreground)
+                .child(caption.clone())
+                .tooltip(move |window, cx| Tooltip::new(caption.clone()).build(window, cx))
+        });
         TabBar::new("terminal-tabs")
             .max_width(px(TAB_WIDTH))
             .selected_index(self.active)
@@ -177,7 +210,14 @@ impl TerminalTabs {
                 this.activate(*index, window, cx);
             }))
             .children(tabs)
-            .suffix(h_flex().px_2().gap_1().child(new).child(close))
+            .suffix(
+                h_flex()
+                    .px_2()
+                    .gap_2()
+                    .items_center()
+                    .children(session)
+                    .child(h_flex().gap_1().child(new).child(close)),
+            )
     }
 }
 
@@ -216,8 +256,6 @@ impl Render for TerminalTabs {
             .test_support()
             .aria_label("Terminal")
             .size_full()
-            .border_l_1()
-            .border_color(theme.border)
             .bg(theme.background)
             .child(tab_bar)
             .children(self.tabs.get(self.active).cloned())

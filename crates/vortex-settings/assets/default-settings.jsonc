@@ -75,11 +75,15 @@
     "side_panel": "left",
     // Where the browser panel opens: "right", "left" or "bottom" of the chats.
     "browser": "right",
+    // Where the terminal panel opens: "bottom", "right" or "left" of the chats.
+    "terminal": "bottom",
     // Where the file tree sits on the Files page: "left" or "right".
     "file_tree": "left",
     "activity_bar": true,
     "status_bar": true,
-    // The title bar's buttons that show the side panel and the browser.
+    // The buttons that show the side panel, the browser and the terminal.
+    // Those whose panel opens under the chats are in the status bar, the
+    // others in the title bar on the side they open.
     "title_bar_buttons": true,
     // The activity bar's pages, top first; dragging one on the bar moves it.
     "activity_order": ["files", "search", "changes"]

@@ -26,7 +26,7 @@ impl Workspace {
     /// Opens a shell for the active session when the terminal is open on it
     /// with none.
     pub(super) fn sync_terminal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let open = self.side_panel.aside == Some(Aside::Terminal);
+        let open = self.side_panel.is_open(Aside::Terminal);
         if let Some(chat) = self.active_chat.clone().filter(|_| open) {
             let tabs = self.chat_terminals(&chat, window, cx);
             tabs.update(cx, |tabs, cx| tabs.shown(window, cx));
@@ -47,7 +47,12 @@ impl Workspace {
         }
         let folder = chat.read(cx).project().read(cx).root().to_owned();
         let folder = self.data_dir.as_ref().map(|_| folder);
-        let tabs = cx.new(|_| TerminalTabs::new(folder));
+        let session = chat.read(cx).chat().clone();
+        let tabs = cx.new(|cx| {
+            let mut tabs = TerminalTabs::new(folder);
+            tabs.belong_to(&session, cx);
+            tabs
+        });
         let events = cx.subscribe_in(
             &tabs,
             window,
@@ -57,6 +62,7 @@ impl Workspace {
             },
         );
         events.detach();
+        chat.update(cx, |chat, cx| chat.mark_terminals(&tabs, cx));
         self.terminals.push((id, tabs.clone()));
         tabs
     }
@@ -65,8 +71,8 @@ impl Workspace {
     /// on a new one.
     fn terminals_emptied(&mut self, chat: EntityId, window: &mut Window, cx: &mut Context<Self>) {
         let active = self.active_chat.as_ref().map(Entity::entity_id) == Some(chat);
-        if active && self.side_panel.aside == Some(Aside::Terminal) {
-            self.side_panel.aside = None;
+        if active && self.side_panel.is_open(Aside::Terminal) {
+            self.side_panel.set_open(Aside::Terminal, false);
             self.save_side_panel(cx);
             self.focus_active_chat(window, cx);
         }
@@ -78,8 +84,8 @@ impl Workspace {
             Self::needs_project(window, cx);
             return;
         }
-        let open = self.side_panel.aside != Some(Aside::Terminal);
-        self.side_panel.aside = open.then_some(Aside::Terminal);
+        let open = !self.side_panel.is_open(Aside::Terminal);
+        self.side_panel.set_open(Aside::Terminal, open);
         // Opened while the side panel fills the window, it would not show.
         self.uncover_chats();
         self.save_side_panel(cx);

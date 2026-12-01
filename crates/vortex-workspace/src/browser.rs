@@ -283,8 +283,6 @@ impl Render for Browser {
             .id("browser")
             .test_support()
             .size_full()
-            .border_l_1()
-            .border_color(theme.border)
             .child(self.toolbar(cx))
             .child(
                 v_flex()

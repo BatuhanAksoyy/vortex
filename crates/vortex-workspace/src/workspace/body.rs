@@ -9,7 +9,7 @@ use gpui_kit::{
     component::{h_flex, status_bar::StatusBar},
 };
 
-use super::Workspace;
+use super::{Workspace, browsers::Slot};
 use crate::config;
 
 impl Workspace {
@@ -43,12 +43,22 @@ impl Workspace {
         active_file: Option<String>,
         cx: &Context<Self>,
     ) -> impl IntoElement {
+        // The panels' buttons at the end under the chats, away from the
+        // side panel.
+        let toggles = self.render_aside_toggles(Slot::Status, cx);
+        let (first, last) = if Self::side_on_right(cx) {
+            (toggles.map(IntoElement::into_any_element), None)
+        } else {
+            (None, toggles.map(IntoElement::into_any_element))
+        };
         StatusBar::new()
+            .when_some(first, StatusBar::left)
             .left(self.process_meter.clone())
             .left(root.display().to_string())
             .right(active_file.unwrap_or_default())
             .when_some(self.shown_cli_version(cx), |bar, version| {
                 bar.right(version)
             })
+            .when_some(last, StatusBar::right)
     }
 }

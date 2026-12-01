@@ -15,10 +15,12 @@ use gpui_kit::{
     App, Context, Entity, EventEmitter, FocusHandle, Focusable, SharedString, Subscription,
     TestSupportExt as _, Window,
     component::{
-        ActiveTheme, Icon,
+        ActiveTheme, Icon, Sizable as _,
         button::{Button, ButtonVariants as _},
         dock::{BasePanel, Panel, PanelEvent},
-        h_flex, v_flex,
+        h_flex,
+        tooltip::Tooltip,
+        v_flex,
     },
     div,
 };
@@ -26,7 +28,7 @@ use vortex_chat::{ChatEvent, ChatView, Status, scale::ScaledButton as _};
 
 use crate::{
     commit_review::CommitReview, conversation_picker::ConversationPicker, project::Project,
-    project_picker::ProjectPicker,
+    project_picker::ProjectPicker, terminal::TerminalTabs,
 };
 
 /// Tab titles past this many characters are cut, so a few tabs fit.
@@ -81,6 +83,8 @@ pub struct ChatPanel {
     /// it must not be the chat's own, which the composer tracks too: one
     /// focus reported by two elements panics GPUI's accessibility tree.
     focus: FocusHandle,
+    /// The session's terminals, which its tab marks while any is open.
+    terminals: Option<(Entity<TerminalTabs>, Subscription)>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -121,6 +125,7 @@ impl ChatPanel {
             projects: None,
             alone: false,
             focus,
+            terminals: None,
             _subscriptions: subscriptions,
         };
         this.read_worktree(cx);
@@ -134,6 +139,12 @@ impl ChatPanel {
             self.alone = alone;
             cx.notify();
         }
+    }
+
+    /// Marks the tab while `tabs` hold a terminal.
+    pub fn mark_terminals(&mut self, tabs: &Entity<TerminalTabs>, cx: &mut Context<Self>) {
+        let watch = cx.observe(tabs, |_, _, cx| cx.notify());
+        self.terminals = Some((tabs.clone(), watch));
     }
 
     pub fn chat(&self) -> &Entity<ChatView> {
@@ -197,12 +208,25 @@ impl Panel for ChatPanel {
             self.project.read(cx).name(),
             tab_title(chat.title())
         );
+        let terminals = self
+            .terminals
+            .as_ref()
+            .is_some_and(|(tabs, _)| tabs.read(cx).count() > 0);
         h_flex()
             .gap_1p5()
             .when(running, |this| {
                 this.child(div().size_1p5().rounded_full().bg(cx.theme().primary))
             })
             .child(title)
+            .when(terminals, |this| {
+                this.child(
+                    div()
+                        .id("chat-terminal-mark")
+                        .test_support()
+                        .child(Icon::new(gpui_kit::assets::IconName::SquareTerminal).small())
+                        .tooltip(|window, cx| Tooltip::new("Has terminals").build(window, cx)),
+                )
+            })
             .when(self.alone, |this| this.child(Self::close_button(cx)))
     }
 
@@ -275,7 +299,7 @@ impl ChatPanel {
     }
 }
 
-fn tab_title(title: Option<&str>) -> SharedString {
+pub(crate) fn tab_title(title: Option<&str>) -> SharedString {
     let Some(title) = title else {
         return "New session".into();
     };

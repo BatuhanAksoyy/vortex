@@ -197,7 +197,7 @@ impl Workspace {
             });
         };
         // The browser keeps its own least width beside the chat's.
-        let panes = 1. + f32::from(u8::from(self.browser_beside(cx)));
+        let panes = 1. + f32::from(self.sides_open(cx));
         let side = resizable_panel()
             .size(self.side_width(window, cx))
             .fixed()
@@ -220,13 +220,6 @@ impl Workspace {
             .into_any_element()
     }
 
-    /// The browser or the terminal is open beside the chats, rather than
-    /// under them.
-    fn browser_beside(&self, cx: &App) -> bool {
-        let place = crate::config::settings(cx).layout.browser;
-        self.side_panel.aside.is_some() && place != vortex_settings::BrowserPlace::Bottom
-    }
-
     pub(super) fn side_on_right(cx: &App) -> bool {
         crate::config::settings(cx).layout.side_panel == vortex_settings::Side::Right
     }
@@ -234,7 +227,7 @@ impl Workspace {
     /// Kept from a wider window, a panel may leave the chat no room, so both
     /// are held to what this one has.
     pub(super) fn side_width(&self, window: &Window, cx: &App) -> Pixels {
-        let panes = 1. + f32::from(u8::from(self.browser_beside(cx)));
+        let panes = 1. + f32::from(self.sides_open(cx));
         let width = self.side_panel.page_width;
         share(width, px(MIN_WIDTH * panes + MAX_BAR), window)
     }

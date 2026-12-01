@@ -30,8 +30,8 @@ fn the_browser_opens_on_the_chats_right(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn ctrl_backtick_puts_the_terminal_in_the_browsers_place(cx: &mut TestAppContext) {
-    let dir = laid_out(r#"{ "browser": "right" }"#);
+fn ctrl_backtick_puts_the_terminal_where_the_settings_put_it(cx: &mut TestAppContext) {
+    let dir = laid_out(r#"{ "browser": "right", "terminal": "right" }"#);
     let (window, _) = open_workspace(cx, dir.path().to_path_buf());
     let window = window.into();
     press(cx, window, "ctrl-`");
@@ -39,13 +39,11 @@ fn ctrl_backtick_puts_the_terminal_in_the_browsers_place(cx: &mut TestAppContext
     let [chat, terminal, _] = bounds(cx, window, ["chat", "terminal", "activity-bar"]);
     assert!(chat.right() <= terminal.left(), "{chat:?} {terminal:?}");
     click(cx, window, "toggle-browser");
-    assert!(has(cx, window, "browser"), "one at a time");
-    assert!(!has(cx, window, "terminal"));
-    press(cx, window, "ctrl-`");
+    assert!(has(cx, window, "browser"), "both are open");
     assert!(has(cx, window, "terminal"));
-    assert!(!has(cx, window, "browser"));
     press(cx, window, "ctrl-`");
     assert!(!has(cx, window, "terminal"), "from inside the terminal too");
+    assert!(has(cx, window, "browser"), "the browser stays");
     click(cx, window, "toggle-terminal");
     click(cx, window, "terminal-close");
     assert!(!has(cx, window, "terminal"));
@@ -59,6 +57,86 @@ fn ctrl_backtick_puts_the_terminal_in_the_browsers_place(cx: &mut TestAppContext
     assert!(!has(cx, window, "terminal"), "it closes with its last tab");
     click(cx, window, "toggle-terminal");
     assert!(has(cx, window, "terminal"), "on a new one");
+}
+
+#[gpui_kit::test]
+fn the_terminal_opens_under_the_chats_by_default(cx: &mut TestAppContext) {
+    let dir = laid_out(r#"{ "browser": "right" }"#);
+    let (window, _) = open_workspace(cx, dir.path().to_path_buf());
+    let window = window.into();
+    assert!(!has(cx, window, "chat-terminal-mark"));
+    press(cx, window, "ctrl-`");
+    assert!(has(cx, window, "chat-terminal-mark"), "its tab says so");
+    let [chat, terminal, _] = bounds(cx, window, ["chat", "terminal", "activity-bar"]);
+    assert!(chat.bottom() <= terminal.top(), "{chat:?} {terminal:?}");
+    click(cx, window, "toggle-browser");
+    let [chat, browser, _] = bounds(cx, window, ["chat", "browser", "activity-bar"]);
+    assert!(
+        chat.right() <= browser.left(),
+        "the browser keeps its own place"
+    );
+    let [terminal, browser, _] = bounds(cx, window, ["terminal", "browser", "activity-bar"]);
+    assert!(
+        terminal.right() <= browser.left(),
+        "the terminal is under the chats only"
+    );
+    assert!(has(cx, window, "terminal"), "and stays open");
+}
+
+#[gpui_kit::test]
+fn two_panels_in_one_place_share_it_and_close_alone(cx: &mut TestAppContext) {
+    let dir = laid_out(r#"{ "browser": "right", "terminal": "right" }"#);
+    let (window, _) = open_workspace(cx, dir.path().to_path_buf());
+    let window = window.into();
+    click(cx, window, "toggle-browser");
+    click(cx, window, "toggle-terminal");
+    let [chat, browser, terminal] = bounds(cx, window, ["chat", "browser", "terminal"]);
+    assert!(chat.right() <= browser.left() && chat.right() <= terminal.left());
+    let (high, low) = if browser.top() < terminal.top() {
+        (browser, terminal)
+    } else {
+        (terminal, browser)
+    };
+    assert!(
+        high.bottom() <= low.top() + gpui_kit::px(1.),
+        "stacked: {high:?} {low:?}"
+    );
+    click(cx, window, "toggle-terminal");
+    assert!(has(cx, window, "browser"), "closing one leaves the other");
+    assert!(!has(cx, window, "terminal"));
+}
+
+#[gpui_kit::test]
+fn two_panels_under_the_chats_sit_side_by_side(cx: &mut TestAppContext) {
+    let dir = laid_out(r#"{ "browser": "bottom", "terminal": "bottom" }"#);
+    let (window, _) = open_workspace(cx, dir.path().to_path_buf());
+    let window = window.into();
+    click(cx, window, "toggle-browser");
+    click(cx, window, "toggle-terminal");
+    let [chat, browser, terminal] = bounds(cx, window, ["chat", "browser", "terminal"]);
+    assert!(chat.bottom() <= browser.top() && chat.bottom() <= terminal.top());
+    let (left, right) = if browser.left() < terminal.left() {
+        (browser, terminal)
+    } else {
+        (terminal, browser)
+    };
+    assert!(
+        left.right() <= right.left() + gpui_kit::px(1.),
+        "{left:?} {right:?}"
+    );
+}
+
+#[gpui_kit::test]
+fn panels_on_both_sides_leave_the_chats_their_room(cx: &mut TestAppContext) {
+    let dir = laid_out(r#"{ "side_panel": "left", "browser": "left", "terminal": "right" }"#);
+    let (window, _) = open_workspace(cx, dir.path().to_path_buf());
+    let window = window.into();
+    click(cx, window, "activity-files");
+    click(cx, window, "toggle-browser");
+    click(cx, window, "toggle-terminal");
+    let [chat, browser, terminal] = bounds(cx, window, ["chat", "browser", "terminal"]);
+    assert!(browser.right() <= chat.left() && chat.right() <= terminal.left());
+    assert!(chat.size.width >= gpui_kit::px(280.), "{chat:?}");
 }
 
 /// A project whose own settings set `layout`.
@@ -101,4 +179,63 @@ fn the_browser_can_sit_under_the_chats(cx: &mut TestAppContext) {
     .expect("window");
     let [chat, browser, _] = bounds(cx, window, ["chat", "browser", "activity-bar"]);
     assert!(chat.bottom() <= browser.top(), "{chat:?} {browser:?}");
+}
+
+#[gpui_kit::test]
+fn the_panel_toggle_key_of_vs_code_opens_and_closes_the_terminal(cx: &mut TestAppContext) {
+    // VS Code's Toggle Panel: Cmd+J on a Mac, Ctrl+J elsewhere.
+    let key = if cfg!(target_os = "macos") {
+        "cmd-j"
+    } else {
+        "ctrl-j"
+    };
+    let dir = project();
+    let (window, _) = open_workspace(cx, dir.path().to_path_buf());
+    let window = window.into();
+    press(cx, window, key);
+    assert!(has(cx, window, "terminal"), "from the chat");
+    press(cx, window, key);
+    assert!(!has(cx, window, "terminal"), "from inside the terminal");
+}
+
+#[gpui_kit::test]
+fn each_toggle_is_near_where_its_panel_opens(cx: &mut TestAppContext) {
+    // The terminal under the chats, the browser on the right.
+    let dir = laid_out(r#"{ "browser": "right", "terminal": "bottom" }"#);
+    let (window, _) = open_workspace(cx, dir.path().to_path_buf());
+    let window = window.into();
+    let [chat, terminal, browser] =
+        bounds(cx, window, ["chat", "toggle-terminal", "toggle-browser"]);
+    assert!(
+        terminal.top() >= chat.bottom(),
+        "under the chats: {terminal:?}"
+    );
+    assert!(
+        browser.bottom() <= chat.top(),
+        "the browser's in the title bar"
+    );
+    assert!(browser.left() > chat.center().x, "on the right");
+}
+
+#[gpui_kit::test]
+fn a_terminal_on_the_left_has_its_button_on_the_left(cx: &mut TestAppContext) {
+    let dir = laid_out(r#"{ "browser": "right", "terminal": "left" }"#);
+    let (window, _) = open_workspace(cx, dir.path().to_path_buf());
+    let window = window.into();
+    let [chat, terminal, browser] =
+        bounds(cx, window, ["chat", "toggle-terminal", "toggle-browser"]);
+    assert!(terminal.right() < chat.center().x, "on the left");
+    assert!(
+        browser.left() > chat.center().x,
+        "and the browser's on the right"
+    );
+}
+
+#[gpui_kit::test]
+fn without_a_status_bar_the_bottom_toggle_stays_in_the_title_bar(cx: &mut TestAppContext) {
+    let dir = laid_out(r#"{ "terminal": "bottom", "status_bar": false }"#);
+    let (window, _) = open_workspace(cx, dir.path().to_path_buf());
+    let window = window.into();
+    let [chat, terminal, _] = bounds(cx, window, ["chat", "toggle-terminal", "activity-bar"]);
+    assert!(terminal.bottom() <= chat.top(), "{terminal:?} {chat:?}");
 }

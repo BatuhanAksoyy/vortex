@@ -170,6 +170,7 @@ pub enum AutoSave {
 pub struct LayoutSettings {
     pub side_panel: Side,
     pub browser: BrowserPlace,
+    pub terminal: BrowserPlace,
     pub file_tree: Side,
     pub activity_bar: bool,
     pub status_bar: bool,

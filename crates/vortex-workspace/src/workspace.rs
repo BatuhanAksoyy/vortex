@@ -4,6 +4,7 @@ use std::{
     time::Duration,
 };
 
+use browsers::Slot;
 use gpui_kit::prelude::*;
 use gpui_kit::{
     Context, Entity, EntityId, FocusHandle, Focusable, Subscription, Task, Window,
@@ -38,6 +39,7 @@ mod actions;
 mod activity_bar;
 mod agent_check;
 mod agent_tools;
+mod asides;
 mod body;
 mod browsers;
 mod chat_look;
@@ -331,8 +333,6 @@ impl Render for Workspace {
             None => "Vortex".to_owned(),
         };
         let side_right = Self::side_on_right(cx);
-        let browser_left =
-            config::settings(cx).layout.browser == vortex_settings::BrowserPlace::Left;
         v_flex()
             .id("workspace")
             .track_focus(&self.focus_handle)
@@ -349,9 +349,7 @@ impl Render for Workspace {
                         .when(!side_right, |bar| {
                             bar.children(self.render_panel_toggle(cx))
                         })
-                        .when(browser_left, |bar| {
-                            bar.children(self.render_aside_toggles(cx))
-                        })
+                        .children(self.render_aside_toggles(Slot::TitleLeft, cx))
                         .child(
                             // A row, so the menu's button keeps to the left.
                             h_flex()
@@ -360,9 +358,7 @@ impl Render for Workspace {
                                 .justify_start()
                                 .child(self.render_switcher(name, cx)),
                         )
-                        .when(!browser_left, |bar| {
-                            bar.children(self.render_aside_toggles(cx))
-                        })
+                        .children(self.render_aside_toggles(Slot::TitleRight, cx))
                         .when(side_right, |bar| bar.children(self.render_panel_toggle(cx))),
                 ),
             )

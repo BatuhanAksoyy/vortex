@@ -24,6 +24,7 @@ fn every_entry_has_a_default_of_its_kind() {
 fn a_change_is_checked_against_the_settings() {
     check("editor.font_size", &json!(16)).unwrap();
     check("layout.browser", &json!("bottom")).unwrap();
+    check("layout.terminal", &json!("right")).unwrap();
     check("git.commit.instructions", &json!(["Write in English"])).unwrap();
     let wrong = check("editor.font_size", &json!("big")).unwrap_err();
     assert!(wrong.to_string().contains("editor.font_size"), "{wrong}");
