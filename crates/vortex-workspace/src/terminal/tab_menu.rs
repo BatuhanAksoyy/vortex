@@ -1,8 +1,8 @@
-//! The menu a right click opens on a terminal's tab.
+//! What a right click opens on a terminal's tab, and a middle click closes.
 
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    App, Context, Entity, TestSupportExt as _, WeakEntity, Window,
+    App, Context, Entity, MouseButton, TestSupportExt as _, WeakEntity, Window,
     component::menu::{ContextMenuExt as _, PopupMenu, PopupMenuItem},
     div,
 };
@@ -22,6 +22,13 @@ pub(super) fn cover(
         .test_support()
         .absolute()
         .inset_0()
+        .on_mouse_up(MouseButton::Middle, {
+            let (panel, tabs) = (panel.clone(), tabs.clone());
+            move |_, window, cx| {
+                cx.stop_propagation();
+                let _ = tabs.update(cx, |tabs, cx| tabs.remove(&panel, window, cx));
+            }
+        })
         .context_menu(move |menu, _, cx| items(menu, &panel, &tabs, cx))
 }
 

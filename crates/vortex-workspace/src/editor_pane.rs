@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    Context, Entity, EventEmitter, FocusHandle, Focusable, SharedString, Subscription,
+    Context, Entity, EventEmitter, FocusHandle, Focusable, MouseButton, SharedString, Subscription,
     TestSupportExt, Window,
     assets::IconName as Lucide,
     base::Selectable as _,
@@ -331,7 +331,12 @@ fn render_tab(tab: &EditorTab, cx: &Context<EditorPane>) -> Tab {
     };
     let icon = file_icon::file(read.title(), cx);
     let closed = tab.document.clone();
+    let middle = closed.clone();
     Tab::new()
+        .on_mouse_up(
+            MouseButton::Middle,
+            cx.listener(move |this, _, window, cx| this.close(&middle, window, cx)),
+        )
         .label(title)
         .prefix(div().pl_2().child(icon))
         .suffix(

@@ -12,8 +12,8 @@ use std::path::PathBuf;
 
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    App, Context, Entity, EventEmitter, FocusHandle, Focusable, SharedString, Subscription,
-    TestSupportExt as _, Window,
+    App, Context, Entity, EventEmitter, FocusHandle, Focusable, MouseButton, SharedString,
+    Subscription, TestSupportExt as _, Window,
     component::{
         ActiveTheme, Icon, Sizable as _,
         button::{Button, ButtonVariants as _},
@@ -219,6 +219,10 @@ impl Panel for ChatPanel {
         h_flex()
             .id("chat-tab-title")
             .test_support()
+            .on_mouse_up(
+                MouseButton::Middle,
+                cx.listener(|_, _, _, cx| cx.emit(ChatPanelEvent::Close)),
+            )
             .gap_1p5()
             .when(running, |this| {
                 this.child(div().size_1p5().rounded_full().bg(cx.theme().primary))
