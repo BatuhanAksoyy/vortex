@@ -27,6 +27,8 @@ fn palette(colors: &ThemeColor) -> Palette {
         on_accent: hex(colors.primary_foreground),
         danger: hex(colors.danger),
         success: hex(colors.success),
+        fill: hex(colors.muted),
+        field: hex(colors.input),
     }
 }
 
@@ -69,6 +71,9 @@ mod tests {
                 "on_accent",
                 "danger",
                 "success",
+                // Optional on the phone, sent by this Vortex.
+                "fill",
+                "field",
             ];
             assert_eq!(palette.len(), names.len());
             for name in names {

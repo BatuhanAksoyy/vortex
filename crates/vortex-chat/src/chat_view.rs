@@ -30,6 +30,7 @@ mod processes_page;
 mod prompts;
 mod recap;
 pub mod remote;
+pub mod remote_controls;
 mod session;
 mod skills;
 mod skills_panel;

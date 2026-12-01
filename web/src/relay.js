@@ -9,6 +9,8 @@ export const MAX_FRAME = 256 * 1024;
 export const MAX_PER_SECOND = 100;
 /** Sent to the desktop when the phone joins, so it sends the state again. */
 export const PHONE_JOINED = 'phone-joined';
+/** Sent to the desktop when the last phone goes, so it stops sending what nobody reads. */
+export const PHONE_LEFT = 'phone-left';
 
 export const CLOSE_REPLACED = 4000;
 export const CLOSE_TOO_BIG = 1009;
@@ -46,6 +48,19 @@ export function join(role, joined, before, inRole) {
   } else if (inRole('phone').length > 0) {
     joined.send(PHONE_JOINED);
   }
+}
+
+/**
+ * A socket has gone. When it was the last phone, the desktops are told, so
+ * they stop sending: each frame costs the relay a billed request.
+ * @param {Role} role
+ * @param {Peer} closing
+ * @param {(role: Role) => Peer[]} inRole
+ */
+export function leave(role, closing, inRole) {
+  if (role !== 'phone') return;
+  if (inRole('phone').some((phone) => phone !== closing)) return;
+  for (const desktop of inRole('desktop')) desktop.send(PHONE_LEFT);
 }
 
 /**

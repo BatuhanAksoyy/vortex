@@ -123,6 +123,7 @@ mod tests {
             kind: EntryKind::Agent,
             text: text.to_owned(),
             detail: String::new(),
+            status: None,
         }
     }
 
@@ -181,6 +182,7 @@ mod tests {
         let entries: Vec<Entry> = (0..MAX_ROWS * 2)
             .map(|id| Entry {
                 detail: nasty.clone(),
+                status: Some(crate::EntryStatus::Error),
                 ..entry(id as u64, &nasty)
             })
             .collect();

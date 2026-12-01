@@ -16,6 +16,7 @@ mod workspace {
 
     mod beside_chat;
     mod middle_click;
+    mod phone_session;
     mod remote_setup;
     mod updates;
     #[gpui_kit::test]

@@ -40,6 +40,7 @@ mod workspace;
 use gpui_kit::App;
 
 pub use cli_version::{CliVersion, CliVersionEvent};
+pub use remote::{Hub as RemoteHub, hub as remote_hub};
 pub use updates::{watch as watch_updates, watch_with as watch_updates_with};
 pub use vortex_chat::Assets;
 pub use whats_new::show as show_whats_new;

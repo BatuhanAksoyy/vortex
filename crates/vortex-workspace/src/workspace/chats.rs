@@ -7,8 +7,7 @@ use gpui_kit::{
     AppContext as _, Context, Entity, Focusable as _, SharedString, Subscription, WeakEntity,
     Window,
     component::dock::{
-        DockArea, DockPlacement, DockSkin, InsertTarget, NodeId, PaneNode, PaneRef, PanelId,
-        PanelStyle, panel_handle,
+        DockArea, DockPlacement, DockSkin, NodeId, PaneNode, PaneRef, PanelId, PanelStyle,
     },
 };
 use vortex_chat::{ChatEvent, ChatView, Status};
@@ -82,66 +81,8 @@ impl Workspace {
         panel
     }
 
-    /// Starts a chat in `project` beside the focused one.
-    pub(super) fn add_chat(
-        &mut self,
-        place: Place,
-        project: &Entity<Project>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Entity<ChatView> {
-        // A new tab goes on in the mode the user last worked in.
-        let active = (self.active_chat.as_ref()).map(|active| active.read(cx).chat().read(cx));
-        let mode = active.and_then(ChatView::known_mode);
-        // And with the harness and account the user last worked with.
-        let agent = active.map_or("", ChatView::agent_name);
-        let account = active.and_then(ChatView::account).map(str::to_owned);
-        let panel = self.new_chat_panel(project, agent, window, cx);
-        let chat = panel.read(cx).chat().clone();
-        chat.update(cx, |chat, cx| {
-            if let Some(mode) = mode {
-                chat.start_in_mode(mode, cx);
-            }
-            if let Some(account) = &account {
-                chat.start_with_account(account, cx);
-            }
-        });
-        let beside = self.focused_group(cx);
-        let id = PanelId::from(panel.entity_id());
-        self.dock.update(cx, |dock, cx| {
-            dock.add_panel_view(
-                panel_handle(panel.clone()),
-                DockPlacement::Center,
-                None,
-                window,
-                cx,
-            );
-            let Some(node) = beside else {
-                return;
-            };
-            // Moved, not `split_at`, which adds the panel beside `node` but
-            // leaves it in the group it was added to as well.
-            let target = match place {
-                Place::Tab => InsertTarget::Tabs {
-                    node,
-                    ix: None,
-                    activate: true,
-                },
-                Place::Right => InsertTarget::Split {
-                    node,
-                    placement: gpui_kit::base::Placement::Right,
-                    size: None,
-                },
-            };
-            dock.move_panel(id, target, window, cx);
-        });
-        self.activate(Some(panel), window, cx);
-        self.sync_running(cx);
-        chat
-    }
-
     /// The tab group holding the chat the user last worked in.
-    fn focused_group(&self, cx: &gpui_kit::App) -> Option<NodeId> {
+    pub(super) fn focused_group(&self, cx: &gpui_kit::App) -> Option<NodeId> {
         let id = PanelId::from(self.active_chat.as_ref()?.entity_id());
         self.dock
             .read(cx)

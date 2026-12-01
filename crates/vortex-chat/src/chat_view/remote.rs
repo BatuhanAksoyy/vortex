@@ -21,6 +21,15 @@ pub enum RowKind {
     Notice,
 }
 
+/// How a tool or a notice went.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RowStatus {
+    /// A tool still running.
+    Pending,
+    Ok,
+    Error,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Row {
     pub id: u64,
@@ -28,6 +37,7 @@ pub struct Row {
     pub text: String,
     /// For a tool call: what it was given and what came of it, cut short.
     pub detail: String,
+    pub status: Option<RowStatus>,
 }
 
 /// What a phone lists a chat by, beside its title.
@@ -47,6 +57,8 @@ pub struct Ask {
     pub request: String,
     pub title: String,
     pub detail: String,
+    /// Set when the agent asks questions rather than for permission.
+    pub questions: Vec<super::remote_controls::RemoteQuestion>,
 }
 
 impl ChatView {
@@ -57,15 +69,27 @@ impl ChatView {
         (0..self.transcript.len())
             .filter_map(|index| self.transcript.entry(index))
             .filter_map(|(id, entry)| {
-                let (kind, text, detail) = match entry {
-                    Entry::User(message) => (RowKind::User, message.text.clone(), String::new()),
-                    Entry::Text { text, .. } => (RowKind::Agent, text.clone(), String::new()),
+                let (kind, text, detail, status) = match entry {
+                    Entry::User(message) => {
+                        (RowKind::User, message.text.clone(), String::new(), None)
+                    }
+                    Entry::Text { text, .. } => (RowKind::Agent, text.clone(), String::new(), None),
                     Entry::Tool { call, result } => (
                         RowKind::Tool,
                         tool_format::title(&call.name),
                         self.tool_detail(call, result.as_ref()),
+                        Some(match result {
+                            None => RowStatus::Pending,
+                            Some(result) if result.is_error => RowStatus::Error,
+                            Some(_) => RowStatus::Ok,
+                        }),
                     ),
-                    Entry::Notice { text, .. } => (RowKind::Notice, text.clone(), String::new()),
+                    Entry::Notice { text, is_error } => (
+                        RowKind::Notice,
+                        text.clone(),
+                        String::new(),
+                        is_error.then_some(RowStatus::Error),
+                    ),
                     Entry::Thinking { .. } | Entry::Subagent => return None,
                 };
                 Some(Row {
@@ -73,6 +97,7 @@ impl ChatView {
                     kind,
                     text,
                     detail,
+                    status,
                 })
             })
             .collect()
@@ -109,20 +134,25 @@ impl ChatView {
         }
     }
 
-    /// The permission question to answer next. A question with options to
-    /// choose from is answered on the desktop, not here.
+    /// The permission question, or the agent's questions, to answer next.
     #[must_use]
     pub fn remote_ask(&self) -> Option<Ask> {
         let request = self.transcript.pending_permission()?;
-        if !request.questions.is_empty() {
-            return None;
-        }
         let agent = self.agent_short_name();
+        if !request.questions.is_empty() {
+            return Some(Ask {
+                request: request.id.clone(),
+                title: format!("{agent} has a question"),
+                detail: String::new(),
+                questions: super::remote_controls::questions(request),
+            });
+        }
         let (title, detail) = permission_prompt::describe(request, &self.cwd, agent);
         Some(Ask {
             request: request.id.clone(),
             title,
             detail,
+            questions: Vec::new(),
         })
     }
 
@@ -147,7 +177,11 @@ impl ChatView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let asked = self.remote_ask().is_some_and(|ask| ask.request == request);
+        // Questions are answered with `remote_answer_questions`; allowing one
+        // would answer it with nothing.
+        let asked = self
+            .remote_ask()
+            .is_some_and(|ask| ask.request == request && ask.questions.is_empty());
         if !asked {
             return;
         }

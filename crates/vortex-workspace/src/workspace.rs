@@ -50,10 +50,12 @@ mod config_watch;
 mod layout;
 mod processes;
 mod projects;
+mod remote_follow;
 mod settings;
 mod settings_tools;
 mod shortcuts;
 mod side;
+mod starting;
 mod switcher;
 mod tabs;
 mod terminals;
@@ -156,18 +158,7 @@ impl Workspace {
         ];
         subscriptions.extend(Self::watch_window(window, cx));
         subscriptions.extend(Self::follow_updates(window, cx));
-        // The status bar and the bar's phone button show remote control's state.
-        subscriptions.push(cx.observe(&remote::hub(cx), |_, _, cx| cx.notify()));
-        // Back to the setup once the relay is deployed, where the user left it.
-        subscriptions.push(cx.subscribe_in(
-            &remote::hub(cx),
-            window,
-            |_, _, event: &remote::Deployed, window, cx| {
-                if window.window_handle() == event.window {
-                    Self::open_remote_setup(window, cx);
-                }
-            },
-        ));
+        subscriptions.extend(Self::follow_remote(window, cx));
         // Deferred: notifications need the window's Root, which exists only
         // after this constructor returns, and the chats wait for
         // `keeping_layouts_in`.

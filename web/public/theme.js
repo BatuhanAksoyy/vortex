@@ -19,6 +19,12 @@ const TOKENS = /** @type {const} */ ({
   danger: 'danger',
   success: 'success',
 });
+/**
+ * Colors a newer app knows and an older Vortex does not send: without one, the
+ * style sheet mixes its own from the others, and one that is not plain hex is
+ * left out rather than refusing the theme.
+ */
+const OPTIONAL = /** @type {const} */ ({ fill: 'fill', field: 'field' });
 const LOOKS = /** @type {const} */ (['light', 'dark']);
 
 /**
@@ -37,6 +43,10 @@ export function themeVars(message) {
       const value = palette[token];
       if (typeof value !== 'string' || !HEX.test(value)) return null;
       vars[`--${name}-${look}`] = value.toLowerCase();
+    }
+    for (const [token, name] of Object.entries(OPTIONAL)) {
+      const value = palette[token];
+      if (typeof value === 'string' && HEX.test(value)) vars[`--${name}-${look}`] = value.toLowerCase();
     }
   }
   return vars;

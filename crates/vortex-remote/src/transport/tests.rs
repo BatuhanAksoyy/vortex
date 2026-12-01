@@ -1,0 +1,124 @@
+//! The connection to the relay, against a relay of the test's own.
+
+use std::net::TcpListener;
+
+use super::*;
+
+#[test]
+fn the_tls_settings_are_made_with_ring() {
+    assert!(tls_config().is_ok());
+}
+
+#[test]
+fn addresses_are_split_into_host_port_and_security() {
+    let wss = address("wss://r.dev/room/x?role=desktop").unwrap();
+    assert_eq!(wss, ("r.dev".to_owned(), 443, true));
+    let local = address("ws://127.0.0.1:8787/room/x").unwrap();
+    assert_eq!(local, ("127.0.0.1".to_owned(), 8787, false));
+    assert!(address("http://r.dev").is_err());
+}
+
+/// A relay that holds one socket, as the Worker does for the desktop.
+#[test]
+fn frames_go_both_ways_encrypted_and_a_joined_phone_is_noticed() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let pairing = Pairing::generate().unwrap();
+    let mut phone = Channel::new(&pairing, Side::Phone).unwrap();
+    let sent = serde_json::to_vec(&FromPhone::Watch {
+        session: "s1".into(),
+    })
+    .unwrap();
+    let frame = phone.seal(&sent).unwrap();
+    let relay = std::thread::spawn(move || {
+        let (stream, _) = listener.accept().unwrap();
+        let mut socket = tungstenite::accept(stream).unwrap();
+        socket.send(Message::text(PHONE_JOINED)).unwrap();
+        socket.send(Message::binary(vec![1, 2, 3])).unwrap();
+        socket.send(Message::binary(frame)).unwrap();
+        socket.send(Message::text(PHONE_LEFT)).unwrap();
+        let mut replies = Vec::new();
+        while replies.len() < 30 {
+            replies.push(socket.read().unwrap());
+        }
+        replies
+            .into_iter()
+            .filter(Message::is_binary)
+            .map(Message::into_data)
+            .collect::<Vec<_>>()
+    });
+    let relay_url = format!("http://127.0.0.1:{port}");
+    let (remote, events) = Remote::start(&pairing, &relay_url).unwrap();
+    let wait = || events.recv_blocking().unwrap();
+    assert_eq!(wait(), Event::Connected);
+    assert_eq!(wait(), Event::PhoneJoined);
+    assert_eq!(
+        wait(),
+        Event::Message(FromPhone::Watch {
+            session: "s1".into()
+        }),
+        "a frame that does not open is dropped, not fatal"
+    );
+    assert_eq!(
+        wait(),
+        Event::PhoneLeft,
+        "the relay says the last phone went"
+    );
+    for _ in 0..30 {
+        remote.send(ToPhone::Sessions {
+            sessions: Vec::new(),
+        });
+    }
+    let replies = relay.join().unwrap();
+    assert_eq!(replies.len(), 30, "a long queue is sent, a few at a time");
+    for reply in replies {
+        let plain = phone.open(&reply).unwrap();
+        assert_eq!(plain, br#"{"type":"sessions","sessions":[]}"#);
+    }
+}
+
+/// Vortex's end against the real relay, with a phone in node: the same
+/// bytes through the Worker, as a person's phone would send them.
+#[test]
+#[ignore = "needs a relay: `cd web && npm run dev`, or VORTEX_TEST_RELAY"]
+fn a_phone_in_node_and_the_real_relay_talk_to_vortex() {
+    let origin =
+        std::env::var("VORTEX_TEST_RELAY").unwrap_or_else(|_| "http://localhost:8787".to_owned());
+    let origin = origin.as_str();
+    let pairing = Pairing::generate().unwrap();
+    let (remote, events) = Remote::start(&pairing, origin).unwrap();
+    assert_eq!(events.recv_blocking().unwrap(), Event::Connected);
+    let phone = std::process::Command::new("node")
+        .arg(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../web/scripts/phone.mjs"
+        ))
+        .arg(pairing.link(origin))
+        .arg(origin)
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    loop {
+        match events.recv_blocking().unwrap() {
+            Event::PhoneJoined => {}
+            Event::Message(message) => {
+                assert_eq!(
+                    message,
+                    FromPhone::Watch {
+                        session: "s1".into()
+                    }
+                );
+                break;
+            }
+            other => panic!("unexpected {other:?}"),
+        }
+    }
+    remote.send(ToPhone::Sessions {
+        sessions: Vec::new(),
+    });
+    let output = phone.wait_with_output().unwrap();
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout).trim(),
+        r#"{"type":"sessions","sessions":[]}"#
+    );
+}

@@ -1,21 +1,26 @@
-/* Colors come in two looks, light and dark, which Vortex's theme replaces
-   (--*-light, --*-dark); `light-dark()` picks by the color scheme, which
-   follows the system unless the user pinned one in the settings sheet. */
+/* The look of the phone app, from web/DESIGN_GUIDELINES.md.
+   A colour is written once, in the token block; everything below uses tokens. */
+
+/* tokens:start */
+:root {
+  /* Vortex Dark and Vortex Light, until Vortex sends the user's theme. The
+     file sets --<name>-light and --<name>-dark; --<name> picks one. */
+  --bg-light: #ffffff;        --bg-dark: #1f1f1f;
+  --surface-light: #f8f8f8;   --surface-dark: #181818;
+  --text-light: #3b3b3b;      --text-dark: #cccccc;
+  --muted-light: #767676;     --muted-dark: #9d9d9d;
+  --border-light: #d4d4d4;    --border-dark: #3c3c3c;
+  --accent-light: #c96442;    --accent-dark: #d97757;
+  --on-accent-light: #ffffff; --on-accent-dark: #ffffff;
+  --danger-light: #ef4444;    --danger-dark: #f87171;
+  --success-light: #22c55e;   --success-dark: #4ade80;
+}
+/* tokens:end */
+
 :root {
   color-scheme: light dark;
-
   &:has(> head > meta[name="color-scheme"][content="dark"]) { color-scheme: dark; }
   &:has(> head > meta[name="color-scheme"][content="light"]) { color-scheme: light; }
-
-  --bg-light: #ffffff;        --bg-dark: #1f1f1f;
-  --surface-light: #f3f3f3;   --surface-dark: #181818;
-  --text-light: #3b3b3b;      --text-dark: #cccccc;
-  --muted-light: #6e6e6e;     --muted-dark: #9d9d9d;
-  --border-light: #e5e5e5;    --border-dark: #3c3c3c;
-  --accent-light: #b85c3e;    --accent-dark: #d97757;
-  --on-accent-light: #ffffff; --on-accent-dark: #ffffff;
-  --danger-light: #c4261d;    --danger-dark: #f97066;
-  --success-light: #1e7e46;   --success-dark: #4cc38a;
 
   --bg: light-dark(var(--bg-light), var(--bg-dark));
   --surface: light-dark(var(--surface-light), var(--surface-dark));
@@ -26,21 +31,43 @@
   --on-accent: light-dark(var(--on-accent-light), var(--on-accent-dark));
   --danger: light-dark(var(--danger-light), var(--danger-dark));
   --success: light-dark(var(--success-light), var(--success-dark));
-  --tint: color-mix(in oklab, var(--accent) 14%, var(--bg));
+  /* Not sent by every Vortex: mixed from the others when missing. */
+  --fill: light-dark(
+    var(--fill-light, color-mix(in oklab, var(--text-light) 8%, var(--bg-light))),
+    var(--fill-dark, color-mix(in oklab, var(--text-dark) 8%, var(--bg-dark))));
+  --field: light-dark(
+    var(--field-light, color-mix(in oklab, var(--text-light) 35%, var(--bg-light))),
+    var(--field-dark, color-mix(in oklab, var(--text-dark) 35%, var(--bg-dark))));
+  /* The user's box: the accent over the page, with a border toward the accent. */
+  --tint: color-mix(in oklab, var(--accent) 10%, var(--bg));
+  --tint-border: color-mix(in oklab, var(--accent) 35%, var(--border));
 
+  --radius: 4px;
+  --radius-box: calc(var(--radius) * 1.5);
+  --bar: 2.75rem;
+  --dot: 7px;
+  --indent: 20px;
   accent-color: var(--accent);
-  font: 16px/1.45 system-ui, sans-serif;
+  font-size: 100%; /* rem is the user's size, not Vortex's 14 px */
   -webkit-text-size-adjust: 100%;
 }
 
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 
+/* The page never scrolls: a bar, the chat (which scrolls) and the composer fill
+   the viewport. A document that scrolls under sticky bars and a keyboard moves
+   in different ways in each browser; a fixed shell does not. --vh is set from
+   the visual viewport, which follows the on-screen keyboard where dvh does not. */
+html { block-size: var(--vh, 100dvh); overflow: hidden; overscroll-behavior: none; }
 body {
+  font: 0.875rem/1.45 system-ui, sans-serif;
   margin: 0;
-  min-height: 100dvh;
-  display: flex;
-  flex-direction: column;
+  block-size: 100%;
+  overflow: hidden;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr);
   background: var(--bg);
   color: var(--text);
   padding-inline: env(safe-area-inset-left) env(safe-area-inset-right);
@@ -49,7 +76,7 @@ body {
   margin-inline: auto;
 }
 @media (min-width: 40.01rem) {
-  html { background: color-mix(in oklab, var(--bg) 92%, var(--text)); }
+  html { background: var(--surface); }
   body { border-inline: 1px solid var(--border); }
 }
 
@@ -58,132 +85,248 @@ body {
   clip-path: inset(50%); white-space: nowrap;
 }
 
-/* The bar at the top */
-.appbar {
-  position: sticky; top: 0; z-index: 1;
+.icon { inline-size: 1.5rem; block-size: 1.5rem; flex: none; stroke: currentColor; fill: none; }
+.icon.small { inline-size: 1rem; block-size: 1rem; color: var(--muted); }
+.icon.large { inline-size: 2rem; block-size: 2rem; }
+.caption { margin: 0; font-size: 0.75rem; color: var(--muted); }
+
+/* The bar */
+.bar {
+  z-index: 2;
   display: flex; align-items: center; gap: 0.25rem;
-  padding: calc(0.4rem + env(safe-area-inset-top)) 0.5rem 0.4rem;
+  min-block-size: calc(var(--bar) + env(safe-area-inset-top));
+  padding: env(safe-area-inset-top) 0.25rem 0;
   background: var(--surface);
   border-block-end: 1px solid var(--border);
+  container-type: inline-size;
 }
-.titles { flex: 1; min-inline-size: 0; padding-inline: 0.25rem; }
-.titles h1 { margin: 0; font-size: 1rem; line-height: 1.25; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.subtitle { margin: 0; font-size: 0.78rem; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#permission-session, #theme-note { white-space: normal; }
-
-.chip {
-  font-size: 0.72rem; padding: 0.15rem 0.55rem; border-radius: 999px;
-  border: 1px solid var(--border); color: var(--muted); white-space: nowrap;
+/* Narrow: the state is its dot (the word stays for a screen reader), so the title keeps its room. */
+@container (max-width: 26rem) {
+  .state #status-text { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 }
-.chip.online { color: var(--success); border-color: color-mix(in oklab, var(--success) 50%, var(--border)); }
-.chip.asking { color: var(--accent); border-color: var(--accent); }
+.titles { flex: 1; min-inline-size: 0; padding-inline: 0.5rem; }
+.titles h1 { margin: 0; font-size: 0.875rem; font-weight: 600; line-height: 1.3; min-inline-size: 0; }
+.title-button {
+  display: flex; align-items: center; gap: 0.25rem; max-inline-size: 100%; min-inline-size: 0; min-block-size: 1.75rem;
+  padding: 0; font-weight: inherit; text-align: start; background: none; border: 0; border-radius: 0;
+}
+.title-button #title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.title-button:disabled { opacity: 1; cursor: default; }
+.title-button:disabled .icon { visibility: hidden; }
+.titles .caption { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.state { display: flex; align-items: center; gap: 0.35rem; margin: 0; font-size: 0.75rem; color: var(--muted); white-space: nowrap; }
+.state .dot { inline-size: var(--dot); block-size: var(--dot); border-radius: 50%; border: 1px solid var(--muted); }
+.state.online .dot { background: var(--success); border-color: var(--success); }
+.state.running .dot, .state.asking .dot { background: var(--accent); border-color: var(--accent); }
 
 /* Controls */
-button, textarea {
-  font: inherit; color: inherit; background: var(--surface);
-  border: 1px solid var(--border); border-radius: 0.75rem;
-  padding: 0.55rem 1rem; min-block-size: 2.75rem;
+button, textarea, input { font: inherit; color: inherit; }
+button {
+  min-block-size: 2.75rem; padding: 0 1rem; cursor: pointer;
+  background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius);
 }
-button { cursor: pointer; }
-button:focus-visible, textarea:focus-visible, input:focus-visible, .card:focus-visible {
+button:active { background: var(--fill); }
+button:focus-visible, textarea:focus-visible, .segments input:focus-visible + span, a:focus-visible {
   outline: 2px solid var(--accent); outline-offset: 2px;
 }
+button:disabled { opacity: 0.45; cursor: default; }
 button.primary { background: var(--accent); color: var(--on-accent); border-color: transparent; }
 button.danger { color: var(--danger); }
-button.icon {
-  display: grid; place-items: center; min-inline-size: 2.75rem; padding: 0;
-  background: none; border-color: transparent;
+.icon-button {
+  display: grid; place-items: center; inline-size: 2.75rem; padding: 0;
+  background: none; border-color: transparent; color: var(--muted);
 }
-button.icon svg { inline-size: 1.4rem; block-size: 1.4rem; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.icon-button.primary { color: var(--on-accent); }
+.icon-button:active { color: var(--text); }
 
-main { flex: 1; min-block-size: 0; display: flex; flex-direction: column; }
-main > section { padding: 1rem; flex: 1; min-block-size: 0; }
-.section-title { margin: 0 0 0.75rem; font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); }
-.empty { color: var(--muted); text-align: center; padding-block: 3rem; }
-.empty h2 { color: var(--text); }
+main { position: relative; min-block-size: 0; }
+.scroll { block-size: 100%; overflow-y: auto; overscroll-behavior: contain; overflow-anchor: none; }
+.scroll > section { padding: 0.75rem 1rem; }
+.section-title { margin: 0 0 0.5rem; font-size: 0.75rem; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); }
+.empty { display: grid; justify-items: center; align-content: start; gap: 0.5rem; text-align: center; color: var(--muted); padding-block: 3rem; }
+.empty h2 { margin: 0; font-size: 0.875rem; color: var(--text); }
+.empty p { margin: 0; max-inline-size: 28rem; }
 
-/* Session cards, on the home page and in the sheet */
-.cards { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.6rem; }
+/* Sessions */
+.cards { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.5rem; }
 .card {
-  inline-size: 100%; text-align: start; display: grid; gap: 0.2rem;
-  padding: 0.8rem 1rem; border-radius: 1rem; background: var(--surface);
-  border: 1px solid var(--border);
+  display: grid; inline-size: 100%; gap: 0.15rem; padding: 0.6rem 0.75rem; text-align: start;
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-box);
 }
 .card[aria-current="true"] { border-color: var(--accent); }
 .card .name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.card .meta { font-size: 0.8rem; color: var(--muted); overflow-wrap: anywhere; }
-.card .state { font-size: 0.8rem; color: var(--accent); }
+.card .meta { font-size: 0.75rem; color: var(--muted); overflow-wrap: anywhere; }
+.card .state { color: var(--accent); }
 
-/* The conversation */
-#chat { display: flex; flex-direction: column; gap: 0.5rem; padding-block-end: 0; }
+/* The conversation: agent steps on a timeline, as on the desktop */
+#chat { display: flex; flex-direction: column; gap: 0.5rem; }
 .banner {
-  inline-size: 100%; text-align: center; color: var(--accent); border-color: var(--accent);
+  display: flex; align-items: center; justify-content: center; gap: 0.5rem; inline-size: 100%;
+  color: var(--accent); border-color: var(--accent); border-radius: var(--radius-box);
   background: var(--tint);
 }
-.log { list-style: none; margin: 0; padding: 0 0 1rem; display: flex; flex-direction: column; gap: 0.5rem; }
-.log li {
-  max-inline-size: 92%; padding: 0.6rem 0.85rem; border-radius: 1.1rem;
-  background: var(--surface); border: 1px solid var(--border);
-  white-space: pre-wrap; overflow-wrap: anywhere;
+.log { list-style: none; margin: 0; padding: 0 0 3rem; display: flex; flex-direction: column; }
+.row { padding-block-end: 0.75rem; overflow-wrap: anywhere; }
+.row.user .box {
+  padding: 0.4rem 0.75rem; white-space: pre-wrap;
+  background: var(--tint); border: 1px solid var(--tint-border); border-radius: var(--radius-box);
 }
-.log li.user { align-self: flex-end; background: var(--tint); border-color: color-mix(in oklab, var(--accent) 35%, var(--border)); border-end-end-radius: 0.3rem; }
-.log li.agent { align-self: flex-start; border-end-start-radius: 0.3rem; }
-.log li.tool { align-self: flex-start; padding: 0; border: 0; background: none; }
-.log li.tool .chip { min-block-size: 2.25rem; background: var(--surface); }
-.log li.notice { align-self: center; font-size: 0.82rem; color: var(--muted); background: none; border-style: dashed; }
-.log pre { margin: 0.4rem 0 0; padding: 0.55rem 0.7rem; overflow-x: auto; border-radius: 0.6rem; background: var(--bg); font: 0.82rem/1.4 ui-monospace, monospace; white-space: pre; }
+.row.notice { text-align: center; font-size: 0.8125rem; color: var(--muted); }
+.row.notice[data-status="error"] { color: var(--danger); }
 
+.row.agent, .row.tool {
+  --dot-y: calc(0.5lh - var(--dot) / 2);
+  --step: var(--muted);
+  position: relative; padding-inline-start: var(--indent);
+}
+.row[data-status="ok"] { --step: var(--success); }
+.row[data-status="error"] { --step: var(--danger); }
+.row[data-status="pending"] { --step: var(--muted); }
+.row.agent::before, .row.tool::before {
+  content: ""; position: absolute; inset-inline-start: 0; top: var(--dot-y);
+  inline-size: var(--dot); block-size: var(--dot); border-radius: 50%; background: var(--step);
+}
+.row[data-status="pending"]::before { background: var(--bg); border: 1px solid var(--muted); }
+.row.agent::after, .row.tool::after {
+  content: ""; position: absolute; inset-inline-start: calc(var(--dot) / 2 - 0.5px);
+  inline-size: 1px; background: var(--border);
+  top: calc(var(--dot-y) + var(--dot) / 2); bottom: calc(100% - var(--dot-y) - var(--dot) / 2);
+}
+.row.up::after { top: 0; }
+.row.down::after { bottom: 0; }
+
+.tool-line {
+  position: relative; display: flex; align-items: center; gap: 0.5rem; inline-size: 100%;
+  min-block-size: 0; padding: 0; text-align: start; background: none; border: 0; border-radius: 0;
+}
+/* Dense to look at, 44 px to touch. */
+.tool-line::before { content: ""; position: absolute; inset: -0.75rem 0; }
+.tool-line .name { flex: none; font-weight: 600; }
+.tool-line .summary { flex: 1; min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 0.8125rem/1.4 ui-monospace, monospace; color: var(--muted); }
+.tool-line .icon { inline-size: 1rem; block-size: 1rem; color: var(--muted); }
+
+.md > :first-child { margin-block-start: 0; }
+.md > :last-child { margin-block-end: 0; }
+.md p, .md ul, .md ol { margin: 0 0 0.5rem; }
+.md ul, .md ol { padding-inline-start: 1.25rem; }
+.md h3, .md h4, .md h5, .md h6 { margin: 0.75rem 0 0.25rem; font-size: 0.875rem; font-weight: 600; }
+.md code { padding: 0.05rem 0.25rem; font: 0.8125rem/1.4 ui-monospace, monospace; background: var(--fill); border-radius: var(--radius); }
+.md a { color: var(--accent); }
+.code { margin: 0 0 0.5rem; background: var(--fill); border-radius: var(--radius-box); }
+.code pre { margin: 0; padding: 0.5rem; overflow-x: auto; font: 0.8125rem/1.4 ui-monospace, monospace; }
+.code.cut pre { max-block-size: calc(12 * 1.4 * 0.8125rem + 1rem); overflow-y: hidden; }
+.code .more { inline-size: 100%; border: 0; border-block-start: 1px solid var(--border); border-radius: 0 0 var(--radius-box) var(--radius-box); background: none; color: var(--muted); }
+
+.jump {
+  position: absolute; inset-inline: 0; margin-inline: auto; inline-size: max-content;
+  bottom: 0.75rem; z-index: 2;
+  background: var(--surface); color: var(--accent); border-color: var(--accent); border-radius: var(--radius-box);
+}
+
+/* The composer rides up with the keyboard: the viewport resizes its content. */
+.dock { z-index: 2; background: var(--surface); border-block-start: 1px solid var(--border); padding-block-end: env(safe-area-inset-bottom); }
+.chips {
+  display: flex; gap: 0.5rem; padding: 0.25rem 0.75rem 0; overflow-x: auto; overscroll-behavior: contain;
+  scrollbar-width: none;
+}
+.chip {
+  position: relative; flex: none; min-block-size: 1.75rem; padding: 0 0.6rem; font-size: 0.75rem;
+  max-inline-size: 70%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  background: var(--fill); border-color: transparent; border-radius: var(--radius-box);
+}
+/* A small chip, a big target. */
+.chip::before { content: ""; position: absolute; inset: -0.5rem -0.15rem; }
+.chip.stop { color: var(--danger); border-color: var(--danger); background: none; }
+.chip[aria-busy="true"] { opacity: 0.6; }
+.toast {
+  position: absolute; inset-inline: 0.75rem; bottom: 0.75rem; z-index: 3; margin: 0; padding: 0.5rem 0.75rem;
+  background: var(--surface); border: 1px solid var(--danger); border-radius: var(--radius-box);
+  overflow-wrap: anywhere;
+}
 .composer {
-  position: sticky; bottom: 0;
   display: grid; grid-template-columns: 1fr auto; gap: 0.5rem; align-items: end;
-  padding: 0.5rem 0.75rem calc(0.5rem + env(safe-area-inset-bottom));
-  background: var(--surface); border-block-start: 1px solid var(--border);
+  padding: 0.5rem 0.75rem;
 }
-textarea { resize: none; max-block-size: 8rem; field-sizing: content; background: var(--bg); border-radius: 1.25rem; }
+textarea {
+  resize: none; max-block-size: 9rem; field-sizing: content; padding: 0.55rem 0.75rem;
+  font-size: 1rem; /* 16 px: smaller and Safari zooms the page on focus */
+  background: var(--bg); border: 1px solid var(--field); border-radius: var(--radius-box);
+}
+.composer .icon-button { background: var(--accent); border-radius: var(--radius-box); }
+.composer .icon-button:disabled { background: var(--fill); color: var(--muted); opacity: 1; }
 
-/* Bottom sheets: dialogs that rise from the bottom edge */
+/* Bottom sheets */
 dialog.sheet {
   inset: auto 0 0; margin: 0 auto; inline-size: 100%; max-inline-size: 36rem;
   max-block-size: min(85dvh, 44rem); overflow-y: auto; overscroll-behavior: contain;
   padding: 0 1rem calc(1rem + env(safe-area-inset-bottom));
-  border: 1px solid var(--border); border-block-end: 0; border-radius: 1.4rem 1.4rem 0 0;
   background: var(--surface); color: var(--text);
+  border: 1px solid var(--border); border-block-end: 0; border-radius: 12px 12px 0 0;
   translate: 0 0;
-  transition: translate 0.28s ease-out, display 0.28s allow-discrete, overlay 0.28s allow-discrete;
+  transition: translate 0.2s ease-out, display 0.2s allow-discrete, overlay 0.2s allow-discrete;
 }
 dialog.sheet:not([open]) { translate: 0 100%; }
 @starting-style { dialog.sheet[open] { translate: 0 100%; } }
 dialog.sheet::backdrop {
-  background: rgb(0 0 0 / 0.5); overflow: hidden; overscroll-behavior: contain;
-  transition: opacity 0.28s, display 0.28s allow-discrete, overlay 0.28s allow-discrete;
+  background: color-mix(in oklab, black 50%, transparent); overflow: hidden; overscroll-behavior: contain;
+  transition: opacity 0.2s, display 0.2s allow-discrete, overlay 0.2s allow-discrete;
 }
 dialog.sheet:not([open])::backdrop { opacity: 0; }
 @starting-style { dialog.sheet[open]::backdrop { opacity: 0; } }
-@media (prefers-reduced-motion: reduce) {
-  dialog.sheet, dialog.sheet::backdrop { transition: none; }
+.grip { inline-size: 2rem; block-size: 4px; margin: 0.5rem auto 0; border-radius: 2px; background: var(--border); }
+.sheet-head { position: sticky; top: 0; display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; background: var(--surface); }
+.sheet-head h2 { margin: 0; font-size: 0.875rem; font-weight: 600; overflow-wrap: anywhere; }
+.detail {
+  margin: 0.5rem 0; padding: 0.5rem; max-block-size: 50dvh; overflow: auto;
+  white-space: pre-wrap; overflow-wrap: anywhere;
+  font: 0.8125rem/1.4 ui-monospace, monospace; background: var(--fill); border-radius: var(--radius-box);
 }
-.grip { inline-size: 2.5rem; block-size: 0.3rem; margin: 0.6rem auto 0.2rem; border-radius: 999px; background: var(--border); }
-.sheet-head { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; position: sticky; top: 0; background: var(--surface); }
-.sheet-head h2 { margin: 0; font-size: 1.05rem; overflow-wrap: anywhere; }
-.detail { margin: 0.75rem 0; padding: 0.75rem; max-block-size: 50dvh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; border-radius: 0.75rem; background: var(--bg); font: 0.85rem/1.45 ui-monospace, monospace; }
 .warning { color: var(--danger); }
 .actions { display: flex; flex-wrap: wrap; gap: 0.5rem; justify-content: flex-end; margin-block-start: 0.75rem; }
 
-.segments { display: flex; border: 0; padding: 0; margin: 0.75rem 0; gap: 0.25rem; }
-.segments legend { font-size: 0.8rem; color: var(--muted); padding: 0; margin-block-end: 0.4rem; }
+.segments { display: flex; margin: 0.5rem 0; padding: 0; border: 0; }
+.segments legend { margin-block-end: 0.35rem; padding: 0; font-size: 0.75rem; color: var(--muted); }
 .segments label { flex: 1; }
 .segments input { position: absolute; opacity: 0; }
-.segments span { display: block; text-align: center; padding: 0.6rem; border: 1px solid var(--border); border-radius: 0.75rem; cursor: pointer; }
-.segments input:checked + span { background: var(--accent); color: var(--on-accent); border-color: transparent; }
-.segments input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }
-.facts { display: grid; grid-template-columns: auto 1fr; gap: 0.3rem 1rem; margin: 0.75rem 0; font-size: 0.9rem; }
+.segments span {
+  display: grid; place-items: center; min-block-size: 2.75rem; cursor: pointer;
+  border: 1px solid var(--border); margin-inline-start: -1px;
+}
+.segments label:first-of-type span { border-start-start-radius: var(--radius); border-end-start-radius: var(--radius); margin-inline-start: 0; }
+.segments label:last-of-type span { border-start-end-radius: var(--radius); border-end-end-radius: var(--radius); }
+.segments input:checked + span { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
+.facts { display: grid; grid-template-columns: auto 1fr; gap: 0.25rem 1rem; margin: 0.75rem 0; }
 .facts dt { color: var(--muted); }
 .facts dd { margin: 0; overflow-wrap: anywhere; }
 
 @media (prefers-reduced-motion: no-preference) {
-  .log li { animation: arrive 160ms ease-out; }
+  .row.enter { animation: arrive 0.16s ease-out; }
+  .row[data-status="pending"]::before { animation: pulse 1s ease-in-out infinite; }
 }
-@keyframes arrive { from { opacity: 0; translate: 0 0.4rem; } }
+@keyframes arrive { from { opacity: 0; } }
+@keyframes pulse { 50% { opacity: 0.35; } }
+@media (prefers-reduced-motion: reduce) {
+  dialog.sheet, dialog.sheet::backdrop { transition: none; }
+}
 @media (prefers-contrast: more) {
-  :root { --border-light: #4b5563; --border-dark: #9ca3af; }
+  :root { --border: var(--muted); }
 }
+dialog.sheet:focus-visible { outline: none; }
+
+/* Choices in a sheet */
+.groups { display: grid; gap: 0.75rem; margin-block: 0.5rem; }
+.group { margin: 0; padding: 0; border: 0; min-inline-size: 0; }
+.group legend { padding: 0; margin-block-end: 0.25rem; font-size: 0.75rem; color: var(--muted); }
+.option { display: flex; align-items: center; gap: 0.75rem; min-block-size: 2.75rem; padding-block: 0.25rem; cursor: pointer; }
+.option input { flex: none; inline-size: 1.125rem; block-size: 1.125rem; margin: 0; }
+.option .text { display: grid; min-inline-size: 0; }
+.option .name { overflow-wrap: anywhere; }
+.option .meta { font-size: 0.75rem; color: var(--muted); overflow-wrap: anywhere; }
+.option input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.questions { display: grid; gap: 1rem; margin-block: 0.5rem; }
+.own {
+  inline-size: 100%; min-block-size: 2.75rem; padding: 0 0.75rem; margin-block-start: 0.25rem;
+  font-size: 1rem; /* 16 px, or Safari zooms on focus */
+  background: var(--bg); border: 1px solid var(--field); border-radius: var(--radius-box);
+}
+.own:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }

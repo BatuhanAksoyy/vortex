@@ -101,3 +101,21 @@ fn a_finished_deploy_gives_the_relay_and_turns_remote_control_on(
     let kept = Saved::load(&dir.path().join(STATE_FILE));
     assert_eq!(kept.deployed, vortex_remote::deploy::bundle_id());
 }
+
+#[gpui_kit::test]
+fn nothing_is_sent_once_the_last_phone_has_gone(cx: &mut gpui_kit::TestAppContext) {
+    cx.update(|cx| {
+        gpui_kit::init(cx);
+        init(cx);
+    });
+    let hub = cx.update(|cx| hub(cx));
+    hub.update(cx, |hub, cx| {
+        hub.on_event(Event::PhoneJoined, cx);
+        hub.watching = Some(EntityId::from(1_u64));
+        assert!(hub.phone);
+        hub.on_event(Event::PhoneLeft, cx);
+        assert!(!hub.phone && hub.watching.is_none());
+        hub.on_event(Event::Disconnected, cx);
+        assert!(!hub.phone, "a lost relay has no phone either");
+    });
+}

@@ -2,7 +2,9 @@
 //! to the relay the user chose in the setup dialog, carrying the open chats of every window.
 //! The chats it shows and answers are the ones the windows register.
 
+mod control;
 mod deploy;
+mod messages;
 mod sessions;
 mod status;
 mod theme;
@@ -16,7 +18,7 @@ use gpui_kit::{
     AnyWindowHandle, App, AppContext as _, Context, Entity, EntityId, EventEmitter, Global,
     Subscription, Task, WeakEntity, Window,
 };
-use vortex_remote::{Event, FromPhone, Pairing, Remote, Saved, Sent, Session, ToPhone};
+use vortex_remote::{Event, Pairing, Remote, Saved, Sent, Session};
 
 use crate::chat_panel::ChatPanel;
 
@@ -32,6 +34,8 @@ struct Tracked {
     sent: Sent,
     /// The permission request the phone was last told of.
     asked: Option<String>,
+    /// What the phone was last told the session is set to.
+    controls: Option<vortex_remote::Controls>,
     _watch: Subscription,
 }
 
@@ -49,6 +53,9 @@ pub struct Hub {
     saved: Saved,
     remote: Option<Connection>,
     online: bool,
+    /// Whether a phone is on the relay. Each frame sent while none is is a
+    /// request the shared relay bills for and reads for nobody.
+    phone: bool,
     /// The relay did not answer since the connection started.
     retrying: bool,
     chats: Vec<Tracked>,
@@ -61,6 +68,8 @@ pub struct Hub {
 }
 
 /// The deploy the user started finished and its relay was taken.
+pub use control::StartSession;
+
 pub struct Deployed {
     pub window: AnyWindowHandle,
 }
@@ -101,6 +110,7 @@ impl Hub {
             window: window.window_handle(),
             sent: Sent::default(),
             asked: None,
+            controls: None,
             _watch: watch,
         });
         self.changed(cx);
@@ -111,6 +121,7 @@ impl Hub {
         self.changed(cx);
     }
 
+    #[must_use]
     pub fn status(&self) -> Status {
         let link = match (
             &self.saved.pairing,
@@ -284,14 +295,21 @@ impl Hub {
             }
             Event::Disconnected => {
                 self.online = false;
+                self.phone = false;
                 self.retrying = true;
             }
+            Event::PhoneLeft => {
+                self.phone = false;
+                self.watching = None;
+            }
             Event::PhoneJoined => {
+                self.phone = true;
                 self.greet(cx);
                 self.told.clear();
                 for chat in &mut self.chats {
                     chat.sent.reset();
                     chat.asked = None;
+                    chat.controls = None;
                 }
                 self.changed(cx);
             }
@@ -300,74 +318,9 @@ impl Hub {
         cx.notify();
     }
 
-    fn on_message(&mut self, message: FromPhone, cx: &mut Context<Self>) {
-        match message {
-            FromPhone::Watch { session } => {
-                self.watching = self.find(&session).map(|chat| chat.panel.entity_id());
-                if let Some(chat) = self
-                    .chats
-                    .iter_mut()
-                    .find(|c| Some(c.panel.entity_id()) == self.watching)
-                {
-                    chat.sent.reset();
-                    chat.asked = None;
-                }
-                self.changed(cx);
-            }
-            FromPhone::Send { session, text } => self.send_text(&session, &text, cx),
-            FromPhone::Answer {
-                session,
-                request,
-                allow,
-            } => self.answer(&session, &request, allow, cx),
-        }
-    }
-
-    /// Tells a phone that came which protocol Vortex speaks and how it looks.
-    fn greet(&self, cx: &App) {
-        let Some(connection) = &self.remote else {
-            return;
-        };
-        connection.remote.send(ToPhone::Hello {
-            protocol: vortex_remote::PROTOCOL,
-            vortex: vortex_remote::deploy::VERSION.to_owned(),
-        });
-        connection.remote.send(theme::current(cx));
-    }
-
-    /// Tells the phone the theme again, as the user changed it.
-    pub fn theme_changed(&self, cx: &App) {
-        let connection = self.remote.as_ref().filter(|_| self.online);
-        if let Some(connection) = connection {
-            connection.remote.send(theme::current(cx));
-        }
-    }
-
-    fn send_text(&mut self, session: &str, text: &str, cx: &mut Context<Self>) {
-        let Some((chat, window)) = self.chat_of(session, cx) else {
-            return;
-        };
-        let text = text.to_owned();
-        let _ = window.update(cx, |_, window, cx| {
-            chat.update(cx, |chat, cx| chat.remote_send(&text, window, cx));
-        });
-    }
-
-    fn answer(&mut self, session: &str, request: &str, allow: bool, cx: &mut Context<Self>) {
-        let Some((chat, window)) = self.chat_of(session, cx) else {
-            return;
-        };
-        let request = request.to_owned();
-        let _ = window.update(cx, |_, window, cx| {
-            chat.update(cx, |chat, cx| {
-                chat.remote_answer(&request, allow, window, cx);
-            });
-        });
-    }
-
     /// Something a phone may show changed; tells it soon.
     fn changed(&mut self, cx: &mut Context<Self>) {
-        if self.remote.is_none() || self.flushing.is_some() {
+        if self.remote.is_none() || !self.phone || self.flushing.is_some() {
             return;
         }
         self.flushing = Some(cx.spawn(async move |this, cx| {

@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { splitBlocks } from '../public/state.js';
 import { themeVars } from '../public/theme.js';
 
 const look = {
@@ -14,7 +13,7 @@ test('a theme from Vortex becomes style variables for both looks', () => {
   assert.equal(vars['--bg-dark'], '#1f1f1f');
   assert.equal(vars['--text-light'], '#cccccc', 'lower case');
   assert.equal(vars['--on-accent-light'], '#ffffff');
-  assert.equal(Object.keys(vars).length, 18);
+  assert.equal(Object.keys(vars).length, 18, 'nine colors for each look');
 });
 
 test('a color that is not plain hex refuses the whole theme', () => {
@@ -25,12 +24,14 @@ test('a color that is not plain hex refuses the whole theme', () => {
   assert.equal(themeVars({ light: { ...look, muted: undefined }, dark: look }), null);
 });
 
-test('code in a message is set apart, and an unclosed fence stays as typed', () => {
-  assert.deepEqual(splitBlocks('Run this:\n```sh\nls -la\n```\nThen stop.'), [
-    { code: false, text: 'Run this:' },
-    { code: true, text: 'ls -la' },
-    { code: false, text: 'Then stop.' },
-  ]);
-  assert.deepEqual(splitBlocks('half ```open'), [{ code: false, text: 'half ```open' }]);
-  assert.deepEqual(splitBlocks('  '), []);
+test('the colors a newer app knows are used when sent and left to a fallback when not', () => {
+  const sent = { ...look, fill: '#2B2B2B', field: '#4b4b4b' };
+  const vars = themeVars({ light: sent, dark: sent });
+  assert.equal(vars?.['--fill-dark'], '#2b2b2b');
+  assert.equal(vars?.['--field-light'], '#4b4b4b');
+  const older = themeVars({ light: look, dark: look });
+  assert.equal(older?.['--fill-dark'], undefined, 'an older Vortex does not send them');
+  const odd = themeVars({ light: { ...look, fill: 'url(x)' }, dark: look });
+  assert.ok(odd, 'an odd optional color does not refuse the theme');
+  assert.equal(odd['--fill-light'], undefined);
 });

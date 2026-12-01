@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
   <meta name="color-scheme" content="light dark">
   <meta name="theme-color" content="#1f1f1f" media="(prefers-color-scheme: dark)">
   <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
@@ -17,67 +17,91 @@
   <script type="module" src="/app.js"></script>
 </head>
 <body>
-  <header class="appbar">
-    <button id="back" type="button" class="icon" aria-label="Back to sessions" hidden>
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>
-    </button>
+  <header class="bar">
     <div class="titles">
-      <h1 id="title">Vortex</h1>
-      <p id="subtitle" class="subtitle" hidden></p>
+      <h1><button id="open-sessions" type="button" class="title-button" aria-haspopup="dialog">
+        <span id="title">Vortex</span><svg class="icon small" aria-hidden="true"><use href="/icons.svg#chevron-down"/></svg>
+      </button></h1>
+      <p id="subtitle" class="caption" hidden></p>
     </div>
-    <span id="status" class="chip" role="status">Connecting…</span>
-    <button id="open-sessions" type="button" class="icon" aria-label="Sessions" hidden>
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
-    </button>
-    <button id="open-settings" type="button" class="icon" aria-label="Settings">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"/></svg>
+    <p id="status" class="state" role="status"><span class="dot"></span><span id="status-text">Connecting</span></p>
+    <button id="open-settings" type="button" class="icon-button" aria-label="Settings">
+      <svg class="icon" aria-hidden="true"><use href="/icons.svg#settings"/></svg>
     </button>
   </header>
 
   <main>
+    <div id="scroll" class="scroll">
     <section id="pair" class="empty" hidden>
+      <svg class="icon large" aria-hidden="true"><use href="/icons.svg#smartphone"/></svg>
       <h2>Pair with Vortex</h2>
-      <p>In Vortex, click the phone button at the bottom of the activity bar, then <strong>Create pairing</strong>.
-        Scan the code with this phone's camera and open the link.</p>
+      <p>In Vortex, click the phone button at the bottom of the activity bar, choose <strong>Create pairing</strong>,
+        then scan the code with this phone's camera and open the link.</p>
     </section>
 
-    <section id="home" aria-labelledby="home-title" hidden>
-      <h2 id="home-title" class="section-title">Sessions</h2>
-      <p id="no-sessions" class="empty" hidden>No session is open in Vortex.</p>
-      <ul id="session-list" class="cards"></ul>
+    <section id="empty" class="empty" hidden>
+      <h2>No session is open</h2>
+      <p>Open a session in Vortex and it appears here.</p>
     </section>
 
     <section id="chat" aria-label="Session" hidden>
-      <button id="ask-banner" type="button" class="banner" hidden>Waiting for your answer</button>
+      <button id="ask-banner" type="button" class="banner" hidden>
+        <svg class="icon" aria-hidden="true"><use href="/icons.svg#circle-alert"/></svg>
+        <span id="ask-banner-text">Waiting for your answer</span>
+      </button>
       <ol id="log" class="log" role="log" aria-live="polite" aria-relevant="additions"></ol>
     </section>
+    </div>
+    <button id="jump" type="button" class="jump" hidden>New messages</button>
+    <p id="toast" class="toast" role="status" hidden></p>
   </main>
 
-  <form id="composer" class="composer" hidden>
-    <label for="message" class="visually-hidden">Message</label>
-    <textarea id="message" rows="1" enterkeyhint="send" autocomplete="off" placeholder="Message"></textarea>
-    <button type="submit" class="primary">Send</button>
-  </form>
+  <div id="dock" class="dock" hidden>
+    <div id="chips" class="chips" role="group" aria-label="Session settings" hidden></div>
+    <form id="composer" class="composer">
+      <label for="message" class="visually-hidden">Message</label>
+      <textarea id="message" rows="1" enterkeyhint="enter" autocomplete="off" placeholder="Message"></textarea>
+      <button id="send" type="submit" class="primary icon-button" aria-label="Send" disabled>
+        <svg class="icon" aria-hidden="true"><use href="/icons.svg#send"/></svg>
+      </button>
+    </form>
+  </div>
 
-  <dialog id="sessions-sheet" class="sheet" closedby="any" aria-labelledby="sessions-sheet-title">
+  <dialog id="sessions-sheet" class="sheet" closedby="any" autofocus tabindex="-1" aria-labelledby="sessions-sheet-title">
     <div class="grip" aria-hidden="true"></div>
-    <header class="sheet-head"><h2 id="sessions-sheet-title">Sessions</h2>
-      <button type="button" class="icon" command="close" commandfor="sessions-sheet" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></header>
+    <header class="sheet-head">
+      <h2 id="sessions-sheet-title">Sessions</h2>
+      <button type="button" class="icon-button" data-close="sessions-sheet" aria-label="Close">
+        <svg class="icon" aria-hidden="true"><use href="/icons.svg#x"/></svg>
+      </button>
+    </header>
     <ul id="sheet-sessions" class="cards"></ul>
+    <div class="actions">
+      <button id="new-session" type="button" hidden>New session…</button>
+    </div>
   </dialog>
 
-  <dialog id="detail-sheet" class="sheet" closedby="any" aria-labelledby="detail-title">
+  <dialog id="detail-sheet" class="sheet" closedby="any" autofocus tabindex="-1" aria-labelledby="detail-title">
     <div class="grip" aria-hidden="true"></div>
-    <header class="sheet-head"><h2 id="detail-title"></h2>
-      <button type="button" class="icon" command="close" commandfor="detail-sheet" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></header>
+    <header class="sheet-head">
+      <h2 id="detail-title"></h2>
+      <button type="button" class="icon-button" data-close="detail-sheet" aria-label="Close">
+        <svg class="icon" aria-hidden="true"><use href="/icons.svg#x"/></svg>
+      </button>
+    </header>
+    <p id="detail-status" class="caption"></p>
     <pre id="detail-body" class="detail"></pre>
   </dialog>
 
-  <dialog id="permission-sheet" class="sheet" closedby="any" aria-labelledby="permission-title">
+  <dialog id="permission-sheet" class="sheet" closedby="any" autofocus tabindex="-1" aria-labelledby="permission-title">
     <div class="grip" aria-hidden="true"></div>
-    <header class="sheet-head"><h2 id="permission-title"></h2>
-      <button type="button" class="icon" command="close" commandfor="permission-sheet" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></header>
-    <p id="permission-session" class="subtitle"></p>
+    <header class="sheet-head">
+      <h2 id="permission-title"></h2>
+      <button type="button" class="icon-button" data-close="permission-sheet" aria-label="Close">
+        <svg class="icon" aria-hidden="true"><use href="/icons.svg#x"/></svg>
+      </button>
+    </header>
+    <p id="permission-session" class="caption"></p>
     <pre id="permission-detail" class="detail"></pre>
     <p id="permission-confirm" class="warning" hidden>Anyone holding this pairing can allow this. Allow it?</p>
     <div class="actions">
@@ -86,17 +110,61 @@
     </div>
   </dialog>
 
-  <dialog id="settings-sheet" class="sheet" closedby="any" aria-labelledby="settings-title">
+  <dialog id="questions-sheet" class="sheet" closedby="any" autofocus tabindex="-1" aria-labelledby="questions-sheet-title">
     <div class="grip" aria-hidden="true"></div>
-    <header class="sheet-head"><h2 id="settings-title">Settings</h2>
-      <button type="button" class="icon" command="close" commandfor="settings-sheet" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></header>
+    <header class="sheet-head">
+      <h2 id="questions-sheet-title">Questions</h2>
+      <button type="button" class="icon-button" data-close="questions-sheet" aria-label="Close">
+        <svg class="icon" aria-hidden="true"><use href="/icons.svg#x"/></svg>
+      </button>
+    </header>
+    <p id="questions-session" class="caption"></p>
+    <form id="questions-form" class="questions"></form>
+    <div class="actions">
+      <button id="send-answers" type="button" class="primary" disabled>Send answers</button>
+    </div>
+  </dialog>
+
+  <dialog id="controls-sheet" class="sheet" closedby="any" autofocus tabindex="-1" aria-labelledby="controls-sheet-title">
+    <div class="grip" aria-hidden="true"></div>
+    <header class="sheet-head">
+      <h2 id="controls-sheet-title">Session settings</h2>
+      <button type="button" class="icon-button" data-close="controls-sheet" aria-label="Close">
+        <svg class="icon" aria-hidden="true"><use href="/icons.svg#x"/></svg>
+      </button>
+    </header>
+    <div id="controls-body" class="groups"></div>
+  </dialog>
+
+  <dialog id="new-sheet" class="sheet" closedby="any" autofocus tabindex="-1" aria-labelledby="new-sheet-title">
+    <div class="grip" aria-hidden="true"></div>
+    <header class="sheet-head">
+      <h2 id="new-sheet-title">New session</h2>
+      <button type="button" class="icon-button" data-close="new-sheet" aria-label="Close">
+        <svg class="icon" aria-hidden="true"><use href="/icons.svg#x"/></svg>
+      </button>
+    </header>
+    <div id="new-body" class="groups"></div>
+    <div class="actions">
+      <button id="start-session" type="button" class="primary">Start</button>
+    </div>
+  </dialog>
+
+  <dialog id="settings-sheet" class="sheet" closedby="any" autofocus tabindex="-1" aria-labelledby="settings-title">
+    <div class="grip" aria-hidden="true"></div>
+    <header class="sheet-head">
+      <h2 id="settings-title">Settings</h2>
+      <button type="button" class="icon-button" data-close="settings-sheet" aria-label="Close">
+        <svg class="icon" aria-hidden="true"><use href="/icons.svg#x"/></svg>
+      </button>
+    </header>
     <fieldset class="segments">
       <legend>Appearance</legend>
       <label><input type="radio" name="scheme" value="system" checked><span>System</span></label>
       <label><input type="radio" name="scheme" value="light"><span>Light</span></label>
       <label><input type="radio" name="scheme" value="dark"><span>Dark</span></label>
     </fieldset>
-    <p id="theme-note" class="subtitle"></p>
+    <p id="theme-note" class="caption"></p>
     <dl class="facts">
       <dt>Connection</dt><dd id="fact-connection"></dd>
       <dt>Vortex</dt><dd id="fact-vortex">Not connected yet</dd>

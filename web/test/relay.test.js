@@ -7,9 +7,11 @@ import {
   MAX_FRAME,
   MAX_PER_SECOND,
   PHONE_JOINED,
+  PHONE_LEFT,
   forward,
   isRole,
   join,
+  leave,
   other,
 } from '../src/relay.js';
 
@@ -93,4 +95,19 @@ test('a socket that sends too fast is closed, and the next second is a fresh cou
   const later = peer();
   forward('phone', /** @type {any} */ (later), frame, () => [desktop], rates, 6000);
   assert.deepEqual(later.closed, []);
+});
+
+test('the desktop is told when the last phone goes, and not when one is replaced or a desktop goes', () => {
+  const desktop = peer();
+  const old = peer();
+  const fresh = peer();
+  let phones = [old, fresh];
+  const inRole = (/** @type {string} */ role) => (role === 'desktop' ? [desktop] : phones);
+  leave('phone', /** @type {any} */ (old), inRole);
+  assert.deepEqual(desktop.sent, [], 'another phone is still there');
+  phones = [fresh];
+  leave('phone', /** @type {any} */ (fresh), inRole);
+  assert.deepEqual(desktop.sent, [PHONE_LEFT]);
+  leave('desktop', /** @type {any} */ (desktop), inRole);
+  assert.deepEqual(desktop.sent, [PHONE_LEFT], 'only a phone leaving is news');
 });

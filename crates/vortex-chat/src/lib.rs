@@ -36,7 +36,8 @@ pub use chat_view::{
     ChatEvent, ChatView, Stored,
     asking::Question,
     attachments::Attachment,
-    remote::{Ask, Facts, Row, RowKind},
+    remote::{Ask, Facts, Row, RowKind, RowStatus},
+    remote_controls::{RemoteChoice, RemoteControls, RemoteHarness, RemoteModel, RemoteQuestion},
     while_running::WhileRunning,
 };
 pub use last_models::LastModels;

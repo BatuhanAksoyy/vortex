@@ -1,6 +1,7 @@
 // A stand-in for Vortex, for trying the phone app against a relay from
-// `npm run dev`: it makes a pairing, prints the link, and sends sample
-// sessions, a theme and a permission request to the phone that opens it.
+// `npm run dev`: it makes a pairing, prints the link, and sends Vortex's own
+// light and dark themes, sample sessions with every kind of row, and a
+// permission request to the phone that opens it.
 //
 //   node scripts/desktop.mjs [http://localhost:8787]
 import { webcrypto } from 'node:crypto';
@@ -13,20 +14,58 @@ const secret = webcrypto.getRandomValues(new Uint8Array(32));
 const channel = await Channel.create(secret, 'desktop');
 console.log(`${origin}/#v=1&room=${room}&key=${url64(secret)}`);
 
-const dark = { background: '#1f1f1f', surface: '#181818', text: '#cccccc', muted: '#9d9d9d', border: '#3c3c3c', accent: '#2f81f7', on_accent: '#ffffff', danger: '#f97066', success: '#4cc38a' };
-const light = { background: '#ffffff', surface: '#f3f3f3', text: '#3b3b3b', muted: '#6e6e6e', border: '#e5e5e5', accent: '#b85c3e', on_accent: '#ffffff', danger: '#c4261d', success: '#1e7e46' };
+// assets/themes/vortex.json, as the desktop sends it.
+const dark = { background: '#1f1f1f', surface: '#181818', text: '#cccccc', muted: '#9d9d9d', border: '#3c3c3c', accent: '#d97757', on_accent: '#ffffff', danger: '#f87171', success: '#4ade80', fill: '#2b2b2b', field: '#4b4b4b' };
+const light = { background: '#ffffff', surface: '#f8f8f8', text: '#3b3b3b', muted: '#767676', border: '#d4d4d4', accent: '#c96442', on_accent: '#ffffff', danger: '#ef4444', success: '#22c55e', fill: '#f2f2f2', field: '#bdbdbd' };
+
 const sessions = [
-  { id: 'c1', title: 'Fix the flaky watcher test', project: 'vortex', status: 'asking', harness: 'Claude Code', model: 'Opus 5.5', account: 'me@example.com' },
-  { id: 'c2', title: 'Redesign the remote app', project: 'vortex', status: 'running', harness: 'Codex', model: 'GPT-5', account: '' },
+  { id: 'c1', title: 'Fix the flaky watcher test that only fails when the machine has no file events', project: 'vortex', status: 'asking', harness: 'Claude Code', model: 'Opus 5.5', account: 'me@example.com' },
+  { id: 'c2', title: 'Redesign the remote app', project: 'vortex-with-a-rather-long-project-name', status: 'running', harness: 'Codex', model: 'GPT-5', account: '' },
   { id: 'c3', title: 'Write the changelog', project: 'notes', status: 'idle', harness: 'Claude Code', model: 'Sonnet 5.5', account: 'me@example.com' },
 ];
-const entries = [
-  { id: 1, kind: 'user', text: 'The watch test fails on CI. Can you look?', detail: '' },
-  { id: 2, kind: 'agent', text: "I'll start by reading the test.\n\n```rust\nassert!(receiver.recv_timeout(Duration::from_secs(5)).is_ok());\n```\n\nIt waits five seconds for an event that never comes on this machine.", detail: '' },
-  { id: 3, kind: 'tool', text: 'Read', detail: 'crates/vortex-settings/src/watch.rs\n\nResult:\nuse std::time::Duration;\n…' },
-  { id: 4, kind: 'tool', text: 'Bash', detail: 'cargo test -p vortex-settings\n\nResult:\ntest watch::tests::reports_changes ... FAILED' },
-  { id: 5, kind: 'notice', text: 'Interrupted', detail: '' },
-];
+
+const long = Array.from({ length: 16 }, (_, i) => `    let line_${i} = ${i};`).join('\n');
+/** @type {Record<string, object[]>} */
+const entries = {
+  c1: [
+    { id: 1, kind: 'user', text: 'The watch test fails on CI. Can you look at why, and fix it without changing the timeout?' },
+    { id: 2, kind: 'agent', text: "I'll start by reading the test.\n\n- It waits **five seconds** for an event\n- On this machine the event never comes\n\nThe assertion is:\n\n```rust\nassert!(receiver.recv_timeout(Duration::from_secs(5)).is_ok());\n```\n\nSee [the notify docs](https://docs.rs/notify) and `watch.rs`." },
+    { id: 3, kind: 'tool', status: 'ok', text: 'Read', detail: 'crates/vortex-settings/src/watch.rs\n\nResult:\nuse std::time::Duration;\n…' },
+    { id: 4, kind: 'tool', status: 'error', text: 'Bash', detail: 'cargo test -p vortex-settings\n\nError:\ntest watch::tests::reports_changes ... FAILED' },
+    { id: 5, kind: 'agent', text: `Here is the fix:\n\n\`\`\`rust\nfn watch() {\n${long}\n}\n\`\`\`` },
+    { id: 6, kind: 'tool', status: 'pending', text: 'Edit', detail: 'crates/vortex-settings/src/watch.rs' },
+    { id: 7, kind: 'notice', text: 'Interrupted' },
+    { id: 8, kind: 'notice', status: 'error', text: 'The agent stopped: usage limit reached' },
+  ],
+  c2: [{ id: 1, kind: 'user', text: 'Make it look like Vortex.' }, { id: 2, kind: 'agent', text: 'On it.' }],
+  c3: [],
+};
+// What Vortex offers for a session, as `controls` carries it.
+const controls = {
+  type: 'controls', session: 'c1', harness: 'claude', model: 'opus', effort: 'high', mode: 'Default', account: 'me', running: false,
+  models: [
+    { id: 'opus', name: 'Opus 5.5', description: 'The most capable', efforts: [{ id: 'low', name: 'Low' }, { id: 'high', name: 'High' }, { id: 'max', name: 'Max' }] },
+    { id: 'sonnet', name: 'Sonnet 5.5', description: 'Fast and capable', efforts: [{ id: 'low', name: 'Low' }, { id: 'high', name: 'High' }] },
+    { id: 'haiku', name: 'Haiku 5.5', description: 'The quickest', efforts: [] },
+  ],
+  modes: [
+    { id: 'Default', name: 'Ask before edits', description: 'Asks before it changes anything' },
+    { id: 'AcceptEdits', name: 'Accept edits', description: 'Edits files without asking' },
+    { id: 'Plan', name: 'Plan', description: 'Plans, and changes nothing' },
+  ],
+  accounts: [{ id: 'me', name: 'me@example.com' }, { id: 'work', name: 'work@example.com' }],
+  harnesses: [
+    { id: 'claude', name: 'Claude Code', accounts: [{ id: 'me', name: 'me@example.com' }, { id: 'work', name: 'work@example.com' }] },
+    { id: 'codex', name: 'Codex', accounts: [] },
+  ],
+};
+const questions = {
+  type: 'permission', session: 'c1', request: 'q1', title: 'Claude Code has questions', detail: '',
+  questions: [
+    { header: 'Library', text: 'Which test library should it use?', multi_select: false, options: [{ id: 'node:test', name: 'node:test' }, { id: 'vitest', name: 'vitest', description: 'Fast' }] },
+    { header: 'Checks', text: 'Which checks should run?', multi_select: true, options: [{ id: 'types', name: 'Types' }, { id: 'lint', name: 'Lint' }, { id: 'unit', name: 'Unit tests' }] },
+  ],
+};
 const permission = { type: 'permission', session: 'c1', request: 'r1', title: 'Allow Claude Code to run this command?', detail: 'cargo test -p vortex-settings --lib watch' };
 
 /** @param {object} message */
@@ -39,16 +78,64 @@ socket.binaryType = 'arraybuffer';
 socket.addEventListener('message', async (event) => {
   if (event.data === 'phone-joined') {
     await send({ type: 'hello', protocol: 1, vortex: '1.4.0' });
-    await send({ type: 'theme', name: 'Sample Blue', light, dark });
+    await send({ type: 'theme', name: 'Vortex Dark', light, dark });
     await send({ type: 'sessions', sessions });
     return;
   }
   if (!(event.data instanceof ArrayBuffer)) return;
   const message = JSON.parse(new TextDecoder().decode(await channel.open(new Uint8Array(event.data))));
   console.log('phone:', JSON.stringify(message));
+  if (['set_model', 'set_effort', 'set_mode', 'set_account'].includes(message.type)) {
+    // As Vortex does: an unknown choice is refused, a known one is made and told back.
+    const key = message.type.slice(4);
+    const lists = { model: controls.models, effort: controls.models.find((m) => m.id === controls.model)?.efforts, mode: controls.modes, account: controls.accounts };
+    if (!lists[key]?.some((one) => one.id === message[key])) {
+      await send({ type: 'refused', text: `Vortex does not offer that ${key}.` });
+      return;
+    }
+    if (key === 'account' && controls.running) {
+      await send({ type: 'refused', text: 'Wait for the turn to end, or stop it, before changing the account.' });
+      return;
+    }
+    Object.assign(controls, { [key]: message[key] });
+    await send(controls);
+    return;
+  }
+  if (message.type === 'stop') {
+    controls.running = false;
+    await send(controls);
+    return;
+  }
+  if (message.type === 'new_session') {
+    if (!controls.harnesses.some((one) => one.id === message.harness)) {
+      await send({ type: 'refused', text: 'Vortex does not offer that harness.' });
+      return;
+    }
+    sessions.push({ id: 'c4', title: 'New session', project: 'vortex', status: 'idle', harness: message.harness, model: 'Opus 5.5', account: message.account });
+    entries.c4 = [];
+    await send({ type: 'sessions', sessions });
+    return;
+  }
+  if (message.type === 'answer_questions') {
+    console.log('answers:', JSON.stringify(message.answers));
+    return;
+  }
   if (message.type === 'watch') {
-    await send({ type: 'entries', session: message.session, replace: true, entries });
-    if (message.session === 'c1') await send(permission);
+    await send({ type: 'entries', session: message.session, replace: true, entries: entries[message.session] ?? [] });
+    if (message.session === 'c2') {
+      // A message that grows, as one being written does.
+      const words = 'I am writing this message a little at a time, so the row must grow in place.'.split(' ');
+      words.forEach((_, i) => setTimeout(() => send({ type: 'entries', session: 'c2', replace: false, entries: [{ id: 2, kind: 'agent', text: words.slice(0, i + 1).join(' ') }] }), 1500 + i * 400));
+    }
+    if (message.session === 'c1') {
+      await send(controls);
+      await send(permission);
+      // Later, a turn runs (Stop shows) and the agent asks questions.
+      setTimeout(() => { controls.running = true; send(controls); }, 3000);
+      setTimeout(() => send(questions), 6000);
+      // The running tool finishes a little later, to see a row change in place.
+      setTimeout(() => send({ type: 'entries', session: 'c1', replace: false, entries: [{ id: 6, kind: 'tool', status: 'ok', text: 'Edit', detail: 'crates/vortex-settings/src/watch.rs\n\nResult:\nThe file was updated.' }] }), 4000);
+    }
   }
 });
 socket.addEventListener('close', (event) => console.log('relay closed', event.code, event.reason));

@@ -1,13 +1,13 @@
 //! Building what the phone is told from the registered chats.
 
 use gpui_kit::{AnyWindowHandle, Context, Entity, EntityId};
-use vortex_chat::{ChatView, RowKind};
-use vortex_remote::{Entry, EntryKind, Session, SessionStatus, ToPhone};
+use vortex_chat::{ChatView, RowKind, RowStatus};
+use vortex_remote::{Entry, EntryKind, EntryStatus, Session, SessionStatus, ToPhone};
 
 use super::{Hub, Tracked};
 
 /// The name the phone calls a chat by.
-fn key(id: EntityId) -> String {
+pub(super) fn key(id: EntityId) -> String {
     format!("c{}", id.as_u64())
 }
 
@@ -17,6 +17,55 @@ fn entry_kind(kind: RowKind) -> EntryKind {
         RowKind::Agent => EntryKind::Agent,
         RowKind::Tool => EntryKind::Tool,
         RowKind::Notice => EntryKind::Notice,
+    }
+}
+
+fn entry_status(status: RowStatus) -> EntryStatus {
+    match status {
+        RowStatus::Pending => EntryStatus::Pending,
+        RowStatus::Ok => EntryStatus::Ok,
+        RowStatus::Error => EntryStatus::Error,
+    }
+}
+
+impl Tracked {
+    /// What the phone has not been told yet of this chat: a question the
+    /// agent asks, and, while it is the one watched, its settings and rows.
+    fn changes(&mut self, chat: &ChatView, watched: bool, cx: &gpui_kit::App) -> Vec<ToPhone> {
+        let id = key(self.panel.entity_id());
+        let mut messages = Vec::new();
+        let ask = chat.remote_ask();
+        if ask.as_ref().map(|ask| &ask.request) != self.asked.as_ref() {
+            self.asked = ask.as_ref().map(|ask| ask.request.clone());
+            messages.extend(ask.map(|ask| ToPhone::Permission {
+                session: id.clone(),
+                request: ask.request,
+                title: ask.title,
+                detail: ask.detail,
+                questions: super::control::questions(ask.questions),
+            }));
+        }
+        if !watched {
+            return messages;
+        }
+        let controls = super::control::controls(id.clone(), chat.remote_controls(cx));
+        if self.controls.as_ref() != Some(&controls) {
+            self.controls = Some(controls.clone());
+            messages.push(ToPhone::Controls(Box::new(controls)));
+        }
+        let entries: Vec<Entry> = chat
+            .remote_rows()
+            .into_iter()
+            .map(|row| Entry {
+                id: row.id,
+                kind: entry_kind(row.kind),
+                text: row.text,
+                detail: row.detail,
+                status: row.status.map(entry_status),
+            })
+            .collect();
+        messages.extend(self.sent.changes(&id, &entries));
+        messages
     }
 }
 
@@ -39,7 +88,7 @@ impl Hub {
 
     /// Tells the phone what changed since the last time.
     pub(super) fn flush(&mut self, cx: &mut Context<Self>) {
-        if !self.online {
+        if !self.online || !self.phone {
             return;
         }
         let sessions = self.sessions(cx);
@@ -54,31 +103,8 @@ impl Hub {
                 continue;
             };
             let chat = panel.read(cx).chat().clone();
-            let chat = chat.read(cx);
-            let id = key(tracked.panel.entity_id());
-            let ask = chat.remote_ask();
-            if ask.as_ref().map(|ask| &ask.request) != tracked.asked.as_ref() {
-                tracked.asked = ask.as_ref().map(|ask| ask.request.clone());
-                messages.extend(ask.map(|ask| ToPhone::Permission {
-                    session: id.clone(),
-                    request: ask.request,
-                    title: ask.title,
-                    detail: ask.detail,
-                }));
-            }
-            if Some(tracked.panel.entity_id()) == watching {
-                let entries: Vec<Entry> = chat
-                    .remote_rows()
-                    .into_iter()
-                    .map(|row| Entry {
-                        id: row.id,
-                        kind: entry_kind(row.kind),
-                        text: row.text,
-                        detail: row.detail,
-                    })
-                    .collect();
-                messages.extend(tracked.sent.changes(&id, &entries));
-            }
+            let watched = Some(tracked.panel.entity_id()) == watching;
+            messages.extend(tracked.changes(chat.read(cx), watched, cx));
         }
         if let Some(connection) = &self.remote {
             for message in messages {

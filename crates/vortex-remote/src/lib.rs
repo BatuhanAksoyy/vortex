@@ -3,6 +3,7 @@
 //! nothing of the UI.
 
 mod channel;
+mod controls;
 pub mod deploy;
 mod outbox;
 mod pairing;
@@ -14,7 +15,8 @@ pub use channel::{Channel, Side};
 pub use outbox::{MAX_TEXT, Sent};
 pub use pairing::{Pairing, relay_address};
 pub use protocol::{
-    Entry, EntryKind, FromPhone, PROTOCOL, Palette, Session, SessionStatus, ToPhone,
+    Choice, Controls, Entry, EntryKind, EntryStatus, FromPhone, Harness, ModelChoice, PROTOCOL,
+    Palette, Question, Session, SessionStatus, ToPhone,
 };
 pub use store::{DEFAULT_RELAY, Saved};
 pub use transport::{Event, Remote};

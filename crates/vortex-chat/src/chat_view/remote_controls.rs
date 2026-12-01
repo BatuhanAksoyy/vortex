@@ -1,0 +1,261 @@
+//! What a paired phone may change of the chat: its model, effort, mode and
+//! account, stopping the turn, and answering the agent's questions. The
+//! phone is shown lists, but what it sends is checked against the chat's own
+//! lists again here: nothing it names is taken on trust, and bypassing
+//! permissions is never offered nor accepted.
+
+use gpui_kit::{Context, Window};
+use vortex_agent::{Decision, Effort, PermissionMode, PermissionRequest};
+
+use super::ChatView;
+use crate::{
+    agent_state::{self, MENU_MODES},
+    permission_prompt::Answered,
+    transcript::Status,
+};
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct RemoteChoice {
+    pub id: String,
+    pub name: String,
+    pub description: String,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct RemoteModel {
+    pub id: String,
+    pub name: String,
+    pub description: String,
+    pub efforts: Vec<RemoteChoice>,
+}
+
+/// A harness a new chat may run on, with the accounts added for it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct RemoteHarness {
+    pub id: String,
+    pub name: String,
+    pub accounts: Vec<RemoteChoice>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct RemoteControls {
+    pub harness: String,
+    pub model: String,
+    pub models: Vec<RemoteModel>,
+    pub effort: String,
+    pub mode: String,
+    pub modes: Vec<RemoteChoice>,
+    pub account: String,
+    pub accounts: Vec<RemoteChoice>,
+    pub running: bool,
+    pub harnesses: Vec<RemoteHarness>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct RemoteQuestion {
+    pub header: String,
+    pub text: String,
+    pub multi_select: bool,
+    pub options: Vec<RemoteChoice>,
+}
+
+/// An effort's id: the name the agent protocol gives it.
+fn effort_id(effort: Effort) -> String {
+    serde_json::to_value(effort)
+        .ok()
+        .and_then(|value| value.as_str().map(str::to_owned))
+        .unwrap_or_default()
+}
+
+fn mode_id(mode: PermissionMode) -> String {
+    format!("{mode:?}")
+}
+
+/// The questions of `request`, as the phone shows them.
+pub(super) fn questions(request: &PermissionRequest) -> Vec<RemoteQuestion> {
+    request
+        .questions
+        .iter()
+        .map(|question| RemoteQuestion {
+            header: question.header.clone(),
+            text: question.text.clone(),
+            multi_select: question.multi_select,
+            options: question
+                .options
+                .iter()
+                .map(|option| RemoteChoice {
+                    id: option.label.clone(),
+                    name: option.label.clone(),
+                    description: option.description.clone(),
+                })
+                .collect(),
+        })
+        .collect()
+}
+
+impl ChatView {
+    /// What the chat is set to and may be set to. A list the agent has not
+    /// sent yet (models before it is ready) is left empty.
+    #[must_use]
+    pub fn remote_controls(&self, cx: &gpui_kit::App) -> RemoteControls {
+        let models = self
+            .agent
+            .models()
+            .iter()
+            .map(|model| RemoteModel {
+                id: model.id.clone(),
+                name: model.name.clone(),
+                description: model.description.clone(),
+                efforts: model.efforts.iter().copied().map(effort_choice).collect(),
+            })
+            .collect();
+        let accounts = self.accounts.read(cx);
+        let own = self.backend.name();
+        RemoteControls {
+            harness: own.to_owned(),
+            model: self
+                .agent
+                .selected_model()
+                .map_or_else(String::new, |model| model.id.clone()),
+            models,
+            effort: self.agent.effort().map_or_else(String::new, effort_id),
+            mode: mode_id(self.mode()),
+            modes: MENU_MODES.into_iter().map(mode_choice).collect(),
+            account: self.account.clone().unwrap_or_default(),
+            accounts: account_choices(accounts, own),
+            running: self.status() == Status::Running,
+            harnesses: self
+                .offered_agents(cx)
+                .into_iter()
+                .map(|agent| RemoteHarness {
+                    id: agent.to_owned(),
+                    name: crate::agent_title(agent).to_owned(),
+                    accounts: account_choices(accounts, agent),
+                })
+                .collect(),
+        }
+    }
+
+    /// Switches the model, if it is one the chat offers.
+    pub fn remote_set_model(&mut self, id: &str, cx: &mut Context<Self>) -> Result<(), String> {
+        if !self.agent.models().iter().any(|model| model.id == id) {
+            return Err("That model is not one this session offers.".to_owned());
+        }
+        self.set_model(id, cx);
+        Ok(())
+    }
+
+    /// Sets the effort, if the model in use takes it.
+    pub fn remote_set_effort(&mut self, id: &str, cx: &mut Context<Self>) -> Result<(), String> {
+        let effort = self
+            .agent
+            .efforts()
+            .iter()
+            .copied()
+            .find(|effort| effort_id(*effort) == id)
+            .ok_or("This model does not take that effort.")?;
+        self.set_effort(effort, cx);
+        Ok(())
+    }
+
+    /// Sets the mode, if it is one the menu offers: never bypassing permissions.
+    pub fn remote_set_mode(&mut self, id: &str, cx: &mut Context<Self>) -> Result<(), String> {
+        let mode = MENU_MODES
+            .into_iter()
+            .find(|mode| mode_id(*mode) == id)
+            .ok_or("That permission mode cannot be set from a phone.")?;
+        self.set_mode(mode, cx);
+        Ok(())
+    }
+
+    /// Moves the chat to an account added for its harness, between turns.
+    pub fn remote_set_account(
+        &mut self,
+        id: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Result<(), String> {
+        let added = self
+            .accounts
+            .read(cx)
+            .added_for(self.backend.name())
+            .any(|account| account.id == id);
+        if !added {
+            return Err("That account is not one added for this session's harness.".to_owned());
+        }
+        if self.status() == Status::Running {
+            return Err(
+                "Wait for the turn to end, or stop it, before changing the account.".to_owned(),
+            );
+        }
+        self.switch_account(id, window, cx);
+        Ok(())
+    }
+
+    /// Stops the turn that is running.
+    pub fn remote_stop(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Result<(), String> {
+        if self.status() != Status::Running {
+            return Err("Nothing is running.".to_owned());
+        }
+        self.interrupt(window, cx);
+        Ok(())
+    }
+
+    /// Answers the questions of `request`, one answer for each in order.
+    pub fn remote_answer_questions(
+        &mut self,
+        request: &str,
+        answers: Vec<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Result<(), String> {
+        let asked = self
+            .transcript
+            .pending_permission()
+            .filter(|pending| pending.id == request && !pending.questions.is_empty())
+            .map(|pending| pending.questions.len());
+        let Some(count) = asked else {
+            return Err("That question is no longer waiting.".to_owned());
+        };
+        if answers.len() != count || answers.iter().any(|answer| answer.trim().is_empty()) {
+            return Err("Every question needs an answer.".to_owned());
+        }
+        let answered = Answered {
+            request_id: request.to_owned(),
+            decision: Decision::Answer(answers),
+        };
+        self.answer(&answered, window, cx);
+        Ok(())
+    }
+}
+
+fn effort_choice(effort: Effort) -> RemoteChoice {
+    RemoteChoice {
+        id: effort_id(effort),
+        name: agent_state::effort_label(effort).to_owned(),
+        description: agent_state::effort_description(effort).to_owned(),
+    }
+}
+
+fn mode_choice(mode: PermissionMode) -> RemoteChoice {
+    RemoteChoice {
+        id: mode_id(mode),
+        name: agent_state::mode_label(mode).to_owned(),
+        description: agent_state::mode_description(mode).to_owned(),
+    }
+}
+
+fn account_choices(accounts: &vortex_accounts::Accounts, agent: &str) -> Vec<RemoteChoice> {
+    accounts
+        .added_for(agent)
+        .map(|account| RemoteChoice {
+            id: account.id.clone(),
+            name: account.email.clone(),
+            description: account.plan.clone(),
+        })
+        .collect()
+}

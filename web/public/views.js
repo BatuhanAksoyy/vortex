@@ -1,23 +1,48 @@
 // What the app draws from what Vortex sent. Everything that comes from Vortex
-// is put in with `textContent`, never as markup.
+// is put in with `textContent`, never as markup, and rows are updated in
+// place so a message that is still arriving does not jump or make a screen
+// reader read the whole log again.
 
-import { describe, splitBlocks } from './state.js';
+import { parseMarkdown } from './md.js';
+import { describe } from './state.js';
 
 /** @typedef {import('./state.js').Session} Session */
 /** @typedef {import('./state.js').Entry} Entry */
+/** @typedef {import('./md.js').Inline} Inline */
 
-const STATES = { running: 'Working…', asking: 'Waiting for you' };
+const SVG = 'http://www.w3.org/2000/svg';
+const STATES = { running: 'Working', asking: 'Waiting for you' };
+/** A code block longer than this is cut, with a control to show it all. */
+const CODE_LINES = 12;
 
 /**
  * @param {string} tag
  * @param {string} [className]
  * @param {string} [text]
  */
-function make(tag, className, text) {
+export function make(tag, className, text) {
   const element = document.createElement(tag);
   if (className) element.className = className;
   if (text !== undefined) element.textContent = text;
   return element;
+}
+
+/** A button that does not submit anything; every one is made here or has a `type`. */
+export function button(/** @type {string} */ className, /** @type {string} */ label) {
+  const element = make('button', className, label);
+  element.setAttribute('type', 'button');
+  return element;
+}
+
+/** @param {string} name  an id in icons.svg */
+export function icon(name) {
+  const svg = document.createElementNS(SVG, 'svg');
+  svg.setAttribute('class', 'icon');
+  svg.setAttribute('aria-hidden', 'true');
+  const use = document.createElementNS(SVG, 'use');
+  use.setAttribute('href', `/icons.svg#${name}`);
+  svg.append(use);
+  return svg;
 }
 
 /**
@@ -27,14 +52,17 @@ function make(tag, className, text) {
  * @param {(id: string) => void} open
  */
 export function sessionCard(session, current, open) {
-  const card = make('button', 'card');
-  card.setAttribute('type', 'button');
+  const card = button('card', '');
   if (current) card.setAttribute('aria-current', 'true');
   card.append(make('span', 'name', session.title || 'New session'));
   const meta = describe(session);
   if (meta) card.append(make('span', 'meta', meta));
   const state = STATES[/** @type {'running' | 'asking'} */ (session.status)];
-  if (state) card.append(make('span', 'state', state));
+  if (state) {
+    const line = make('span', `state ${session.status}`);
+    line.append(make('span', 'dot'), document.createTextNode(state));
+    card.append(line);
+  }
   card.addEventListener('click', () => open(session.id));
   const item = make('li');
   item.append(card);
@@ -42,30 +70,218 @@ export function sessionCard(session, current, open) {
 }
 
 /**
- * One row of the conversation. A tool call is a chip that shows its detail.
- * @param {Entry} entry
- * @param {(entry: Entry) => void} showDetail
+ * A chip of the row above the composer.
+ * @param {string} label
+ * @param {() => void} act
  */
-export function logItem(entry, showDetail) {
-  const item = make('li', entry.kind);
-  if (entry.kind === 'tool') {
-    const chip = make('button', 'chip', entry.text);
-    chip.setAttribute('type', 'button');
-    chip.setAttribute('aria-label', `${entry.text}: show details`);
-    chip.addEventListener('click', () => showDetail(entry));
-    item.append(chip);
-    return item;
+export function chip(label, act) {
+  const element = button('chip', label);
+  element.addEventListener('click', act);
+  return element;
+}
+
+/**
+ * A group of choices, as radio buttons or checkboxes, each with its
+ * description under its name.
+ * @param {string} legend
+ * @param {import('./state.js').Choice[]} choices
+ * @param {{ name: string, multiple?: boolean, selected: ReadonlySet<string>, pick: (id: string, on: boolean) => void }} how
+ */
+export function choiceGroup(legend, choices, how) {
+  const group = make('fieldset', 'group');
+  group.append(make('legend', undefined, legend));
+  for (const choice of choices) {
+    const label = make('label', 'option');
+    const input = document.createElement('input');
+    input.type = how.multiple ? 'checkbox' : 'radio';
+    input.name = how.name;
+    input.value = choice.id;
+    input.checked = how.selected.has(choice.id);
+    input.addEventListener('change', () => how.pick(choice.id, input.checked));
+    const text = make('span', 'text');
+    text.append(make('span', 'name', choice.name));
+    if (choice.description) text.append(make('span', 'meta', choice.description));
+    label.append(input, text);
+    group.append(label);
   }
-  if (entry.kind !== 'agent') {
-    item.textContent = entry.text;
-    return item;
+  return group;
+}
+
+/**
+ * @param {Inline[]} inline
+ * @returns {Node[]}
+ */
+function inlineNodes(inline) {
+  return inline.map((part) => {
+    switch (part.t) {
+      case 'code':
+        return make('code', undefined, part.v);
+      case 'strong': {
+        const element = make('strong');
+        element.append(...inlineNodes(part.c));
+        return element;
+      }
+      case 'em': {
+        const element = make('em');
+        element.append(...inlineNodes(part.c));
+        return element;
+      }
+      case 'link': {
+        const element = make('a');
+        element.setAttribute('href', part.href);
+        element.setAttribute('rel', 'noopener noreferrer');
+        element.setAttribute('target', '_blank');
+        element.append(...inlineNodes(part.c));
+        return element;
+      }
+      default:
+        return document.createTextNode(part.v);
+    }
+  });
+}
+
+/**
+ * @param {string} text
+ * @param {number} index  which code block of its message this is
+ * @param {Set<number>} opened  the ones the user showed in full, kept as the
+ *   message grows
+ */
+function codeBlock(text, index, opened) {
+  const lines = text.split('\n');
+  const block = make('div', 'code');
+  const pre = make('pre', undefined, text);
+  block.append(pre);
+  if (lines.length > CODE_LINES && !opened.has(index)) {
+    block.classList.add('cut');
+    const more = button('more', `Show all ${lines.length} lines`);
+    more.addEventListener('click', () => {
+      opened.add(index);
+      block.classList.remove('cut');
+      more.remove();
+    });
+    block.append(more);
   }
-  for (const block of splitBlocks(entry.text)) {
-    if (block.code) {
-      item.append(make('pre', undefined, block.text));
+  return block;
+}
+
+/**
+ * @param {string} text
+ * @param {Set<number>} [opened]
+ */
+export function markdown(text, opened = new Set()) {
+  const body = make('div', 'md');
+  let codes = 0;
+  for (const block of parseMarkdown(text)) {
+    if (block.type === 'code') {
+      body.append(codeBlock(block.text, codes++, opened));
+    } else if (block.type === 'list') {
+      const list = make(block.ordered ? 'ol' : 'ul');
+      for (const item of block.items) {
+        const entry = make('li');
+        entry.append(...inlineNodes(item));
+        list.append(entry);
+      }
+      body.append(list);
     } else {
-      item.append(make('div', undefined, block.text));
+      const element = make(block.type === 'heading' ? `h${Math.min(block.level + 2, 6)}` : 'p');
+      element.append(...inlineNodes(block.inline));
+      body.append(element);
     }
   }
-  return item;
+  return body;
+}
+
+/** @param {string} text */
+function firstLine(text) {
+  return text.split('\n').find((line) => line.trim() !== '') ?? '';
+}
+
+/**
+ * Makes `item` show `entry`, keeping the element itself, which a screen
+ * reader and an animation would otherwise take for a new row.
+ * @param {HTMLElement} item
+ * @param {Entry} entry
+ * @param {(entry: Entry) => void} showDetail
+ * @param {Set<number>} opened
+ */
+function fill(item, entry, showDetail, opened) {
+  item.className = `row ${entry.kind}`;
+  if (entry.status) item.dataset.status = entry.status;
+  else delete item.dataset.status;
+  if (entry.kind === 'user') {
+    item.replaceChildren(make('div', 'box', entry.text));
+  } else if (entry.kind === 'agent') {
+    item.replaceChildren(markdown(entry.text, opened));
+  } else if (entry.kind === 'tool') {
+    const line = button('tool-line', '');
+    line.setAttribute('aria-label', `${entry.text}, ${entry.status ?? 'done'}: show details`);
+    line.append(make('span', 'name', entry.text), make('span', 'summary', firstLine(entry.detail ?? '')), icon('chevron-right'));
+    line.addEventListener('click', () => showDetail(entry));
+    item.replaceChildren(line);
+  } else {
+    item.textContent = entry.text;
+  }
+}
+
+/** The kinds of row that sit on the timeline. */
+const STEPS = new Set(['agent', 'tool']);
+
+/** The conversation's rows, kept in step with the entries they show. */
+export class Log {
+  /**
+   * @param {HTMLElement} list
+   * @param {(entry: Entry) => void} showDetail
+   */
+  constructor(list, showDetail) {
+    this.list = list;
+    this.showDetail = showDetail;
+    /** @type {Map<number, { element: HTMLElement, signature: string, opened: Set<number> }>} */
+    this.rows = new Map();
+  }
+
+  /** Forgets every row, as for another session. */
+  clear() {
+    this.rows.clear();
+    this.list.replaceChildren();
+  }
+
+  /**
+   * Makes the rows what `entries` say, touching only those that changed.
+   * @param {Entry[]} entries
+   */
+  update(entries) {
+    const wanted = new Set(entries.map((entry) => entry.id));
+    for (const [id, kept] of this.rows) {
+      if (!wanted.has(id)) {
+        kept.element.remove();
+        this.rows.delete(id);
+      }
+    }
+    /** @type {HTMLElement | null} */
+    let after = null;
+    entries.forEach((entry, index) => {
+      const signature = JSON.stringify([entry.kind, entry.text, entry.detail, entry.status]);
+      let kept = this.rows.get(entry.id);
+      if (!kept) {
+        const element = make('li');
+        kept = { element, signature: '', opened: new Set() };
+        this.rows.set(entry.id, kept);
+        // Only a row that arrives fades in, not one that grows.
+        fill(element, entry, this.showDetail, kept.opened);
+        element.classList.add('enter');
+        kept.signature = signature;
+      } else if (kept.signature !== signature) {
+        fill(kept.element, entry, this.showDetail, kept.opened);
+        kept.signature = signature;
+      }
+      const { element } = kept;
+      const above = STEPS.has(entry.kind) && STEPS.has(entries[index - 1]?.kind ?? '');
+      const below = STEPS.has(entry.kind) && STEPS.has(entries[index + 1]?.kind ?? '');
+      element.classList.toggle('up', above);
+      element.classList.toggle('down', below);
+      const place = after ? after.nextElementSibling : this.list.firstElementChild;
+      if (place !== element) this.list.insertBefore(element, place);
+      after = element;
+    });
+  }
 }

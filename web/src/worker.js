@@ -1,5 +1,5 @@
 import { DurableObject } from 'cloudflare:workers';
-import { forward, isRole, join } from './relay.js';
+import { forward, isRole, join, leave } from './relay.js';
 
 /** A room's name: 16 random bytes, base64url without padding. */
 const ROOM = /^[A-Za-z0-9_-]{22}$/;
@@ -75,7 +75,14 @@ export class Room extends DurableObject {
   /** @param {WebSocket} ws */
   async webSocketClose(ws) {
     this.rates.delete(ws);
+    const role = this.roleOf(ws);
+    if (role) leave(role, ws, (r) => this.ctx.getWebSockets(r));
     ws.close(1000, 'bye');
+  }
+
+  /** @param {WebSocket} ws */
+  async webSocketError(ws) {
+    await this.webSocketClose(ws);
   }
 
   /** @param {WebSocket} ws */

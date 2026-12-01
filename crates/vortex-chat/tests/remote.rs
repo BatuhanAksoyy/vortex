@@ -77,7 +77,7 @@ mod remote {
     }
 
     #[gpui_kit::test]
-    fn a_phone_can_deny_and_cannot_answer_a_question(cx: &mut TestAppContext) {
+    fn a_phone_can_deny_and_cannot_allow_a_question(cx: &mut TestAppContext) {
         let harness = Harness::new(cx);
         harness.type_and_send(cx, "go");
         harness.commands();
@@ -96,18 +96,169 @@ mod remote {
             request.questions = vec![vortex_agent::Question {
                 text: "Which?".into(),
                 header: "Pick".into(),
-                options: Vec::new(),
+                options: vec![vortex_agent::QuestionOption {
+                    label: "Red".into(),
+                    description: String::new(),
+                }],
                 multi_select: false,
             }];
         }
         harness.emit(cx, question);
-        let ask = harness.view.read_with(cx, |chat, _| chat.remote_ask());
-        assert_eq!(ask, None, "choices are made on the desktop");
+        let ask = harness
+            .view
+            .read_with(cx, |chat, _| chat.remote_ask())
+            .expect("a question");
+        assert_eq!(ask.questions.len(), 1);
+        assert_eq!(ask.questions[0].options[0].name, "Red");
         harness.with_window(cx, |window, cx| {
             harness
                 .view
                 .update(cx, |chat, cx| chat.remote_answer("req-2", true, window, cx));
         });
+        assert_eq!(
+            harness.commands(),
+            [],
+            "allowing a question answers it with nothing"
+        );
+    }
+
+    /// A change of the chat's settings the phone asked for.
+    type Change = dyn Fn(
+        &mut vortex_chat::ChatView,
+        &mut gpui_kit::Context<vortex_chat::ChatView>,
+    ) -> Result<(), String>;
+
+    fn question_request(id: &str, count: usize) -> AgentEvent {
+        let mut request = permission();
+        if let AgentEvent::PermissionRequest(it) = &mut request {
+            it.id = id.into();
+            it.tool = "AskUserQuestion".into();
+            it.questions = (0..count)
+                .map(|n| vortex_agent::Question {
+                    text: format!("Q{n}?"),
+                    header: format!("Q{n}"),
+                    options: Vec::new(),
+                    multi_select: n == 0,
+                })
+                .collect();
+        }
+        request
+    }
+
+    #[gpui_kit::test]
+    fn questions_are_answered_in_order_and_a_wrong_count_is_refused(cx: &mut TestAppContext) {
+        let harness = Harness::new(cx);
+        harness.type_and_send(cx, "go");
+        harness.commands();
+        harness.emit(cx, question_request("q1", 2));
+        let mut answer = |answers: &[&str], request: &str| {
+            harness.with_window(cx, |window, cx| {
+                let answers = answers.iter().map(|a| (*a).to_owned()).collect();
+                harness.view.update(cx, |chat, cx| {
+                    chat.remote_answer_questions(request, answers, window, cx)
+                })
+            })
+        };
+        assert!(
+            answer(&["only one"], "q1").is_err(),
+            "a count that does not match"
+        );
+        assert!(answer(&["a", " "], "q1").is_err(), "an empty answer");
+        assert!(answer(&["a", "b"], "other").is_err(), "a request not asked");
         assert_eq!(harness.commands(), []);
+        answer(&["Red, Blue", "yes"], "q1").unwrap();
+        assert_eq!(
+            harness.commands(),
+            [SessionCommand::Permission {
+                request_id: "q1".into(),
+                decision: Decision::Answer(vec!["Red, Blue".into(), "yes".into()]),
+            }]
+        );
+    }
+
+    fn model(id: &str, efforts: Vec<vortex_agent::Effort>) -> vortex_agent::ModelOption {
+        vortex_agent::ModelOption {
+            id: id.into(),
+            resolved: id.into(),
+            name: id.to_uppercase(),
+            description: String::new(),
+            efforts,
+        }
+    }
+
+    #[gpui_kit::test]
+    fn the_phone_changes_only_what_the_chat_offers(cx: &mut TestAppContext) {
+        use vortex_agent::{Effort, PermissionMode};
+        let harness = Harness::new(cx);
+        harness.emit(
+            cx,
+            AgentEvent::ModelsChanged(vec![
+                model("opus", vec![Effort::Low, Effort::High]),
+                model("haiku", vec![]),
+            ]),
+        );
+        harness.emit(cx, AgentEvent::ModelChanged("opus".into()));
+        harness.emit(cx, AgentEvent::EffortChanged(Some(Effort::Low)));
+        harness.commands();
+        let controls = cx.update(|cx| harness.view.read(cx).remote_controls(cx));
+        assert_eq!(controls.models.len(), 2);
+        assert_eq!(controls.model, "opus");
+        assert_eq!(controls.effort, "low");
+        assert!(
+            controls
+                .modes
+                .iter()
+                .all(|mode| mode.id != "BypassPermissions")
+        );
+
+        let mut set = |change: &Change| harness.view.update(cx, |chat, cx| change(chat, cx));
+        assert!(
+            set(&|chat, cx| chat.remote_set_model("gpt", cx)).is_err(),
+            "an unknown model"
+        );
+        assert!(
+            set(&|chat, cx| chat.remote_set_effort("max", cx)).is_err(),
+            "an effort the model lacks"
+        );
+        assert!(
+            set(&|chat, cx| chat.remote_set_mode("BypassPermissions", cx)).is_err(),
+            "bypass is never set from a phone"
+        );
+        assert!(set(&|chat, cx| chat.remote_set_mode("nonsense", cx)).is_err());
+        assert_eq!(harness.commands(), [], "nothing refused reaches the agent");
+        set(&|chat, cx| chat.remote_set_model("haiku", cx)).unwrap();
+        set(&|chat, cx| chat.remote_set_effort("high", cx)).unwrap();
+        set(&|chat, cx| chat.remote_set_mode("Plan", cx)).unwrap();
+        let commands = harness.commands();
+        assert!(commands.contains(&SessionCommand::SetModel("haiku".into())));
+        assert!(commands.contains(&SessionCommand::SetEffort(Effort::High)));
+        assert!(commands.contains(&SessionCommand::SetMode(PermissionMode::Plan)));
+    }
+
+    #[gpui_kit::test]
+    fn stop_interrupts_only_a_running_turn_and_an_account_waits_for_it(cx: &mut TestAppContext) {
+        let harness = Harness::new(cx);
+        let stop = |cx: &mut TestAppContext| {
+            harness.with_window(cx, |window, cx| {
+                harness
+                    .view
+                    .update(cx, |chat, cx| chat.remote_stop(window, cx))
+            })
+        };
+        assert!(stop(cx).is_err(), "nothing is running");
+        harness.type_and_send(cx, "go");
+        harness.commands();
+        assert!(cx.update(|cx| harness.view.read(cx).remote_controls(cx).running));
+        let moved = harness.with_window(cx, |window, cx| {
+            harness.view.update(cx, |chat, cx| {
+                chat.remote_set_account("someone", window, cx)
+            })
+        });
+        assert!(
+            moved.is_err(),
+            "an account that is not added, and a turn that runs"
+        );
+        stop(cx).unwrap();
+        assert_eq!(harness.commands(), [SessionCommand::Interrupt]);
     }
 }

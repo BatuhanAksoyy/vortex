@@ -2,14 +2,25 @@
 
 /**
  * @typedef {{ id: string, title: string, project: string, status: 'idle' | 'running' | 'asking', harness?: string, model?: string, account?: string }} Session
- * @typedef {{ id: number, kind: 'user' | 'agent' | 'tool' | 'notice', text: string, detail?: string }} Entry
- * @typedef {{ session: string, request: string, title: string, detail: string }} Permission
+ * @typedef {{ id: number, kind: 'user' | 'agent' | 'tool' | 'notice', text: string, detail?: string, status?: 'pending' | 'ok' | 'error' }} Entry
+ * @typedef {{ id: string, name: string, description?: string }} Choice
+ * @typedef {{ id: string, name: string, description?: string, efforts?: Choice[] }} ModelChoice
+ * @typedef {{ id: string, name: string, accounts?: Choice[] }} Harness
+ * @typedef {{
+ *   session: string, harness?: string, model?: string, models?: ModelChoice[], effort?: string,
+ *   mode?: string, modes?: Choice[], account?: string, accounts?: Choice[], running?: boolean,
+ *   harnesses?: Harness[]
+ * }} Controls
+ * @typedef {{ header: string, text: string, multi_select?: boolean, options?: Choice[] }} Question
+ * @typedef {{ session: string, request: string, title: string, detail: string, questions?: Question[] }} Permission
  * @typedef {
  *   | { type: 'hello', protocol: number, vortex: string }
  *   | { type: 'theme', name: string, light: Record<string, unknown>, dark: Record<string, unknown> }
  *   | { type: 'sessions', sessions: Session[] }
  *   | { type: 'entries', session: string, replace: boolean, entries: Entry[] }
  *   | ({ type: 'permission' } & Permission)
+ *   | ({ type: 'controls' } & Controls)
+ *   | { type: 'refused', text: string }
  * } ToPhone
  */
 
@@ -50,36 +61,74 @@ export function parseFragment(fragment) {
 /** The protocol this app speaks; Vortex says its own in `hello`. */
 export const PROTOCOL = 1;
 
-/**
- * The parts of a message that are plain text and the parts that are code, so
- * code is shown apart. Nothing here makes markup.
- * @param {string} text
- * @returns {{ code: boolean, text: string }[]}
- */
-export function splitBlocks(text) {
-  /** @type {{ code: boolean, text: string }[]} */
-  const blocks = [];
-  const parts = text.split('```');
-  parts.forEach((part, index) => {
-    // An odd part is code only if its fence closes; an unclosed one stays as typed.
-    const closed = index % 2 === 1 && index < parts.length - 1;
-    if (closed) {
-      blocks.push({ code: true, text: part.replace(/^[^\n]*\n/, '').replace(/\n$/, '') });
-      return;
-    }
-    const plain = index % 2 === 1 ? '```' + part : part;
-    const last = blocks[blocks.length - 1];
-    if (last && !last.code) last.text += plain;
-    else blocks.push({ code: false, text: plain });
-  });
-  return blocks
-    .map((block) => (block.code ? block : { ...block, text: block.text.trim() }))
-    .filter((block) => block.code || block.text !== '');
-}
-
 /** What a session is called on a card: its harness, model and account. */
 export function describe(/** @type {import('./state.js').Session} */ session) {
   return [session.project, session.harness, session.model, session.account]
     .filter(Boolean)
     .join(' · ');
+}
+
+/**
+ * The session to show: the one already shown if it is still there, else the
+ * one that asks, else the first. The app opens on a chat, not on a list.
+ * @param {Session[]} sessions
+ * @param {string | null} watching
+ * @returns {string | null}
+ */
+export function pickSession(sessions, watching) {
+  if (watching && sessions.some((session) => session.id === watching)) return watching;
+  return (sessions.find((session) => session.status === 'asking') ?? sessions[0])?.id ?? null;
+}
+
+/** @typedef {{ model?: string, effort?: string, mode?: string, account?: string }} Chosen */
+
+/**
+ * What the controls show: Vortex's, with what the phone chose and Vortex has
+ * not confirmed on top. Choosing another model drops an effort the new one
+ * does not take, as Vortex does.
+ * @param {Controls} controls
+ * @param {Chosen} chosen
+ * @returns {Required<Chosen>}
+ */
+export function shown(controls, chosen) {
+  const model = chosen.model ?? controls.model ?? '';
+  const efforts = controls.models?.find((one) => one.id === model)?.efforts ?? [];
+  let effort = chosen.effort ?? controls.effort ?? '';
+  if (efforts.length > 0 && !efforts.some((one) => one.id === effort)) effort = efforts[0]?.id ?? '';
+  return {
+    model,
+    effort,
+    mode: chosen.mode ?? controls.mode ?? '',
+    account: chosen.account ?? controls.account ?? '',
+  };
+}
+
+/**
+ * The first session that was not there before a new one was asked for.
+ * @param {ReadonlySet<string>} before
+ * @param {Session[]} sessions
+ * @returns {string | null}
+ */
+export function newSessionIn(before, sessions) {
+  return sessions.find((session) => !before.has(session.id))?.id ?? null;
+}
+
+/**
+ * What to send for the answers to a question: the person's own words if they
+ * wrote any, else the choices joined with ", " in the order they are offered.
+ * @param {Question} question
+ * @param {ReadonlySet<string>} chosen  option ids
+ * @param {string} own
+ */
+export function answerOf(question, chosen, own) {
+  if (own.trim() !== '') return own.trim();
+  return (question.options ?? [])
+    .filter((option) => chosen.has(option.id))
+    .map((option) => option.name)
+    .join(', ');
+}
+
+/** Whether a sheet may be opened over the chat now, or must wait as a banner. */
+export function mayInterrupt(/** @type {string | null} */ openSheet) {
+  return openSheet === null;
 }

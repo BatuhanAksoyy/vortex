@@ -1,0 +1,55 @@
+// The rules of DESIGN_GUIDELINES.md that a machine can check.
+import assert from 'node:assert/strict';
+import { readFileSync, readdirSync } from 'node:fs';
+import { test } from 'node:test';
+
+const publicDir = new URL('../public/', import.meta.url);
+const read = (/** @type {string} */ name) => readFileSync(new URL(name, publicDir), 'utf8');
+const scripts = readdirSync(publicDir).filter((name) => name.endsWith('.js') && name !== 'sw.js');
+
+test('a colour is written once, in the style sheet\'s token block', () => {
+  const css = read('style.css');
+  const outside = css.replace(/\/\* tokens:start \*\/[\s\S]*?\/\* tokens:end \*\//, '');
+  const found = outside.match(/#[0-9a-fA-F]{3,8}\b/g);
+  assert.equal(found, null, `literal colours outside the tokens: ${found}`);
+  assert.ok(!/\brgba?\(|\bhsla?\(/.test(outside), 'rgb() or hsl() outside the tokens');
+});
+
+test('nothing from Vortex can be made into markup', () => {
+  for (const name of scripts) {
+    const source = read(name);
+    assert.ok(!/innerHTML|outerHTML|insertAdjacentHTML|document\.write|\beval\(|new Function/.test(source), name);
+  }
+});
+
+test('every button has a type, and an icon-only one has a name', () => {
+  const html = read('index.html');
+  for (const [tag] of html.matchAll(/<button\b[^>]*>/g)) {
+    assert.match(tag, /\btype="(button|submit)"/, tag);
+  }
+  for (const match of html.matchAll(/<button\b([^>]*)>([\s\S]*?)<\/button>/g)) {
+    const [, attributes, inside] = match;
+    const text = inside.replace(/<svg[\s\S]*?<\/svg>/g, '').replace(/<[^>]*>/g, '').trim();
+    if (text === '') assert.match(attributes, /aria-label="[^"]+"/, `a button without text: ${attributes}`);
+  }
+  // Buttons made by script come from one place, which sets the type.
+  const views = read('views.js');
+  assert.ok(!/make\('button'/.test(views.replace(/export function button[\s\S]*?\n}\n/, '')), 'make a button with button()');
+});
+
+test('the type of a text field is at least 16 px, or iOS zooms on focus', () => {
+  const css = read('style.css');
+  const rule = css.match(/\ntextarea \{[\s\S]*?\n\}/)?.[0] ?? '';
+  assert.match(rule, /font-size:\s*1rem/);
+});
+
+test('the icons in use are in the sprite', () => {
+  const sprite = read('icons.svg');
+  const used = new Set();
+  for (const name of ['index.html', 'views.js']) {
+    for (const [, id] of read(name).matchAll(/icons\.svg#([a-z-]+)/g)) used.add(id);
+    for (const [, id] of read(name).matchAll(/icon\('([a-z-]+)'\)/g)) used.add(id);
+  }
+  for (const id of used) assert.ok(sprite.includes(`id="${id}"`), `icon ${id}`);
+  assert.ok(sprite.includes('Lucide'), 'the licence notice stays with the icons');
+});
