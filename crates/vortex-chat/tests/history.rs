@@ -234,6 +234,26 @@ mod history {
     }
 
     #[gpui_kit::test]
+    fn a_message_has_a_menu_that_copies_it(cx: &mut TestAppContext) {
+        let harness = Harness::new(cx);
+        let stored = vec![PastMessage::User("copy me".to_owned().into())];
+        harness.script.borrow_mut().stored = vec![("s-copy".into(), stored)];
+        open(&harness, cx, "s-copy");
+        harness.with_window(cx, |window, cx| {
+            let id = window.find_by_label("copy me").path().last().cloned();
+            window.right_click(id.expect("an id"), cx);
+        });
+        cx.run_until_parked();
+        harness.with_window(cx, |window, cx| {
+            window.render_frame(cx);
+            window.within("popup-menu").click(0usize, cx);
+        });
+        cx.run_until_parked();
+        let copied = cx.read_from_clipboard().and_then(|item| item.text());
+        assert_eq!(copied.as_deref(), Some("copy me"));
+    }
+
+    #[gpui_kit::test]
     fn a_stored_message_shows_when_it_was_sent(cx: &mut TestAppContext) {
         let harness = Harness::new(cx);
         let mut sent = vortex_agent::Message::from("hello");

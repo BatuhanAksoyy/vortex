@@ -1,6 +1,7 @@
 //! One transcript entry, laid out like the Claude Code VS Code panel: user
 //! messages in a box, agent steps as a timeline of dots joined by a line.
 
+mod copy_menu;
 mod sent;
 mod thinking;
 
@@ -11,6 +12,7 @@ use gpui_kit::{
     AnyElement, App, Div, Entity, FontWeight, Hsla, SharedString, TestSupportExt, WeakEntity,
     component::{
         ActiveTheme, Icon, IconName, h_flex,
+        menu::ContextMenuExt as _,
         text::{TextView, TextViewState},
         tooltip::Tooltip,
         v_flex,
@@ -73,7 +75,9 @@ pub fn render(entry: &Entry, context: &EntryContext, cx: &App) -> AnyElement {
             );
             let body = body.selectable(true);
             timeline_row(cx.theme().muted_foreground, context, cx)
+                .id(("agent-text", context.id))
                 .child(body)
+                .context_menu(copy_menu::copy_menu(text.clone()))
                 .into_any_element()
         }
         Entry::Thinking {
@@ -202,6 +206,7 @@ fn user(message: &Message, context: &EntryContext, cx: &App) -> AnyElement {
                 .children(more)
                 .children(message.files.iter().map(|path| attached_file(path, cx))),
         )
+        .context_menu(copy_menu::copy_menu(text.to_owned()))
         .into_any_element()
 }
 

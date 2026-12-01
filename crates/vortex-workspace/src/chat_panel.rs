@@ -19,12 +19,15 @@ use gpui_kit::{
         button::{Button, ButtonVariants as _},
         dock::{BasePanel, Panel, PanelEvent},
         h_flex,
+        menu::ContextMenuExt as _,
         tooltip::Tooltip,
         v_flex,
     },
     div,
 };
 use vortex_chat::{ChatEvent, ChatView, Status, scale::ScaledButton as _};
+
+mod tab_menu;
 
 use crate::{
     commit_review::CommitReview, conversation_picker::ConversationPicker, project::Project,
@@ -212,7 +215,10 @@ impl Panel for ChatPanel {
             .terminals
             .as_ref()
             .is_some_and(|(tabs, _)| tabs.read(cx).count() > 0);
+        let (panel, chat) = (cx.entity().downgrade(), self.chat.clone());
         h_flex()
+            .id("chat-tab-title")
+            .test_support()
             .gap_1p5()
             .when(running, |this| {
                 this.child(div().size_1p5().rounded_full().bg(cx.theme().primary))
@@ -228,6 +234,7 @@ impl Panel for ChatPanel {
                 )
             })
             .when(self.alone, |this| this.child(Self::close_button(cx)))
+            .context_menu(move |menu, _, cx| tab_menu::build(menu, &panel, &chat, cx))
     }
 
     /// None, so the tab draws [`Panel::title`], which holds the last tab's

@@ -182,6 +182,68 @@ fn the_browser_can_sit_under_the_chats(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn a_terminal_tab_has_a_menu_that_closes_the_others(cx: &mut TestAppContext) {
+    let dir = laid_out(r#"{ "title_bar_buttons": true }"#);
+    let (window, _) = open_workspace(cx, dir.path().to_path_buf());
+    let window = window.into();
+    press(cx, window, "ctrl-`");
+    click(cx, window, "terminal-new");
+    cx.update_window(window, |_, window, cx| {
+        window.render_frame(cx);
+        let [first, second] = [1_u32, 2].map(|n| window.find(("terminal-tab-menu", n)).bounds());
+        assert!(
+            (100.0..=160.0).contains(&first.size.width.as_f32())
+                && first.right().as_f32() <= second.left().as_f32() + 1.,
+            "each cover is its own tab: {first:?} {second:?}"
+        );
+        window.right_click(("terminal-tab-menu", 1_u32), cx);
+    })
+    .expect("window");
+    cx.run_until_parked();
+    cx.update_window(window, |_, window, cx| {
+        window.render_frame(cx);
+        assert!(window.try_find("popup-menu").is_some());
+        // New Terminal, a separator, Close, Close Others.
+        window.within("popup-menu").click(3usize, cx);
+    })
+    .expect("window");
+    cx.run_until_parked();
+    cx.update_window(window, |_, window, cx| {
+        window.render_frame(cx);
+        assert!(window.try_find(("terminal-close-tab", 1_u32)).is_some());
+        assert!(window.try_find(("terminal-close-tab", 2_u32)).is_none());
+    })
+    .expect("window");
+    assert!(has(cx, window, "terminal"), "the panel stays open");
+}
+
+#[gpui_kit::test]
+fn a_chat_tab_has_a_menu_that_opens_a_session(cx: &mut TestAppContext) {
+    let dir = project();
+    let (window, _) = open_workspace(cx, dir.path().to_path_buf());
+    let window = window.into();
+    cx.update_window(window, |_, window, cx| {
+        window.render_frame(cx);
+        assert_eq!(window.find_all("chat-tab-title").len(), 1);
+        window.right_click("chat-tab-title", cx);
+    })
+    .expect("window");
+    cx.run_until_parked();
+    cx.update_window(window, |_, window, cx| {
+        window.render_frame(cx);
+        assert!(window.try_find("popup-menu").is_some());
+        window.within("popup-menu").click(0usize, cx);
+    })
+    .expect("window");
+    cx.run_until_parked();
+    cx.update_window(window, |_, window, cx| {
+        window.render_frame(cx);
+        assert_eq!(window.find_all("chat-tab-title").len(), 2);
+    })
+    .expect("window");
+}
+
+#[gpui_kit::test]
 fn the_panel_toggle_key_of_vs_code_opens_and_closes_the_terminal(cx: &mut TestAppContext) {
     // VS Code's Toggle Panel: Cmd+J on a Mac, Ctrl+J elsewhere.
     let key = if cfg!(target_os = "macos") {

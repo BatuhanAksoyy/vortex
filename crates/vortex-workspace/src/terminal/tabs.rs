@@ -19,7 +19,7 @@ use gpui_kit::{
 };
 use vortex_chat::{ChatView, scale::ScaledButton as _};
 
-use super::{ShellExited, TerminalPanel};
+use super::{ShellExited, TerminalPanel, tab_menu};
 use crate::chat_panel::tab_title;
 
 /// Every tab is this wide, so a long command does not crowd the others out.
@@ -158,13 +158,31 @@ impl TerminalTabs {
         cx.notify();
     }
 
+    /// Closes every tab but `keep`, which stays, so the panel does not close.
+    pub(super) fn remove_others(
+        &mut self,
+        keep: &Entity<TerminalPanel>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let others: Vec<_> = self
+            .tabs
+            .iter()
+            .filter(|tab| *tab != keep)
+            .cloned()
+            .collect();
+        for other in others {
+            self.remove(&other, window, cx);
+        }
+    }
+
     fn activate(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
         self.active = index.min(self.tabs.len().saturating_sub(1));
         self.focus_content(window, cx);
         cx.notify();
     }
 
-    fn new_tab(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn new_tab(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.open(None, window, cx);
         self.focus_content(window, cx);
     }
@@ -235,6 +253,7 @@ fn tab(panel: &Entity<TerminalPanel>, cx: &Context<TerminalTabs>) -> Tab {
         .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
         .label(label)
         .when_some(mark, Tab::prefix)
+        .child(tab_menu::cover(panel, &cx.entity(), read.number()))
         .suffix(
             Button::new(("terminal-close-tab", read.number()))
                 .ghost()
