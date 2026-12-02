@@ -3,7 +3,7 @@
 
 use serde::{Deserialize, Serialize};
 
-pub use crate::controls::{Choice, Controls, Harness, ModelChoice, Question};
+pub use crate::controls::{Choice, Controls, Harness, Meter, ModelChoice, Question};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -72,6 +72,18 @@ pub enum EntryKind {
     Agent,
     Tool,
     Notice,
+    /// A subagent, its steps and report in its detail. A phone that does not
+    /// know it shows its text.
+    Subagent,
+}
+
+/// A picture in a row: what it is and how big, so the phone can ask for it
+/// when the row is on screen and not before.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PictureInfo {
+    /// E.g. `image/png`; only the kinds in [`crate::pictures::allowed`].
+    pub media_type: String,
+    pub bytes: u64,
 }
 
 /// One line of a session's transcript.
@@ -87,6 +99,9 @@ pub struct Entry {
     /// For a tool or a notice, how it went; the phone ignores it when absent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub status: Option<EntryStatus>,
+    /// Pictures in the row; their bytes come with `FromPhone::Picture`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pictures: Vec<PictureInfo>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -105,6 +120,10 @@ pub enum ToPhone {
     },
     Sessions {
         sessions: Vec<Session>,
+        /// What a new session may be started on, which does not depend on
+        /// a session: the phone starts one from its list.
+        #[serde(default)]
+        harnesses: Vec<Harness>,
     },
     /// The whole transcript of `session` when `replace`, else entries to
     /// add or change.
@@ -112,6 +131,10 @@ pub enum ToPhone {
         session: String,
         replace: bool,
         entries: Vec<Entry>,
+        /// More of this batch follows: a phone shows a whole transcript once
+        /// it has all of it, never its first part alone.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        more: bool,
     },
     Permission {
         session: String,
@@ -126,10 +149,29 @@ pub enum ToPhone {
     /// What the watched session is set to and may be set to. A phone shows a
     /// control only for what this carries, so an older Vortex shows none.
     Controls(Box<Controls>),
-    /// Something the phone asked for was refused, and why.
-    Refused {
-        text: String,
+    /// The watched session's meters: usage, context, tokens, cache and
+    /// subagents. Apart from `Controls`, which a phone redraws its settings
+    /// from: these change with every request.
+    Meters { session: String, meters: Vec<Meter> },
+    /// One piece of a picture the phone asked for: `parts` pieces make it,
+    /// each `data` the base64 of a piece of the file, in order of `part`.
+    Picture {
+        session: String,
+        entry: u64,
+        index: u32,
+        media_type: String,
+        part: u32,
+        parts: u32,
+        data: String,
     },
+    /// The picture asked for cannot be sent: gone, too big or not a kind sent.
+    PictureMissing {
+        session: String,
+        entry: u64,
+        index: u32,
+    },
+    /// Something the phone asked for was refused, and why.
+    Refused { text: String },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -142,6 +184,20 @@ pub enum FromPhone {
     Send {
         session: String,
         text: String,
+        /// The uploads that go with it, by the ids `Attach` gave them.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        attachments: Vec<String>,
+    },
+    /// One piece of a file to send with a message: `parts` pieces make it,
+    /// each `data` the base64 of a piece, in order of `part`.
+    Attach {
+        session: String,
+        upload: String,
+        name: String,
+        media_type: String,
+        part: u32,
+        parts: u32,
+        data: String,
     },
     Answer {
         session: String,
@@ -175,6 +231,12 @@ pub enum FromPhone {
     Stop {
         session: String,
     },
+    /// Asks for a picture of a row, which comes back in pieces.
+    Picture {
+        session: String,
+        entry: u64,
+        index: u32,
+    },
     /// Starts a session in the project of `from`, on `harness` and `account`.
     NewSession {
         from: String,
@@ -193,6 +255,7 @@ mod tests {
         let sent = FromPhone::Send {
             session: "s1".into(),
             text: "hi".into(),
+            attachments: Vec::new(),
         };
         let json = serde_json::to_string(&sent).unwrap();
         assert_eq!(json, r#"{"type":"send","session":"s1","text":"hi"}"#);
@@ -239,11 +302,39 @@ mod tests {
             panic!("not a permission");
         };
         assert_eq!(questions, []);
+        // Sessions from a Vortex before they carried harnesses.
+        let older = r#"{"type":"sessions","sessions":[]}"#;
+        let ToPhone::Sessions { harnesses, .. } = serde_json::from_str(older).unwrap() else {
+            panic!("not sessions");
+        };
+        assert_eq!(harnesses, []);
         // Controls with fields missing, as a Vortex that sends fewer would.
         let sparse = r#"{"type":"controls","session":"c1"}"#;
         let ToPhone::Controls(controls) = serde_json::from_str(sparse).unwrap() else {
             panic!("not controls");
         };
         assert!(controls.models.is_empty() && !controls.running);
+    }
+
+    #[test]
+    fn meters_and_subagent_rows_have_the_shape_the_phone_reads() {
+        let meter = crate::Meter {
+            name: "Context window".into(),
+            value: "50k of 200k".into(),
+            percent: Some(25),
+            notes: Vec::new(),
+        };
+        let meters = ToPhone::Meters {
+            session: "c1".into(),
+            meters: vec![meter],
+        };
+        assert_eq!(
+            serde_json::to_string(&meters).unwrap(),
+            r#"{"type":"meters","session":"c1","meters":[{"name":"Context window","value":"50k of 200k","percent":25}]}"#
+        );
+        assert_eq!(
+            serde_json::to_string(&EntryKind::Subagent).unwrap(),
+            r#""subagent""#
+        );
     }
 }

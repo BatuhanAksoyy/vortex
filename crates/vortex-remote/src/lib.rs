@@ -7,16 +7,18 @@ mod controls;
 pub mod deploy;
 mod outbox;
 mod pairing;
+pub mod pictures;
 mod protocol;
 mod store;
 mod transport;
+pub mod uploads;
 
 pub use channel::{Channel, Side};
 pub use outbox::{MAX_TEXT, Sent};
 pub use pairing::{Pairing, relay_address};
 pub use protocol::{
-    Choice, Controls, Entry, EntryKind, EntryStatus, FromPhone, Harness, ModelChoice, PROTOCOL,
-    Palette, Question, Session, SessionStatus, ToPhone,
+    Choice, Controls, Entry, EntryKind, EntryStatus, FromPhone, Harness, Meter, ModelChoice,
+    PROTOCOL, Palette, PictureInfo, Question, Session, SessionStatus, ToPhone,
 };
 pub use store::{DEFAULT_RELAY, Saved};
-pub use transport::{Event, Remote};
+pub use transport::{Event, Remote, Wake};

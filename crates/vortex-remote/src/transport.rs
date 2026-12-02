@@ -32,6 +32,31 @@ const PHONE_JOINED: &str = "phone-joined";
 /// The relay's note that the last phone is gone, the cue to stop sending.
 const PHONE_LEFT: &str = "phone-left";
 
+/// What a phone that has closed the app may be woken for. The relay is told
+/// only the kind; it sends the phone a push of its own, which says no more.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Wake {
+    /// An agent waits for the person to allow something or answer.
+    Ask,
+    /// A turn is over.
+    Done,
+}
+
+impl Wake {
+    fn note(self) -> &'static str {
+        match self {
+            Self::Ask => "notify:ask",
+            Self::Done => "notify:done",
+        }
+    }
+}
+
+/// What is queued for the relay.
+enum Outgoing {
+    Message(ToPhone),
+    Wake(Wake),
+}
+
 #[derive(Debug, PartialEq, Eq)]
 pub enum Event {
     /// The relay is reached.
@@ -46,7 +71,7 @@ pub enum Event {
 
 /// The connection; it ends when this is dropped.
 pub struct Remote {
-    outgoing: Sender<ToPhone>,
+    outgoing: Sender<Outgoing>,
     stop: Arc<AtomicBool>,
 }
 
@@ -75,7 +100,13 @@ impl Remote {
     /// Sends `message` to the phone, if it is connected; otherwise it is
     /// dropped, as the phone is told everything again when it comes.
     pub fn send(&self, message: ToPhone) {
-        let _ = self.outgoing.try_send(message);
+        let _ = self.outgoing.try_send(Outgoing::Message(message));
+    }
+
+    /// Asks the relay to wake a phone that has closed the app. Dropped while
+    /// the relay is not reached: a push that late would be stale.
+    pub fn wake(&self, wake: Wake) {
+        let _ = self.outgoing.try_send(Outgoing::Wake(wake));
     }
 }
 
@@ -88,7 +119,7 @@ impl Drop for Remote {
 struct Connection {
     url: String,
     channel: Channel,
-    to_send: Receiver<ToPhone>,
+    to_send: Receiver<Outgoing>,
     events: Sender<Event>,
     stop: Arc<AtomicBool>,
 }
@@ -190,11 +221,12 @@ impl Connection {
     fn send_waiting<S: Read + Write>(&mut self, socket: &mut WebSocket<S>) -> anyhow::Result<bool> {
         for _ in 0..BURST {
             match self.to_send.try_recv() {
-                Ok(message) => {
+                Ok(Outgoing::Message(message)) => {
                     let json = serde_json::to_vec(&message)?;
                     let frame = self.channel.seal(&json)?;
                     socket.send(Message::binary(frame))?;
                 }
+                Ok(Outgoing::Wake(wake)) => socket.send(Message::text(wake.note()))?,
                 Err(TryRecvError::Empty) => break,
                 Err(TryRecvError::Closed) => return Ok(false),
             }

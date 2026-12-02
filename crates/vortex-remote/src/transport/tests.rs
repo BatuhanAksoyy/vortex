@@ -67,13 +67,17 @@ fn frames_go_both_ways_encrypted_and_a_joined_phone_is_noticed() {
     for _ in 0..30 {
         remote.send(ToPhone::Sessions {
             sessions: Vec::new(),
+            harnesses: Vec::new(),
         });
     }
     let replies = relay.join().unwrap();
     assert_eq!(replies.len(), 30, "a long queue is sent, a few at a time");
     for reply in replies {
         let plain = phone.open(&reply).unwrap();
-        assert_eq!(plain, br#"{"type":"sessions","sessions":[]}"#);
+        assert_eq!(
+            plain,
+            br#"{"type":"sessions","sessions":[],"harnesses":[]}"#
+        );
     }
 }
 
@@ -115,10 +119,33 @@ fn a_phone_in_node_and_the_real_relay_talk_to_vortex() {
     }
     remote.send(ToPhone::Sessions {
         sessions: Vec::new(),
+        harnesses: Vec::new(),
     });
     let output = phone.wait_with_output().unwrap();
     assert_eq!(
         String::from_utf8_lossy(&output.stdout).trim(),
-        r#"{"type":"sessions","sessions":[]}"#
+        r#"{"type":"sessions","sessions":[],"harnesses":[]}"#
     );
+}
+
+#[test]
+fn a_wake_reaches_the_relay_as_a_word_of_text_and_nothing_more() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let pairing = Pairing::generate().unwrap();
+    let relay = std::thread::spawn(move || {
+        let (stream, _) = listener.accept().unwrap();
+        let mut socket = tungstenite::accept(stream).unwrap();
+        let first = socket.read().unwrap();
+        let second = socket.read().unwrap();
+        (first, second)
+    });
+    let relay_url = format!("http://127.0.0.1:{port}");
+    let (remote, events) = Remote::start(&pairing, &relay_url).unwrap();
+    assert_eq!(events.recv_blocking().unwrap(), Event::Connected);
+    remote.wake(Wake::Ask);
+    remote.wake(Wake::Done);
+    let (first, second) = relay.join().unwrap();
+    assert_eq!(first, Message::text("notify:ask"));
+    assert_eq!(second, Message::text("notify:done"));
 }

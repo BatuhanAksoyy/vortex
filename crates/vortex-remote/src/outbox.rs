@@ -20,39 +20,40 @@ const CUT: &str = "…";
 /// What the phone has been sent of one session's transcript.
 #[derive(Default)]
 pub struct Sent {
-    texts: HashMap<u64, String>,
+    entries: HashMap<u64, Entry>,
 }
 
 impl Sent {
     /// Forgets what was sent, as for a phone that just came: the next
     /// [`Sent::changes`] is the whole transcript.
     pub fn reset(&mut self) {
-        self.texts.clear();
+        self.entries.clear();
     }
 
     /// The messages that bring the phone up to date with `entries`; none
     /// when it is. The whole transcript is sent again if an entry it has was
-    /// taken away.
+    /// taken away from the transcript. One that only fell out of the last
+    /// [`MAX_ROWS`] is not: the phone keeps as many and drops the oldest
+    /// itself, and a long chat would otherwise be sent whole with every row.
     pub fn changes(&mut self, session: &str, entries: &[Entry]) -> Vec<ToPhone> {
+        let ids: std::collections::HashSet<u64> = entries.iter().map(|entry| entry.id).collect();
         let from = entries.len().saturating_sub(MAX_ROWS);
         let entries: Vec<Entry> = entries[from..].iter().map(cut).collect();
-        let gone = self
-            .texts
-            .keys()
-            .any(|id| !entries.iter().any(|entry| entry.id == *id));
-        if gone {
+        if self.entries.keys().any(|id| !ids.contains(id)) {
             self.reset();
         }
-        let replace = self.texts.is_empty();
+        let shown: std::collections::HashSet<u64> = entries.iter().map(|entry| entry.id).collect();
+        self.entries.retain(|id, _| shown.contains(id));
+        let replace = self.entries.is_empty();
         let changed: Vec<Entry> = entries
             .into_iter()
-            .filter(|entry| self.texts.get(&entry.id) != Some(&entry.text))
+            .filter(|entry| self.entries.get(&entry.id) != Some(entry))
             .collect();
         if changed.is_empty() && !replace {
             return Vec::new();
         }
         for entry in &changed {
-            self.texts.insert(entry.id, entry.text.clone());
+            self.entries.insert(entry.id, entry.clone());
         }
         pieces(session, changed, replace)
     }
@@ -101,6 +102,7 @@ fn pieces(session: &str, entries: Vec<Entry>, replace: bool) -> Vec<ToPhone> {
     if !piece.is_empty() || replace {
         messages.push(piece);
     }
+    let count = messages.len();
     messages
         .into_iter()
         .enumerate()
@@ -108,6 +110,7 @@ fn pieces(session: &str, entries: Vec<Entry>, replace: bool) -> Vec<ToPhone> {
             session: session.to_owned(),
             replace: replace && index == 0,
             entries,
+            more: index + 1 < count,
         })
         .collect()
 }
@@ -124,6 +127,7 @@ mod tests {
             text: text.to_owned(),
             detail: String::new(),
             status: None,
+            pictures: Vec::new(),
         }
     }
 
@@ -132,6 +136,13 @@ mod tests {
             ToPhone::Entries {
                 replace, entries, ..
             } => (*replace, entries),
+            other => panic!("not entries: {other:?}"),
+        }
+    }
+
+    fn more(message: &ToPhone) -> bool {
+        match message {
+            ToPhone::Entries { more, .. } => *more,
             other => panic!("not entries: {other:?}"),
         }
     }
@@ -151,6 +162,27 @@ mod tests {
     }
 
     #[test]
+    fn a_tool_that_finishes_is_sent_again_though_its_text_is_the_same() {
+        let tool = |status, detail: &str| Entry {
+            kind: EntryKind::Tool,
+            detail: detail.to_owned(),
+            status: Some(status),
+            ..entry(1, "Bash")
+        };
+        let mut sent = Sent::default();
+        sent.changes("s", &[tool(crate::EntryStatus::Pending, "ls")]);
+        let done = sent.changes("s", &[tool(crate::EntryStatus::Ok, "ls\n\nResult:\na")]);
+        let (replace, entries) = parts(&done[0]);
+        assert!(!replace);
+        assert_eq!(entries[0].status, Some(crate::EntryStatus::Ok));
+        assert!(entries[0].detail.contains("Result"));
+        assert_eq!(
+            sent.changes("s", &[tool(crate::EntryStatus::Ok, "ls\n\nResult:\na")]),
+            []
+        );
+    }
+
+    #[test]
     fn an_entry_taken_away_sends_the_whole_transcript_again() {
         let mut sent = Sent::default();
         sent.changes("s", &[entry(1, "a"), entry(2, "b")]);
@@ -161,6 +193,20 @@ mod tests {
             parts(&empty[0]),
             (true, &[][..]),
             "an empty transcript replaces too"
+        );
+    }
+
+    #[test]
+    fn a_row_past_the_last_ones_kept_is_not_a_reason_to_send_everything() {
+        let mut sent = Sent::default();
+        let rows: Vec<Entry> = (0..=MAX_ROWS as u64).map(|id| entry(id, "a")).collect();
+        sent.changes("s", &rows[..MAX_ROWS]);
+        let next = sent.changes("s", &rows);
+        assert_eq!(next.len(), 1);
+        assert_eq!(
+            parts(&next[0]),
+            (false, &rows[MAX_ROWS..]),
+            "only the new row"
         );
     }
 
@@ -191,6 +237,11 @@ mod tests {
         for (index, message) in messages.iter().enumerate() {
             let (replace, entries) = parts(message);
             assert_eq!(replace, index == 0, "only the first replaces");
+            assert_eq!(
+                more(message),
+                index + 1 < messages.len(),
+                "all but the last say more follows"
+            );
             let frame = serde_json::to_vec(message).unwrap().len();
             assert!(frame < FRAME, "{frame} bytes in message {index}");
             rows += entries.len();

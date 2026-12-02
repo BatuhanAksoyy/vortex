@@ -55,6 +55,18 @@ pub struct Controls {
     pub harnesses: Vec<Harness>,
 }
 
+/// A figure the desktop shows for a session, worded as it shows it.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Meter {
+    pub name: String,
+    pub value: String,
+    /// How full it is, 0–100, for a meter that fills.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub percent: Option<u8>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub notes: Vec<String>,
+}
+
 /// A harness a new session may run on, and the accounts added for it.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Harness {
