@@ -214,6 +214,10 @@ socket.addEventListener('message', async (event) => {
       // A row far above the end grows while the reader is further down, as a tool that finishes does.
       setTimeout(() => send({ type: 'entries', session: 'c2', replace: false, entries: [{ id: 11, kind: 'notice', text: `Step 2 grown: ${'a longer account of what was done '.repeat(30)}` }] }), 7000);
     }
+    if (message.session === 'c3') {
+      // A chat on the harness's own sign-in: no account named.
+      await send({ ...controls, session: 'c3', account: '' });
+    }
     if (message.session === 'c1') {
       await send(controls);
       await send(meters);

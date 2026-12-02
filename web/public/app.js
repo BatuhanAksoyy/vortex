@@ -810,7 +810,8 @@ function drawChips() {
     chips.push(chip([model?.name ?? now.model, effort].filter(Boolean).join(' · '), () => openControls('model')));
   }
   if (controls.modes?.length) chips.push(chip(nameOf(controls.modes, now.mode), () => openControls('mode')));
-  if (controls.accounts?.length && now.account) chips.push(chip(nameOf(controls.accounts, now.account), () => openControls('account')));
+  // A chat on the harness's own sign-in has no account named, and is the one that most needs the way to another.
+  if (controls.accounts?.length) chips.push(chip(now.account ? nameOf(controls.accounts, now.account) : 'Default account', () => openControls('account')));
   const waiting = Object.keys(state.chosen).length > 0;
   for (const one of chips) one.setAttribute('aria-busy', String(waiting));
   usageChip = state.meters.length ? chip(meterSummary(state.meters), openUsage) : null;

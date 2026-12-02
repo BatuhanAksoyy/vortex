@@ -315,6 +315,13 @@ async function controlsFlow(page, name) {
   await page.locator('#new-sheet label.option', { hasText: 'Default account' }).click();
   await page.click('#start-session');
   await page.waitForFunction(() => document.getElementById('title')?.textContent === 'New session', null, { timeout: 5000 });
+  // A chat with no account named still has the way to another account.
+  await page.click('#back');
+  await page.waitForSelector('#home:not([hidden]) .card');
+  await page.locator('.card', { hasText: 'Write the changelog' }).click();
+  await page.locator('.chip', { hasText: 'Default account' }).click({ timeout: 5000 }).catch(() => fail('a chat with no account named has no account chip'));
+  if (await page.locator('#controls-sheet[open] input[name="account"]').count() < 2) fail('the settings of such a chat do not offer the accounts');
+  await page.click('[data-close="controls-sheet"]').catch(() => {});
   // Files go with a message: one of text and a picture, in pieces Vortex puts together again.
   await page.setInputFiles('#attach-input', [
     { name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('hello world') },
