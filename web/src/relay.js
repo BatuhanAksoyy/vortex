@@ -63,6 +63,60 @@ export function leave(role, closing, inRole) {
   for (const desktop of inRole('desktop')) desktop.send(PHONE_LEFT);
 }
 
+/** What a desktop may say in text, to have the phone woken, and what a phone may say, of itself. */
+export const KINDS = ['ask', 'done'];
+/** A push of one kind is sent at most this often, in milliseconds. */
+export const PUSH_GAP = 5000;
+
+/**
+ * Reads a text frame. Only a short list of words is understood and nothing
+ * of it is passed on: the relay never forwards text.
+ * @param {Role} role
+ * @param {string} text
+ * @returns {{ note: 'notify', kind: string } | { note: 'visible', visible: boolean } | null}
+ */
+export function readNote(role, text) {
+  if (role === 'desktop') {
+    const kind = text.startsWith('notify:') ? text.slice('notify:'.length) : '';
+    return KINDS.includes(kind) ? { note: 'notify', kind } : null;
+  }
+  if (text === 'visible' || text === 'hidden') return { note: 'visible', visible: text === 'visible' };
+  return null;
+}
+
+/**
+ * Whether to wake the phone for `kind`: it has asked for that kind, no open
+ * phone is showing the app, and one was not sent just now. A phone that is
+ * looking at the app needs no push, and an iPhone would count one it did not
+ * show against the subscription.
+ * @param {{ kinds: string[] } | undefined} subscription
+ * @param {string} kind
+ * @param {boolean[]} visible  for each phone socket that is open, whether its app is showing
+ * @param {number | undefined} last  when a push of this kind was last sent
+ * @param {number} now
+ */
+export function shouldPush(subscription, kind, visible, last, now) {
+  if (!subscription?.kinds.includes(kind)) return false;
+  if (visible.some(Boolean)) return false;
+  return last === undefined || now - last >= PUSH_GAP;
+}
+
+/**
+ * Counts a frame against the socket's rate; false when it sends too fast.
+ * @param {Peer} from
+ * @param {Map<Peer, { second: number, count: number }>} rates
+ * @param {number} now  milliseconds
+ */
+export function withinRate(from, rates, now) {
+  const second = Math.floor(now / 1000);
+  const rate = rates.get(from);
+  if (!rate || rate.second !== second) {
+    rates.set(from, { second, count: 1 });
+    return true;
+  }
+  return ++rate.count <= MAX_PER_SECOND;
+}
+
 /**
  * Passes a frame on. Only binary frames pass; the relay's own notes are text.
  * @param {Role} role  who sent it
@@ -78,11 +132,7 @@ export function forward(role, from, data, inRole, rates, now) {
     from.close(CLOSE_TOO_BIG, 'frame too big');
     return;
   }
-  const second = Math.floor(now / 1000);
-  const rate = rates.get(from);
-  if (!rate || rate.second !== second) {
-    rates.set(from, { second, count: 1 });
-  } else if (++rate.count > MAX_PER_SECOND) {
+  if (!withinRate(from, rates, now)) {
     from.close(CLOSE_RATE, 'too many frames');
     return;
   }

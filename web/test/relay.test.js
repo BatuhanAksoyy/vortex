@@ -8,8 +8,11 @@ import {
   MAX_PER_SECOND,
   PHONE_JOINED,
   PHONE_LEFT,
+  PUSH_GAP,
   forward,
   isRole,
+  readNote,
+  shouldPush,
   join,
   leave,
   other,
@@ -110,4 +113,26 @@ test('the desktop is told when the last phone goes, and not when one is replaced
   assert.deepEqual(desktop.sent, [PHONE_LEFT]);
   leave('desktop', /** @type {any} */ (desktop), inRole);
   assert.deepEqual(desktop.sent, [PHONE_LEFT], 'only a phone leaving is news');
+});
+
+test('a desktop may say what to wake the phone for, a phone whether it is looking, and nothing else is understood', () => {
+  assert.deepEqual(readNote('desktop', 'notify:ask'), { note: 'notify', kind: 'ask' });
+  assert.deepEqual(readNote('desktop', 'notify:done'), { note: 'notify', kind: 'done' });
+  assert.equal(readNote('desktop', 'notify:everything'), null);
+  assert.equal(readNote('desktop', 'visible'), null, 'a desktop does not speak for a phone');
+  assert.deepEqual(readNote('phone', 'visible'), { note: 'visible', visible: true });
+  assert.deepEqual(readNote('phone', 'hidden'), { note: 'visible', visible: false });
+  assert.equal(readNote('phone', 'notify:ask'), null, 'a phone cannot wake itself');
+  assert.equal(readNote('phone', PHONE_JOINED), null, 'nor say what the relay says');
+});
+
+test('a push goes only to a phone that asked for it and is not looking, and not twice in a moment', () => {
+  const sub = { kinds: ['ask'] };
+  assert.equal(shouldPush(sub, 'ask', [], undefined, 0), true, 'no phone open at all');
+  assert.equal(shouldPush(sub, 'ask', [false], undefined, 0), true, 'open but in the background');
+  assert.equal(shouldPush(sub, 'ask', [false, true], undefined, 0), false, 'one is looking');
+  assert.equal(shouldPush(sub, 'done', [], undefined, 0), false, 'not a kind it asked for');
+  assert.equal(shouldPush(undefined, 'ask', [], undefined, 0), false, 'no subscription');
+  assert.equal(shouldPush(sub, 'ask', [], 1000, 1000 + PUSH_GAP - 1), false);
+  assert.equal(shouldPush(sub, 'ask', [], 1000, 1000 + PUSH_GAP), true);
 });

@@ -1,5 +1,6 @@
 import { DurableObject } from 'cloudflare:workers';
-import { forward, isRole, join, leave } from './relay.js';
+import { CLOSE_RATE, forward, isRole, join, leave, readNote, shouldPush, withinRate } from './relay.js';
+import { newVapid, readSubscription, send } from './push.js';
 
 /** A room's name: 16 random bytes, base64url without padding. */
 const ROOM = /^[A-Za-z0-9_-]{22}$/;
@@ -10,16 +11,18 @@ export default {
   /** @param {Request} request @param {Env} env */
   async fetch(request, env) {
     const url = new URL(request.url);
-    const match = /^\/room\/([^/]+)$/.exec(url.pathname);
+    const match = /^\/room\/([^/]+)(\/push)?$/.exec(url.pathname);
     if (!match) return withSecurityHeaders(await env.ASSETS.fetch(request), url);
+    const room = env.ROOM.get(env.ROOM.idFromName(match[1] ?? ''));
+    if (!ROOM.test(match[1] ?? '')) return new Response('Not found', { status: 404 });
+    // What a phone says about its push subscription: HTTP, to the room it belongs to.
+    if (match[2]) return room.fetch(request);
     const role = url.searchParams.get('role') ?? '';
-    if (!ROOM.test(match[1]) || !isRole(role)) {
-      return new Response('Not found', { status: 404 });
-    }
+    if (!isRole(role)) return new Response('Not found', { status: 404 });
     if (request.headers.get('Upgrade') !== 'websocket') {
       return new Response('Expected a WebSocket', { status: 426 });
     }
-    return env.ROOM.get(env.ROOM.idFromName(match[1])).fetch(request);
+    return room.fetch(request);
   },
 };
 
@@ -42,8 +45,8 @@ function withSecurityHeaders(response, url) {
   const headers = new Headers(response.headers);
   headers.set(
     'Content-Security-Policy',
-    `default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; ` +
-      `manifest-src 'self'; connect-src ${connectSource(url)}; ` +
+    `default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; ` +
+      `manifest-src 'self'; connect-src 'self' ${connectSource(url)}; ` +
       `base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
   );
   headers.set('X-Content-Type-Options', 'nosniff');
@@ -58,18 +61,99 @@ export class Room extends DurableObject {
 
   /** @param {Request} request */
   async fetch(request) {
-    const role = /** @type {'desktop' | 'phone'} */ (new URL(request.url).searchParams.get('role'));
+    const url = new URL(request.url);
+    if (url.pathname.endsWith('/push')) return this.subscription(request, url);
+    const role = /** @type {'desktop' | 'phone'} */ (url.searchParams.get('role'));
     const [client, server] = Object.values(new WebSocketPair());
     const before = this.ctx.getWebSockets(role);
     this.ctx.acceptWebSocket(server, [role]);
+    // Until a phone says its app is hidden it is taken to be showing, which sends no push.
+    server.serializeAttachment({ visible: true });
     join(role, server, before, (r) => this.ctx.getWebSockets(r));
     return new Response(null, { status: 101, webSocket: client });
+  }
+
+  /** The key the relay signs pushes with: made on first use and kept, so a relay needs nothing set up. */
+  async vapid() {
+    /** @type {{ privateKey: JsonWebKey, publicKey: string } | undefined} */
+    let vapid = await this.ctx.storage.get('vapid');
+    if (!vapid) {
+      vapid = await newVapid();
+      await this.ctx.storage.put('vapid', vapid);
+    }
+    return vapid;
+  }
+
+  /**
+   * What the phone says of its push subscription: `GET` for the key to
+   * subscribe to, `PUT` to give the subscription and what it wants to be
+   * woken for, `DELETE` to take it back. The address in it is posted to, so
+   * only a push service's is taken.
+   * @param {Request} request
+   * @param {URL} url
+   */
+  async subscription(request, url) {
+    if (request.method === 'GET') return Response.json({ key: (await this.vapid()).publicKey });
+    if (request.method === 'DELETE') {
+      await this.ctx.storage.delete('subscription');
+      return new Response(null, { status: 204 });
+    }
+    if (request.method !== 'PUT') return new Response('Method not allowed', { status: 405 });
+    const text = await request.text();
+    if (text.length > 4096) return new Response('Too big', { status: 413 });
+    const given = readSubscription(text);
+    if (!given) return new Response('Not a subscription of a push service', { status: 400 });
+    await this.ctx.storage.put('subscription', { ...given, subject: url.origin });
+    return new Response(null, { status: 204 });
   }
 
   /** @param {WebSocket} ws @param {string | ArrayBuffer} message */
   async webSocketMessage(ws, message) {
     const role = this.roleOf(ws);
-    if (role) forward(role, ws, message, (r) => this.ctx.getWebSockets(r), this.rates, Date.now());
+    if (!role) return;
+    if (typeof message === 'string') {
+      await this.note(role, ws, message);
+      return;
+    }
+    forward(role, ws, message, (r) => this.ctx.getWebSockets(r), this.rates, Date.now());
+  }
+
+  /**
+   * A word of text from a socket: a phone says whether it is showing the app,
+   * a desktop that something happened a sleeping phone should hear of.
+   * @param {'desktop' | 'phone'} role
+   * @param {WebSocket} ws
+   * @param {string} text
+   */
+  async note(role, ws, text) {
+    if (!withinRate(ws, this.rates, Date.now())) {
+      ws.close(CLOSE_RATE, 'too many frames');
+      return;
+    }
+    const note = readNote(role, text);
+    if (note?.note === 'visible') ws.serializeAttachment({ visible: note.visible });
+    else if (note?.note === 'notify') await this.wake(note.kind);
+  }
+
+  /** @param {string} kind */
+  async wake(kind) {
+    /** @type {{ endpoint: string, p256dh: string, auth: string, kinds: string[], subject: string } | undefined} */
+    const subscription = await this.ctx.storage.get('subscription');
+    /** @type {Record<string, number>} */
+    const last = (await this.ctx.storage.get('last')) ?? {};
+    const looking = this.ctx.getWebSockets('phone').map((ws) => ws.deserializeAttachment()?.visible !== false);
+    const now = Date.now();
+    if (!subscription || !shouldPush(subscription, kind, looking, last[kind], now)) return;
+    last[kind] = now;
+    await this.ctx.storage.put('last', last);
+    let status = 0;
+    try {
+      status = await send(subscription, await this.vapid(), { kind }, { fetch, now: Math.floor(now / 1000), subject: subscription.subject });
+    } catch {
+      // The push service did not answer; the next event tries again.
+    }
+    // A subscription the service no longer knows is gone for good.
+    if (status === 404 || status === 410) await this.ctx.storage.delete('subscription');
   }
 
   /** @param {WebSocket} ws */
