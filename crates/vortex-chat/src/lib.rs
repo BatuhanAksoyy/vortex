@@ -38,6 +38,7 @@ pub use chat_view::{
     attachments::Attachment,
     remote::{Ask, Facts, Row, RowKind, RowStatus},
     remote_controls::{RemoteChoice, RemoteControls, RemoteHarness, RemoteModel, RemoteQuestion},
+    remote_meters::RemoteMeter,
     while_running::WhileRunning,
 };
 pub use last_models::LastModels;

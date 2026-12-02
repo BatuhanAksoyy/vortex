@@ -19,6 +19,8 @@ pub enum RowKind {
     Agent,
     Tool,
     Notice,
+    /// A subagent the main agent started, as one row.
+    Subagent,
 }
 
 /// How a tool or a notice went.
@@ -38,6 +40,8 @@ pub struct Row {
     /// For a tool call: what it was given and what came of it, cut short.
     pub detail: String,
     pub status: Option<RowStatus>,
+    /// The pictures of the row, as `(media type, bytes)`.
+    pub pictures: Vec<(String, u64)>,
 }
 
 /// What a phone lists a chat by, beside its title.
@@ -46,6 +50,18 @@ pub struct Facts {
     pub harness: String,
     pub model: String,
     pub account: String,
+}
+
+/// The pictures a row shows: those a user attached, and a tool's result.
+fn entry_pictures(entry: &Entry) -> &[vortex_agent::Picture] {
+    match entry {
+        Entry::User(message) => &message.pictures,
+        Entry::Tool {
+            result: Some(result),
+            ..
+        } => &result.pictures,
+        _ => &[],
+    }
 }
 
 /// How much of a tool's result goes to the phone.
@@ -63,7 +79,7 @@ pub struct Ask {
 
 impl ChatView {
     /// The rows a phone shows: what the user and the agent said, the tools
-    /// used and the notices. Thoughts and subagent cards stay on the desktop.
+    /// used, the subagents and the notices. Thoughts stay on the desktop.
     #[must_use]
     pub fn remote_rows(&self) -> Vec<Row> {
         (0..self.transcript.len())
@@ -90,7 +106,13 @@ impl ChatView {
                         String::new(),
                         is_error.then_some(RowStatus::Error),
                     ),
-                    Entry::Thinking { .. } | Entry::Subagent => return None,
+                    Entry::Subagent => {
+                        let agents = self.transcript.subagents();
+                        let (text, detail, status) =
+                            super::remote_agents::row(agents.get(id)?, agents, &self.cwd);
+                        (RowKind::Subagent, text, detail, Some(status))
+                    }
+                    Entry::Thinking { .. } => return None,
                 };
                 Some(Row {
                     id,
@@ -98,9 +120,29 @@ impl ChatView {
                     text,
                     detail,
                     status,
+                    pictures: entry_pictures(entry)
+                        .iter()
+                        .map(|picture| (picture.media_type.clone(), picture.data.len() as u64))
+                        .collect(),
                 })
             })
             .collect()
+    }
+
+    /// Picture `index` of row `id`, for the phone: its type and file.
+    #[must_use]
+    pub fn remote_picture(&self, id: u64, index: usize) -> Option<(String, std::sync::Arc<[u8]>)> {
+        let entry = (0..self.transcript.len())
+            .filter_map(|at| self.transcript.entry(at))
+            .find_map(|(entry_id, entry)| (entry_id == id).then_some(entry))?;
+        let picture = entry_pictures(entry).get(index)?;
+        Some((picture.media_type.clone(), picture.data.clone()))
+    }
+
+    /// How much there is to see: rows, which changes as the chat goes on.
+    #[must_use]
+    pub fn remote_len(&self) -> usize {
+        self.transcript.len()
     }
 
     /// What the call was given, then what came of it.
@@ -197,8 +239,14 @@ impl ChatView {
         self.answer(&answered, window, cx);
     }
 
-    /// Sends `text` as the user's next message; false when it is not sent.
-    pub fn remote_send(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        self.submit(Message::from(text), window, cx)
+    /// Sends `message`, written on the phone, as the user's next one;
+    /// false when it is not sent.
+    pub fn remote_send(
+        &mut self,
+        message: Message,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        self.submit(message, window, cx)
     }
 }

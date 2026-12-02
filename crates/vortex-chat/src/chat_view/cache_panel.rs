@@ -139,6 +139,43 @@ fn next_change(left: Duration) -> Duration {
     wait + Duration::from_millis(50)
 }
 
+/// The cache as a phone shows it, in the panel's words: the time left, and
+/// how the last request read its prompt. `None` until a request is made.
+pub(super) fn phone_meter(
+    cache: &crate::prompt_cache::PromptCache,
+    now: SystemTime,
+) -> Option<super::remote_meters::RemoteMeter> {
+    let shown = CacheShown {
+        last: cache.last()?,
+        hit_percent: cache.hit_percent(),
+        kept_for: cache.kept_for(),
+        warm_until: cache.warm_until(),
+    };
+    let value = match shown.warm_until.map(|until| until.duration_since(now)) {
+        Some(Ok(left)) if !left.is_zero() => format!("{} left", time_left(left)),
+        Some(_) => "Expired".to_owned(),
+        None => String::new(),
+    };
+    let mut notes: Vec<String> = shown
+        .hit_percent
+        .map(|hit| format!("{hit}% read from cache"))
+        .into_iter()
+        .chain(status(&shown, now))
+        .collect();
+    notes.push(format!(
+        "Last request: {} read from cache, {} written to it, {} not cached",
+        tokens(shown.last.cached),
+        tokens(shown.last.written),
+        tokens(shown.last.uncached)
+    ));
+    Some(super::remote_meters::RemoteMeter {
+        name: "Prompt cache".to_owned(),
+        value,
+        percent: None,
+        notes,
+    })
+}
+
 fn panel(shown: Option<&CacheShown>, cx: &App) -> impl IntoElement + use<> {
     let muted = cx.theme().muted_foreground;
     let body = v_flex()
