@@ -136,6 +136,17 @@ socket.addEventListener('message', async (event) => {
   if (!(event.data instanceof ArrayBuffer)) return;
   const message = JSON.parse(new TextDecoder().decode(await channel.open(new Uint8Array(event.data))));
   console.log('phone:', JSON.stringify(message));
+  if (message.type === 'set_account' && message.harness && message.harness !== controls.harness) {
+    // As Vortex does: the chat continues in the other harness, which is then its own.
+    if (!controls.harnesses.some((one) => one.id === message.harness)) {
+      await send({ type: 'refused', text: 'Vortex does not offer that harness for this session.' });
+      return;
+    }
+    console.log('continued in', message.harness);
+    const other = controls.harnesses.find((one) => one.id !== message.harness);
+    await send({ ...controls, session: message.session, harness: message.harness, account: message.account, accounts: [], harnesses: [{ ...other }, controls.harnesses.find((one) => one.id === message.harness)] });
+    return;
+  }
   if (['set_model', 'set_effort', 'set_mode', 'set_account'].includes(message.type)) {
     // As Vortex does: an unknown choice is refused, a known one is made and told back.
     const key = message.type.slice(4);

@@ -773,6 +773,29 @@ function drawQuestions(permission) {
 }
 
 /** The row above the composer: what the session is set to, and Stop. */
+/** The harnesses a chat may be continued in, other than its own. */
+function otherHarnesses(/** @type {Controls} */ controls) {
+  return (controls.harnesses ?? []).filter((one) => one.id !== controls.harness);
+}
+
+/**
+ * Continues the chat in another harness, with one of its accounts. It starts
+ * a conversation there, told this one, so it is asked first.
+ * @param {import('./state.js').Harness} harness
+ * @param {string} account  empty is the harness's usual sign-in
+ */
+function continueIn(harness, account) {
+  const session = state.watching;
+  if (!session) return;
+  const label = account ? (harness.accounts?.find((one) => one.id === account)?.name ?? account) : 'its usual sign-in';
+  if (confirm(`Continue this chat in ${harness.name} with ${label}? It starts a new conversation there and is told what was said so far.`)) {
+    send({ type: 'set_account', session, harness: harness.id, account });
+    ui.controlsSheet.close();
+  } else {
+    drawControls();
+  }
+}
+
 /** The widths of the placeholder chips, near those of a model, a mode and an account. */
 const SKELETON_WIDTHS = ['7.5rem', '6rem', '8.5rem'];
 
@@ -811,7 +834,7 @@ function drawChips() {
   }
   if (controls.modes?.length) chips.push(chip(nameOf(controls.modes, now.mode), () => openControls('mode')));
   // A chat on the harness's own sign-in has no account named, and is the one that most needs the way to another.
-  if (controls.accounts?.length) chips.push(chip(now.account ? nameOf(controls.accounts, now.account) : 'Default account', () => openControls('account')));
+  if (controls.accounts?.length || otherHarnesses(controls).length) chips.push(chip(now.account ? nameOf(controls.accounts, now.account) : 'Default account', () => openControls('account')));
   const waiting = Object.keys(state.chosen).length > 0;
   for (const one of chips) one.setAttribute('aria-busy', String(waiting));
   usageChip = state.meters.length ? chip(meterSummary(state.meters), openUsage) : null;
@@ -853,7 +876,9 @@ function drawUsage() {
 function openControls(kind) {
   drawControls();
   openSheet(ui.controlsSheet);
-  const chosen = ui.controlsBody.querySelector(`input[name="${kind}"]:checked`) ?? ui.controlsBody.querySelector(`input[name="${kind}"]`);
+  // A chat with no account of its own to pick still has the other harnesses' to continue in.
+  const names = kind === 'account' ? ['account', 'harness-'] : [kind];
+  const chosen = names.map((name) => ui.controlsBody.querySelector(`input[name^="${name}"]:checked`) ?? ui.controlsBody.querySelector(`input[name^="${name}"]`)).find(Boolean);
   const group = chosen?.closest('fieldset');
   if (!(group instanceof HTMLElement) || !(chosen instanceof HTMLElement)) return;
   ui.controlsSheet.scrollTop = 0;
@@ -879,8 +904,14 @@ function drawControls() {
     ...group('Effort', efforts, 'effort'),
     ...group('Permission mode', controls.modes, 'mode'),
     ...group('Account', controls.accounts, 'account'),
+    ...otherHarnesses(controls).map((harness) =>
+      choiceGroup(`Continue in ${harness.name}`, [{ id: '', name: 'Usual sign-in' }, ...(harness.accounts ?? [])], {
+        name: `harness-${harness.id}`,
+        selected: new Set(),
+        pick: (id, on) => on && continueIn(harness, id),
+      })),
   );
-  if (controls.running && controls.accounts?.length) {
+  if (controls.running && (controls.accounts?.length || otherHarnesses(controls).length)) {
     ui.controlsBody.append(make('p', 'caption', 'The account can change once the running turn has ended.'));
   }
 }

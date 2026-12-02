@@ -106,11 +106,13 @@ impl Hub {
             FromPhone::SetMode { session, mode } => {
                 self.with_chat(&session, cx, |chat, _, cx| chat.remote_set_mode(&mode, cx))
             }
-            FromPhone::SetAccount { session, account } => {
-                self.with_chat(&session, cx, |chat, window, cx| {
-                    chat.remote_set_account(&account, window, cx)
-                })
-            }
+            FromPhone::SetAccount {
+                session,
+                account,
+                harness,
+            } => self.with_chat(&session, cx, |chat, window, cx| {
+                chat.remote_set_account(&harness, &account, window, cx)
+            }),
             FromPhone::Stop { session } => self.with_chat(&session, cx, |chat, window, cx| {
                 chat.remote_stop(window, cx)
             }),

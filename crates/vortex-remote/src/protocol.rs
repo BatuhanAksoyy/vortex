@@ -225,7 +225,12 @@ pub enum FromPhone {
     },
     SetAccount {
         session: String,
+        /// An empty one is the harness's usual sign-in.
         account: String,
+        /// The harness the account belongs to; empty or the session's own
+        /// switches the account, another continues the chat there.
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        harness: String,
     },
     /// Stops the turn that is running.
     Stop {

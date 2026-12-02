@@ -186,7 +186,9 @@ model under it (12 px `muted`). At the end the connection state, a dot and a wor
 Above the composer, one row, scrolling sideways if it must: the model with its effort, the permission mode and
 the account, each a chip (12 px, `fill`, radius ×1.5, 44 px hit area through padding), then the usage chip. A chip shows only what Vortex offered for this session in `controls`, so a
 Vortex that sends none shows no row. The settings chips open the one controls sheet, scrolled to the chip's own
-group with its choice focused: the account chip lands on the accounts, not on the models.
+group with its choice focused: the account chip lands on the accounts, not on the models. The account group is
+followed by one "Continue in <harness>" group for each other harness (its accounts and its usual sign-in); a
+choice there asks first, then continues the chat in that harness, which starts a conversation told this one.
 A chat opened for the first time holds the row's place with three empty chips (`fill`, chip height, a slow pulse
 where motion is allowed) until Vortex's `controls` comes, so nothing moves when it does; rows that come with no
 `controls` before them mean a Vortex that sends none, and the placeholders go. A chat opened again shows the chips it last had at once, and Vortex's next `controls` corrects them; a row

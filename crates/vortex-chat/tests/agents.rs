@@ -48,6 +48,33 @@ mod agents {
         assert_eq!(names, ["codex", "claude"], "its own agent first");
     }
 
+    /// What a phone may do with the accounts: pick another harness's, which
+    /// continues the chat there as the desktop's account menu does.
+    #[gpui_kit::test]
+    fn a_phone_continues_a_chat_in_another_harness(cx: &mut TestAppContext) {
+        let (harness, codex) = offering_codex(cx);
+        harness.type_and_send(cx, "hello");
+        let set = |cx: &mut TestAppContext, agent: &str| {
+            harness.with_window(cx, |window, cx| {
+                harness.view.update(cx, |chat, cx| {
+                    chat.remote_set_account(agent, "", window, cx)
+                })
+            })
+        };
+        assert!(set(cx, "codex").is_err(), "not while a turn runs");
+        harness.emit(cx, AgentEvent::TurnEnded(TurnOutcome::Completed));
+        assert!(set(cx, "gemini").is_err(), "a harness that is not offered");
+        assert_eq!(agent(&harness, cx), "claude");
+        set(cx, "codex").expect("its usual sign-in");
+        assert_eq!(agent(&harness, cx), "codex");
+        assert_eq!(codex.borrow().spawned, 1, "Codex runs it now");
+        let rows = harness.view.read_with(cx, |chat, _| chat.remote_rows());
+        assert!(
+            rows.iter().any(|row| row.text == "Continued in Codex"),
+            "{rows:?}"
+        );
+    }
+
     #[gpui_kit::test]
     fn vortex_tools_go_with_the_chat_to_another_agent(cx: &mut TestAppContext) {
         let (harness, codex) = offering_codex(cx);

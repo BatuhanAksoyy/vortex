@@ -168,27 +168,37 @@ impl ChatView {
         Ok(())
     }
 
-    /// Moves the chat to an account added for its harness, between turns.
+    /// Moves the chat to an account added for `harness` (empty is the
+    /// chat's own), between turns. Another harness continues the chat as
+    /// the desktop's account menu does: it is told the conversation so far
+    /// and starts one of its own. `id` empty is that harness's usual sign-in.
     pub fn remote_set_account(
         &mut self,
+        harness: &str,
         id: &str,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Result<(), String> {
+        let own = self.backend.name();
+        let agent = if harness.is_empty() { own } else { harness };
+        if agent != own && !self.offered_agents(cx).contains(&agent) {
+            return Err("Vortex does not offer that harness for this session.".to_owned());
+        }
         let added = self
             .accounts
             .read(cx)
-            .added_for(self.backend.name())
+            .added_for(agent)
             .any(|account| account.id == id);
-        if !added {
-            return Err("That account is not one added for this session's harness.".to_owned());
+        if !added && (!id.is_empty() || agent == own) {
+            return Err("That account is not one added for that harness.".to_owned());
         }
         if self.status() == Status::Running {
             return Err(
                 "Wait for the turn to end, or stop it, before changing the account.".to_owned(),
             );
         }
-        self.switch_account(id, window, cx);
+        let id = (!id.is_empty()).then(|| id.to_owned());
+        self.pick_account(agent, id, window, cx);
         Ok(())
     }
 

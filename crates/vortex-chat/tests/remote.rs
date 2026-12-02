@@ -251,7 +251,7 @@ mod remote {
         assert!(cx.update(|cx| harness.view.read(cx).remote_controls(cx).running));
         let moved = harness.with_window(cx, |window, cx| {
             harness.view.update(cx, |chat, cx| {
-                chat.remote_set_account("someone", window, cx)
+                chat.remote_set_account("", "someone", window, cx)
             })
         });
         assert!(
