@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { MAX_ENTRIES, mergeEntries, parseFragment } from '../public/state.js';
+import { MAX_ENTRIES, gather, mergeEntries, parseFragment } from '../public/state.js';
 
 /** @param {number} id @param {string} text @returns {import('../public/state.js').Entry} */
 const entry = (id, text) => ({ id, kind: 'agent', text });
@@ -28,4 +28,14 @@ test('a pairing link is read, and one that is not ours is not', () => {
   assert.equal(parseFragment(`#v=1&room=${room}`), null);
   assert.equal(parseFragment(`#v=1&room=short&key=${key}`), null);
   assert.equal(parseFragment(''), null);
+});
+
+test('a transcript sent whole in parts is shown once all of it is there', () => {
+  const row = (/** @type {number} */ id) => ({ id, kind: /** @type {const} */ ('agent'), text: String(id) });
+  const incoming = new Map();
+  assert.equal(gather(incoming, { session: 's', replace: true, more: true, entries: [row(1)] }), null, 'the first part alone is not shown');
+  assert.equal(gather(incoming, { session: 's', replace: false, more: true, entries: [row(2)] }), null);
+  assert.deepEqual(gather(incoming, { session: 's', replace: false, entries: [row(3)] }), { entries: [row(1), row(2), row(3)], replace: true });
+  assert.deepEqual(gather(incoming, { session: 's', replace: false, entries: [row(4)] }), { entries: [row(4)], replace: false }, 'then rows come as they are');
+  assert.deepEqual(gather(incoming, { session: 's', replace: true, entries: [row(5)] }), { entries: [row(5)], replace: true }, 'as an older Vortex sends it');
 });

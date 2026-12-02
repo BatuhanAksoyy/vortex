@@ -2,7 +2,7 @@
 
 /**
  * @typedef {{ id: string, title: string, project: string, status: 'idle' | 'running' | 'asking', harness?: string, model?: string, account?: string }} Session
- * @typedef {{ id: number, kind: 'user' | 'agent' | 'tool' | 'notice', text: string, detail?: string, status?: 'pending' | 'ok' | 'error' }} Entry
+ * @typedef {{ id: number, kind: 'user' | 'agent' | 'tool' | 'subagent' | 'notice', text: string, detail?: string, status?: 'pending' | 'ok' | 'error', pictures?: { media_type: string, bytes: number }[] }} Entry
  * @typedef {{ id: string, name: string, description?: string }} Choice
  * @typedef {{ id: string, name: string, description?: string, efforts?: Choice[] }} ModelChoice
  * @typedef {{ id: string, name: string, accounts?: Choice[] }} Harness
@@ -11,16 +11,20 @@
  *   mode?: string, modes?: Choice[], account?: string, accounts?: Choice[], running?: boolean,
  *   harnesses?: Harness[]
  * }} Controls
+ * @typedef {{ name: string, value: string, percent?: number, notes?: string[] }} Meter
  * @typedef {{ header: string, text: string, multi_select?: boolean, options?: Choice[] }} Question
  * @typedef {{ session: string, request: string, title: string, detail: string, questions?: Question[] }} Permission
  * @typedef {
  *   | { type: 'hello', protocol: number, vortex: string }
  *   | { type: 'theme', name: string, light: Record<string, unknown>, dark: Record<string, unknown> }
- *   | { type: 'sessions', sessions: Session[] }
- *   | { type: 'entries', session: string, replace: boolean, entries: Entry[] }
+ *   | { type: 'sessions', sessions: Session[], harnesses?: Harness[] }
+ *   | { type: 'entries', session: string, replace: boolean, entries: Entry[], more?: boolean }
  *   | ({ type: 'permission' } & Permission)
  *   | ({ type: 'controls' } & Controls)
+ *   | { type: 'meters', session: string, meters: Meter[] }
  *   | { type: 'refused', text: string }
+ *   | ({ type: 'picture' } & import('./pictures.js').Piece)
+ *   | { type: 'picture_missing', session: string, entry: number, index: number }
  * } ToPhone
  */
 
@@ -45,6 +49,27 @@ export function mergeEntries(current, incoming, replace) {
 }
 
 /**
+ * Puts together a transcript Vortex sends whole in several messages, so the
+ * phone never shows its first part alone (the log would fall back to the
+ * oldest rows, then run down to the end). What to merge now, or null while
+ * more is to come.
+ * @param {Map<string, Entry[]>} incoming  the parts so far, by session
+ * @param {{ session: string, replace: boolean, entries: Entry[], more?: boolean }} message
+ * @returns {{ entries: Entry[], replace: boolean } | null}
+ */
+export function gather(incoming, message) {
+  const whole = message.replace ? [] : incoming.get(message.session);
+  if (!whole) return { entries: message.entries, replace: false };
+  whole.push(...message.entries);
+  if (message.more) {
+    incoming.set(message.session, whole);
+    return null;
+  }
+  incoming.delete(message.session);
+  return { entries: whole, replace: true };
+}
+
+/**
  * Reads the pairing out of a link's fragment.
  * @param {string} fragment  `location.hash`
  * @returns {{ room: string, key: string } | null}
@@ -61,23 +86,32 @@ export function parseFragment(fragment) {
 /** The protocol this app speaks; Vortex says its own in `hello`. */
 export const PROTOCOL = 1;
 
-/** What a session is called on a card: its harness, model and account. */
-export function describe(/** @type {import('./state.js').Session} */ session) {
-  return [session.project, session.harness, session.model, session.account]
+/**
+ * What a session is called on a card: its harness, model and account, and
+ * its project unless that is the heading the card sits under.
+ */
+export function describe(/** @type {import('./state.js').Session} */ session, withProject = true) {
+  return [withProject ? session.project : '', session.harness, session.model, session.account]
     .filter(Boolean)
     .join(' · ');
 }
 
 /**
- * The session to show: the one already shown if it is still there, else the
- * one that asks, else the first. The app opens on a chat, not on a list.
+ * The sessions of each project, projects in the order they first appear. In
+ * a project the ones that wait for the person come first.
  * @param {Session[]} sessions
- * @param {string | null} watching
- * @returns {string | null}
+ * @returns {{ project: string, sessions: Session[] }[]}
  */
-export function pickSession(sessions, watching) {
-  if (watching && sessions.some((session) => session.id === watching)) return watching;
-  return (sessions.find((session) => session.status === 'asking') ?? sessions[0])?.id ?? null;
+export function groupByProject(sessions) {
+  /** @type {Map<string, Session[]>} */
+  const groups = new Map();
+  for (const session of sessions) {
+    const group = groups.get(session.project) ?? [];
+    group.push(session);
+    groups.set(session.project, group);
+  }
+  const waiting = (/** @type {Session} */ session) => (session.status === 'asking' ? 0 : 1);
+  return [...groups].map(([project, list]) => ({ project, sessions: [...list].sort((a, b) => waiting(a) - waiting(b)) }));
 }
 
 /** @typedef {{ model?: string, effort?: string, mode?: string, account?: string }} Chosen */
@@ -131,4 +165,55 @@ export function answerOf(question, chosen, own) {
 /** Whether a sheet may be opened over the chat now, or must wait as a banner. */
 export function mayInterrupt(/** @type {string | null} */ openSheet) {
   return openSheet === null;
+}
+
+/**
+ * What the notifications switch can be, from what the browser says.
+ * - `unsupported`: this browser cannot be woken by the relay.
+ * - `install`: an iPhone shows the app in a tab; it can be woken only once added to the Home Screen.
+ * - `denied`: the person said no in the browser; only they can undo that.
+ * - `off` and `on`.
+ * @param {{ supported: boolean, installed: boolean, ios: boolean, permission: string, subscribed: boolean }} browser
+ * @returns {'unsupported' | 'install' | 'denied' | 'off' | 'on'}
+ */
+export function notifyStatus(browser) {
+  if (!browser.supported) return browser.ios && !browser.installed ? 'install' : 'unsupported';
+  if (browser.permission === 'denied') return 'denied';
+  return browser.subscribed && browser.permission === 'granted' ? 'on' : 'off';
+}
+
+/** What each state of the switch says under it. */
+export const NOTIFY_NOTES = {
+  unsupported: 'This browser cannot send notifications from Vortex.',
+  install: 'Add Vortex to your Home Screen first (Share, then Add to Home Screen), then open it from there.',
+  denied: 'Notifications are blocked for this app. Allow them in your phone’s settings.',
+  off: 'Vortex can tell you when an agent waits for you, or a turn ends, even when this app is closed. The notification says only that, never what.',
+  on: 'On. The notification says only that something happened, never what.',
+};
+
+/**
+ * The kinds the person wants to be woken for, as saved; both until they say.
+ * @param {string | null} saved
+ * @returns {{ ask: boolean, done: boolean }}
+ */
+export function readKinds(saved) {
+  try {
+    const kept = JSON.parse(saved ?? 'null');
+    return { ask: kept?.ask !== false, done: kept?.done !== false };
+  } catch {
+    return { ask: true, done: true };
+  }
+}
+
+/**
+ * What the usage chip says: the plan's share and how full the context is,
+ * the two the desktop keeps in sight, or only "Usage".
+ * @param {Meter[] | undefined} meters
+ */
+export function meterSummary(meters) {
+  const percent = (/** @type {string} */ name) => meters?.find((meter) => meter.name === name)?.percent;
+  const plan = percent('Current session');
+  const context = percent('Context window');
+  const parts = [plan !== undefined ? `Plan ${plan}%` : '', context !== undefined ? `Context ${context}%` : ''].filter(Boolean);
+  return parts.length ? parts.join(' · ') : 'Usage';
 }

@@ -7,15 +7,23 @@ import {
   PROTOCOL,
   answerOf,
   describe,
+  groupByProject,
   mayInterrupt,
+  gather,
   mergeEntries,
+  meterSummary,
+  NOTIFY_NOTES,
   newSessionIn,
+  notifyStatus,
   parseFragment,
-  pickSession,
+  readKinds,
   shown,
 } from './state.js';
+import * as notify from './notify.js';
 import { applyVars, keepVars, readScheme, setScheme, SCHEME_KEY, themeVars } from './theme.js';
-import { Log, choiceGroup, chip, icon, make, sessionCard } from './views.js';
+import { Pictures, MAX_PICTURE, keyOf } from './pictures.js';
+import { piecesOf, prepare, refusal, uploadId } from './uploads.js';
+import { Log, button, choiceGroup, chip, icon, make, meterView, sessionCard } from './views.js';
 
 /** @typedef {import('./state.js').Session} Session */
 /** @typedef {import('./state.js').Entry} Entry */
@@ -24,10 +32,13 @@ import { Log, choiceGroup, chip, icon, make, sessionCard } from './views.js';
 /** @typedef {import('./state.js').Choice} Choice */
 
 const STORAGE = 'vortex-remote-pairing';
+const KINDS_KEY = 'vortex-remote-notify';
 const RETRY_FIRST = 1000;
 const RETRY_LAST = 30000;
-/** Within this many pixels of the end counts as following it. */
-const NEAR_END = 120;
+/** Within this many pixels of the end counts as following it. Small: a reader who has moved up is not pulled back. */
+const NEAR_END = 24;
+/** After the reader's last scroll, the app does not move the log for this long (ms): setting it ends a phone's momentum. */
+const SETTLE = 200;
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 
@@ -43,8 +54,15 @@ const ui = {
   subtitle: find('subtitle', HTMLElement),
   status: find('status', HTMLElement),
   statusText: find('status-text', HTMLElement),
-  openSessions: find('open-sessions', HTMLButtonElement),
-  openSettings: find('open-settings', HTMLButtonElement),
+  back: find('back', HTMLButtonElement),
+  logo: find('logo', HTMLImageElement),
+  home: find('home', HTMLElement),
+  groups: find('groups', HTMLElement),
+  settings: find('settings', HTMLElement),
+  tabs: find('tabs', HTMLElement),
+  tabHome: find('tab-home', HTMLButtonElement),
+  tabSettings: find('tab-settings', HTMLButtonElement),
+  tabDot: find('tab-dot', HTMLElement),
   pair: find('pair', HTMLElement),
   empty: find('empty', HTMLElement),
   chat: find('chat', HTMLElement),
@@ -52,6 +70,10 @@ const ui = {
   bannerText: find('ask-banner-text', HTMLElement),
   log: find('log', HTMLElement),
   jump: find('jump', HTMLButtonElement),
+  pinned: find('pinned', HTMLButtonElement),
+  stop: find('stop', HTMLButtonElement),
+  pictureSheet: find('picture-sheet', HTMLDialogElement),
+  pictureView: find('picture-view', HTMLImageElement),
   scroll: find('scroll', HTMLElement),
   dock: find('dock', HTMLElement),
   chips: find('chips', HTMLElement),
@@ -59,9 +81,9 @@ const ui = {
   composer: find('composer', HTMLFormElement),
   message: find('message', HTMLTextAreaElement),
   send: find('send', HTMLButtonElement),
-  sessionsSheet: find('sessions-sheet', HTMLDialogElement),
-  sheetSessions: find('sheet-sessions', HTMLElement),
-  newSession: find('new-session', HTMLButtonElement),
+  attach: find('attach', HTMLButtonElement),
+  attachInput: find('attach-input', HTMLInputElement),
+  attachments: find('attachments', HTMLElement),
   detailSheet: find('detail-sheet', HTMLDialogElement),
   detailTitle: find('detail-title', HTMLElement),
   detailStatus: find('detail-status', HTMLElement),
@@ -79,25 +101,46 @@ const ui = {
   sendAnswers: find('send-answers', HTMLButtonElement),
   controlsSheet: find('controls-sheet', HTMLDialogElement),
   controlsBody: find('controls-body', HTMLElement),
+  usageSheet: find('usage-sheet', HTMLDialogElement),
+  usageBody: find('usage-body', HTMLElement),
   newSheet: find('new-sheet', HTMLDialogElement),
   newBody: find('new-body', HTMLElement),
   startSession: find('start-session', HTMLButtonElement),
-  settingsSheet: find('settings-sheet', HTMLDialogElement),
   themeNote: find('theme-note', HTMLElement),
   factConnection: find('fact-connection', HTMLElement),
   factVortex: find('fact-vortex', HTMLElement),
   factApp: find('fact-app', HTMLElement),
   update: find('update', HTMLButtonElement),
   unpair: find('unpair', HTMLButtonElement),
+  notifyOn: find('notify-on', HTMLInputElement),
+  notifyKinds: find('notify-kinds', HTMLElement),
+  notifyAsk: find('notify-ask', HTMLInputElement),
+  notifyDone: find('notify-done', HTMLInputElement),
+  notifyNote: find('notify-note', HTMLElement),
 };
 
 const state = {
+  /** Which screen is shown: the sessions, the settings, or a chat over the sessions. */
+  /** @type {'home' | 'settings' | 'chat'} */ view: 'home',
   /** @type {Session[]} */ sessions: [],
+  /** What a new session may be started on, from Vortex's `sessions`. */
+  /** @type {import('./state.js').Harness[]} */ harnesses: [],
+  /** The session a new one is started next to, in its project. */
+  /** @type {string | null} */ newFrom: null,
   /** @type {Map<string, Entry[]>} */ entries: new Map(),
+  /** The parts of a whole transcript still arriving, by session. */
+  /** @type {Map<string, Entry[]>} */ incoming: new Map(),
   /** @type {string | null} */ watching: null,
   /** @type {string | null} */ drawn: null,
   /** @type {Permission | null} */ asking: null,
   /** @type {Controls | null} */ controls: null,
+  /** The watched chat's settings are asked for and not here yet: the chips' places show. */
+  awaitingControls: false,
+  /** The last `controls` and `meters` of each session, shown at once when it is opened again. */
+  /** @type {Map<string, Controls>} */ knownControls: new Map(),
+  /** @type {Map<string, import('./state.js').Meter[]>} */ knownMeters: new Map(),
+  /** The watched session's meters, from Vortex's `meters`. */
+  /** @type {import('./state.js').Meter[]} */ meters: [],
   /** What the phone chose that Vortex has not confirmed in its next `controls`. */
   /** @type {import('./state.js').Chosen} */ chosen: {},
   /** The sessions there were when a new one was asked for, until it appears. */
@@ -106,10 +149,17 @@ const state = {
   /** @type {WebSocket | null} */ socket: null,
   /** @type {Channel | null} */ channel: null,
   /** @type {{ room: string, key: string } | null} */ pairing: null,
+  /** What goes with the next message. */
+  /** @type {import('./uploads.js').Attached[]} */ attached: [],
+  /** Whether a message and its files are on their way. */
+  sending: false,
+  /** What the person wants to be woken for. */
+  kinds: readKinds(localStorage.getItem(KINDS_KEY)),
   retry: RETRY_FIRST,
 };
 
-const log = new Log(ui.log, showDetail);
+const log = new Log(ui.log, showDetail, watchTile);
+const pictures = new Pictures((message) => send(message), pictureChanged);
 
 /** @param {string} text @param {'' | 'online'} [kind] */
 function say(text, kind = '') {
@@ -124,13 +174,13 @@ function sessionOf(id) {
 }
 
 const SHEETS = [
-  ui.sessionsSheet,
   ui.detailSheet,
+  ui.pictureSheet,
   ui.permissionSheet,
   ui.questionsSheet,
   ui.controlsSheet,
+  ui.usageSheet,
   ui.newSheet,
-  ui.settingsSheet,
 ];
 
 /** The sheet that is open, if any: there is never more than one. */
@@ -151,19 +201,34 @@ function askSheet() {
 function show() {
   const paired = state.pairing !== null;
   const session = sessionOf(state.watching);
-  const chatting = paired && session !== undefined;
+  const chatting = paired && state.view === 'chat' && session !== undefined;
+  const home = paired && !chatting && state.view !== 'settings';
   ui.pair.hidden = paired;
-  ui.empty.hidden = !paired || chatting;
+  ui.home.hidden = !home;
+  ui.settings.hidden = !(paired && !chatting && state.view === 'settings');
   ui.chat.hidden = !chatting;
   ui.dock.hidden = !chatting;
-  ui.openSessions.disabled = !chatting;
-  ui.title.textContent = session ? session.title || 'New session' : 'Vortex';
-  ui.subtitle.hidden = !session;
-  ui.subtitle.textContent = session ? describe(session) : '';
+  ui.tabs.hidden = !paired || chatting;
+  ui.back.hidden = !chatting;
+  ui.logo.hidden = chatting;
+  const settings = state.view === 'settings';
+  if (settings) ui.tabHome.removeAttribute('aria-current');
+  else ui.tabHome.setAttribute('aria-current', 'page');
+  if (settings) ui.tabSettings.setAttribute('aria-current', 'page');
+  else ui.tabSettings.removeAttribute('aria-current');
+  ui.tabDot.hidden = !state.sessions.some((one) => one.status === 'asking');
+  if (chatting) ui.title.textContent = session?.title || 'New session';
+  else ui.title.textContent = state.view === 'settings' ? 'Settings' : 'Vortex';
+  ui.subtitle.hidden = !chatting;
+  ui.subtitle.textContent = chatting && session ? describe(session) : '';
   ui.unpair.hidden = !paired;
-  ui.newSession.hidden = !state.controls?.harnesses?.length;
+  ui.empty.hidden = state.sessions.length > 0;
   const waiting = state.asking !== null && !askSheet().open;
   ui.banner.hidden = !(chatting && waiting);
+  if (!chatting) {
+    ui.jump.hidden = true;
+    ui.pinned.hidden = true;
+  }
   ui.bannerText.textContent =
     state.asking?.session === state.watching ? 'Waiting for your answer' : 'Another session waits for you';
 }
@@ -183,25 +248,114 @@ function lightDismiss(/** @type {HTMLDialogElement} */ dialog) {
   });
 }
 
-function drawSessions() {
-  ui.sheetSessions.replaceChildren(
-    ...state.sessions.map((session) =>
-      sessionCard(session, session.id === state.watching, (id) => {
-        ui.sessionsSheet.close();
-        if (id !== state.watching) watch(id);
-      }),
-    ),
+/** The home screen: the sessions of each project, with a way to start another in it. */
+function drawHome() {
+  ui.groups.replaceChildren(
+    ...groupByProject(state.sessions).map((group) => {
+      const section = make('section', 'group-of-cards');
+      const head = make('header', 'project');
+      head.append(make('h2', undefined, group.project));
+      const first = group.sessions[0];
+      if (first && state.harnesses.length > 0) {
+        const add = button('icon-button', '');
+        add.setAttribute('aria-label', `New session in ${group.project}`);
+        add.append(icon('plus'));
+        add.addEventListener('click', () => {
+          state.newFrom = first.id;
+          drawNew();
+          openSheet(ui.newSheet);
+        });
+        head.append(add);
+      }
+      const list = make('ul', 'cards');
+      list.append(...group.sessions.map((session) => sessionCard(session, false, openChat)));
+      section.append(head, list);
+      return section;
+    }),
   );
 }
 
-function nearEnd() {
+/** Whether the reader follows the end of the log. Only the reader's own scrolling changes it. */
+let following = true;
+/** The `scrollTop` the app itself set, so the scroll event it makes is not taken for the reader's. */
+let setTop = -1;
+let touching = false;
+let lastScroll = 0;
+let catchUp = 0;
+
+function distanceFromEnd() {
   const { scrollHeight, scrollTop, clientHeight } = ui.scroll;
-  return scrollHeight - scrollTop - clientHeight < NEAR_END;
+  return scrollHeight - scrollTop - clientHeight;
 }
 
-function toEnd() {
-  ui.scroll.scrollTop = ui.scroll.scrollHeight;
+const readerBusy = () => touching || performance.now() - lastScroll < SETTLE;
+
+/**
+ * Takes the log to its end. Not while the reader is scrolling (that would
+ * end a phone's momentum and throw them down), unless they asked for it; it
+ * is done once they have stopped.
+ * @param {boolean} [asked]  the reader chose to go there
+ */
+function toEnd(asked = false) {
+  clearTimeout(catchUp);
+  if (!asked && readerBusy()) {
+    catchUp = window.setTimeout(() => following && toEnd(), SETTLE);
+    return;
+  }
+  following = true;
   ui.jump.hidden = true;
+  moveTo(ui.scroll.scrollHeight - ui.scroll.clientHeight);
+}
+
+/** Scrolls the log to `top` as the app, not the reader. */
+function moveTo(/** @type {number} */ top) {
+  setTop = Math.max(0, Math.min(top, ui.scroll.scrollHeight - ui.scroll.clientHeight));
+  ui.scroll.scrollTop = setTop;
+  lookAtTop();
+}
+
+/**
+ * The first row in view and where it was on screen. When something above it
+ * changes height (a tool that finished, a row the transcript dropped), the
+ * log is moved back by as much, so the reader stays on what they read.
+ * Safari does not anchor scrolling by itself.
+ * @type {{ row: Element, top: number } | null}
+ */
+let mark = null;
+/** The message the user sent last above the view, which `#pinned` shows. @type {Element | null} */
+let pinnedRow = null;
+
+/** @param {string} text */
+const firstLine = (text) => text.split('\n').find((line) => line.trim() !== '')?.trim() ?? '';
+
+/** Notes the row at the top of the view, and pins the user's last message above it, as the desktop does. */
+function lookAtTop() {
+  mark = null;
+  pinnedRow = null;
+  if (state.view === 'chat') {
+    const top = ui.scroll.getBoundingClientRect().top;
+    for (const row of Array.from(ui.log.children)) {
+      const box = row.getBoundingClientRect();
+      if (box.bottom > top + 1) {
+        mark = { row, top: box.top };
+        break;
+      }
+      if (row.classList.contains('user')) pinnedRow = row;
+    }
+  }
+  const line = pinnedRow ? firstLine(pinnedRow.querySelector('.box')?.textContent ?? '') : '';
+  ui.pinned.hidden = line === '';
+  if (ui.pinned.textContent !== line) {
+    ui.pinned.textContent = line;
+    ui.pinned.setAttribute('aria-label', `Your message: ${line}. Go to it`);
+  }
+}
+
+/** Moves the log back by as much as the row at the top of the view moved. */
+function keepPlace() {
+  if (following || !mark?.row.isConnected) return;
+  const moved = mark.row.getBoundingClientRect().top - mark.top;
+  if (Math.abs(moved) >= 1) moveTo(ui.scroll.scrollTop + moved);
 }
 
 function drawLog() {
@@ -210,12 +364,138 @@ function drawLog() {
     state.drawn = state.watching;
   }
   const entries = (state.watching && state.entries.get(state.watching)) || [];
-  const following = nearEnd();
   const before = log.rows.size;
   log.update(entries);
-  if (following || before === 0) toEnd();
-  else if (log.rows.size > before) ui.jump.hidden = false;
+  if (following) {
+    toEnd();
+    return;
+  }
+  keepPlace();
+  lookAtTop();
+  if (log.rows.size > before) ui.jump.hidden = false;
 }
+
+/**
+ * What changes size keeps the reader where they are: at the end for one who
+ * follows it (a picture, "Show all", the keyboard), on the row they read for
+ * one who does not.
+ */
+const keepEnd = new ResizeObserver(() => {
+  if (state.view !== 'chat') return;
+  if (following) toEnd();
+  else keepPlace();
+});
+keepEnd.observe(ui.log);
+keepEnd.observe(ui.scroll);
+// The banner above the log comes and goes without the log changing size.
+keepEnd.observe(ui.chat);
+
+// Only the chat's own scrolling counts: a tap on a session's card, or the
+// sessions scrolled back into place, must not hold back the chat it opens.
+// A tap is no scroll either: momentum after a finger lifts sends scroll events.
+ui.scroll.addEventListener('touchstart', () => {
+  touching = state.view === 'chat';
+}, { passive: true });
+for (const end of ['touchend', 'touchcancel']) {
+  ui.scroll.addEventListener(end, () => {
+    touching = false;
+  }, { passive: true });
+}
+ui.scroll.addEventListener('wheel', () => {
+  if (state.view === 'chat') lastScroll = performance.now();
+}, { passive: true });
+ui.scroll.addEventListener('scroll', () => {
+  if (Math.abs(ui.scroll.scrollTop - setTop) < 1) {
+    setTop = -1;
+    return;
+  }
+  if (state.view !== 'chat') return;
+  lastScroll = performance.now();
+  following = distanceFromEnd() < NEAR_END;
+  // Away from the end there is always a way back to it.
+  ui.jump.hidden = following || state.view !== 'chat';
+  lookAtTop();
+}, { passive: true });
+
+ui.pinned.addEventListener('click', () => {
+  if (!pinnedRow?.isConnected) return;
+  const view = ui.scroll.getBoundingClientRect().top;
+  // Under the pinned message, which by then pins the one before it.
+  const gap = ui.pinned.offsetHeight + 16;
+  following = false;
+  moveTo(ui.scroll.scrollTop + pinnedRow.getBoundingClientRect().top - view - gap);
+  following = distanceFromEnd() < NEAR_END;
+  ui.jump.hidden = following;
+});
+
+/** @param {HTMLElement} tile */
+function tileKey(tile) {
+  return keyOf(state.watching ?? '', Number(tile.dataset.entry), Number(tile.dataset.index));
+}
+
+const tilesSeen = new IntersectionObserver(
+  (records) => {
+    for (const record of records) {
+      if (!record.isIntersecting || !(record.target instanceof HTMLElement)) continue;
+      tilesSeen.unobserve(record.target);
+      askPicture(record.target);
+    }
+  },
+  { root: ui.scroll, rootMargin: '300px 0px' },
+);
+
+/** A picture's tile was made: drawn as it stands, and asked for once it is near the screen. */
+function watchTile(/** @type {HTMLElement} */ tile) {
+  drawTile(tile);
+  tilesSeen.observe(tile);
+}
+
+function askPicture(/** @type {HTMLElement} */ tile) {
+  if (!state.watching) return;
+  pictures.want(state.watching, Number(tile.dataset.entry), Number(tile.dataset.index), Number(tile.dataset.bytes));
+}
+
+function drawTile(/** @type {HTMLElement} */ tile) {
+  const held = pictures.get(tileKey(tile));
+  const kb = Math.max(1, Math.round(Number(tile.dataset.bytes) / 1024));
+  tile.classList.toggle('ready', held?.state === 'ready');
+  if (held?.state === 'ready' && held.url) {
+    const image = document.createElement('img');
+    image.src = held.url;
+    image.alt = 'Picture';
+    tile.setAttribute('aria-label', 'Open the picture');
+    tile.replaceChildren(image);
+  } else if (held?.state === 'missing') {
+    const big = Number(tile.dataset.bytes) > MAX_PICTURE;
+    tile.setAttribute('aria-label', big ? 'Picture too large' : 'Picture could not be loaded: try again');
+    tile.textContent = big ? 'Too large to show here. Open it in Vortex.' : 'Could not load the picture. Tap to try again.';
+  } else {
+    tile.setAttribute('aria-label', 'Picture');
+    tile.textContent = held?.state === 'loading' ? 'Loading the picture…' : `Picture · ${kb} KB`;
+  }
+}
+
+/** @param {string} key */
+function pictureChanged(key) {
+  for (const tile of Array.from(ui.log.querySelectorAll('.picture'))) {
+    if (tile instanceof HTMLElement && tileKey(tile) === key) drawTile(tile);
+  }
+}
+
+ui.log.addEventListener('click', (event) => {
+  const tile = event.target instanceof Element ? event.target.closest('.picture') : null;
+  if (!(tile instanceof HTMLElement)) return;
+  const held = pictures.get(tileKey(tile));
+  if (held?.state === 'ready' && held.url) {
+    ui.pictureView.src = held.url;
+    openSheet(ui.pictureSheet);
+  } else if (held?.state === 'missing' && Number(tile.dataset.bytes) <= MAX_PICTURE) {
+    pictures.retry(tileKey(tile));
+    askPicture(tile);
+  } else if (!held) {
+    askPicture(tile);
+  }
+});
 
 /** @param {Entry} entry */
 function showDetail(entry) {
@@ -226,16 +506,70 @@ function showDetail(entry) {
   openSheet(ui.detailSheet);
 }
 
-/** @param {string | null} id */
-function watch(id) {
+/** Starts following `id` and shows its chat. */
+function enter(/** @type {string} */ id) {
+  state.view = 'chat';
   state.watching = id;
-  state.controls = null;
+  touching = false;
+  lastScroll = 0;
+  // What the chat was last seen set to, at once, until Vortex says again; a
+  // row of chips that comes a moment later moves the whole chat up.
+  const known = state.knownControls.get(id);
+  const running = sessionOf(id)?.status === 'running';
+  state.controls = known ? { ...known, running } : null;
+  state.awaitingControls = !known;
+  state.meters = state.knownMeters.get(id) ?? [];
   state.chosen = {};
-  if (id) send({ type: 'watch', session: id });
+  send({ type: 'watch', session: id });
   show();
-  drawSessions();
   drawChips();
   drawLog();
+  toEnd(true);
+}
+
+/** Where the sessions were scrolled to, for coming back to them. */
+let homeScroll = 0;
+
+/** Opens a chat over the sessions: the back gesture of the phone comes back. */
+function openChat(/** @type {string} */ id) {
+  homeScroll = ui.scroll.scrollTop;
+  history.pushState({ chat: id }, '');
+  enter(id);
+}
+
+/** Leaves the chat, and stops Vortex streaming what nobody reads. */
+function leave() {
+  ui.pictureSheet.close();
+  state.awaitingControls = false;
+  // What was attached here is not sent in another session.
+  state.attached = [];
+  drawAttachments();
+  pictures.clear();
+  log.clear();
+  state.drawn = null;
+  if (state.watching) send({ type: 'watch', session: '' });
+  state.view = 'home';
+  state.watching = null;
+  state.controls = null;
+  state.meters = [];
+  state.chosen = {};
+  show();
+  drawChips();
+  ui.scroll.scrollTop = homeScroll;
+}
+
+/** Goes back as the person would: through the history, so the gesture agrees. */
+function closeChat() {
+  if (history.state?.chat) history.back();
+  else leave();
+}
+
+/** @param {'home' | 'settings'} view */
+function goTo(view) {
+  state.view = view;
+  show();
+  ui.scroll.scrollTop = 0;
+  if (view === 'settings') drawNotify();
 }
 
 /** @param {object} message */
@@ -249,6 +583,8 @@ async function send(message) {
 function receive(message) {
   switch (message.type) {
     case 'hello':
+      // Vortex starts afresh: a transcript cut off by a lost connection is not waited for.
+      state.incoming.clear();
       ui.factVortex.textContent = `${message.vortex}, protocol ${message.protocol}`;
       // Vortex starts afresh for a phone that joins: it must be told what is watched.
       if (state.watching) send({ type: 'watch', session: state.watching });
@@ -258,13 +594,23 @@ function receive(message) {
       break;
     case 'sessions':
       state.sessions = message.sessions;
+      state.harnesses = message.harnesses ?? [];
       closeStaleAsk();
       follow();
       break;
     case 'entries': {
+      const now = gather(state.incoming, message);
+      if (!now) break;
       const current = state.entries.get(message.session) ?? [];
-      state.entries.set(message.session, mergeEntries(current, message.entries, message.replace));
-      if (message.session === state.watching) drawLog();
+      state.entries.set(message.session, mergeEntries(current, now.entries, now.replace));
+      if (message.session !== state.watching) break;
+      // Vortex sends a chat's settings before its rows: rows with no settings
+      // first mean a Vortex that sends none, so the placeholders go.
+      if (state.awaitingControls) {
+        state.awaitingControls = false;
+        drawChips();
+      }
+      drawLog();
       break;
     }
     case 'permission':
@@ -273,8 +619,22 @@ function receive(message) {
     case 'controls':
       if (message.session !== state.watching) break;
       state.controls = message;
+      state.awaitingControls = false;
+      state.knownControls.set(message.session, message);
       state.chosen = {};
       settled();
+      break;
+    case 'meters':
+      if (message.session !== state.watching) break;
+      state.meters = message.meters;
+      state.knownMeters.set(message.session, message.meters);
+      drawMeters();
+      break;
+    case 'picture':
+      pictures.receive(message);
+      break;
+    case 'picture_missing':
+      pictures.fail(message.session, message.entry, message.index);
       break;
     case 'refused':
       state.chosen = {};
@@ -288,16 +648,16 @@ function receive(message) {
   }
 }
 
-/** Shows the session a new one was asked for, else keeps or picks one. */
+/** The sessions changed: draws them, opens the one just asked for, leaves a chat that is gone. */
 function follow() {
   const fresh = state.before && newSessionIn(state.before, state.sessions);
-  if (fresh) state.before = null;
-  const next = fresh || pickSession(state.sessions, state.watching);
-  if (next !== state.watching) {
-    watch(next);
-    return;
+  if (fresh) {
+    state.before = null;
+    openChat(fresh);
+  } else if (state.view === 'chat' && !sessionOf(state.watching)) {
+    closeChat();
   }
-  drawSessions();
+  drawHome();
   show();
 }
 
@@ -305,6 +665,7 @@ function follow() {
 function settled() {
   drawChips();
   if (ui.controlsSheet.open) drawControls();
+  if (ui.usageSheet.open) drawUsage();
   show();
 }
 
@@ -412,13 +773,33 @@ function drawQuestions(permission) {
 }
 
 /** The row above the composer: what the session is set to, and Stop. */
+/** The widths of the placeholder chips, near those of a model, a mode and an account. */
+const SKELETON_WIDTHS = ['7.5rem', '6rem', '8.5rem'];
+
+/** A chip's place, with nothing in it yet. */
+function skeletonChip(/** @type {string} */ width) {
+  const element = make('span', 'chip skeleton');
+  element.setAttribute('aria-hidden', 'true');
+  element.style.inlineSize = width;
+  return element;
+}
+
 function drawChips() {
   const controls = state.controls;
+  // Stop sits by Send: a control that has to be found in a row that scrolls sideways is not one.
+  ui.stop.hidden = !(controls?.session === state.watching && controls?.running);
   if (!controls || controls.session !== state.watching) {
-    ui.chips.hidden = true;
-    ui.chips.replaceChildren();
+    usageChip = null;
+    // Until Vortex says what the chat is set to, the row holds its place, so
+    // the chips that come do not move the chat up under the reader.
+    const waiting = state.view === 'chat' && state.awaitingControls;
+    ui.chips.replaceChildren(...(waiting ? SKELETON_WIDTHS.map(skeletonChip) : []));
+    ui.chips.hidden = !waiting;
+    if (waiting) ui.chips.setAttribute('aria-busy', 'true');
+    else ui.chips.removeAttribute('aria-busy');
     return;
   }
+  ui.chips.removeAttribute('aria-busy');
   const now = shown(controls, state.chosen);
   /** @param {Choice[] | undefined} list @param {string} id */
   const nameOf = (list, id) => list?.find((one) => one.id === id)?.name ?? id;
@@ -426,19 +807,14 @@ function drawChips() {
   const chips = [];
   if (controls.models?.length) {
     const effort = model?.efforts?.length ? nameOf(model.efforts, now.effort) : '';
-    chips.push(chip([model?.name ?? now.model, effort].filter(Boolean).join(' · '), openControls));
+    chips.push(chip([model?.name ?? now.model, effort].filter(Boolean).join(' · '), () => openControls('model')));
   }
-  if (controls.modes?.length) chips.push(chip(nameOf(controls.modes, now.mode), openControls));
-  if (controls.accounts?.length && now.account) chips.push(chip(nameOf(controls.accounts, now.account), openControls));
+  if (controls.modes?.length) chips.push(chip(nameOf(controls.modes, now.mode), () => openControls('mode')));
+  if (controls.accounts?.length && now.account) chips.push(chip(nameOf(controls.accounts, now.account), () => openControls('account')));
   const waiting = Object.keys(state.chosen).length > 0;
   for (const one of chips) one.setAttribute('aria-busy', String(waiting));
-  if (controls.running) {
-    const stop = chip('Stop', stopTurn);
-    stop.classList.add('stop');
-    stop.setAttribute('aria-label', 'Stop the running turn');
-    stop.prepend(icon('square'));
-    chips.push(stop);
-  }
+  usageChip = state.meters.length ? chip(meterSummary(state.meters), openUsage) : null;
+  if (usageChip) chips.push(usageChip);
   ui.chips.replaceChildren(...chips);
   ui.chips.hidden = chips.length === 0;
 }
@@ -447,9 +823,43 @@ function stopTurn() {
   if (state.watching) send({ type: 'stop', session: state.watching });
 }
 
-function openControls() {
+/** The usage chip, kept to be changed in place: meters change with every request, the other chips seldom. */
+/** @type {HTMLElement | null} */
+let usageChip = null;
+
+/** New meters change the usage chip's words, and the sheet if it is open; nothing else moves. */
+function drawMeters() {
+  if (usageChip && state.meters.length) usageChip.textContent = meterSummary(state.meters);
+  else drawChips();
+  if (ui.usageSheet.open) drawUsage();
+}
+
+function openUsage() {
+  drawUsage();
+  openSheet(ui.usageSheet);
+}
+
+/** The session's meters, as the desktop's strip and usage panel show them. */
+function drawUsage() {
+  ui.usageBody.replaceChildren(...state.meters.map(meterView));
+}
+
+/**
+ * Opens the settings sheet at the group of the chip tapped, its choice
+ * focused, so the account chip does not land on the model list.
+ * @param {'model' | 'mode' | 'account'} kind
+ */
+function openControls(kind) {
   drawControls();
   openSheet(ui.controlsSheet);
+  const chosen = ui.controlsBody.querySelector(`input[name="${kind}"]:checked`) ?? ui.controlsBody.querySelector(`input[name="${kind}"]`);
+  const group = chosen?.closest('fieldset');
+  if (!(group instanceof HTMLElement) || !(chosen instanceof HTMLElement)) return;
+  ui.controlsSheet.scrollTop = 0;
+  const sheetTop = ui.controlsSheet.getBoundingClientRect().top;
+  const head = ui.controlsSheet.querySelector('.sheet-head')?.getBoundingClientRect().height ?? 0;
+  ui.controlsSheet.scrollTop = group.getBoundingClientRect().top - sheetTop - head;
+  chosen.focus({ preventScroll: true });
 }
 
 /** The groups of the controls sheet, for what Vortex offered. */
@@ -490,9 +900,9 @@ function choose(kind, id) {
 
 /** The harness, then its accounts, for a session started from the one watched. */
 function drawNew() {
-  const harnesses = state.controls?.harnesses ?? [];
+  const harnesses = state.harnesses.length > 0 ? state.harnesses : (state.controls?.harnesses ?? []);
   if (!harnesses.some((one) => one.id === state.pick.harness)) {
-    state.pick = { harness: state.controls?.harness || harnesses[0]?.id || '', account: '' };
+    state.pick = { harness: harnesses[0]?.id || '', account: '' };
   }
   const accounts = harnesses.find((one) => one.id === state.pick.harness)?.accounts ?? [];
   const redraw = () => drawNew();
@@ -516,6 +926,60 @@ function drawNew() {
   );
 }
 
+/** Tells the relay whether this app is showing, so it wakes the phone only when it is not. */
+function tellVisibility() {
+  const { socket } = state;
+  if (socket?.readyState === WebSocket.OPEN) socket.send(document.visibilityState === 'visible' ? 'visible' : 'hidden');
+}
+document.addEventListener('visibilitychange', tellVisibility);
+
+/** The notifications switch, as the browser and the relay stand. */
+async function drawNotify() {
+  const subscribed = (await notify.current().catch(() => null)) !== null;
+  const status = notifyStatus({
+    supported: notify.supported(),
+    installed: notify.installed(),
+    ios: notify.isIos(),
+    permission: 'Notification' in window ? Notification.permission : 'denied',
+    subscribed,
+  });
+  ui.notifyOn.checked = status === 'on';
+  ui.notifyOn.disabled = status !== 'on' && status !== 'off';
+  ui.notifyKinds.hidden = status !== 'on';
+  ui.notifyAsk.checked = state.kinds.ask;
+  ui.notifyDone.checked = state.kinds.done;
+  ui.notifyNote.textContent = NOTIFY_NOTES[status];
+}
+
+/** @param {() => Promise<void>} change */
+async function notifying(change) {
+  try {
+    await change();
+  } catch (error) {
+    toast(error instanceof Error ? error.message : 'Notifications could not be changed.');
+  }
+  drawNotify();
+}
+
+ui.notifyOn.addEventListener('change', () => {
+  const room = state.pairing?.room;
+  if (!room) return;
+  const on = ui.notifyOn.checked;
+  notifying(async () => {
+    // Asking must come from the tap itself, before anything is awaited.
+    if (!on) return notify.unsubscribe(room);
+    if ((await Notification.requestPermission()) === 'granted') await notify.subscribe(room, state.kinds);
+  });
+});
+for (const [box, kind] of /** @type {const} */ ([[ui.notifyAsk, 'ask'], [ui.notifyDone, 'done']])) {
+  box.addEventListener('change', () => {
+    state.kinds = { ...state.kinds, [kind]: box.checked };
+    localStorage.setItem(KINDS_KEY, JSON.stringify(state.kinds));
+    const room = state.pairing?.room;
+    if (room) notifying(() => notify.subscribe(room, state.kinds));
+  });
+}
+
 function connect() {
   const { pairing } = state;
   if (!pairing) return;
@@ -526,6 +990,7 @@ function connect() {
   socket.addEventListener('open', () => {
     state.retry = RETRY_FIRST;
     say('Waiting for Vortex');
+    tellVisibility();
     if (state.watching) send({ type: 'watch', session: state.watching });
   });
   socket.addEventListener('message', async (event) => {
@@ -546,7 +1011,16 @@ function connect() {
   });
 }
 
+/** A subscription can change under the app (a key, a rotated address): the relay is told again. */
+async function keepNotifications(/** @type {string} */ room) {
+  if (!notify.supported() || Notification.permission !== 'granted') return;
+  if ((await notify.current().catch(() => null)) === null) return;
+  await notify.subscribe(room, state.kinds).catch(() => undefined);
+}
+
 async function start() {
+  // A reload inside a chat starts on the sessions; the entry the chat left would make back do nothing.
+  if (history.state?.chat) history.replaceState(null, '');
   const link = parseFragment(location.hash);
   if (link) {
     localStorage.setItem(STORAGE, JSON.stringify(link));
@@ -560,6 +1034,7 @@ async function start() {
   }
   state.channel = await Channel.create(fromBase64Url(state.pairing.key), 'phone');
   connect();
+  keepNotifications(state.pairing.room);
 }
 
 function readPairing() {
@@ -571,18 +1046,16 @@ function readPairing() {
   }
 }
 
-ui.openSessions.addEventListener('click', () => {
-  drawSessions();
-  openSheet(ui.sessionsSheet);
+ui.back.addEventListener('click', closeChat);
+ui.stop.addEventListener('click', stopTurn);
+ui.tabHome.addEventListener('click', () => goTo('home'));
+ui.tabSettings.addEventListener('click', () => goTo('settings'));
+window.addEventListener('popstate', () => {
+  if (state.view === 'chat') leave();
 });
-ui.openSettings.addEventListener('click', () => openSheet(ui.settingsSheet));
 ui.banner.addEventListener('click', () => openSheet(askSheet()));
-ui.newSession.addEventListener('click', () => {
-  drawNew();
-  openSheet(ui.newSheet);
-});
 ui.startSession.addEventListener('click', () => {
-  const from = state.watching;
+  const from = state.newFrom;
   if (!from || !state.pick.harness) return;
   state.before = new Set(state.sessions.map((session) => session.id));
   send({ type: 'new_session', from, harness: state.pick.harness, account: state.pick.account });
@@ -593,10 +1066,7 @@ ui.startSession.addEventListener('click', () => {
     if (state.before === asked) state.before = null;
   }, 20000);
 });
-ui.jump.addEventListener('click', toEnd);
-ui.scroll.addEventListener('scroll', () => {
-  if (nearEnd()) ui.jump.hidden = true;
-}, { passive: true });
+ui.jump.addEventListener('click', () => toEnd(true));
 
 /** Where `field-sizing` is not known, the field grows with its text by hand. */
 const GROWS_ITSELF = CSS.supports('field-sizing', 'content');
@@ -605,19 +1075,103 @@ function growComposer() {
   ui.message.style.blockSize = 'auto';
   ui.message.style.blockSize = `${Math.min(ui.message.scrollHeight + 2, 144)}px`;
 }
+/** Send is offered once there is text or a file to send, and not while one is on its way. */
+function drawSend() {
+  ui.send.disabled = state.sending || (ui.message.value.trim() === '' && state.attached.length === 0);
+  ui.send.setAttribute('aria-busy', String(state.sending));
+  ui.attach.disabled = state.sending;
+}
+
+function drawAttachments() {
+  ui.attachments.replaceChildren(
+    ...state.attached.map((file, index) => {
+      const item = make('li', 'attachment');
+      const remove = button('icon-button', '');
+      remove.setAttribute('aria-label', `Remove ${file.name}`);
+      remove.append(icon('x'));
+      remove.addEventListener('click', () => {
+        state.attached.splice(index, 1);
+        drawAttachments();
+      });
+      remove.toggleAttribute('disabled', state.sending);
+      item.append(icon(file.type.startsWith('image/') ? 'image' : 'file'), make('span', 'name', file.name), remove);
+      return item;
+    }),
+  );
+  ui.attachments.hidden = state.attached.length === 0;
+  drawSend();
+}
+
+ui.attach.addEventListener('click', () => ui.attachInput.click());
+ui.attachInput.addEventListener('change', async () => {
+  const files = Array.from(ui.attachInput.files ?? []);
+  ui.attachInput.value = '';
+  for (const file of files) {
+    const prepared = await prepare(file);
+    const refused = refusal(state.attached, prepared);
+    if (refused) {
+      toast(refused);
+      break;
+    }
+    state.attached.push(prepared);
+  }
+  drawAttachments();
+});
+
+/** Under the relay's 100 frames a second, with room for what else the phone says. */
+const PIECE_GAP = 25;
+/** The socket's backlog at which the next piece waits. */
+const BACKLOG = 512 * 1024;
+
+/**
+ * Sends one file in pieces, at a pace the relay takes.
+ * @param {string} session
+ * @param {import('./uploads.js').Attached} file
+ * @returns {Promise<string>} its id
+ */
+async function upload(session, file) {
+  const id = uploadId();
+  const pieces = piecesOf(file.bytes);
+  for (const [part, data] of pieces.entries()) {
+    while ((state.socket?.bufferedAmount ?? 0) > BACKLOG) await new Promise((done) => setTimeout(done, PIECE_GAP));
+    await send({ type: 'attach', session, upload: id, name: file.name, media_type: file.type, part, parts: pieces.length, data });
+    await new Promise((done) => setTimeout(done, PIECE_GAP));
+  }
+  return id;
+}
+
 ui.message.addEventListener('input', () => {
-  ui.send.disabled = ui.message.value.trim() === '';
+  drawSend();
   growComposer();
 });
-ui.composer.addEventListener('submit', (event) => {
+ui.composer.addEventListener('submit', async (event) => {
   event.preventDefault();
   const text = ui.message.value.trim();
-  if (!text || !state.watching) return;
-  send({ type: 'send', session: state.watching, text });
-  ui.message.value = '';
-  ui.send.disabled = true;
-  growComposer();
-  toEnd();
+  const session = state.watching;
+  if ((!text && state.attached.length === 0) || !session || state.sending) return;
+  if (state.socket?.readyState !== WebSocket.OPEN) {
+    toast('Not connected to Vortex. Your message is kept; send it again once connected.');
+    return;
+  }
+  state.sending = true;
+  drawAttachments();
+  try {
+    /** @type {string[]} */
+    const attachments = [];
+    for (const file of state.attached) attachments.push(await upload(session, file));
+    if (state.socket?.readyState !== WebSocket.OPEN) {
+      toast('The connection dropped while sending. Your message is kept; send it again once connected.');
+      return;
+    }
+    await send({ type: 'send', session, text, ...(attachments.length ? { attachments } : {}) });
+    state.attached = [];
+    ui.message.value = '';
+  } finally {
+    state.sending = false;
+    drawAttachments();
+    growComposer();
+  }
+  toEnd(true);
 });
 
 ui.deny.addEventListener('click', () => answer(false));
@@ -661,18 +1215,22 @@ for (const radio of Array.from(document.querySelectorAll('input[name="scheme"]')
 
 ui.unpair.addEventListener('click', () => {
   if (!confirm('Unpair this phone? Pair it again from Vortex to reconnect.')) return;
+  if (state.pairing) notify.unsubscribe(state.pairing.room);
   localStorage.removeItem(STORAGE);
   state.pairing = null;
   state.socket?.close();
   state.socket = null;
   state.sessions = [];
   state.entries.clear();
+  state.knownControls.clear();
+  state.knownMeters.clear();
   state.watching = null;
   state.controls = null;
+  state.meters = [];
   state.asking = null;
   state.chosen = {};
-  ui.settingsSheet.close();
-  drawSessions();
+  state.view = 'home';
+  drawHome();
   drawChips();
   show();
   say('Not paired');
@@ -683,6 +1241,8 @@ ui.factApp.textContent = `Protocol ${PROTOCOL}`;
 /** A new version waits until the user chooses, so a session is not cut off. */
 async function watchForUpdates() {
   if (!('serviceWorker' in navigator)) return;
+  // The first worker takes the page without a reload; only a newer one, which the person chose, does.
+  const updating = navigator.serviceWorker.controller !== null;
   const registration = await navigator.serviceWorker.register('/sw.js');
   /** @param {ServiceWorker | null} worker */
   const offer = (worker) => {
@@ -697,7 +1257,9 @@ async function watchForUpdates() {
       if (worker.state === 'installed') offer(worker);
     });
   });
-  navigator.serviceWorker.addEventListener('controllerchange', () => location.reload());
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (updating) location.reload();
+  });
 }
 
 start();

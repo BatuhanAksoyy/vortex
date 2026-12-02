@@ -14,6 +14,8 @@
   --on-accent-light: #ffffff; --on-accent-dark: #ffffff;
   --danger-light: #ef4444;    --danger-dark: #f87171;
   --success-light: #22c55e;   --success-dark: #4ade80;
+  /* What floats over the log: the pinned message and the way back to the end. */
+  --float-shadow: 0 2px 8px rgb(0 0 0 / 0.25);
 }
 /* tokens:end */
 
@@ -105,14 +107,8 @@ body {
   .state #status-text { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 }
 .titles { flex: 1; min-inline-size: 0; padding-inline: 0.5rem; }
-.titles h1 { margin: 0; font-size: 0.875rem; font-weight: 600; line-height: 1.3; min-inline-size: 0; }
-.title-button {
-  display: flex; align-items: center; gap: 0.25rem; max-inline-size: 100%; min-inline-size: 0; min-block-size: 1.75rem;
-  padding: 0; font-weight: inherit; text-align: start; background: none; border: 0; border-radius: 0;
-}
-.title-button #title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.title-button:disabled { opacity: 1; cursor: default; }
-.title-button:disabled .icon { visibility: hidden; }
+.titles h1 { margin: 0; font-size: 0.875rem; font-weight: 600; line-height: 1.3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.logo { flex: none; inline-size: 1.75rem; block-size: 1.75rem; margin-inline-start: 0.5rem; border-radius: 6px; }
 .titles .caption { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .state { display: flex; align-items: center; gap: 0.35rem; margin: 0; font-size: 0.75rem; color: var(--muted); white-space: nowrap; }
 .state .dot { inline-size: var(--dot); block-size: var(--dot); border-radius: 50%; border: 1px solid var(--muted); }
@@ -174,7 +170,7 @@ main { position: relative; min-block-size: 0; }
 .row.notice { text-align: center; font-size: 0.8125rem; color: var(--muted); }
 .row.notice[data-status="error"] { color: var(--danger); }
 
-.row.agent, .row.tool {
+.row.agent, .row.tool, .row.subagent {
   --dot-y: calc(0.5lh - var(--dot) / 2);
   --step: var(--muted);
   position: relative; padding-inline-start: var(--indent);
@@ -182,12 +178,12 @@ main { position: relative; min-block-size: 0; }
 .row[data-status="ok"] { --step: var(--success); }
 .row[data-status="error"] { --step: var(--danger); }
 .row[data-status="pending"] { --step: var(--muted); }
-.row.agent::before, .row.tool::before {
+.row.agent::before, .row.tool::before, .row.subagent::before {
   content: ""; position: absolute; inset-inline-start: 0; top: var(--dot-y);
   inline-size: var(--dot); block-size: var(--dot); border-radius: 50%; background: var(--step);
 }
 .row[data-status="pending"]::before { background: var(--bg); border: 1px solid var(--muted); }
-.row.agent::after, .row.tool::after {
+.row.agent::after, .row.tool::after, .row.subagent::after {
   content: ""; position: absolute; inset-inline-start: calc(var(--dot) / 2 - 0.5px);
   inline-size: 1px; background: var(--border);
   top: calc(var(--dot-y) + var(--dot) / 2); bottom: calc(100% - var(--dot-y) - var(--dot) / 2);
@@ -204,6 +200,16 @@ main { position: relative; min-block-size: 0; }
 .tool-line .name { flex: none; font-weight: 600; }
 .tool-line .summary { flex: 1; min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 0.8125rem/1.4 ui-monospace, monospace; color: var(--muted); }
 .tool-line .icon { inline-size: 1rem; block-size: 1rem; color: var(--muted); }
+.meters { display: grid; gap: 1rem; padding-block: 0.25rem 0.5rem; }
+.meter { display: grid; gap: 0.25rem; }
+.meter-head { display: flex; justify-content: space-between; gap: 0.75rem; }
+.meter-head .value { color: var(--muted); text-align: end; }
+.bar-track { block-size: 6px; overflow: hidden; border-radius: 3px; background: var(--fill); }
+.bar-fill { block-size: 100%; background: var(--muted); }
+.bar-fill[data-level="high"] { background: var(--accent); }
+.bar-fill[data-level="full"] { background: var(--danger); }
+/* A subagent's name is what it was asked, which may be long. */
+.row.subagent .tool-line .name { flex: 0 1 auto; max-inline-size: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .md > :first-child { margin-block-start: 0; }
 .md > :last-child { margin-block-end: 0; }
@@ -218,9 +224,18 @@ main { position: relative; min-block-size: 0; }
 .code .more { inline-size: 100%; border: 0; border-block-start: 1px solid var(--border); border-radius: 0 0 var(--radius-box) var(--radius-box); background: none; color: var(--muted); }
 
 .jump {
-  position: absolute; inset-inline: 0; margin-inline: auto; inline-size: max-content;
-  bottom: 0.75rem; z-index: 2;
-  background: var(--surface); color: var(--accent); border-color: var(--accent); border-radius: var(--radius-box);
+  position: absolute; inset-inline-end: 0.75rem; bottom: 0.75rem; z-index: 2;
+  display: grid; place-items: center; inline-size: 2.75rem; block-size: 2.75rem; padding: 0;
+  background: var(--surface); color: var(--text); border-color: var(--border); border-radius: 50%;
+  box-shadow: var(--float-shadow);
+}
+/* The last message the user sent above the view, as on the desktop; a tap goes back to it. */
+.pinned {
+  position: absolute; inset-inline: 0.75rem; top: 0.5rem; z-index: 2;
+  display: block; min-block-size: 2.75rem; padding: 0 0.75rem; text-align: start;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  background: var(--surface); border-color: var(--border); border-radius: var(--radius-box);
+  box-shadow: var(--float-shadow);
 }
 
 /* The composer rides up with the keyboard: the viewport resizes its content. */
@@ -238,22 +253,49 @@ main { position: relative; min-block-size: 0; }
 .chip::before { content: ""; position: absolute; inset: -0.5rem -0.15rem; }
 .chip.stop { color: var(--danger); border-color: var(--danger); background: none; }
 .chip[aria-busy="true"] { opacity: 0.6; }
+/* A chip's place while Vortex has not said what the chat is set to: as tall as a chip, empty. */
+.chip.skeleton { display: block; block-size: 1.75rem; min-inline-size: 0; padding: 0; background: var(--fill); }
+.chip.skeleton::before { content: none; }
 .toast {
   position: absolute; inset-inline: 0.75rem; bottom: 0.75rem; z-index: 3; margin: 0; padding: 0.5rem 0.75rem;
   background: var(--surface); border: 1px solid var(--danger); border-radius: var(--radius-box);
   overflow-wrap: anywhere;
 }
 .composer {
-  display: grid; grid-template-columns: 1fr auto; gap: 0.5rem; align-items: end;
+  display: flex; gap: 0.5rem; align-items: end;
   padding: 0.5rem 0.75rem;
 }
+.composer textarea { flex: 1; min-inline-size: 0; }
 textarea {
   resize: none; max-block-size: 9rem; field-sizing: content; padding: 0.55rem 0.75rem;
   font-size: 1rem; /* 16 px: smaller and Safari zooms the page on focus */
   background: var(--bg); border: 1px solid var(--field); border-radius: var(--radius-box);
 }
+.stop-button {
+  display: grid; place-items: center; flex: none; inline-size: 2.75rem; padding: 0;
+  color: var(--danger); border-color: var(--danger); border-radius: var(--radius-box);
+}
+/* One height whether loading, missing or shown: a picture that arrives must not move what is read. */
+.picture {
+  --tile: 12rem;
+  display: grid; place-items: center; inline-size: 100%; block-size: var(--tile); margin-block-start: 0.5rem; padding: 0.5rem;
+  font-size: 0.75rem; color: var(--muted); text-align: center;
+  background: var(--fill); border: 1px solid var(--border); border-radius: var(--radius-box);
+}
+.picture.ready { padding: 0; border: 0; background: none; justify-items: start; }
+/* Within the tile, never larger than the picture itself. */
+.picture img { max-inline-size: 100%; max-block-size: var(--tile); border-radius: var(--radius-box); object-fit: contain; }
+.picture-view { display: block; max-inline-size: 100%; max-block-size: 75dvh; margin: 0.5rem auto; object-fit: contain; }
 .composer .icon-button { background: var(--accent); border-radius: var(--radius-box); }
 .composer .icon-button:disabled { background: var(--fill); color: var(--muted); opacity: 1; }
+.composer .attach { flex: none; background: none; color: var(--muted); }
+/* What goes with the next message, above the box, each with a way to take it off. */
+.attachments { display: flex; gap: 0.5rem; margin: 0; padding: 0.5rem 0.75rem 0; overflow-x: auto; list-style: none; scrollbar-width: none; }
+.attachment {
+  display: flex; align-items: center; gap: 0.25rem; flex: none; max-inline-size: 14rem; padding-inline-start: 0.6rem;
+  font-size: 0.75rem; background: var(--fill); border-radius: var(--radius-box);
+}
+.attachment .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* Bottom sheets */
 dialog.sheet {
@@ -302,6 +344,7 @@ dialog.sheet:not([open])::backdrop { opacity: 0; }
 @media (prefers-reduced-motion: no-preference) {
   .row.enter { animation: arrive 0.16s ease-out; }
   .row[data-status="pending"]::before { animation: pulse 1s ease-in-out infinite; }
+  .chip.skeleton { animation: pulse 1.2s ease-in-out infinite; }
 }
 @keyframes arrive { from { opacity: 0; } }
 @keyframes pulse { 50% { opacity: 0.35; } }
@@ -330,3 +373,27 @@ dialog.sheet:focus-visible { outline: none; }
   background: var(--bg); border: 1px solid var(--field); border-radius: var(--radius-box);
 }
 .own:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* Home: a project's sessions under its name */
+.group-of-cards + .group-of-cards { margin-block-start: 0.75rem; }
+.project { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; min-block-size: 2.75rem; }
+.project h2 { margin: 0; min-inline-size: 0; font-size: 0.75rem; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.card.waiting, .card:has(.state.asking) { border-color: var(--accent); }
+
+/* The tab bar: the two screens that are not a chat */
+.tabs {
+  z-index: 2; display: grid; grid-template-columns: 1fr 1fr;
+  padding-block-end: env(safe-area-inset-bottom);
+  background: var(--surface); border-block-start: 1px solid var(--border);
+}
+.tabs button {
+  position: relative; display: grid; justify-items: center; align-content: center; gap: 0.1rem;
+  min-block-size: 3.5rem; padding: 0.25rem 0; font-size: 0.6875rem;
+  color: var(--muted); background: none; border: 0; border-radius: 0;
+}
+.tabs button[aria-current] { color: var(--accent); }
+.tab-dot {
+  position: absolute; inset-block-start: 0.5rem; inset-inline-start: calc(50% + 0.5rem);
+  inline-size: 8px; block-size: 8px; border-radius: 50%; background: var(--accent);
+}
+.notify { margin-block: 1rem 0.5rem; }

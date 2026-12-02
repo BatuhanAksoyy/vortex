@@ -132,8 +132,11 @@ syntax color. A block longer than 12 lines is cut with a "Show all" control.
 ### Following the end
 
 New rows keep the end in view only if the user was already at the end. A row that arrives while the user has
-scrolled up shows a "New messages" control that jumps down. Rows are updated in place, keyed by entry id, so a
+scrolled up shows the way back down (see *Scrolling the chat*). Rows are updated in place, keyed by entry id, so a
 streaming message does not jump or make a screen reader read the whole log again.
+
+A subagent is one row of the timeline, like a tool: "Agent: what it was asked", how it is doing on the same line,
+and its kind, model, steps and report in its detail sheet.
 
 ## 6. Bars and sheets
 
@@ -142,7 +145,7 @@ streaming message does not jump or make a screen reader read the whole log again
 The page never scrolls. `html` and `body` are the height of the visual viewport (`--vh`, set from
 `visualViewport`, falling back to `100dvh`) with `overflow: hidden`, and `body` is a grid of three rows: the bar,
 the chat, the composer. Only the chat scrolls, and it keeps its scroll to itself (`overscroll-behavior:
-contain`, `overflow-anchor: none`: the app follows the end by hand). A document that scrolls under sticky bars,
+contain`, `overflow-anchor: none`: the app follows the end, and keeps the reader's place, by hand). A document that scrolls under sticky bars,
 a fixed button and an on-screen keyboard moves differently in every browser; a fixed shell does not. This is
 a layout choice, not the `overflow: hidden` on `html` that guides warn against to lock scroll under a dialog.
 
@@ -150,37 +153,104 @@ Features some browsers lack are never the only way to do something: sheets close
 `command`/`commandfor`, the composer grows by script where `field-sizing` is unknown, and light dismiss has a
 script fallback where `closedby` is unknown.
 
-### Chat first
+### Screens
 
-There is no home screen. The app opens on a session, the one asking if one asks, else the one last watched, else
-the first, and everything that is not the chat is a sheet over it. With no session open in Vortex it shows one
-sentence saying so and nothing else, since a session can only be started from another.
+The app behaves like a phone app, not like a web page: it has screens, and moving between them is navigation.
+
+- **Home** (the first screen): the sessions, grouped by project. A project's heading has a control to start a
+  session in it. A card shows the title, the harness and model, and the state (a dot and a word: working, waiting
+  for you). A session that waits for the person is the first of its group and its card has an `accent` border.
+  With no session open in Vortex it says so in one sentence.
+- **Settings**: appearance, notifications, the connection, unpairing. A screen of its own, not a sheet. The
+  notifications switch says why it cannot be turned on (blocked, an iPhone that has not added the app to the Home
+  Screen, a browser without push) and, when on, offers the two kinds: an agent waits, a turn ends.
+- **Chat**: opened from a card and pushed over home, with a back control in the bar and on the phone's own back
+  gesture (the browser history carries it: one entry for the chat, none for a sheet).
+
+Home and Settings are the two tabs of a tab bar at the bottom (icon over label, 56 px, `surface`, a top hairline,
+`accent` for the current one, a dot on Sessions while a session waits for the person). The chat has no tab bar:
+the chips and the composer take its place.
+
+Sheets are for what belongs to one screen and is quick: a tool's or subagent's detail, a permission, questions,
+a session's settings, its usage, a new session. They never navigate.
 
 ### App bar
 
-Top, `surface`, 44 px, a bottom hairline. From the left: the title, which is the control that opens the sessions
-sheet (14 px semibold, one line, truncated, with a chevron), the project, harness and model under it (12 px
-`muted`), the connection state, the settings control. The state is a dot and a word, not a pill: a `success`
-dot and "Connected", a hollow `muted` dot and "Offline, retrying". There is no back control.
+Top, `surface`, 44 px, a bottom hairline. On a tab: the app's mark (28 px, the desktop app's icon) and the screen's
+name. In a chat: the back control, the title (14 px semibold, one line, truncated) with the project, harness and
+model under it (12 px `muted`). At the end the connection state, a dot and a word, not a pill: a `success` dot and
+"Connected", a hollow `muted` dot and "Offline, retrying".
 
 ### Chips
 
 Above the composer, one row, scrolling sideways if it must: the model with its effort, the permission mode and
-the account, each a chip (12 px, `fill`, radius ×1.5, 44 px hit area through padding), and **Stop** at the end
-while a turn runs (`danger` text). A chip shows only what Vortex offered for this session in `controls`, so a
-Vortex that sends none shows no row. Any chip opens the one controls sheet.
+the account, each a chip (12 px, `fill`, radius ×1.5, 44 px hit area through padding), then the usage chip. A chip shows only what Vortex offered for this session in `controls`, so a
+Vortex that sends none shows no row. The settings chips open the one controls sheet, scrolled to the chip's own
+group with its choice focused: the account chip lands on the accounts, not on the models.
+A chat opened for the first time holds the row's place with three empty chips (`fill`, chip height, a slow pulse
+where motion is allowed) until Vortex's `controls` comes, so nothing moves when it does; rows that come with no
+`controls` before them mean a Vortex that sends none, and the placeholders go. A chat opened again shows the chips it last had at once, and Vortex's next `controls` corrects them; a row
+that came a moment after the chat would move the whole chat up. Vortex answers `watch` at once, not after the
+pause that gathers streamed text.
+
+The **usage chip** comes last and names the two figures the desktop keeps in sight, the plan's current session and
+how full the context is ("Plan 42% · Context 25%", or "Usage" when neither is known). It opens the usage sheet:
+each meter Vortex sent, in the desktop panels' own words (plan windows, context window, tokens spent, prompt
+cache, subagents), a 6 px bar for one that fills (`muted`, `accent` from 80%, `danger` when full) and its notes
+as captions. The phone words nothing itself.
 
 ### Composer
 
-Bottom, `surface`, a top hairline. A text field (16 px, radius ×1.5, `field` border, `bg` fill) that grows to
-six lines, and a send control. The send control is `accent` and disabled (visibly) when the field is empty.
+Bottom, `surface`, a top hairline. An attach control (a paperclip, `muted`), a text field (16 px, radius ×1.5,
+`field` border, `bg` fill) that grows to six lines, and a send control. The send control is `accent` and disabled
+(visibly) when there is neither text nor a file, and while a message and its files are on their way.
+
+**Attachments.** Files and pictures chosen with the attach control show as cards in a row above the field (an
+icon, the name truncated, a 44 px remove control), and go with the next message. A photo too big, or of a kind
+the agent is not shown (HEIC), is drawn again as a JPEG of at most 2048 px on its longest side; anything else goes
+as it is. Limits (10 files, 10 MB each, 25 MB together) are said in a toast when a file is chosen, not after a
+wait.
 It sits above the on-screen keyboard: the viewport declares `interactive-widget=resizes-content`, and the
 layout uses `dvh` so the composer rides up with the keyboard. Enter inserts a line; sending is the control.
 
+**Stop** is a button of the composer, between the field and Send (44 × 44 px, a square icon, `danger`), shown for as long
+as a turn runs and only when Vortex sent `controls` (an older Vortex would show a button that does nothing). It
+is never in the row of chips, which scrolls sideways and can hide it.
+
+### Scrolling the chat
+
+The chat follows its end while the reader is at it, and never otherwise. Only the reader's own scrolling decides
+which: within 24 px of the end they follow it, further up they do not. The app never sets the scroll position
+while a finger is down or for 200 ms after the last scroll event (it would end a phone's momentum), and what
+grows under a reader who follows the end (a picture, "Show all", the keyboard, the chips) keeps them at it.
+
+Only scrolling the chat counts as reading it: a tap (on a card, a row) is no scroll, and the sessions list scrolled
+back into place does not hold back the chat that opens. A transcript Vortex sends whole in several messages is
+shown once all of it is there, so opening a chat never shows its first rows and then runs down to the end.
+
+A reader who does not follow the end stays on what they read: when a row above the view changes height (a tool
+that finished, a row the transcript dropped), the log moves back by as much, because Safari does not anchor
+scrolling. A picture's tile is one height (12 rem) whether loading, missing or shown, so a picture that arrives
+moves nothing.
+
+Away from the end the way back is a round **down arrow** at the bottom right of the log (44 px, `surface`, a
+`border` hairline and a soft shadow, named "Jump to latest").
+
+**The last message sent** above the view is pinned over the top of the log, as on the desktop: one line,
+truncated, `surface` with a hairline and a soft shadow. A tap scrolls to that message, and the one before it is
+pinned in its place, so taps walk back through what the person asked.
+
+### Pictures
+
+A row with pictures (a user's attachment, what a tool returned) shows a tile for each: what it is and how big,
+until the row is near the screen, when the picture is asked for (two at a time) and drawn in place, in a tile
+12 rem high and never larger than the picture itself. Tapping a drawn picture opens it in a sheet; a picture that failed says so and a tap tries again; one
+over 3 MB says it is too large and is left in Vortex. Only PNG, JPEG, GIF and WebP are sent, never SVG.
+
 ### Sheets
 
-Everything that is not the chat is a **bottom sheet**: the sessions list, a tool's detail, a permission request,
-settings. A sheet is a native modal `<dialog>`, so the browser provides the inert page, focus containment,
+Whatever belongs to one screen and is quick is a **bottom sheet**: a tool's or subagent's detail, a permission
+request, questions, a session's settings, its usage, a new session. A sheet is a native modal `<dialog>`, so the browser provides the inert page, focus containment,
 Escape, the Android back gesture and focus return to what opened it.
 
 - Rises from the bottom edge, full width up to 36 rem, at most 85% of the viewport height.
@@ -200,8 +270,8 @@ Escape, the Android back gesture and focus return to what opened it.
 - The controls sheet has a group for each of Model, Effort, Mode and Account that Vortex offered, as radio
   lists with the description of each under its name. Choosing sends at once and the choice shows as chosen
   while Vortex has not confirmed it; Vortex's next `controls`, or a refusal, settles it.
-- The new session sheet is opened from the sessions sheet: the harness, then the accounts of that harness, then
-  **Start**. The phone then follows the first session that appears.
+- The new session sheet is opened from a project's heading on Home: the harness, then the accounts of that
+  harness, then **Start**. The phone then opens the first session that appears.
 
 **One sheet at a time.** Opening a sheet closes the one that is open. A permission or a question that arrives
 while a sheet is open does not replace it: the banner above the chat says it waits, and tapping that opens it.

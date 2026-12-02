@@ -55,7 +55,7 @@ export function sessionCard(session, current, open) {
   const card = button('card', '');
   if (current) card.setAttribute('aria-current', 'true');
   card.append(make('span', 'name', session.title || 'New session'));
-  const meta = describe(session);
+  const meta = describe(session, false);
   if (meta) card.append(make('span', 'meta', meta));
   const state = STATES[/** @type {'running' | 'asking'} */ (session.status)];
   if (state) {
@@ -203,38 +203,59 @@ function firstLine(text) {
  * @param {Entry} entry
  * @param {(entry: Entry) => void} showDetail
  * @param {Set<number>} opened
+ * @param {(tile: HTMLElement) => void} onTile  told of each picture's tile, to be drawn and watched
  */
-function fill(item, entry, showDetail, opened) {
+function fill(item, entry, showDetail, opened, onTile) {
   item.className = `row ${entry.kind}`;
   if (entry.status) item.dataset.status = entry.status;
   else delete item.dataset.status;
   if (entry.kind === 'user') {
-    item.replaceChildren(make('div', 'box', entry.text));
+    item.replaceChildren(make('div', 'box', entry.text), ...tilesOf(entry, onTile));
   } else if (entry.kind === 'agent') {
     item.replaceChildren(markdown(entry.text, opened));
-  } else if (entry.kind === 'tool') {
+  } else if (entry.kind === 'tool' || entry.kind === 'subagent') {
     const line = button('tool-line', '');
     line.setAttribute('aria-label', `${entry.text}, ${entry.status ?? 'done'}: show details`);
     line.append(make('span', 'name', entry.text), make('span', 'summary', firstLine(entry.detail ?? '')), icon('chevron-right'));
     line.addEventListener('click', () => showDetail(entry));
-    item.replaceChildren(line);
+    item.replaceChildren(line, ...tilesOf(entry, onTile));
   } else {
     item.textContent = entry.text;
   }
 }
 
+/**
+ * A tile for each picture of a row. It says what the picture is until the
+ * app has it; what is in it is the app's to draw.
+ * @param {Entry} entry
+ * @param {(tile: HTMLElement) => void} onTile
+ */
+function tilesOf(entry, onTile) {
+  return (entry.pictures ?? []).map((picture, index) => {
+    const tile = button('picture', '');
+    tile.dataset.entry = String(entry.id);
+    tile.dataset.index = String(index);
+    tile.dataset.bytes = String(picture.bytes);
+    tile.dataset.type = picture.media_type;
+    onTile(tile);
+    return tile;
+  });
+}
+
 /** The kinds of row that sit on the timeline. */
-const STEPS = new Set(['agent', 'tool']);
+const STEPS = new Set(['agent', 'tool', 'subagent']);
 
 /** The conversation's rows, kept in step with the entries they show. */
 export class Log {
   /**
    * @param {HTMLElement} list
    * @param {(entry: Entry) => void} showDetail
+   * @param {(tile: HTMLElement) => void} onTile
    */
-  constructor(list, showDetail) {
+  constructor(list, showDetail, onTile) {
     this.list = list;
     this.showDetail = showDetail;
+    this.onTile = onTile;
     /** @type {Map<number, { element: HTMLElement, signature: string, opened: Set<number> }>} */
     this.rows = new Map();
   }
@@ -257,21 +278,23 @@ export class Log {
         this.rows.delete(id);
       }
     }
+    // Rows drawn when a chat opens are there already; only one that arrives later fades in.
+    const arriving = this.rows.size > 0;
     /** @type {HTMLElement | null} */
     let after = null;
     entries.forEach((entry, index) => {
-      const signature = JSON.stringify([entry.kind, entry.text, entry.detail, entry.status]);
+      const signature = JSON.stringify([entry.kind, entry.text, entry.detail, entry.status, entry.pictures]);
       let kept = this.rows.get(entry.id);
       if (!kept) {
         const element = make('li');
         kept = { element, signature: '', opened: new Set() };
         this.rows.set(entry.id, kept);
         // Only a row that arrives fades in, not one that grows.
-        fill(element, entry, this.showDetail, kept.opened);
-        element.classList.add('enter');
+        fill(element, entry, this.showDetail, kept.opened, this.onTile);
+        if (arriving) element.classList.add('enter');
         kept.signature = signature;
       } else if (kept.signature !== signature) {
-        fill(kept.element, entry, this.showDetail, kept.opened);
+        fill(kept.element, entry, this.showDetail, kept.opened, this.onTile);
         kept.signature = signature;
       }
       const { element } = kept;
@@ -284,4 +307,33 @@ export class Log {
       after = element;
     });
   }
+}
+
+/**
+ * A meter of the usage sheet: its name and figure, a bar when it fills, and
+ * what more the desktop says of it.
+ * @param {import('./state.js').Meter} meter
+ */
+export function meterView(meter) {
+  const box = make('section', 'meter');
+  const head = make('div', 'meter-head');
+  head.append(make('span', 'name', meter.name), make('span', 'value', meter.value));
+  box.append(head);
+  if (meter.percent !== undefined) {
+    const bar = make('div', 'bar-track');
+    const fill = make('div', 'bar-fill');
+    const percent = Math.max(0, Math.min(100, meter.percent));
+    fill.style.inlineSize = `${percent}%`;
+    // The desktop's levels: muted, then a warning from 80%, then full.
+    fill.dataset.level = percent >= 100 ? 'full' : percent >= 80 ? 'high' : 'low';
+    bar.setAttribute('role', 'meter');
+    bar.setAttribute('aria-valuenow', String(percent));
+    bar.setAttribute('aria-valuemin', '0');
+    bar.setAttribute('aria-valuemax', '100');
+    bar.setAttribute('aria-label', meter.name);
+    bar.append(fill);
+    box.append(bar);
+  }
+  for (const note of meter.notes ?? []) box.append(make('p', 'caption', note));
+  return box;
 }

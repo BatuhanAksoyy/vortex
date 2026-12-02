@@ -5,6 +5,7 @@
 //
 //   node scripts/desktop.mjs [http://localhost:8787]
 import { webcrypto } from 'node:crypto';
+import { crc32, deflateSync } from 'node:zlib';
 import { Channel } from '../public/channel.js';
 
 const origin = process.argv[2] ?? 'http://localhost:8787';
@@ -24,6 +25,31 @@ const sessions = [
   { id: 'c3', title: 'Write the changelog', project: 'notes', status: 'idle', harness: 'Claude Code', model: 'Sonnet 5.5', account: 'me@example.com' },
 ];
 
+/** A PNG of `w` by `h`, `noisy` for one that does not compress, so it is more than one piece. */
+function png(w, h, noisy) {
+  const rows = Buffer.alloc((w * 3 + 1) * h);
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w * 3; x++) rows[y * (w * 3 + 1) + 1 + x] = noisy ? Math.floor(Math.random() * 256) : 90 + (x % 3) * 40;
+  }
+  const chunk = (type, data) => {
+    const length = Buffer.alloc(4);
+    length.writeUInt32BE(data.length);
+    const crc = Buffer.alloc(4);
+    crc.writeUInt32BE(crc32(Buffer.concat([Buffer.from(type), data])));
+    return Buffer.concat([length, Buffer.from(type), data, crc]);
+  };
+  const head = Buffer.alloc(13);
+  head.writeUInt32BE(w, 0);
+  head.writeUInt32BE(h, 4);
+  head.set([8, 2, 0, 0, 0], 8);
+  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', head), chunk('IDAT', deflateSync(rows)), chunk('IEND', Buffer.alloc(0))]);
+}
+const small = png(64, 48, false);
+const large = png(400, 300, true);
+const pictureData = { 'c1/9/0': small, 'c1/9/1': large };
+/** The size of a piece the desktop sends, as Vortex does. */
+const PIECE = 96 * 1024;
+
 const long = Array.from({ length: 16 }, (_, i) => `    let line_${i} = ${i};`).join('\n');
 /** @type {Record<string, object[]>} */
 const entries = {
@@ -35,9 +61,20 @@ const entries = {
     { id: 5, kind: 'agent', text: `Here is the fix:\n\n\`\`\`rust\nfn watch() {\n${long}\n}\n\`\`\`` },
     { id: 6, kind: 'tool', status: 'pending', text: 'Edit', detail: 'crates/vortex-settings/src/watch.rs' },
     { id: 7, kind: 'notice', text: 'Interrupted' },
+    { id: 10, kind: 'subagent', status: 'ok', text: 'Agent: Find where the watcher starts', detail: 'Done · 3 tools · 12.4k tokens · 8.2s\nExplore · Haiku 5.5\n\nReport:\nIt starts in watch.rs.\n\nSteps:\n• Read watch.rs\n• Search notify::Watcher' },
     { id: 8, kind: 'notice', status: 'error', text: 'The agent stopped: usage limit reached' },
+    { id: 9, kind: 'user', text: 'Here is how it looks', pictures: [
+      { media_type: 'image/png', bytes: small.length },
+      { media_type: 'image/png', bytes: large.length },
+      { media_type: 'image/png', bytes: 4 * 1024 * 1024 },
+    ] },
   ],
-  c2: [{ id: 1, kind: 'user', text: 'Make it look like Vortex.' }, { id: 2, kind: 'agent', text: 'On it.' }],
+  // Enough rows to scroll, then a message that grows for about thirteen seconds.
+  c2: [
+    { id: 1, kind: 'user', text: 'Make it look like Vortex.' },
+    ...Array.from({ length: 24 }, (_, i) => ({ id: 10 + i, kind: i % 3 === 0 ? 'agent' : 'notice', text: `Step ${i + 1}: ${'a line of what was done '.repeat(1 + (i % 4))}` })),
+    { id: 2, kind: 'agent', text: 'On it.' },
+  ],
   c3: [],
 };
 // What Vortex offers for a session, as `controls` carries it.
@@ -59,6 +96,17 @@ const controls = {
     { id: 'codex', name: 'Codex', accounts: [] },
   ],
 };
+// The session's meters, as `meters` carries them.
+const meters = {
+  type: 'meters', session: 'c1',
+  meters: [
+    { name: 'Current session', value: '42% used', percent: 42, notes: ['About 10% in this chat, 32% elsewhere', 'Resets 4:00 PM'] },
+    { name: 'Context window', value: '50k of 200k', percent: 25 },
+    { name: 'Tokens spent', value: '6.3k', notes: ['1.3k new, not from the cache', '5k read from cache'] },
+    { name: 'Prompt cache', value: '58m left', notes: ['83% read from cache'] },
+    { name: 'Subagents', value: '0 running of 1' },
+  ],
+};
 const questions = {
   type: 'permission', session: 'c1', request: 'q1', title: 'Claude Code has questions', detail: '',
   questions: [
@@ -67,6 +115,9 @@ const questions = {
   ],
 };
 const permission = { type: 'permission', session: 'c1', request: 'r1', title: 'Allow Claude Code to run this command?', detail: 'cargo test -p vortex-settings --lib watch' };
+
+/** Files the phone is sending, by upload id. @type {Record<string, { name: string, parts: Buffer[] }>} */
+const uploads = {};
 
 /** @param {object} message */
 async function send(message) {
@@ -79,7 +130,7 @@ socket.addEventListener('message', async (event) => {
   if (event.data === 'phone-joined') {
     await send({ type: 'hello', protocol: 1, vortex: '1.4.0' });
     await send({ type: 'theme', name: 'Vortex Dark', light, dark });
-    await send({ type: 'sessions', sessions });
+    await send({ type: 'sessions', sessions, harnesses: controls.harnesses });
     return;
   }
   if (!(event.data instanceof ArrayBuffer)) return;
@@ -113,26 +164,65 @@ socket.addEventListener('message', async (event) => {
     }
     sessions.push({ id: 'c4', title: 'New session', project: 'vortex', status: 'idle', harness: message.harness, model: 'Opus 5.5', account: message.account });
     entries.c4 = [];
-    await send({ type: 'sessions', sessions });
+    await send({ type: 'sessions', sessions, harnesses: controls.harnesses });
     return;
   }
   if (message.type === 'answer_questions') {
     console.log('answers:', JSON.stringify(message.answers));
     return;
   }
+  if (message.type === 'attach') {
+    const held = (uploads[message.upload] ??= { name: message.name, parts: [] });
+    held.parts[message.part] = Buffer.from(message.data, 'base64');
+    return;
+  }
+  if (message.type === 'send') {
+    // As Vortex shows a message sent with files: here, their names and sizes as they arrived.
+    const files = (message.attachments ?? []).map((/** @type {string} */ id) => `${uploads[id]?.name} (${Buffer.concat(uploads[id]?.parts ?? []).length} B)`);
+    const row = { id: 1000 + Object.keys(uploads).length, kind: 'user', text: [message.text, files.length ? `Files: ${files.join(', ')}` : ''].filter(Boolean).join('\n') };
+    (entries[message.session] ??= []).push(row);
+    await send({ type: 'entries', session: message.session, replace: false, entries: [row] });
+    return;
+  }
+  if (message.type === 'picture') {
+    const data = pictureData[`${message.session}/${message.entry}/${message.index}`];
+    if (!data) {
+      await send({ type: 'picture_missing', session: message.session, entry: message.entry, index: message.index });
+      return;
+    }
+    const parts = Math.ceil(data.length / PIECE);
+    for (let part = 0; part < parts; part++) {
+      await send({ type: 'picture', session: message.session, entry: message.entry, index: message.index, media_type: 'image/png', part, parts, data: data.subarray(part * PIECE, (part + 1) * PIECE).toString('base64') });
+    }
+    return;
+  }
   if (message.type === 'watch') {
-    await send({ type: 'entries', session: message.session, replace: true, entries: entries[message.session] ?? [] });
+    // In two parts, as Vortex sends a long transcript: the phone must not show the first alone.
+    const all = entries[message.session] ?? [];
+    const half = Math.ceil(all.length / 2);
+    if (all.length > 10) {
+      await send({ type: 'entries', session: message.session, replace: true, more: true, entries: all.slice(0, half) });
+      await new Promise((done) => setTimeout(done, 120));
+      await send({ type: 'entries', session: message.session, replace: false, entries: all.slice(half) });
+    } else {
+      await send({ type: 'entries', session: message.session, replace: true, entries: all });
+    }
     if (message.session === 'c2') {
       // A message that grows, as one being written does.
-      const words = 'I am writing this message a little at a time, so the row must grow in place.'.split(' ');
-      words.forEach((_, i) => setTimeout(() => send({ type: 'entries', session: 'c2', replace: false, entries: [{ id: 2, kind: 'agent', text: words.slice(0, i + 1).join(' ') }] }), 1500 + i * 400));
+      const words = Array.from({ length: 40 }, (_, i) => (i % 8 === 7 ? `part ${i}.\n\n` : `word${i}`));
+      words.forEach((_, i) => setTimeout(() => send({ type: 'entries', session: 'c2', replace: false, entries: [{ id: 2, kind: 'agent', text: words.slice(0, i + 1).join(' ') }] }), 1500 + i * 330));
+      // A row far above the end grows while the reader is further down, as a tool that finishes does.
+      setTimeout(() => send({ type: 'entries', session: 'c2', replace: false, entries: [{ id: 11, kind: 'notice', text: `Step 2 grown: ${'a longer account of what was done '.repeat(30)}` }] }), 7000);
     }
     if (message.session === 'c1') {
       await send(controls);
+      await send(meters);
       await send(permission);
       // Later, a turn runs (Stop shows) and the agent asks questions.
       setTimeout(() => { controls.running = true; send(controls); }, 3000);
       setTimeout(() => send(questions), 6000);
+      // The meters change with each request, apart from the settings.
+      setTimeout(() => send({ ...meters, meters: meters.meters.map((one) => (one.name === 'Context window' ? { ...one, percent: 26 } : one)) }), 5000);
       // The running tool finishes a little later, to see a row change in place.
       setTimeout(() => send({ type: 'entries', session: 'c1', replace: false, entries: [{ id: 6, kind: 'tool', status: 'ok', text: 'Edit', detail: 'crates/vortex-settings/src/watch.rs\n\nResult:\nThe file was updated.' }] }), 4000);
     }

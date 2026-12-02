@@ -47,6 +47,7 @@ function measure(page) {
       windowScroll: window.scrollY,
       viewport: window.innerHeight,
       across: window.innerWidth,
+      tabsBottom: document.getElementById('tabs')?.getBoundingClientRect().bottom ?? NaN,
       barWide: document.querySelector('.bar')?.getBoundingClientRect().width ?? NaN,
       settingsRight: document.getElementById('open-settings')?.getBoundingClientRect().right ?? NaN,
     };
@@ -62,15 +63,18 @@ async function exercise(page, name) {
   /** @type {string[]} */
   const problems = [];
   const fail = (/** @type {string} */ what) => problems.push(`${name}: ${what}`);
-  // The app opens on the session that asks, with its permission sheet over it, and no home page.
-  await page.waitForSelector('#permission-sheet[open]', { timeout: 15000 });
-  if ((await page.locator('dialog[open]').count()) !== 1) fail('more than one sheet is open');
-  await page.click('[data-close="permission-sheet"]');
-  await page.waitForSelector('#ask-banner:not([hidden])', { timeout: 3000 });
+  // The app opens on the sessions, grouped by project, with a tab bar and no chat.
+  await page.waitForSelector('#home:not([hidden]) .card', { timeout: 15000 });
+  const home = await measure(page);
+  if (home.pageScrolls) fail('the home screen scrolls the page');
+  if (Math.abs(home.barWide - home.across) > 1) fail(`the bar is wider than the screen on home (${home.barWide})`);
+  if (Math.abs(home.tabsBottom - home.viewport) > 1) fail(`the tab bar is not at the bottom (${home.tabsBottom} of ${home.viewport})`);
+  if ((await page.locator('.project').count()) < 2) fail('sessions are not grouped by project');
+  if (!(await page.locator('#tab-dot').isVisible())) fail('no mark on the tab while a session waits');
   // The streaming session: a message grows a word at a time for about four seconds.
-  await page.click('#open-sessions');
-  await page.locator('#sheet-sessions .card').nth(1).click({ timeout: 8000 });
+  await page.locator('.card', { hasText: 'Redesign the remote app' }).click({ timeout: 8000 });
   await page.waitForSelector('#chat:not([hidden]) .row', { timeout: 8000 });
+  if (!(await page.locator('#tabs').isHidden())) fail('the tab bar shows over a chat');
   if (!(await page.locator('#chips').isHidden())) fail('chips show for a session Vortex sent no controls for');
   const start = await measure(page);
   if (start.pageScrolls) fail('the page itself scrolls');
@@ -90,34 +94,123 @@ async function exercise(page, name) {
     await page.waitForTimeout(100);
   }
 
-  // A log that has something to scroll, followed at its end.
-  await page.evaluate(() => {
-    const log = document.getElementById('log');
-    for (let i = 0; i < 40; i++) {
-      const row = document.createElement('li');
-      row.className = 'row notice';
-      row.textContent = `filler ${i}`;
-      log?.append(row);
-    }
-    const scroll = document.getElementById('scroll');
-    if (scroll) scroll.scrollTop = scroll.scrollHeight;
+  // Following the end while a message grows, then reading further up: the app must not pull the reader back.
+  const gap = () => page.evaluate(() => {
+    const el = document.getElementById('scroll');
+    return el ? el.scrollHeight - el.scrollTop - el.clientHeight : NaN;
   });
   if (!(await measure(page)).logGrows) fail('the log does not scroll');
-  // The user reads further up: new text must not pull them down.
-  await page.evaluate(() => {
-    const scroll = document.getElementById('scroll');
-    if (scroll) scroll.scrollTop = 0;
+  if ((await gap()) > 30) fail(`a reader at the end is not kept there (${await gap()} px short)`);
+  await page.mouse.move(200, 300);
+  await page.mouse.wheel(0, -90);
+  await page.waitForTimeout(120);
+  const up = (await measure(page)).scrollTop;
+  const up_gap = await gap();
+  if (up_gap < 60) fail(`the wheel did not move the log up (${up_gap} px from the end)`);
+  // What the reader sees: the first row in view, and where it is.
+  const inView = () => page.evaluate(() => {
+    const view = document.getElementById('scroll')?.getBoundingClientRect().top ?? 0;
+    const row = Array.from(document.querySelectorAll('#log > li')).find((li) => li.getBoundingClientRect().bottom > view + 1);
+    return { text: row?.textContent?.slice(0, 40) ?? '', top: row?.getBoundingClientRect().top ?? NaN };
   });
-  await page.waitForTimeout(300);
-  if ((await measure(page)).scrollTop > 5) fail('the log was pulled from the top');
+  const seen = await inView();
+  // A row far above grows; the reader must stay on what they read.
+  await page.waitForFunction(() => document.getElementById('log')?.textContent?.includes('Step 2 grown'), null, { timeout: 10000 })
+    .catch(() => fail('the row above never grew'));
+  await page.waitForTimeout(150);
+  const after = await inView();
+  if (after.text !== seen.text || Math.abs(after.top - seen.top) > 2) {
+    fail(`what the reader read moved when a row above it grew (${seen.text}@${seen.top} to ${after.text}@${after.top})`);
+  }
+  if (!(await page.locator('#jump').isVisible())) fail('no way back to the end while reading further up');
+  const jumpBox = await page.locator('#jump').boundingBox();
+  if (!jumpBox || jumpBox.width < 44 || jumpBox.height < 44) fail('the jump button is smaller than a finger');
+  // The message the user sent is pinned over the view, and a tap goes back to it.
+  if ((await page.locator('#pinned').innerText().catch(() => '')) !== 'Make it look like Vortex.') fail('the message sent is not pinned above the view');
+  await page.click('#pinned');
+  await page.waitForTimeout(150);
+  const sent = await page.evaluate(() => {
+    const view = document.getElementById('scroll')?.getBoundingClientRect();
+    const box = document.querySelector('#log > li.user')?.getBoundingClientRect();
+    return Boolean(view && box && box.top >= view.top && box.bottom <= view.bottom);
+  });
+  if (!sent) fail('a tap on the pinned message did not go to it');
+  if (!(await page.locator('#pinned').isHidden())) fail('the pinned message stays when nothing sent is above the view');
+  await page.getByRole('button', { name: 'Jump to latest' }).click();
+  await page.waitForTimeout(150);
+  if ((await gap()) > 30) fail('the jump button did not take the reader to the end');
 
-  // The close control of a sheet works without invoker commands.
-  await page.click('#open-settings');
-  await page.click('[data-close="settings-sheet"]');
-  const closed = await page.evaluate(() => !(/** @type {HTMLDialogElement} */ (document.getElementById('settings-sheet'))).open);
-  if (!closed) fail('a sheet does not close from its close control');
+  // Back goes to the sessions, as the phone's own gesture does.
+  await page.goBack();
+  await page.waitForSelector('#home:not([hidden]) .card');
+  if ((await page.locator('#chat').isVisible()) || !(await page.locator('#tabs').isVisible())) fail('going back did not show the sessions');
+  // Coming back to a chat shows it at its end at once: no frame of only its first rows, no run from the top.
+  await page.evaluate(() => {
+    const seen = { fewest: Infinity, highest: 0, frames: 0 };
+    Object.assign(window, { seen });
+    const look = () => {
+      const scroll = document.getElementById('scroll');
+      const rows = document.querySelectorAll('#log > li').length;
+      if (rows > 0 && scroll) {
+        seen.frames++;
+        seen.fewest = Math.min(seen.fewest, rows);
+        seen.highest = Math.max(seen.highest, scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight);
+      }
+      if (seen.frames < 90) requestAnimationFrame(look);
+    };
+    requestAnimationFrame(look);
+  });
+  await page.locator('.card', { hasText: 'Redesign the remote app' }).click();
+  await page.waitForTimeout(1600);
+  const back = await page.evaluate(() => /** @type {any} */ (window).seen);
+  if (back.fewest < 25) fail(`coming back showed only the first rows of the chat (${back.fewest})`);
+  if (back.highest > 30) fail(`coming back ran the chat from far up to its end (${back.highest} px)`);
+  await page.goBack();
+  await page.waitForSelector('#home:not([hidden]) .card');
+  await page.click('#tab-settings');
+  await page.waitForSelector('#settings:not([hidden])');
+  if ((await measure(page)).pageScrolls) fail('the settings screen scrolls the page');
+  await page.waitForFunction(() => (document.getElementById('notify-note')?.textContent ?? '').length > 20, null, { timeout: 5000 }).catch(() => fail('the notifications switch says nothing'));
+  problems.push(...(await relayPush(page, name)));
+  await page.click('#tab-home');
   problems.push(...(await controlsFlow(page, name)));
   return problems;
+}
+
+/**
+ * What the relay says to a phone about push: its key, and only a push
+ * service's address is taken.
+ * @param {import('playwright').Page} page
+ * @param {string} name
+ * @returns {Promise<string[]>}
+ */
+async function relayPush(page, name) {
+  /** @type {string[]} */
+  const problems = [];
+  const answers = await page.evaluate(async () => {
+    const room = JSON.parse(localStorage.getItem('vortex-remote-pairing') ?? '{}').room;
+    const url = `/room/${room}/push`;
+    const b64 = (/** @type {number} */ n) => btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(n)))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+    const put = (/** @type {object} */ body) => fetch(url, { method: 'PUT', body: JSON.stringify(body) }).then((r) => r.status);
+    const keys = { p256dh: b64(65), auth: b64(16) };
+    return {
+      key: (await (await fetch(url)).json()).key?.length,
+      evil: await put({ endpoint: 'https://evil.example/x', keys, kinds: ['ask'] }),
+      good: await put({ endpoint: 'https://fcm.googleapis.com/fcm/send/x', keys, kinds: ['ask', 'done'] }),
+      removed: await fetch(url, { method: 'DELETE' }).then((r) => r.status),
+      other: await fetch(url, { method: 'POST' }).then((r) => r.status),
+    };
+  });
+  if (answers.key !== 87) fail(problems, name, `the relay's push key is not a 65-byte point (${answers.key})`);
+  if (answers.evil !== 400) fail(problems, name, `a subscription at a host that is no push service was taken (${answers.evil})`);
+  if (answers.good !== 204) fail(problems, name, `a subscription at a push service was refused (${answers.good})`);
+  if (answers.removed !== 204 || answers.other !== 405) fail(problems, name, 'the push route does not answer as it should');
+  return problems;
+}
+
+/** @param {string[]} problems @param {string} name @param {string} what */
+function fail(problems, name, what) {
+  problems.push(`${name}: ${what}`);
 }
 
 /**
@@ -132,27 +225,79 @@ async function controlsFlow(page, name) {
   const problems = [];
   const fail = (/** @type {string} */ what) => problems.push(`${name}: ${what}`);
   const text = (/** @type {string} */ selector) => page.locator(selector).first().innerText();
-  await page.click('#open-sessions');
-  await page.locator('#sheet-sessions .card').nth(0).click();
-  // Watching it again asks again, and the request opens its sheet since none is open.
+  // Opened for the first time, the chat holds the chips' place until Vortex says them: nothing moves when they come.
+  const placeHeld = await page.evaluate(() => {
+    const card = Array.from(document.querySelectorAll('.card')).find((one) => one.textContent?.includes('Fix the flaky'));
+    if (!(card instanceof HTMLElement)) return null;
+    card.click();
+    return { skeletons: document.querySelectorAll('#chips .chip.skeleton').length, top: document.getElementById('composer')?.getBoundingClientRect().top ?? NaN, chips: document.getElementById('chips')?.getBoundingClientRect().height ?? NaN };
+  });
+  if (!placeHeld?.skeletons) fail('a chat opened for the first time does not hold the chips\' place');
+  // Opening it asks again, and the request opens its sheet since none is open.
   await page.waitForSelector('#permission-sheet[open]', { timeout: 8000 });
   await page.click('[data-close="permission-sheet"]');
-  await page.waitForSelector('#chips:not([hidden]) .chip', { timeout: 8000 });
+  await page.waitForSelector('#chips:not([hidden]) .chip:not(.skeleton)', { timeout: 8000 });
+  const real = await page.evaluate(() => ({ top: document.getElementById('composer')?.getBoundingClientRect().top ?? NaN, chips: document.getElementById('chips')?.getBoundingClientRect().height ?? NaN }));
+  if (placeHeld && (Math.abs(real.chips - placeHeld.chips) > 0.5 || Math.abs(real.top - placeHeld.top) > 0.5)) {
+    fail(`the chips moved the composer when they came (${placeHeld.chips} to ${real.chips} px high)`);
+  }
+  // Pictures are asked for when their row is near the screen, come in pieces, and open full size.
+  await page.waitForFunction(
+    () => Array.from(document.querySelectorAll('.picture img')).filter((img) => img instanceof HTMLImageElement && img.naturalWidth > 0).length === 2,
+    null,
+    { timeout: 10000 },
+  ).catch(() => fail('the pictures of a row did not show (one of a single piece, one of several)'));
+  await page.locator('.picture', { hasText: 'Too large' }).waitFor({ timeout: 3000 }).catch(() => fail('a picture too big is not said to be'));
+  await page.locator('.picture img').first().click();
+  await page.waitForSelector('#picture-sheet[open] img', { timeout: 3000 }).catch(() => fail('a picture does not open in full'));
+  await page.click('[data-close="picture-sheet"]');
+  // A subagent is a row that opens to its steps and report.
+  await page.locator('.row.subagent .tool-line').click({ timeout: 3000 }).catch(() => fail('no subagent row'));
+  await page.waitForSelector('#detail-sheet[open]', { timeout: 3000 }).catch(() => fail('a subagent row does not open'));
+  if (!(await text('#detail-body')).includes('Report:')) fail('a subagent row does not show its report');
+  await page.click('[data-close="detail-sheet"]');
+  // The usage chip says the plan and the context, and opens every meter.
+  const usage = page.locator('.chip', { hasText: 'Plan 42% · Context 25%' });
+  if (!(await usage.isVisible())) fail('no usage chip');
+  await usage.click();
+  await page.waitForSelector('#usage-sheet[open]', { timeout: 3000 }).catch(() => fail('the usage chip does not open its sheet'));
+  if ((await page.locator('#usage-sheet .meter').count()) !== 5 || (await page.locator('#usage-sheet [role="meter"]').count()) !== 2) {
+    fail('the usage sheet does not show the meters');
+  }
+  await page.click('[data-close="usage-sheet"]');
+  // A chip opens the settings at its own group: the account chip at the accounts, not the models.
+  await page.locator('.chip', { hasText: 'me@example.com' }).click();
+  await page.waitForSelector('#controls-sheet[open]');
+  await page.waitForTimeout(300);
+  const landed = await page.evaluate(() => {
+    const sheet = document.getElementById('controls-sheet')?.getBoundingClientRect();
+    const group = document.querySelector('#controls-sheet input[name="account"]')?.closest('fieldset')?.getBoundingClientRect();
+    const focused = document.activeElement instanceof HTMLInputElement ? document.activeElement.name : '';
+    return Boolean(sheet && group && group.top >= sheet.top && group.bottom <= sheet.bottom) && focused === 'account';
+  });
+  if (!landed) fail('the account chip did not open the settings at the accounts');
+  await page.click('[data-close="controls-sheet"]');
   await page.locator('.chip').first().click();
   await page.waitForSelector('#controls-sheet[open]');
   await page.locator('#controls-sheet label.option', { hasText: 'Sonnet 5.5' }).click();
   await page.waitForFunction(() => document.querySelector('.chip')?.textContent?.includes('Sonnet'), null, { timeout: 5000 });
   if (!(await text('.chip')).includes('Sonnet')) fail('the model chip does not show the model chosen');
   // The turn runs three seconds after watching; the account may not change then.
-  await page.waitForSelector('.chip.stop', { timeout: 8000 });
+  await page.waitForSelector('#stop:not([hidden])', { timeout: 8000 });
+  const stopBox = await page.locator('#stop').boundingBox();
+  if (!stopBox || stopBox.width < 44 || stopBox.height < 44) fail('the Stop button is smaller than a finger');
+  // New meters change the usage chip's words in place; the settings chips are not drawn again.
+  await page.locator('.chip', { hasText: 'Plan 42%' }).evaluate((element) => element.setAttribute('data-seen', ''));
+  await page.waitForFunction(() => document.querySelector('.chip[data-seen]')?.textContent === 'Plan 42% · Context 26%', null, { timeout: 8000 })
+    .catch(() => fail('new meters did not change the usage chip in place'));
   await page.locator('#controls-sheet label.option', { hasText: 'work@example.com' }).click();
   await page.waitForSelector('#toast:not([hidden])', { timeout: 5000 });
   if (!(await text('.chip')).includes('Sonnet') || (await page.locator('#controls-sheet input[name="account"]:checked').getAttribute('value')) !== 'me') {
     fail('a refused choice was not given back');
   }
   await page.click('[data-close="controls-sheet"]');
-  await page.click('.chip.stop');
-  await page.waitForFunction(() => !document.querySelector('.chip.stop'), null, { timeout: 5000 });
+  await page.click('#stop');
+  await page.waitForFunction(() => document.getElementById('stop')?.hidden === true, null, { timeout: 5000 });
   // The agent asks questions while no sheet is open: the sheet opens, and cannot be sent half answered.
   await page.waitForSelector('#questions-sheet[open]', { timeout: 10000 });
   if (!(await page.locator('#send-answers').isDisabled())) fail('questions can be sent unanswered');
@@ -162,15 +307,38 @@ async function controlsFlow(page, name) {
   if (await page.locator('#send-answers').isDisabled()) fail('answered questions cannot be sent');
   await page.click('#send-answers');
   // A new session is asked for from a sheet over a sheet, and followed once it appears.
-  await page.click('#open-sessions');
-  await page.click('#new-session');
+  await page.click('#back');
+  await page.waitForSelector('#home:not([hidden])');
+  await page.locator('.project button[aria-label^="New session in vortex"]').first().click();
   await page.waitForSelector('#new-sheet[open]');
   if ((await page.locator('dialog[open]').count()) !== 1) fail('the new session sheet opened over another sheet');
   await page.locator('#new-sheet label.option', { hasText: 'Default account' }).click();
   await page.click('#start-session');
   await page.waitForFunction(() => document.getElementById('title')?.textContent === 'New session', null, { timeout: 5000 });
+  // Files go with a message: one of text and a picture, in pieces Vortex puts together again.
+  await page.setInputFiles('#attach-input', [
+    { name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('hello world') },
+    { name: 'big.bin', mimeType: 'application/octet-stream', buffer: Buffer.alloc(300 * 1024, 7) },
+  ]);
+  await page.waitForFunction(() => document.querySelectorAll('#attachments .attachment').length === 2, null, { timeout: 5000 })
+    .catch(() => fail('the files attached are not shown'));
+  if (await page.locator('#send').isDisabled()) fail('files alone cannot be sent');
+  await page.click('#send');
+  await page.locator('#log .row.user', { hasText: 'Files: notes.txt (11 B), big.bin (307200 B)' }).waitFor({ timeout: 10000 })
+    .catch(() => fail('the files did not reach Vortex whole'));
+  if (!(await page.locator('#attachments').isHidden())) fail('the files stay attached after sending');
   const after = await measure(page);
   if (after.pageScrolls) fail('the page scrolls after the sheets');
+  // A chat opened again shows its settings at once, before Vortex says them again.
+  await page.click('#back');
+  await page.waitForSelector('#home:not([hidden]) .card');
+  const chipsAtOnce = await page.evaluate(() => {
+    const card = Array.from(document.querySelectorAll('.card')).find((one) => one.textContent?.includes('Fix the flaky'));
+    if (!(card instanceof HTMLElement)) return false;
+    card.click();
+    return !document.getElementById('chips')?.hidden && document.querySelectorAll('#chips .chip').length > 0;
+  });
+  if (!chipsAtOnce) fail('the settings chips came after the chat opened again');
   return problems;
 }
 
