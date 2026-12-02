@@ -119,3 +119,44 @@ fn nothing_is_sent_once_the_last_phone_has_gone(cx: &mut gpui_kit::TestAppContex
         assert!(!hub.phone, "a lost relay has no phone either");
     });
 }
+
+/// What a phone attached goes with its message: a small picture as one, a
+/// document saved where the agent reads it, and nothing it did not finish.
+#[test]
+fn attachments_go_with_the_message_as_pictures_or_saved_files() {
+    use vortex_remote::uploads::Piece;
+
+    let mut hub = Hub::default();
+    let id = |name: &str| format!("{name}-{}", std::process::id());
+    // `data` is base64: "cG5n" is `png`, "cGRm" is `pdf`.
+    let piece = |upload: &str, name: &str, media_type: &str, data: &str| Piece {
+        session: "c1".into(),
+        upload: upload.to_owned(),
+        name: name.into(),
+        media_type: media_type.into(),
+        part: 0,
+        parts: 1,
+        data: data.to_owned(),
+    };
+    let (photo, doc) = (id("photo"), id("doc"));
+    hub.uploads
+        .receive(&piece(&photo, "photo.png", "image/png", "cG5n"))
+        .unwrap();
+    hub.uploads
+        .receive(&piece(&doc, "../notes.pdf", "application/pdf", "cGRm"))
+        .unwrap();
+    let message = hub
+        .attached("c1", "look".into(), &[photo, doc.clone()])
+        .unwrap();
+    assert_eq!(message.text, "look");
+    assert_eq!(message.pictures.len(), 1);
+    assert_eq!(&*message.pictures[0].data, b"png");
+    let root = std::env::temp_dir().join("vortex-phone");
+    assert_eq!(message.files, [root.join(&doc).join("notes.pdf")]);
+    assert_eq!(std::fs::read(&message.files[0]).unwrap(), b"pdf");
+    std::fs::remove_dir_all(root.join(&doc)).unwrap();
+    assert!(
+        hub.attached("c1", "again".into(), &[doc]).is_err(),
+        "sent once"
+    );
+}

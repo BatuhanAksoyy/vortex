@@ -2,7 +2,8 @@
 //! session, writing to it, allowing a request, and the greeting.
 
 use gpui_kit::{App, Context};
-use vortex_remote::{FromPhone, ToPhone};
+use vortex_agent::{Message, Picture};
+use vortex_remote::{FromPhone, ToPhone, uploads::Piece};
 
 use super::{Hub, sessions, theme};
 
@@ -34,14 +35,47 @@ impl Hub {
                     chat.asked = None;
                     chat.controls = None;
                 }
-                self.changed(cx);
+                // At once, not after the pause that gathers streamed text: the
+                // phone waits on this to show the chat's settings.
+                self.flush(cx);
             }
-            FromPhone::Send { session, text } => self.send_text(&session, &text, cx),
+            FromPhone::Send {
+                session,
+                text,
+                attachments,
+            } => self.send_message(&session, text, &attachments, cx),
+            FromPhone::Attach {
+                session,
+                upload,
+                name,
+                media_type,
+                part,
+                parts,
+                data,
+            } => {
+                let piece = Piece {
+                    session,
+                    upload,
+                    name,
+                    media_type,
+                    part,
+                    parts,
+                    data,
+                };
+                if let Err(text) = self.uploads.receive(&piece) {
+                    self.refuse(text);
+                }
+            }
             FromPhone::Answer {
                 session,
                 request,
                 allow,
             } => self.answer(&session, &request, allow, cx),
+            FromPhone::Picture {
+                session,
+                entry,
+                index,
+            } => self.send_picture(&session, entry, index, cx),
             other => self.on_control(other, cx),
         }
     }
@@ -66,14 +100,71 @@ impl Hub {
         }
     }
 
-    fn send_text(&mut self, session: &str, text: &str, cx: &mut Context<Self>) {
-        let Some((chat, window)) = self.chat_of(session, cx) else {
-            return;
-        };
-        let text = text.to_owned();
-        let _ = window.update(cx, |_, window, cx| {
-            chat.update(cx, |chat, cx| chat.remote_send(&text, window, cx));
+    /// Sends one picture of a row, in pieces; asked for by the phone when the
+    /// row is on screen.
+    fn send_picture(&self, session: &str, entry: u64, index: u32, cx: &mut Context<Self>) {
+        let picture = self.chat_of(session, cx).and_then(|(chat, _)| {
+            chat.read(cx)
+                .remote_picture(entry, usize::try_from(index).unwrap_or(usize::MAX))
         });
+        let messages = match picture {
+            Some((media_type, data)) => {
+                vortex_remote::pictures::pieces(session, entry, index, &media_type, &data)
+            }
+            None => vortex_remote::pictures::pieces(session, entry, index, "", &[]),
+        };
+        if let Some(connection) = &self.remote {
+            for message in messages {
+                connection.remote.send(message);
+            }
+        }
+    }
+
+    fn send_message(
+        &mut self,
+        session: &str,
+        text: String,
+        attachments: &[String],
+        cx: &mut Context<Self>,
+    ) {
+        let Some((chat, window)) = self.chat_of(session, cx) else {
+            // Its files would otherwise be held until the phone goes.
+            self.uploads.take(session, attachments).ok();
+            return self.refuse("That session is no longer open in Vortex.".to_owned());
+        };
+        let message = match self.attached(session, text, attachments) {
+            Ok(message) => message,
+            Err(text) => return self.refuse(text),
+        };
+        let _ = window.update(cx, |_, window, cx| {
+            chat.update(cx, |chat, cx| chat.remote_send(message, window, cx));
+        });
+    }
+
+    /// `text` with the files the phone sent for it: a picture the agent is
+    /// shown as one, anything else saved where the agent can read it.
+    pub(super) fn attached(
+        &mut self,
+        session: &str,
+        text: String,
+        ids: &[String],
+    ) -> Result<Message, String> {
+        let mut message = Message::from(text);
+        let root = std::env::temp_dir().join("vortex-phone");
+        for (id, upload) in ids.iter().zip(self.uploads.take(session, ids)?) {
+            if upload.is_picture() {
+                message.pictures.push(Picture {
+                    media_type: upload.media_type,
+                    data: upload.data.into(),
+                });
+            } else {
+                let path = upload
+                    .save(&root, id)
+                    .map_err(|error| format!("{} could not be saved: {error}", upload.name))?;
+                message.files.push(path);
+            }
+        }
+        Ok(message)
     }
 
     fn answer(&mut self, session: &str, request: &str, allow: bool, cx: &mut Context<Self>) {

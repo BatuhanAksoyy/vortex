@@ -2,7 +2,9 @@
 
 use gpui_kit::{AnyWindowHandle, Context, Entity, EntityId};
 use vortex_chat::{ChatView, RowKind, RowStatus};
-use vortex_remote::{Entry, EntryKind, EntryStatus, Session, SessionStatus, ToPhone};
+use vortex_remote::{
+    Entry, EntryKind, EntryStatus, Harness, Meter, PictureInfo, Session, SessionStatus, ToPhone,
+};
 
 use super::{Hub, Tracked};
 
@@ -17,6 +19,7 @@ fn entry_kind(kind: RowKind) -> EntryKind {
         RowKind::Agent => EntryKind::Agent,
         RowKind::Tool => EntryKind::Tool,
         RowKind::Notice => EntryKind::Notice,
+        RowKind::Subagent => EntryKind::Subagent,
     }
 }
 
@@ -31,7 +34,14 @@ fn entry_status(status: RowStatus) -> EntryStatus {
 impl Tracked {
     /// What the phone has not been told yet of this chat: a question the
     /// agent asks, and, while it is the one watched, its settings and rows.
-    fn changes(&mut self, chat: &ChatView, watched: bool, cx: &gpui_kit::App) -> Vec<ToPhone> {
+    fn changes(
+        &mut self,
+        chat: &Entity<ChatView>,
+        watched: bool,
+        cx: &gpui_kit::App,
+    ) -> Vec<ToPhone> {
+        let chat_id = chat.entity_id();
+        let chat = chat.read(cx);
         let id = key(self.panel.entity_id());
         let mut messages = Vec::new();
         let ask = chat.remote_ask();
@@ -49,10 +59,22 @@ impl Tracked {
             return messages;
         }
         let controls = super::control::controls(id.clone(), chat.remote_controls(cx));
-        if self.controls.as_ref() != Some(&controls) {
-            self.controls = Some(controls.clone());
-            messages.push(ToPhone::Controls(Box::new(controls)));
+        let meters: Vec<Meter> = chat
+            .remote_meters(chat_id, cx)
+            .into_iter()
+            .map(super::control::meter)
+            .collect();
+        let (told, told_meters) = self.controls.take().unzip();
+        if told.as_ref() != Some(&controls) {
+            messages.push(ToPhone::Controls(Box::new(controls.clone())));
         }
+        if told_meters.as_ref() != Some(&meters) {
+            messages.push(ToPhone::Meters {
+                session: id.clone(),
+                meters: meters.clone(),
+            });
+        }
+        self.controls = Some((controls, meters));
         let entries: Vec<Entry> = chat
             .remote_rows()
             .into_iter()
@@ -62,6 +84,11 @@ impl Tracked {
                 text: row.text,
                 detail: row.detail,
                 status: row.status.map(entry_status),
+                pictures: row
+                    .pictures
+                    .into_iter()
+                    .map(|(media_type, bytes)| PictureInfo { media_type, bytes })
+                    .collect(),
             })
             .collect();
         messages.extend(self.sent.changes(&id, &entries));
@@ -91,11 +118,15 @@ impl Hub {
         if !self.online || !self.phone {
             return;
         }
-        let sessions = self.sessions(cx);
+        let told = (self.sessions(cx), self.harnesses(cx));
         let mut messages = Vec::new();
-        if sessions != self.told {
-            self.told.clone_from(&sessions);
-            messages.push(ToPhone::Sessions { sessions });
+        if self.told.as_ref() != Some(&told) {
+            self.told = Some(told.clone());
+            let (sessions, harnesses) = told;
+            messages.push(ToPhone::Sessions {
+                sessions,
+                harnesses,
+            });
         }
         let watching = self.watching;
         for tracked in &mut self.chats {
@@ -104,7 +135,7 @@ impl Hub {
             };
             let chat = panel.read(cx).chat().clone();
             let watched = Some(tracked.panel.entity_id()) == watching;
-            messages.extend(tracked.changes(chat.read(cx), watched, cx));
+            messages.extend(tracked.changes(&chat, watched, cx));
         }
         if let Some(connection) = &self.remote {
             for message in messages {
@@ -113,9 +144,25 @@ impl Hub {
         }
     }
 
-    fn sessions(&self, cx: &Context<Self>) -> Vec<Session> {
-        self.chats
+    /// What a session may be started on: the same for every chat, so the
+    /// first one says it.
+    fn harnesses(&self, cx: &Context<Self>) -> Vec<Harness> {
+        let chat = self
+            .chats
             .iter()
+            .find_map(|tracked| tracked.panel.upgrade())
+            .map(|panel| panel.read(cx).chat().clone());
+        let Some(chat) = chat else {
+            return Vec::new();
+        };
+        super::control::controls(String::new(), chat.read(cx).remote_controls(cx)).harnesses
+    }
+
+    fn sessions(&self, cx: &Context<Self>) -> Vec<Session> {
+        let mut chats: Vec<&Tracked> = self.chats.iter().collect();
+        chats.sort_by_key(|tracked| std::cmp::Reverse(tracked.active));
+        chats
+            .into_iter()
             .filter_map(|tracked| {
                 let panel = tracked.panel.upgrade()?;
                 let panel = panel.read(cx);

@@ -8,6 +8,7 @@ mod messages;
 mod sessions;
 mod status;
 mod theme;
+mod wake;
 
 use status::Link;
 pub use status::Status;
@@ -18,7 +19,9 @@ use gpui_kit::{
     AnyWindowHandle, App, AppContext as _, Context, Entity, EntityId, EventEmitter, Global,
     Subscription, Task, WeakEntity, Window,
 };
-use vortex_remote::{Event, Pairing, Remote, Saved, Sent, Session};
+use vortex_remote::{Event, Harness, Pairing, Remote, Saved, Sent, Session};
+
+use vortex_chat::ChatView;
 
 use crate::chat_panel::ChatPanel;
 
@@ -34,8 +37,16 @@ struct Tracked {
     sent: Sent,
     /// The permission request the phone was last told of.
     asked: Option<String>,
-    /// What the phone was last told the session is set to.
-    controls: Option<vortex_remote::Controls>,
+    /// What the phone was last told the session is set to, and its meters.
+    controls: Option<(vortex_remote::Controls, Vec<vortex_remote::Meter>)>,
+    /// What was last seen of the chat, for waking a phone that is not there.
+    seen: wake::Seen,
+    /// When the chat last did something a person would call activity, as a
+    /// tick of the hub's clock: a row, a request, a turn starting or ending.
+    /// The phone lists the most recently active first, as the desktop does.
+    active: u64,
+    /// What `active` was last judged from.
+    shape: (usize, bool, bool),
     _watch: Subscription,
 }
 
@@ -60,7 +71,12 @@ pub struct Hub {
     retrying: bool,
     chats: Vec<Tracked>,
     watching: Option<EntityId>,
-    told: Vec<Session>,
+    /// The sessions and harnesses the phone was last told of.
+    told: Option<(Vec<Session>, Vec<Harness>)>,
+    /// Counts the moments of activity, so chats can be put in order of it.
+    clock: u64,
+    /// Files the phone is sending with its next message.
+    uploads: vortex_remote::uploads::Uploads,
     flushing: Option<Task<()>>,
     /// Watching for a deploy of the relay to finish, and the window that
     /// asked for it.
@@ -104,16 +120,57 @@ impl Hub {
     /// A chat of a window, to be listed to the phone.
     pub fn register(&mut self, panel: &Entity<ChatPanel>, window: &Window, cx: &mut Context<Self>) {
         let chat = panel.read(cx).chat().clone();
-        let watch = cx.observe(&chat, |this, _, cx| this.changed(cx));
+        let id = panel.entity_id();
+        let watch = cx.observe(&chat, move |this, chat, cx| {
+            this.wake_for(id, chat.read(cx));
+            this.changed(cx);
+        });
+        let seen = wake::Seen::of(
+            chat.read(cx).remote_ask().map(|ask| ask.request),
+            chat.read(cx).remote_running(),
+        );
+        self.clock += 1;
+        let active = self.clock;
+        let shape = (
+            chat.read(cx).remote_len(),
+            chat.read(cx).remote_asking(),
+            chat.read(cx).remote_running(),
+        );
         self.chats.push(Tracked {
             panel: panel.downgrade(),
             window: window.window_handle(),
             sent: Sent::default(),
             asked: None,
             controls: None,
+            seen,
+            active,
+            shape,
             _watch: watch,
         });
         self.changed(cx);
+    }
+
+    /// Tells the relay when `chat` has something a sleeping phone should hear
+    /// of. This does not wait for a phone to be there: that is the point.
+    fn wake_for(&mut self, id: EntityId, chat: &ChatView) {
+        let Some(tracked) = self.chats.iter_mut().find(|t| t.panel.entity_id() == id) else {
+            return;
+        };
+        let shape = (
+            chat.remote_len(),
+            chat.remote_asking(),
+            chat.remote_running(),
+        );
+        if shape != tracked.shape {
+            tracked.shape = shape;
+            self.clock += 1;
+            tracked.active = self.clock;
+        }
+        let ask = chat.remote_ask().map(|ask| ask.request);
+        let wake = tracked.seen.change(ask, chat.remote_running());
+        if let (Some(wake), Some(connection), true) = (wake, &self.remote, self.online) {
+            connection.remote.wake(wake);
+        }
     }
 
     pub fn forget_chat(&mut self, id: EntityId, cx: &mut Context<Self>) {
@@ -301,11 +358,12 @@ impl Hub {
             Event::PhoneLeft => {
                 self.phone = false;
                 self.watching = None;
+                self.uploads.clear();
             }
             Event::PhoneJoined => {
                 self.phone = true;
                 self.greet(cx);
-                self.told.clear();
+                self.told = None;
                 for chat in &mut self.chats {
                     chat.sent.reset();
                     chat.asked = None;

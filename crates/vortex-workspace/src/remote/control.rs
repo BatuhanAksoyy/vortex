@@ -4,8 +4,8 @@
 //! lists; whatever it refuses comes back to the phone as a note saying why.
 
 use gpui_kit::{AnyWindowHandle, Context, EntityId};
-use vortex_chat::{RemoteChoice, RemoteControls, RemoteQuestion};
-use vortex_remote::{Choice, Controls, FromPhone, Harness, ModelChoice, Question, ToPhone};
+use vortex_chat::{RemoteChoice, RemoteControls, RemoteMeter, RemoteQuestion};
+use vortex_remote::{Choice, Controls, FromPhone, Harness, Meter, ModelChoice, Question, ToPhone};
 
 use super::Hub;
 
@@ -24,6 +24,15 @@ fn choice(choice: RemoteChoice) -> Choice {
         id: choice.id,
         name: choice.name,
         description: choice.description,
+    }
+}
+
+pub(super) fn meter(meter: RemoteMeter) -> Meter {
+    Meter {
+        name: meter.name,
+        value: meter.value,
+        percent: meter.percent,
+        notes: meter.notes,
     }
 }
 
@@ -75,7 +84,7 @@ pub(super) fn questions(questions: Vec<RemoteQuestion>) -> Vec<Question> {
 
 impl Hub {
     /// Tells the phone what it asked for was refused.
-    fn refuse(&self, text: String) {
+    pub(super) fn refuse(&self, text: String) {
         if let Some(connection) = &self.remote {
             connection.remote.send(ToPhone::Refused { text });
         }
@@ -118,7 +127,11 @@ impl Hub {
                 account,
             } => self.start_session(&from, harness, account, cx),
             // Watching, writing and allowing are the hub's own.
-            FromPhone::Watch { .. } | FromPhone::Send { .. } | FromPhone::Answer { .. } => Ok(()),
+            FromPhone::Watch { .. }
+            | FromPhone::Send { .. }
+            | FromPhone::Answer { .. }
+            | FromPhone::Attach { .. }
+            | FromPhone::Picture { .. } => Ok(()),
         };
         if let Err(text) = refused {
             self.refuse(text);
