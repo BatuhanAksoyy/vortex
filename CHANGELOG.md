@@ -1,5 +1,32 @@
 # Changelog
 
+## 1.4.0 — 2026-12-02
+
+### Added
+
+- Control Vortex from your phone: a web app you pair with a QR code. It lists
+  your sessions by project, follows a chat live, answers permission requests
+  and questions, stops a turn, and changes a chat's model, effort, mode and
+  account. Start a session in a project from the phone, or continue a chat
+  in another harness (for example Codex) with one of its accounts.
+- Vortex comes with a relay for the phone, until you choose your own.
+- Phone notifications when an agent waits for you or a turn ends. They carry
+  no content: only that something happened.
+- The phone shows pictures, subagents (with their steps and report), usage,
+  context, tokens and the prompt cache, pins your last message above the
+  view as the desktop does, and attaches pictures, documents and other
+  files to a message.
+- The phone app uses Vortex's icon and theme.
+- Close tabs with a middle click; tabs and messages have context menus.
+- Open the browser and a terminal together, each in its own place.
+
+### Fixed
+
+- On the phone, the chat no longer jumps while you read: it keeps your place
+  when a row above changes, opens at its end at once, and its settings chips
+  hold their place until they arrive.
+- Tools that finish show their result on the phone.
+
 ## 1.3.0 — 2026-11-30
 
 ### Added
