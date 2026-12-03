@@ -337,6 +337,7 @@ impl ChatView {
             self.restart_process(window, cx);
         }
         self.recap_due(turn_ran, window, cx);
+        self.watch_for_idle_compact(window, cx);
         self.leave_removed_account(window, cx);
         self.adopt_added_account(window, cx);
     }

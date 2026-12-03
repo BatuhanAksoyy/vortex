@@ -10,6 +10,7 @@ mod subagent;
 mod thinking;
 mod turn_end;
 
+use conversation::CompactionCause;
 pub use entry::{Entry, ToolResult};
 use subagent::{Holder, Place};
 pub use subagent::{Step, StopAttempt, Subagent, Subagents};
@@ -58,6 +59,8 @@ pub struct Transcript {
     unclaimed_thinking: u64,
     /// The agent is compacting the conversation.
     compacting: bool,
+    /// Why the compaction under way, or about to start, was asked for.
+    compaction_cause: CompactionCause,
     /// When the running turn began.
     running_since: Option<std::time::SystemTime>,
 }
@@ -354,6 +357,7 @@ impl Transcript {
     fn end_turn(&mut self, outcome: TurnOutcome) -> Change {
         self.status = Status::Idle;
         self.compacting = false;
+        self.compaction_cause = CompactionCause::default();
         self.unclaimed_thinking = 0;
         let withdrawn = std::mem::take(&mut self.withdrawn);
         if outcome != TurnOutcome::Completed {

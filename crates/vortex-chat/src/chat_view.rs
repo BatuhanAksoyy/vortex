@@ -28,6 +28,7 @@ mod native;
 mod picture_viewer;
 mod pinned;
 pub(crate) use pinned::RowGeometry;
+mod idle_compact;
 mod processes_page;
 mod prompts;
 mod recap;
@@ -134,6 +135,7 @@ pub struct ChatView {
     /// empty composer.
     suggestion: Option<String>,
     recap: recap::RecapWatch,
+    idle_compact: idle_compact::IdleCompact,
     kept: crate::kept_notes::KeptNotes,
     cli: session::CliRun,
     sleep: sleep::Sleep,
@@ -205,6 +207,7 @@ impl ChatView {
             composer,
             suggestion: None,
             recap: recap::RecapWatch::default(),
+            idle_compact: idle_compact::IdleCompact::default(),
             kept: crate::kept_notes::KeptNotes::default(),
             cli: session::CliRun::default(),
             sleep: sleep::Sleep::default(),

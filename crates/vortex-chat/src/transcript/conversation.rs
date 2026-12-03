@@ -6,7 +6,26 @@ use vortex_agent::{AgentEvent, Compaction};
 use super::{Change, Entry, Transcript};
 use crate::agent_state::tokens;
 
+/// Who asked for a compaction, which its line says.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) enum CompactionCause {
+    /// The user, or the agent when its context filled.
+    #[default]
+    Other,
+    /// The chat, because the conversation sat idle until its cache was nearly gone.
+    Idle,
+}
+
 impl Transcript {
+    /// The next compaction is one the chat asked for because it sat idle, which its line says.
+    pub fn expect_idle_compaction(&mut self, expected: bool) {
+        self.compaction_cause = if expected {
+            CompactionCause::Idle
+        } else {
+            CompactionCause::default()
+        };
+    }
+
     pub(super) fn reshape(&mut self, event: &AgentEvent) -> Change {
         match *event {
             AgentEvent::ConversationReset => {
@@ -19,13 +38,15 @@ impl Transcript {
             }
             AgentEvent::Compacted(compaction) => {
                 self.compacting = false;
+                let idle = std::mem::take(&mut self.compaction_cause) == CompactionCause::Idle;
                 self.push(Entry::Notice {
-                    text: line(compaction),
+                    text: line(compaction, idle),
                     is_error: false,
                 })
             }
             AgentEvent::CompactFailed => {
                 self.compacting = false;
+                self.compaction_cause = CompactionCause::default();
                 self.push(Entry::Notice {
                     text: "The conversation could not be compacted".into(),
                     is_error: true,
@@ -37,8 +58,10 @@ impl Transcript {
 }
 
 /// `Conversation compacted · 180k → 12k tokens`.
-fn line(compaction: Compaction) -> String {
-    let how = if compaction.automatic {
+fn line(compaction: Compaction, idle: bool) -> String {
+    let how = if idle {
+        "Conversation compacted while idle, before the prompt cache expired"
+    } else if compaction.automatic {
         "Context full: conversation compacted automatically"
     } else {
         "Conversation compacted"
@@ -77,5 +100,27 @@ mod tests {
         transcript.apply(AgentEvent::Compacting(true));
         transcript.apply(AgentEvent::TurnEnded(TurnOutcome::Interrupted));
         assert!(!transcript.compacting(), "an ended turn compacts no more");
+    }
+
+    #[test]
+    fn a_compaction_the_chat_asked_for_while_idle_says_so_once() {
+        let mut transcript = Transcript::default();
+        let compaction = Compaction {
+            automatic: false,
+            before: 250_000,
+            after: Some(10_000),
+        };
+        transcript.expect_idle_compaction(true);
+        transcript.apply(AgentEvent::Compacted(compaction));
+        transcript.apply(AgentEvent::Compacted(compaction));
+        let says = |index| match transcript.entry(index) {
+            Some((_, Entry::Notice { text, .. })) => text.clone(),
+            _ => String::new(),
+        };
+        assert_eq!(
+            says(0),
+            "Conversation compacted while idle, before the prompt cache expired · 250k → 10k tokens"
+        );
+        assert_eq!(says(1), "Conversation compacted · 250k → 10k tokens");
     }
 }
