@@ -67,8 +67,8 @@ pub fn open_another(cx: &mut App) {
     open(None, false, None, cx);
 }
 
-/// Opens a window, with `notes` of what changed since the last run shown
-/// over it.
+/// Opens a window, with a notice of what changed since the last run, whose
+/// button shows `notes`.
 fn open(folder: Option<PathBuf>, first: bool, notes: Option<String>, cx: &mut App) -> bool {
     let Some(shared) = cx.try_global::<Windows>() else {
         return false;
@@ -94,10 +94,10 @@ fn open(folder: Option<PathBuf>, first: bool, notes: Option<String>, cx: &mut Ap
         let claude_version = cx.new(|cx| CliVersion::new(claude_cli, cx));
         let codex_cli = Arc::new(CodexCli::new(codex));
         let codex_version = cx.new(|cx| CliVersion::new(codex_cli, cx));
-        // Deferred: the dialog needs the window's Root, made once this returns.
+        // Deferred: the notice needs the window's Root, made once this returns.
         if let Some(notes) = notes {
             window.defer(cx, move |window, cx| {
-                crate::whats_new::show(notes, window, cx);
+                crate::whats_new::announce(notes, window, cx);
             });
         }
         cx.new(|cx| {

@@ -43,7 +43,7 @@ pub use cli_version::{CliVersion, CliVersionEvent};
 pub use remote::{Hub as RemoteHub, hub as remote_hub};
 pub use updates::{watch as watch_updates, watch_with as watch_updates_with};
 pub use vortex_chat::Assets;
-pub use whats_new::show as show_whats_new;
+pub use whats_new::{announce as announce_whats_new, show as show_whats_new};
 pub use windows::open_first as open_first_window;
 pub use workspace::Workspace;
 

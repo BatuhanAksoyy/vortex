@@ -274,6 +274,35 @@ mod workspace {
     }
 
     #[gpui_kit::test]
+    async fn an_update_is_told_in_a_notice_that_opens_the_notes(cx: &mut TestAppContext) {
+        let dir = project();
+        let (window, _) = open_workspace(cx, dir.path().to_path_buf());
+        let window = window.into();
+        let notes = "### Added\n\n- A changelog after each update";
+        cx.update_window(window, |_, window, cx| {
+            vortex_workspace::announce_whats_new(notes.to_owned(), window, cx);
+        })
+        .expect("window");
+        // The notice slides in.
+        cx.executor().advance_clock(Duration::from_secs(1));
+        cx.run_until_parked();
+        cx.update_window(window, |_, window, cx| window.render_frame(cx))
+            .expect("window");
+        assert!(has(cx, window, "whats-new-open"), "a button in the notice");
+        assert!(!has(cx, window, "whats-new"), "no dialog over the work yet");
+        click(cx, window, "whats-new-open");
+        cx.run_until_parked();
+        cx.update_window(window, |_, window, cx| window.render_frame(cx))
+            .expect("window");
+        assert!(has(cx, window, "whats-new"), "the notes open");
+        click(cx, window, "whats-new-close");
+        cx.wait_for(window, Duration::from_secs(2), |window, _| {
+            window.try_find("whats-new-open").is_none()
+        })
+        .await;
+    }
+
+    #[gpui_kit::test]
     fn split_editor_moves_the_file_beside_the_editor(cx: &mut TestAppContext) {
         let dir = project();
         let root = std::fs::canonicalize(dir.path()).expect("canonical root");
