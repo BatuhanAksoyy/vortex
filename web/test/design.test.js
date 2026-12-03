@@ -73,3 +73,22 @@ test('nothing transitions or animates everything, or a box size', () => {
   assert.ok(!/transition:\s*all\b|transition-property:\s*all\b/.test(css), 'transition: all');
   assert.ok(!/@keyframes[^{]*\{[^}]*\b(width|height|top|left)\s*:/s.test(css), 'an animated box size');
 });
+
+test('the page takes the system text size, so the root font size is left alone', () => {
+  assert.match(read('index.html'), /<meta name="text-scale" content="scale">/);
+  const css = read('style.css');
+  const blocks = [...css.matchAll(/(?:^|\n)(?:html|:root)\s*\{[^}]*\}/g)];
+  assert.ok(blocks.length >= 2, 'the root rules are found');
+  for (const [block] of blocks) {
+    assert.ok(!/font-size\s*:/.test(block), `a font size on the root: ${block.trim().slice(0, 60)}`);
+  }
+});
+
+test('the manifest paints with the app\'s own dark colour, as the theme-color meta does', () => {
+  const manifest = JSON.parse(read('manifest.webmanifest'));
+  const dark = read('style.css').match(/--bg-dark:\s*(#[0-9a-fA-F]{6})/)?.[1];
+  assert.ok(dark, 'the dark background token');
+  assert.equal(manifest.background_color, dark);
+  assert.equal(manifest.theme_color, dark);
+  assert.match(read('index.html'), new RegExp(`name="theme-color" content="${dark}"`));
+});

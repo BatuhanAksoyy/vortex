@@ -52,7 +52,6 @@
   --dot: 7px;
   --indent: 20px;
   accent-color: var(--accent);
-  font-size: 100%; /* rem is the user's size, not Vortex's 14 px */
   -webkit-text-size-adjust: 100%;
 }
 

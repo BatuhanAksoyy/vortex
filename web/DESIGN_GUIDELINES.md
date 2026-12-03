@@ -85,7 +85,7 @@ Source: `crates/vortex-settings/assets/default-settings.jsonc` (`ui.font_size` 1
 | Bar title | 14 px | 600 | System UI |
 | Text field | **16 px** | 400 | System UI |
 
-Line height is 1.45 for text and 1.4 for code. Sizes are in `rem` so the user's text size setting scales them; the root stays at the browser's size (`font-size: 100%`) and the body sets the 14 px, because `rem` follows the root and a 14 px root would make 16 px fields 14 px.
+Line height is 1.45 for text and 1.4 for code. Sizes are in `rem` so the user's text size setting scales them; the root is left at the browser's size (no `font-size` on `:root` or `html`, which the page's `text-scale` meta needs, so the operating system's text size is applied once) and the body sets the 14 px, because `rem` follows the root and a 14 px root would make 16 px fields 14 px.
 
 **Mobile exception.** A text field is at least 16 px, or Safari on iOS zooms the page when it is focused.
 
