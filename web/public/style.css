@@ -128,6 +128,7 @@ button:focus-visible, textarea:focus-visible, .segments input:focus-visible + sp
 button:disabled { opacity: 0.45; cursor: default; }
 button.primary { background: var(--accent); color: var(--on-accent); border-color: transparent; }
 button.danger { color: var(--danger); }
+button.quiet { padding: 0 0.5rem; background: none; border-color: transparent; color: var(--accent); font-size: 0.75rem; }
 .icon-button {
   display: grid; place-items: center; inline-size: 2.75rem; padding: 0;
   background: none; border-color: transparent; color: var(--muted);

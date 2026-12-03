@@ -11,6 +11,7 @@ import {
   mayInterrupt,
   gather,
   mergeEntries,
+  mayReconnect,
   meterSummary,
   NOTIFY_NOTES,
   newSessionIn,
@@ -64,6 +65,7 @@ const ui = {
   tabSettings: find('tab-settings', HTMLButtonElement),
   tabDot: find('tab-dot', HTMLElement),
   pair: find('pair', HTMLElement),
+  reconnect: find('reconnect', HTMLButtonElement),
   empty: find('empty', HTMLElement),
   chat: find('chat', HTMLElement),
   banner: find('ask-banner', HTMLButtonElement),
@@ -147,6 +149,7 @@ const state = {
   /** @type {Set<string> | null} */ before: null,
   /** @type {{ harness: string, account: string }} */ pick: { harness: '', account: '' },
   /** @type {WebSocket | null} */ socket: null,
+  /** @type {ReturnType<typeof setTimeout> | undefined} */ retryTimer: undefined,
   /** @type {Channel | null} */ channel: null,
   /** @type {{ room: string, key: string } | null} */ pairing: null,
   /** What goes with the next message. */
@@ -1038,10 +1041,38 @@ function connect() {
   socket.addEventListener('close', () => {
     if (state.socket !== socket || !state.pairing) return;
     say('Offline, retrying');
-    setTimeout(connect, state.retry);
+    drawReconnect();
+    state.retryTimer = setTimeout(connect, state.retry);
     state.retry = Math.min(state.retry * 2, RETRY_LAST);
   });
+  drawReconnect();
 }
+
+/** The retry button is there while the connection to the relay is down. */
+function drawReconnect() {
+  ui.reconnect.hidden = !(state.pairing && mayReconnect(state.socket?.readyState));
+}
+
+/** Tries again now instead of at the end of the wait; the old socket's close is then not its business. */
+function reconnect() {
+  if (!state.pairing || !state.channel) return;
+  clearTimeout(state.retryTimer);
+  const old = state.socket;
+  state.socket = null;
+  old?.close();
+  state.retry = RETRY_FIRST;
+  connect();
+}
+
+/** A phone drops its sockets in the background and gets its network back unannounced. */
+function reconnectIfDown() {
+  if (mayReconnect(state.socket?.readyState)) reconnect();
+}
+ui.reconnect.addEventListener('click', reconnect);
+window.addEventListener('online', reconnectIfDown);
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') reconnectIfDown();
+});
 
 /** A subscription can change under the app (a key, a rotated address): the relay is told again. */
 async function keepNotifications(/** @type {string} */ room) {
@@ -1250,8 +1281,10 @@ ui.unpair.addEventListener('click', () => {
   if (state.pairing) notify.unsubscribe(state.pairing.room);
   localStorage.removeItem(STORAGE);
   state.pairing = null;
+  clearTimeout(state.retryTimer);
   state.socket?.close();
   state.socket = null;
+  drawReconnect();
   state.sessions = [];
   state.entries.clear();
   state.knownControls.clear();

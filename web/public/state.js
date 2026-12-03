@@ -217,3 +217,13 @@ export function meterSummary(meters) {
   const parts = [plan !== undefined ? `Plan ${plan}%` : '', context !== undefined ? `Context ${context}%` : ''].filter(Boolean);
   return parts.length ? parts.join(' · ') : 'Usage';
 }
+
+/**
+ * Whether trying to reach Vortex again now can help: only once the
+ * connection to the relay is closed (or never made). While it is open and
+ * Vortex is away, the relay is fine and a new socket would change nothing.
+ * @param {number | undefined} readyState The socket's, as `WebSocket.readyState`.
+ */
+export function mayReconnect(readyState) {
+  return readyState === undefined || readyState >= 2;
+}

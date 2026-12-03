@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { MAX_ENTRIES, gather, mergeEntries, parseFragment } from '../public/state.js';
+import { MAX_ENTRIES, gather, mayReconnect, mergeEntries, parseFragment } from '../public/state.js';
 
 /** @param {number} id @param {string} text @returns {import('../public/state.js').Entry} */
 const entry = (id, text) => ({ id, kind: 'agent', text });
@@ -38,4 +38,12 @@ test('a transcript sent whole in parts is shown once all of it is there', () => 
   assert.deepEqual(gather(incoming, { session: 's', replace: false, entries: [row(3)] }), { entries: [row(1), row(2), row(3)], replace: true });
   assert.deepEqual(gather(incoming, { session: 's', replace: false, entries: [row(4)] }), { entries: [row(4)], replace: false }, 'then rows come as they are');
   assert.deepEqual(gather(incoming, { session: 's', replace: true, entries: [row(5)] }), { entries: [row(5)], replace: true }, 'as an older Vortex sends it');
+});
+
+test('reconnecting is offered when the socket is closed, not while it is open or opening', () => {
+  assert.equal(mayReconnect(undefined), true, 'never opened');
+  assert.equal(mayReconnect(3), true, 'closed');
+  assert.equal(mayReconnect(2), true, 'closing');
+  assert.equal(mayReconnect(0), false, 'connecting');
+  assert.equal(mayReconnect(1), false, 'open: Vortex is away, the relay is not');
 });
