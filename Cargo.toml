@@ -4,7 +4,7 @@ members = ["crates/*", "xtask"]
 default-members = ["crates/vortex"]
 
 [workspace.package]
-version = "1.5.0"
+version = "1.5.1"
 edition = "2024"
 rust-version = "1.100"
 publish = false

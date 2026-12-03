@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.5.1 — 2026-12-03
+
+### Fixed
+
+- The phone now checks that the relay can still hear it. If a network change
+  leaves an old connection open but unresponsive, the phone reconnects after
+  45 seconds instead of waiting for that connection to close.
+
 ## 1.5.0 — 2026-12-03
 
 ### Added
