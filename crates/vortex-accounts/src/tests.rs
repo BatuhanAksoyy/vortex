@@ -198,3 +198,32 @@ fn a_removed_account_leaves_no_list_entry_usage_or_sign_in() {
     assert!(!dir.path().join("accounts").join(&id).exists());
     assert!(dir.path().join("accounts").join(&other).exists());
 }
+
+#[test]
+fn a_sign_in_is_kept_in_a_keychain_item_named_after_its_store() {
+    assert_eq!(
+        keychain::service("/tmp/example/accounts/account-1"),
+        "Claude Code-credentials-19508c71"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn removing_an_account_leaves_what_its_store_links_to() {
+    let dir = tempfile::tempdir().unwrap();
+    let shared = tempfile::tempdir().unwrap();
+    std::fs::write(shared.path().join("history"), "kept").unwrap();
+    let mut accounts = Accounts::load(dir.path().to_owned()).unwrap();
+    let (id, _) = accounts.reserve("codex").unwrap();
+    accounts.add(account(&id, "a@example.com")).unwrap();
+    let store = dir.path().join("accounts").join(&id);
+    std::os::unix::fs::symlink(shared.path(), store.join("linked-elsewhere")).unwrap();
+
+    assert!(accounts.remove(&id).unwrap());
+
+    assert!(!store.exists());
+    assert_eq!(
+        std::fs::read_to_string(shared.path().join("history")).unwrap(),
+        "kept"
+    );
+}

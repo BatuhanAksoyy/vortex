@@ -121,16 +121,48 @@ impl ChatView {
     /// usage limit cut off is taken up again. Not while a turn runs, which
     /// the restart would cut off.
     pub(super) fn switch_account(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
-        if self.account.as_deref() == Some(id) || self.status() == Status::Running {
+        let notice = format!("Switched to {}", self.account_label(id, cx));
+        self.move_to_account(Some(id), notice, window, cx);
+    }
+
+    /// Leaves an account another chat removed, between turns: for the first
+    /// account still added, else the usual sign-in, which is what runs
+    /// while none is added.
+    pub(super) fn leave_removed_account(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(id) = self.account.as_deref() else {
+            return;
+        };
+        let accounts = self.accounts.read(cx);
+        if accounts.find(id).is_some() {
             return;
         }
-        let label = self.account_label(id, cx);
-        let left = self.account.replace(id.to_owned());
-        self.agent.change_account(left, Some(id));
+        let next = first_added(accounts, self.backend.name());
+        let notice = match &next {
+            Some(next) => format!(
+                "Its account was removed; continuing with {}",
+                self.account_label(next, cx)
+            ),
+            None => "Its account was removed; continuing with your usual sign-in".to_owned(),
+        };
+        self.move_to_account(next.as_deref(), notice, window, cx);
+    }
+
+    fn move_to_account(
+        &mut self,
+        id: Option<&str>,
+        notice: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.account.as_deref() == id || self.status() == Status::Running {
+            return;
+        }
+        let left = std::mem::replace(&mut self.account, id.map(str::to_owned));
+        self.agent.change_account(left, id);
         self.recall_usage(cx);
         self.session = None;
         self.sync_limit_timer(cx);
-        let change = self.transcript.push_notice(format!("Switched to {label}"));
+        let change = self.transcript.push_notice(notice);
         self.apply_change(change, cx);
         self.ensure_session(window, cx);
         if std::mem::take(&mut self.cut_by_limit) {
@@ -244,7 +276,11 @@ impl ChatView {
             let (view, id) = (view.clone(), id.clone());
             alert
                 .title(format!("Remove {label}?"))
-                .description("Its sign-in is deleted from Vortex. You can add the account again by signing in.")
+                .description(
+                    "Its sign-in is deleted from Vortex and the Keychain. Chats using it \
+                     carry on with another account, or your usual sign-in. You can add \
+                     the account again by signing in.",
+                )
                 .confirm()
                 .ok_text("Remove Account")
                 .ok_variant(ButtonVariant::Danger)

@@ -119,12 +119,23 @@ impl Harness {
 
     /// A chat that also offers `other`, when given, to switch to.
     pub fn with(cx: &mut TestAppContext, other: Option<Rc<dyn AgentBackend>>) -> Self {
-        cx.update(gpui_kit::init);
-        let script = Rc::new(RefCell::new(Script::default()));
-        let backend = Rc::new(FakeBackend(script.clone()));
         let data = tempfile::tempdir().expect("temp dir");
         let accounts = cx
             .update(|cx| cx.new(|_| Accounts::load(data.path().to_owned()).expect("account list")));
+        Self::with_accounts(cx, other, accounts, data)
+    }
+
+    /// A chat that shares `accounts`, kept in `data`, with the chats a test
+    /// opens beside it.
+    pub fn with_accounts(
+        cx: &mut TestAppContext,
+        other: Option<Rc<dyn AgentBackend>>,
+        accounts: Entity<Accounts>,
+        data: tempfile::TempDir,
+    ) -> Self {
+        cx.update(gpui_kit::init);
+        let script = Rc::new(RefCell::new(Script::default()));
+        let backend = Rc::new(FakeBackend(script.clone()));
         let backends = other.map(|other| vortex_chat::Backends::new(backend.clone(), vec![other]));
         let (window, view) = cx.update(|cx| open(backend, accounts, cx));
         if let Some(backends) = backends {

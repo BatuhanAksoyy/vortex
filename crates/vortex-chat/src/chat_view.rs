@@ -263,6 +263,7 @@ impl ChatView {
     ) -> [Subscription; 2] {
         let closed = Self::forget_share_when_closed(cx);
         let changed = cx.observe_in(accounts, window, |this, _, window, cx| {
+            this.leave_removed_account(window, cx);
             this.adopt_added_account(window, cx);
             // Another chat with the same account may have learned newer
             // usage.

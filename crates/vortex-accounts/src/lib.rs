@@ -8,6 +8,7 @@
 //! with the agent's usual sign-in.
 
 mod codex_home;
+mod keychain;
 mod usage;
 
 use std::{
@@ -185,6 +186,9 @@ impl Accounts {
     /// to an account already added.
     pub fn release(&self, id: &str) {
         if self.find(id).is_none() {
+            if let Err(error) = keychain::delete(&self.credentials(id).to_string_lossy()) {
+                log::warn!("{error:#}");
+            }
             let _ = std::fs::remove_dir_all(self.credentials(id));
         }
     }
@@ -195,6 +199,9 @@ impl Accounts {
         let Some(index) = self.added.iter().position(|account| account.id == id) else {
             return Ok(false);
         };
+        // First, so a sign-in that cannot be deleted leaves the account to
+        // try again rather than a credential nothing names.
+        keychain::delete(&self.credentials(id).to_string_lossy())?;
         let account = self.added.remove(index);
         self.not_before.remove(id);
         self.refused.remove(id);
