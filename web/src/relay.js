@@ -112,6 +112,20 @@ export function readNote(role, text) {
   return null;
 }
 
+/** How long a phone's word that it shows the app holds without it being heard again: it pings every 15 seconds, and a page the system froze does not. */
+export const LOOKING_FOR = 45000;
+
+/**
+ * Whether a phone socket is showing the app: it said so, or has not said
+ * otherwise, and was heard from lately. A page that went to the background
+ * and was frozen before its word got out would otherwise be looking for good.
+ * @param {{ visible?: boolean, heard?: number } | null | undefined} attachment
+ * @param {number} now
+ */
+export function isLooking(attachment, now) {
+  return attachment?.visible !== false && now - (attachment?.heard ?? 0) < LOOKING_FOR;
+}
+
 /**
  * Whether to wake the phone for `kind`: it has asked for that kind, no open
  * phone is showing the app, and one was not sent just now. A phone that is

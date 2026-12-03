@@ -56,6 +56,17 @@ export async function subscribe(room, kinds) {
 }
 
 /**
+ * What the push service answered to the relay's last push, since a refusal is
+ * seen nowhere else.
+ * @param {string} room
+ * @returns {Promise<{ kind: string, status: number, at: number } | null>}
+ */
+export async function lastPush(room) {
+  const reply = await fetch(route(room));
+  return reply.ok ? /** @type {{ sent: { kind: string, status: number, at: number } | null }} */ (await reply.json()).sent : null;
+}
+
+/**
  * Takes the room's record of this phone off the relay, and keeps the
  * browser's subscription, for the room that replaces it.
  * @param {string} room

@@ -8,7 +8,9 @@ import {
   MAX_PER_SECOND,
   PHONE_JOINED,
   PHONE_LEFT,
+  LOOKING_FOR,
   PUSH_GAP,
+  isLooking,
   forward,
   isRole,
   readNote,
@@ -164,4 +166,11 @@ test('a socket that was replaced and is listed still does not keep the frame fro
   assert.deepEqual(told.sent, [PHONE_JOINED]);
   leave('phone', stale, (role) => (role === 'phone' ? [stale] : [told]));
   assert.deepEqual(told.sent, [PHONE_JOINED, PHONE_LEFT]);
+});
+
+test('a phone is looking only while it is heard from', () => {
+  assert.equal(isLooking({ visible: true, heard: 1000 }, 1000 + LOOKING_FOR - 1), true);
+  assert.equal(isLooking({ visible: true, heard: 1000 }, 1000 + LOOKING_FOR), false, 'frozen before it could say it hid');
+  assert.equal(isLooking({ visible: false, heard: 1000 }, 1000), false, 'it said it hid');
+  assert.equal(isLooking({ visible: true }, 1_000_000), false, 'never heard');
 });

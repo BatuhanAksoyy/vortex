@@ -1,5 +1,5 @@
 import { DurableObject } from 'cloudflare:workers';
-import { CLOSE_RATE, forward, isRole, join, leave, readNote, shouldPush, withinRate } from './relay.js';
+import { CLOSE_RATE, forward, isLooking, isRole, join, leave, readNote, shouldPush, withinRate } from './relay.js';
 import { newVapid, readSubscription, send } from './push.js';
 
 /** A room's name: 16 random bytes, base64url without padding. */
@@ -68,7 +68,7 @@ export class Room extends DurableObject {
     const before = this.ctx.getWebSockets(role);
     this.ctx.acceptWebSocket(server, [role]);
     // Until a phone says its app is hidden it is taken to be showing, which sends no push.
-    server.serializeAttachment({ visible: true });
+    server.serializeAttachment({ visible: true, heard: Date.now() });
     join(role, server, before, (r) => this.ctx.getWebSockets(r));
     return new Response(null, { status: 101, webSocket: client });
   }
@@ -93,7 +93,7 @@ export class Room extends DurableObject {
    * @param {URL} url
    */
   async subscription(request, url) {
-    if (request.method === 'GET') return Response.json({ key: (await this.vapid()).publicKey });
+    if (request.method === 'GET') return Response.json({ key: (await this.vapid()).publicKey, sent: (await this.ctx.storage.get('sent')) ?? null });
     if (request.method === 'DELETE') {
       await this.ctx.storage.delete('subscription');
       return new Response(null, { status: 204 });
@@ -135,8 +135,11 @@ export class Room extends DurableObject {
       ws.send('pong');
       return;
     }
-    if (note?.note === 'visible') ws.serializeAttachment({ visible: note.visible });
-    else if (note?.note === 'notify') await this.wake(note.kind);
+    if (role === 'phone') {
+      const said = note?.note === 'visible' ? { visible: note.visible } : {};
+      ws.serializeAttachment({ ...ws.deserializeAttachment(), ...said, heard: Date.now() });
+    }
+    if (note?.note === 'notify') await this.wake(note.kind);
   }
 
   /** @param {string} kind */
@@ -145,8 +148,8 @@ export class Room extends DurableObject {
     const subscription = await this.ctx.storage.get('subscription');
     /** @type {Record<string, number>} */
     const last = (await this.ctx.storage.get('last')) ?? {};
-    const looking = this.ctx.getWebSockets('phone').map((ws) => ws.deserializeAttachment()?.visible !== false);
     const now = Date.now();
+    const looking = this.ctx.getWebSockets('phone').map((ws) => isLooking(ws.deserializeAttachment(), now));
     if (!subscription || !shouldPush(subscription, kind, looking, last[kind], now)) return;
     last[kind] = now;
     await this.ctx.storage.put('last', last);
@@ -156,6 +159,8 @@ export class Room extends DurableObject {
     } catch {
       // The push service did not answer; the next event tries again.
     }
+    // What the phone shows as the last push, since a refusal has no other place to be seen.
+    await this.ctx.storage.put('sent', { kind, status, at: now });
     // A subscription the service no longer knows is gone for good.
     if (status === 404 || status === 410) await this.ctx.storage.delete('subscription');
   }

@@ -162,6 +162,7 @@ const ui = {
   factApp: find('fact-app', HTMLElement),
   factRelay: find('fact-relay', HTMLElement),
   factFrames: find('fact-frames', HTMLElement),
+  factPush: find('fact-push', HTMLElement),
   update: find('update', HTMLButtonElement),
   unpair: find('unpair', HTMLButtonElement),
   notifyOn: find('notify-on', HTMLInputElement),
@@ -1187,6 +1188,11 @@ async function drawNotify() {
   ui.notifyAsk.checked = state.kinds.ask;
   ui.notifyDone.checked = state.kinds.done;
   ui.notifyNote.textContent = NOTIFY_NOTES[status];
+  const room = state.pairing?.room;
+  const sent = status === 'on' && room ? await notify.lastPush(room).catch(() => null) : null;
+  ui.factPush.textContent = sent
+    ? `${sent.kind}, ${sent.status === 201 ? 'accepted' : `refused (${sent.status})`}, ${new Date(sent.at).toLocaleTimeString()}`
+    : 'None yet';
 }
 
 /** @param {() => Promise<void>} change */
