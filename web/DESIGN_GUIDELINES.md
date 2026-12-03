@@ -164,6 +164,10 @@ The app behaves like a phone app, not like a web page: it has screens, and movin
 - **Settings**: appearance, notifications, the connection, unpairing. A screen of its own, not a sheet. The
   notifications switch says why it cannot be turned on (blocked, an iPhone that has not added the app to the Home
   Screen, a browser without push) and, when on, offers the two kinds: an agent waits, a turn ends.
+- **Pair** (until the phone is paired): what to do in Vortex in one sentence, then **Scan QR code** (only where the
+  browser can read QR codes; it opens a sheet with the camera) and **Enter link manually** (a field for the pairing
+  link; whole link or only what follows `#`). A link of another relay or a text that is no link is refused in one
+  line, and what was entered is never kept.
 - **Chat**: opened from a card and pushed over home, with a back control in the bar and on the phone's own back
   gesture (the browser history carries it: one entry for the chat, none for a sheet).
 
@@ -179,7 +183,9 @@ a session's settings, its usage, a new session. They never navigate.
 Top, `surface`, 44 px, a bottom hairline. On a tab: the app's mark (28 px, the desktop app's icon) and the screen's
 name. In a chat: the back control, the title (14 px semibold, one line, truncated) with the project, harness and
 model under it (12 px `muted`). At the end the connection state, a dot and a word, not a pill: a `success` dot and
-"Connected", a hollow `muted` dot and "Offline, retrying".
+"Connected", a hollow `muted` dot and "Offline, retrying". While the connection to the relay is down a quiet **Retry** button sits next to it (the
+phone also retries by itself when the network returns or the app is shown again); while the relay is up and Vortex is
+away there is nothing to retry, so it is not offered.
 
 ### Chips
 

@@ -861,7 +861,7 @@ function stopTurn() {
 
 /** The usage beside the title, as the desktop shows it beside the session's name; it changes with every request. */
 function drawUsageChip() {
-  const chatting = state.view === 'chat' && state.watching !== null && state.meters.length > 0;
+  const chatting = state.view === 'chat' && sessionOf(state.watching) !== undefined && state.meters.length > 0;
   ui.usageChip.hidden = !chatting;
   if (!chatting) return;
   ui.usageChip.setAttribute('aria-label', `Usage: ${meterSummary(state.meters)}`);
@@ -1151,7 +1151,9 @@ ui.manual.addEventListener('submit', (event) => {
 
 /** @type {(() => void) | null} */
 let stopScan = null;
-ui.scan.hidden = !canScan();
+canScan().then((can) => {
+  ui.scan.hidden = !can;
+});
 ui.scan.addEventListener('click', async () => {
   ui.pairError.hidden = true;
   openSheet(ui.scanSheet);

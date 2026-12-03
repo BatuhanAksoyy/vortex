@@ -1,8 +1,10 @@
 // Reading the pairing code with the camera, where the browser can detect QR codes.
 
-/** Whether this browser can read a QR code from the camera. */
-export function canScan() {
-  return 'BarcodeDetector' in window && typeof navigator.mediaDevices?.getUserMedia === 'function';
+/** Whether this browser can read a QR code from the camera: a detector that knows the format, and a camera. */
+export async function canScan() {
+  if (!('BarcodeDetector' in window) || typeof navigator.mediaDevices?.getUserMedia !== 'function') return false;
+  const formats = await /** @type {any} */ (window).BarcodeDetector.getSupportedFormats?.().catch(() => []);
+  return Array.isArray(formats) && formats.includes('qr_code');
 }
 
 const INTERVAL = 250;
@@ -17,7 +19,14 @@ const INTERVAL = 250;
  */
 export async function scan(video, found, failed) {
   const Detector = /** @type {any} */ (window).BarcodeDetector;
-  const detector = new Detector({ formats: ['qr_code'] });
+  /** @type {{ detect: (video: HTMLVideoElement) => Promise<{ rawValue?: string }[]> }} */
+  let detector;
+  try {
+    detector = new Detector({ formats: ['qr_code'] });
+  } catch {
+    failed('This browser cannot read QR codes. Enter the link manually.');
+    return () => undefined;
+  }
   /** @type {MediaStream} */
   let stream;
   try {

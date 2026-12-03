@@ -244,7 +244,7 @@ impl SetupView {
         } else {
             "Finish the steps above first."
         };
-        let warning = "Anyone who scans this code or has its link can follow your sessions and answer their permission requests. Show it only to your own phone.";
+        let warning = "Anyone who scans this code or has its link can follow your sessions and answer their permission requests. Show it only to your own phone, and move the link with Universal Clipboard or AirDrop, not by chat or email.";
         let buttons = self.pairing_buttons(paired, ready, cx);
         step(
             3,
