@@ -38,8 +38,18 @@
     <section id="pair" class="empty" hidden>
       <svg class="icon large" aria-hidden="true"><use href="/icons.svg#smartphone"/></svg>
       <h2>Pair with Vortex</h2>
-      <p>In Vortex, click the phone button at the bottom of the activity bar, choose <strong>Create pairing</strong>,
-        then scan the code with this phone's camera and open the link.</p>
+      <p>In Vortex, click the phone button at the bottom of the activity bar and choose <strong>Create pairing</strong>.
+        Then scan its code, or copy its link and enter it here.</p>
+      <div class="actions center">
+        <button id="scan" type="button" class="primary" hidden>Scan QR code</button>
+        <button id="enter" type="button">Enter link manually</button>
+      </div>
+      <form id="manual" class="manual" hidden>
+        <label for="manual-link" class="visually-hidden">Pairing link</label>
+        <textarea id="manual-link" rows="3" placeholder="Paste the pairing link" autocomplete="off" autocapitalize="none" spellcheck="false"></textarea>
+        <button type="submit" class="primary">Pair</button>
+      </form>
+      <p id="pair-error" class="caption error" role="alert" hidden></p>
     </section>
 
     <section id="home" aria-label="Sessions" hidden>
@@ -196,6 +206,17 @@
       </button>
     </header>
     <div id="usage-body" class="meters"></div>
+  </dialog>
+
+  <dialog id="scan-sheet" class="sheet" closedby="any" autofocus tabindex="-1" aria-labelledby="scan-sheet-title">
+    <div class="grip" aria-hidden="true"></div>
+    <header class="sheet-head">
+      <h2 id="scan-sheet-title">Scan the pairing code</h2>
+      <button type="button" class="icon-button" data-close="scan-sheet" aria-label="Close">
+        <svg class="icon" aria-hidden="true"><use href="/icons.svg#x"/></svg>
+      </button>
+    </header>
+    <video id="scan-video" class="scan" playsinline muted></video>
   </dialog>
 
   <dialog id="new-sheet" class="sheet" closedby="any" autofocus tabindex="-1" aria-labelledby="new-sheet-title">

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { MAX_ENTRIES, gather, mayReconnect, mergeEntries, meterSummary, parseFragment } from '../public/state.js';
+import { MAX_ENTRIES, gather, mayReconnect, mergeEntries, meterSummary, parseFragment, readPairingInput } from '../public/state.js';
 
 /** @param {number} id @param {string} text @returns {import('../public/state.js').Entry} */
 const entry = (id, text) => ({ id, kind: 'agent', text });
@@ -56,4 +56,28 @@ test('the usage summary names its figures, or only gives them for a narrow bar',
   assert.equal(meterSummary(meters), 'Plan 42% · Context 25%');
   assert.equal(meterSummary(meters, true), '42% · 25%');
   assert.equal(meterSummary([]), 'Usage');
+});
+
+/** The refusal for `text`, or an empty string if it was read. */
+const errorOf = (/** @type {string} */ text, /** @type {string} */ origin) => {
+  const read = readPairingInput(text, origin);
+  return 'error' in read ? read.error : '';
+};
+
+test('a pasted or scanned pairing is read from a link or its fragment, and from no other relay', () => {
+  const room = 'A'.repeat(22);
+  const key = 'B'.repeat(43);
+  const fragment = `v=1&room=${room}&key=${key}`;
+  const origin = 'https://relay.example.workers.dev';
+  const pairing = { room, key };
+  assert.deepEqual(readPairingInput(`  ${origin}/#${fragment}\n`, origin), pairing);
+  assert.deepEqual(readPairingInput(`#${fragment}`, origin), pairing);
+  assert.deepEqual(readPairingInput(fragment, origin), pairing);
+  assert.deepEqual(readPairingInput(`/x#${fragment}`, origin), pairing);
+  assert.match(errorOf(`https://other.example/#${fragment}`, origin), /another relay/);
+  assert.match(errorOf('https://', origin), /not a link/);
+  assert.match(errorOf('hello', origin), /not a pairing link/);
+  assert.match(errorOf('   ', origin), /Paste/);
+  // The secret is not echoed back in what the person is told.
+  assert.ok(!JSON.stringify(readPairingInput(`https://other.example/#${fragment}`, origin)).includes(key));
 });

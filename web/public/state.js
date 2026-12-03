@@ -230,3 +230,32 @@ export function meterSummary(meters, short = false) {
 export function mayReconnect(readyState) {
   return readyState === undefined || readyState >= 2;
 }
+
+/**
+ * Reads a pairing link the person pasted or the camera read: the whole link,
+ * or only what follows its `#`. A link of another relay is refused, since
+ * this app would pair with a room that relay does not have.
+ * @param {string} text
+ * @param {string} origin The relay this app was served from.
+ * @returns {{ room: string, key: string } | { error: string }}
+ */
+export function readPairingInput(text, origin) {
+  const input = text.trim();
+  if (!input) return { error: "Paste the pairing link from Vortex." };
+  let fragment = input;
+  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(input)) {
+    /** @type {URL} */
+    let url;
+    try {
+      url = new URL(input);
+    } catch {
+      return { error: 'That is not a link.' };
+    }
+    if (url.origin !== origin) return { error: 'That link is for another relay. Use the link of the pairing Vortex made for this one.' };
+    fragment = url.hash;
+  } else if (input.includes('#')) {
+    fragment = input.slice(input.indexOf('#'));
+  }
+  const pairing = parseFragment(fragment.startsWith('#') ? fragment : `#${fragment}`);
+  return pairing ?? { error: "That is not a pairing link from Vortex." };
+}

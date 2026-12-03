@@ -333,6 +333,11 @@ dialog.sheet:not([open])::backdrop { opacity: 0; }
   font: 0.8125rem/1.4 ui-monospace, monospace; background: var(--fill); border-radius: var(--radius-box);
 }
 .warning { color: var(--danger); }
+.actions.center { justify-content: center; }
+.manual { display: grid; gap: 0.5rem; inline-size: min(100%, 28rem); margin-block-start: 0.5rem; }
+.manual textarea { inline-size: 100%; box-sizing: border-box; overflow-wrap: anywhere; }
+.caption.error { color: var(--danger); }
+.scan { inline-size: 100%; max-block-size: 60vh; object-fit: cover; border-radius: var(--radius-box); background: var(--fill); }
 .actions { display: flex; flex-wrap: wrap; gap: 0.5rem; justify-content: flex-end; margin-block-start: 0.75rem; }
 
 .segments { display: flex; margin: 0.5rem 0; padding: 0; border: 0; }

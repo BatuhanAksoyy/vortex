@@ -17,10 +17,12 @@ import {
   newSessionIn,
   notifyStatus,
   parseFragment,
+  readPairingInput,
   readKinds,
   shown,
 } from './state.js';
 import * as notify from './notify.js';
+import { canScan, scan } from './scan.js';
 import { applyVars, keepVars, readScheme, setScheme, SCHEME_KEY, themeVars } from './theme.js';
 import { Pictures, MAX_PICTURE, keyOf } from './pictures.js';
 import { piecesOf, prepare, refusal, uploadId } from './uploads.js';
@@ -66,6 +68,13 @@ const ui = {
   tabDot: find('tab-dot', HTMLElement),
   pair: find('pair', HTMLElement),
   reconnect: find('reconnect', HTMLButtonElement),
+  scan: find('scan', HTMLButtonElement),
+  enter: find('enter', HTMLButtonElement),
+  manual: find('manual', HTMLFormElement),
+  manualLink: find('manual-link', HTMLTextAreaElement),
+  pairError: find('pair-error', HTMLElement),
+  scanSheet: find('scan-sheet', HTMLDialogElement),
+  scanVideo: find('scan-video', HTMLVideoElement),
   usageChip: find('usage-chip', HTMLButtonElement),
   empty: find('empty', HTMLElement),
   chat: find('chat', HTMLElement),
@@ -185,6 +194,7 @@ const SHEETS = [
   ui.controlsSheet,
   ui.usageSheet,
   ui.newSheet,
+  ui.scanSheet,
 ];
 
 /** The sheet that is open, if any: there is never more than one. */
@@ -1102,10 +1112,69 @@ async function start() {
     say('Not paired');
     return;
   }
-  state.channel = await Channel.create(fromBase64Url(state.pairing.key), 'phone');
-  connect();
-  keepNotifications(state.pairing.room);
+  await begin(state.pairing);
 }
+
+/** Follows Vortex through the pairing, which is kept on this phone until it is unpaired. */
+async function begin(/** @type {{ room: string, key: string }} */ pairing) {
+  state.pairing = pairing;
+  show();
+  state.channel = await Channel.create(fromBase64Url(pairing.key), 'phone');
+  connect();
+  keepNotifications(pairing.room);
+}
+
+/** Pairs with what was entered or scanned; the text is never kept, shown again or logged. */
+async function pairWith(/** @type {string} */ text) {
+  const read = readPairingInput(text, location.origin);
+  if ('error' in read) {
+    ui.pairError.textContent = read.error;
+    ui.pairError.hidden = false;
+    return;
+  }
+  ui.pairError.hidden = true;
+  ui.manualLink.value = '';
+  ui.manual.hidden = true;
+  localStorage.setItem(STORAGE, JSON.stringify(read));
+  await begin(read);
+}
+
+ui.enter.addEventListener('click', () => {
+  ui.manual.hidden = !ui.manual.hidden;
+  ui.pairError.hidden = true;
+  if (!ui.manual.hidden) ui.manualLink.focus();
+});
+ui.manual.addEventListener('submit', (event) => {
+  event.preventDefault();
+  pairWith(ui.manualLink.value);
+});
+
+/** @type {(() => void) | null} */
+let stopScan = null;
+ui.scan.hidden = !canScan();
+ui.scan.addEventListener('click', async () => {
+  ui.pairError.hidden = true;
+  openSheet(ui.scanSheet);
+  const stop = await scan(
+    ui.scanVideo,
+    (text) => {
+      ui.scanSheet.close();
+      pairWith(text);
+    },
+    (message) => {
+      ui.scanSheet.close();
+      ui.pairError.textContent = message;
+      ui.pairError.hidden = false;
+    },
+  );
+  // The sheet may have been closed while the camera was starting.
+  if (ui.scanSheet.open) stopScan = stop;
+  else stop();
+});
+ui.scanSheet.addEventListener('close', () => {
+  stopScan?.();
+  stopScan = null;
+});
 
 function readPairing() {
   try {

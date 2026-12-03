@@ -240,11 +240,11 @@ impl SetupView {
         let ready = !matches!(status, Status::Off | Status::NoRelay);
         let muted = cx.theme().muted_foreground;
         let intro = if ready {
-            "Create a pairing, then scan its code with the phone's camera and open the link."
+            "Create a pairing, then scan its code with the phone's camera, or copy its link and enter it in the phone app."
         } else {
             "Finish the steps above first."
         };
-        let warning = "Anyone who scans this code can follow your sessions and answer their permission requests. Show it only to your own phone.";
+        let warning = "Anyone who scans this code or has its link can follow your sessions and answer their permission requests. Show it only to your own phone.";
         let buttons = self.pairing_buttons(paired, ready, cx);
         step(
             3,
@@ -295,6 +295,7 @@ impl SetupView {
                             cx.notify();
                         })),
                 )
+                .when(self.show_code, |this| this.child(copy_link_button(cx)))
                 .child(
                     Button::new("pairing-forget")
                         .label("Unpair")
@@ -302,6 +303,18 @@ impl SetupView {
                 )
             })
     }
+}
+
+/// Copies the pairing link, for a phone that cannot scan the code. The link
+/// is read when pressed, so a replaced pairing is never copied stale.
+fn copy_link_button(cx: &Context<SetupView>) -> impl IntoElement + use<> {
+    Button::new("pairing-copy")
+        .label("Copy link")
+        .on_click(cx.listener(|this, _, _, cx| {
+            if let Some(link) = this.hub.read(cx).link() {
+                cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(link));
+            }
+        }))
 }
 
 /// A step: its number, or a check once done, its title and its body.

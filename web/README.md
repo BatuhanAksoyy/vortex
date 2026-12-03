@@ -24,7 +24,7 @@ You need a Cloudflare account (the free plan is enough) and Node.js. In Vortex, 
 bottom of the activity bar and choose **Deploy to my Cloudflare account**. Vortex carries the relay's files, so
 you do not need this repository. It runs Cloudflare's `wrangler` in a terminal you can see: sign in in your
 browser if it asks, and answer its questions the first time. When it is done, Vortex takes the address itself,
-turns remote control on, and you choose **Create pairing** and scan the code with your phone's camera.
+turns remote control on, and you choose **Create pairing**, then scan the code with your phone's camera, or copy its link (**Show code**, **Copy link**) and paste it under **Enter link manually** in the phone app.
 
 The first run downloads `wrangler`, so allow a minute. When a new Vortex carries a newer phone app, the dialog
 offers **Update the relay**, the same one click.

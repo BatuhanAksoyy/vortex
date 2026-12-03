@@ -102,10 +102,29 @@ fn a_pairing_is_made_shown_on_request_and_forgotten(cx: &mut TestAppContext) {
     );
     click(cx, window, "activity-remote");
     assert!(!has(cx, window, "pairing-code"), "hidden when opened again");
+    assert!(
+        !has(cx, window, "pairing-copy"),
+        "the link is as secret as the code"
+    );
     click(cx, window, "pairing-show");
     assert!(has(cx, window, "pairing-code"));
+    // The code pushes the buttons under it past the dialog's end.
+    cx.update_window(window, |_, window, cx| {
+        window.render_frame(cx);
+        let down =
+            gpui_kit::ScrollDelta::Pixels(gpui_kit::point(gpui_kit::px(0.), gpui_kit::px(-2000.)));
+        window.scroll("pairing-code", down, cx);
+    })
+    .expect("window");
+    click(cx, window, "pairing-copy");
+    let copied = cx.read_from_clipboard().and_then(|item| item.text());
+    assert!(
+        copied.is_some_and(|link| link.starts_with("http://127.0.0.1:1/#v=1&room=")),
+        "the link the code carries is copied"
+    );
     click(cx, window, "pairing-show");
     assert!(!has(cx, window, "pairing-code"));
+    assert!(!has(cx, window, "pairing-copy"));
     click(cx, window, "pairing-forget");
     assert_eq!(labelled(cx, window, "Remote: no phone paired"), 1);
     assert!(!has(cx, window, "pairing-show"), "nothing to show");
