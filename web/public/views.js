@@ -11,7 +11,8 @@ import { describeParts } from './state.js';
 /** @typedef {import('./md.js').Inline} Inline */
 
 const SVG = 'http://www.w3.org/2000/svg';
-const STATES = { running: 'Working', asking: 'Waiting for you' };
+/** What a session is doing, said to a screen reader, and the mark that shows it. */
+const STATES = { running: ['Working', 'loader-circle'], asking: ['Waiting for you', 'circle-alert'] };
 /** A code block longer than this is cut, with a control to show it all. */
 const CODE_LINES = 12;
 
@@ -58,7 +59,7 @@ export function icon(name) {
 
 /**
  * A row for a session, which opens it: its name and what it runs on, then
- * the word for what it is doing when that is something.
+ * a mark for what it is doing when that is something.
  * @param {Session} session
  * @param {boolean} current
  * @param {(id: string) => void} open
@@ -75,8 +76,14 @@ export function sessionCard(session, current, open) {
     text.append(meta);
   }
   card.append(text);
-  const state = STATES[/** @type {'running' | 'asking'} */ (session.status)];
-  if (state) card.append(make('span', `state ${session.status}`, state));
+  const doing = STATES[/** @type {'running' | 'asking'} */ (session.status)];
+  if (doing) {
+    const state = make('span', `state ${session.status}`);
+    state.setAttribute('role', 'img');
+    state.setAttribute('aria-label', doing[0]);
+    state.append(icon(doing[1]));
+    card.append(state);
+  }
   card.append(icon('chevron-right'));
   card.addEventListener('click', () => open(session.id));
   const item = make('li');

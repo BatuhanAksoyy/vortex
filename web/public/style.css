@@ -182,8 +182,11 @@ main { position: relative; min-block-size: 0; }
 .card .text { display: grid; flex: 1; min-inline-size: 0; gap: 0.1rem; }
 .card .name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .card .meta { font-size: 0.75rem; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.card .state { flex: none; font-size: 0.75rem; color: var(--muted); }
-.card .state.asking { color: var(--accent-ink); font-weight: 600; }
+.card .state { display: flex; flex: none; color: var(--muted); }
+.card .state.asking .icon { color: var(--accent-ink); }
+@media (prefers-reduced-motion: no-preference) {
+  .card .state.running .icon { animation: spin 1s linear infinite; }
+}
 .card .icon { flex: none; color: var(--muted); }
 /* Home before Vortex has said what is open: rows in the shape of the ones to come. */
 .rows .sk { display: grid; gap: 0.4rem; padding-block: 0.9rem; }

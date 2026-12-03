@@ -71,6 +71,11 @@ async function exercise(page, name) {
   if (Math.abs(home.tabsBottom - home.viewport) > 1) fail(`the tab bar is not at the bottom (${home.tabsBottom} of ${home.viewport})`);
   if ((await page.locator('.project').count()) < 2) fail('sessions are not grouped by project');
   if (!(await page.locator('#tab-dot').isVisible())) fail('no mark on the tab while a session waits');
+  // What a session is doing is a mark with a label for a screen reader, not words on the row.
+  for (const [state, label] of [['running', 'Working'], ['asking', 'Waiting for you']]) {
+    if ((await page.locator(`.card .state.${state}[role="img"][aria-label="${label}"] svg`).count()) < 1) fail(`a ${state} session shows no mark`);
+    if ((await page.locator('.card .state', { hasText: label }).count()) !== 0) fail(`"${label}" is written on a row`);
+  }
   // The streaming session: a message grows a word at a time for about four seconds.
   await page.locator('.card', { hasText: 'Redesign the remote app' }).click({ timeout: 8000 });
   await page.waitForSelector('#chat:not([hidden]) .row', { timeout: 8000 });

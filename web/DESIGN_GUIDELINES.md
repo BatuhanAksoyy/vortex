@@ -163,8 +163,9 @@ The app behaves like a phone app, not like a web page: it has screens, and movin
   list is for scanning). A project is a heading with a folder icon, its name as written in `text` and semibold, and a control to
   start a session in it; it stays at the top of the list while its sessions scroll. Its sessions follow it at the page's own edge, a hairline apart; projects are told apart by space, not by lines. The add control's mark and the rows' chevrons share one vertical line. A row
   is the title, what the session runs on under it (the harness, model and account as separate words with room
-  between them), the word for what it is doing at the end (`accent` and semibold for "Waiting for you", `muted` for
-  "Working") and a chevron. A session that waits for the person is the first of its group. Pulling the list down from its top refreshes it, as a browser's page does (the shell never scrolls the
+  between them), a mark for what it is doing at the end (a turning arc in `muted` while it works, an alert circle
+  in `accent` while it waits for the person; reduced motion keeps the arc still) and a chevron. The words
+  "Working" and "Waiting for you" are not written: they are the mark's `aria-label`. A session that waits for the person is the first of its group. Pulling the list down from its top refreshes it, as a browser's page does (the shell never scrolls the
   page, so the browser's own gesture is not there): the page follows the finger at half speed over "Pull to refresh" and
   then "Release to refresh", and the connection is made anew, which makes Vortex tell the sessions again. A
   Refresh control beside the heading does the same with one tap, and spins while it works. Home has four states:
@@ -345,7 +346,9 @@ alone.
 Lucide, the set Vortex draws with (`gpui-kit-assets`). `public/icons.svg` is a sprite of the ones in use,
 referenced as `<use href="/icons.svg#name">`. Lucide is ISC licensed; the notice is in the sprite and in
 `LICENSE-LUCIDE` of the `gpui-kit-assets` crate. Icons are 24 px with a 2 px stroke, `currentColor`, and
-`aria-hidden` when a label sits beside them; an icon-only control has an `aria-label`.
+`aria-hidden` when a label sits beside them; an icon-only control has an `aria-label`. Where a mark says as much
+as a word would (a session's state, a count's direction), draw the mark and keep the word for the screen reader:
+fewer words on a small screen read faster.
 
 ## 8. Theme and appearance
 
