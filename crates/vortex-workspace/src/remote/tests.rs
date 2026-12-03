@@ -16,8 +16,11 @@ fn the_state_is_kept_in_the_data_folder_and_only_the_dialog_changes_it(
     hub.update(cx, |hub, cx| hub.use_data_dir(data, cx));
     // With nothing chosen, the relay Vortex comes with is used.
     assert!(hub.read_with(cx, |hub, _| hub.uses_default()));
-    hub.update(cx, Hub::pair).unwrap();
-    let first = hub.read_with(cx, |hub, _| hub.link()).expect("paired");
+    // Pairing is by invitation, which the default relay also serves.
+    hub.update(cx, Hub::create_invite).unwrap();
+    let first = hub
+        .read_with(cx, |hub, _| hub.link())
+        .expect("an invitation");
     assert!(first.starts_with(vortex_remote::DEFAULT_RELAY), "{first}");
     assert!(hub.update(cx, |hub, cx| hub.set_relay("nope", cx)).is_err());
     hub.update(cx, |hub, cx| hub.set_relay("https://relay.example.dev", cx))
@@ -28,19 +31,27 @@ fn the_state_is_kept_in_the_data_folder_and_only_the_dialog_changes_it(
         "the first code no longer fits"
     );
     assert!(!hub.read_with(cx, |hub, _| hub.uses_default()));
-    hub.update(cx, Hub::pair).unwrap();
-    let link = hub.read_with(cx, |hub, _| hub.link()).expect("paired");
-    let kept = Saved::load(&dir.path().join(STATE_FILE));
-    assert_eq!(kept.link(), Some(link.clone()));
-    hub.update(cx, Hub::pair).unwrap();
+    hub.update(cx, Hub::create_invite).unwrap();
+    let link = hub
+        .read_with(cx, |hub, _| hub.link())
+        .expect("an invitation");
+    assert!(
+        link.starts_with("https://relay.example.dev/#v=2&i="),
+        "{link}"
+    );
+    hub.update(cx, Hub::create_invite).unwrap();
     let again = hub.read_with(cx, |hub, _| hub.link()).unwrap();
-    assert_ne!(link, again, "pairing again revokes the first phone");
+    assert_ne!(link, again, "a new invitation replaces the old");
+    assert!(
+        Saved::load(&dir.path().join(STATE_FILE)).pairing.is_none(),
+        "an invitation is not kept"
+    );
     hub.update(cx, |hub, cx| hub.set_relay("https://other.example.dev", cx))
         .unwrap();
     assert_eq!(
         hub.read_with(cx, |hub, _| hub.link()),
         None,
-        "another relay unpairs"
+        "another relay ends it"
     );
     assert_eq!(hub.read_with(cx, |hub, _| hub.status()), Status::Off);
     hub.update(cx, |hub, cx| hub.set_enabled(true, cx)).unwrap();

@@ -177,6 +177,11 @@ The app behaves like a phone app, not like a web page: it has screens, and movin
   browser's own QR reader where it has one, else the bundled jsQR, as on an iPhone) and **Enter link manually** (a field for the pairing
   link; whole link or only what follows `#`). A link of another relay or a text that is no link is refused in one
   line, and what was entered is never kept.
+- **Invitation** (a code scanned or pasted, or a link opened): the phone's own asking, a screen of its own over
+  everything. "Pair this phone with Vortex?" with **Pair** and **Cancel** when a link was opened by the camera (a tap
+  asks, so a browser that is not the app does not spend the invitation); a code scanned or pasted in the app asks at
+  once. Then "Allow it in Vortex" with six digits in 28 px semibold, which Vortex shows too, and a note that they must
+  match. It says why it ended (not allowed in time, someone else joined, the invitation ended) and offers only Close.
 - **Chat**: opened from a card and pushed over home, with a back control in the bar and on the phone's own back
   gesture (the browser history carries it: one entry for the chat, none for a sheet).
 

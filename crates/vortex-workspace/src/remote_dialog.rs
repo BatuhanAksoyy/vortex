@@ -2,6 +2,7 @@
 //! it on, and pairing a phone, each step saying what it needs and whether it
 //! is done.
 
+mod pairing;
 mod qr;
 mod steps;
 
@@ -48,8 +49,8 @@ struct SetupView {
     manual: bool,
     error: Option<SharedString>,
     pair_error: Option<SharedString>,
-    /// The code carries the pairing's secret, so it is shown only when asked
-    /// for or just made.
+    /// The code carries the invitation's secret, so it is shown only when
+    /// asked for or just made.
     show_code: bool,
     _subscriptions: Vec<Subscription>,
 }
@@ -149,9 +150,27 @@ impl SetupView {
         cx.notify();
     }
 
+    /// Makes an invitation, and shows its code as it is made.
     fn pair(&mut self, cx: &mut Context<Self>) {
-        let result = self.hub.update(cx, Hub::pair);
+        let result = self.hub.update(cx, Hub::create_invite);
         self.show_code = result.is_ok();
+        self.pair_error = result.err().map(|error| format!("{error:#}").into());
+        cx.notify();
+    }
+
+    fn cancel_invite(&mut self, cx: &mut Context<Self>) {
+        self.hub.update(cx, Hub::cancel_invite);
+        self.show_code = false;
+        cx.notify();
+    }
+
+    fn deny(&mut self, cx: &mut Context<Self>) {
+        self.hub.update(cx, Hub::deny_invite);
+        cx.notify();
+    }
+
+    fn allow(&mut self, cx: &mut Context<Self>) {
+        let result = self.hub.update(cx, Hub::allow_invite);
         self.pair_error = result.err().map(|error| format!("{error:#}").into());
         cx.notify();
     }

@@ -4,12 +4,14 @@
 
 mod control;
 mod deploy;
+mod invitation;
 mod messages;
 mod sessions;
 mod status;
 mod theme;
 mod wake;
 
+pub use invitation::{End, InviteView, Phase};
 use status::Link;
 pub use status::Status;
 
@@ -78,6 +80,8 @@ pub struct Hub {
     /// Files the phone is sending with its next message.
     uploads: vortex_remote::uploads::Uploads,
     flushing: Option<Task<()>>,
+    /// The invitation being used to pair a phone, and the pairing made for one allowed.
+    invitations: invitation::Invitations,
     /// Watching for a deploy of the relay to finish, and the window that
     /// asked for it.
     deploying: Option<(Task<()>, AnyWindowHandle)>,
@@ -229,12 +233,6 @@ impl Hub {
         self.deploying.is_some()
     }
 
-    /// The link the QR code carries, while a phone is paired.
-    #[must_use]
-    pub fn link(&self) -> Option<String> {
-        self.saved.link()
-    }
-
     /// Applies `edit` to what is kept, writes it, and then connects or
     /// disconnects to match; nothing changes if either fails.
     pub(super) fn change(
@@ -251,6 +249,7 @@ impl Hub {
         saved.save(&dir.join(STATE_FILE))?;
         self.saved = saved;
         self.remote = None;
+        self.settle_invitations();
         self.sync(cx);
         Ok(())
     }
@@ -265,21 +264,6 @@ impl Hub {
         self.change(
             |saved| {
                 saved.enabled = on;
-                Ok(())
-            },
-            cx,
-        )
-    }
-
-    /// Pairs a new phone, which unpairs the one before.
-    pub fn pair(&mut self, cx: &mut Context<Self>) -> anyhow::Result<()> {
-        anyhow::ensure!(
-            !self.saved.in_use().is_empty(),
-            "set the relay address first"
-        );
-        self.change(
-            |saved| {
-                saved.pairing = Some(Pairing::generate()?);
                 Ok(())
             },
             cx,

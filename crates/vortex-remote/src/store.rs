@@ -88,15 +88,6 @@ impl Saved {
         Ok(())
     }
 
-    /// The link the QR code carries, while a phone is paired and the relay
-    /// is known.
-    #[must_use]
-    pub fn link(&self) -> Option<String> {
-        let pairing = self.pairing.as_ref()?;
-        let relay = self.in_use();
-        (!relay.is_empty()).then(|| pairing.link(relay))
-    }
-
     /// The relay in use: the user's own, else the default.
     #[must_use]
     pub fn in_use(&self) -> &str {
@@ -167,7 +158,6 @@ mod tests {
         saved.pairing = Some(Pairing::generate().unwrap());
         saved.save(&path).unwrap();
         assert_eq!(Saved::load(&path), saved);
-        assert!(saved.link().unwrap().starts_with("https://r.dev/#v=1"));
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt as _;
@@ -190,7 +180,6 @@ mod tests {
         assert!(saved.pairing.is_some(), "a refused address changes nothing");
         saved.set_relay("https://b.dev").unwrap();
         assert!(saved.pairing.is_none());
-        assert_eq!(saved.link(), None);
     }
 
     #[test]

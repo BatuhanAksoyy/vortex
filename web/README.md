@@ -24,7 +24,7 @@ You need a Cloudflare account (the free plan is enough) and Node.js. In Vortex, 
 bottom of the activity bar and choose **Deploy to my Cloudflare account**. Vortex carries the relay's files, so
 you do not need this repository. It runs Cloudflare's `wrangler` in a terminal you can see: sign in in your
 browser if it asks, and answer its questions the first time. When it is done, Vortex takes the address itself,
-turns remote control on, and you choose **Create pairing**, then scan the code with your phone's camera, or copy its link (**Show code**, **Copy link**) and paste it under **Enter link manually** in the phone app.
+turns remote control on, and you choose **Create invitation**, then scan the code with your phone (from inside the phone app, or with its camera), or copy its link (**Show code**, **Copy link**) and paste it under **Enter link manually** in the phone app. The code is an invitation that lasts five minutes: the phone asks to pair, Vortex shows who asks and six digits that the phone shows too, and when you choose **Allow** the phone is handed a pairing made then. A copied code is worth nothing once it has been used or has run out.
 
 The first run downloads `wrangler`, so allow a minute. When a new Vortex carries a newer phone app, the dialog
 offers **Update the relay**, the same one click.
@@ -40,8 +40,8 @@ npm run deploy
 
 then paste the address it prints under **I already have a relay**.
 
-Anyone who has the code can follow your sessions and answer their permission requests. Show it only to
-your own phone. **Unpair** in the same dialog revokes it.
+Whoever you allow can follow your sessions and answer their permission requests. Allow only the phone in your hand, whose
+code matches. **Unpair** in the same dialog revokes it.
 
 The relay address is kept by Vortex alone (not in settings files), so a project you open cannot change
 where the code points.

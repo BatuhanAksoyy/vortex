@@ -16,14 +16,13 @@ use gpui_kit::{
     div,
 };
 
-use super::{DEPLOY, SetupView, qr};
+use super::{DEPLOY, SetupView};
 use crate::remote::{Hub, Status};
 
 const INTRO: &str = "Vortex puts a small relay on your own Cloudflare account (the free plan is enough) and uses it, so nothing of yours goes through anyone else's. It needs Node.js, and the first run downloads Cloudflare's wrangler tool.";
 const SHARED_NOTE: &str = "Vortex uses its own relay, which only passes encrypted data between Vortex and your phone and cannot read it.";
-const REPLACE_NOTE: &str = "Pairing a new phone replaces this one, which then stops working.";
 
-fn error_line(id: &'static str, error: SharedString, cx: &App) -> impl IntoElement {
+pub(super) fn error_line(id: &'static str, error: SharedString, cx: &App) -> impl IntoElement {
     div()
         .id(id)
         .test_support()
@@ -232,93 +231,10 @@ impl SetupView {
             cx,
         )
     }
-
-    /// Step 3: the phone.
-    pub(super) fn render_pairing(&self, status: Status, cx: &Context<Self>) -> impl IntoElement {
-        let link = self.hub.read(cx).link();
-        let paired = link.is_some();
-        let ready = !matches!(status, Status::Off | Status::NoRelay);
-        let muted = cx.theme().muted_foreground;
-        let intro = if ready {
-            "Create a pairing, then scan its code with the phone's camera, or copy its link and enter it in the phone app."
-        } else {
-            "Finish the steps above first."
-        };
-        let warning = "Anyone who scans this code or has its link can follow your sessions and answer their permission requests. Show it only to your own phone, and move the link with Universal Clipboard or AirDrop, not by chat or email.";
-        let buttons = self.pairing_buttons(paired, ready, cx);
-        step(
-            3,
-            "Pair your phone",
-            paired,
-            v_flex()
-                .gap_2()
-                .child(div().text_color(muted).child(intro))
-                .children(link.as_deref().filter(|_| self.show_code).map(qr::code))
-                .when(paired && self.show_code, |this| {
-                    this.child(div().text_color(muted).child(warning))
-                })
-                .when(paired, |this| {
-                    this.child(div().text_color(muted).child(REPLACE_NOTE))
-                })
-                .children(
-                    self.pair_error
-                        .clone()
-                        .map(|error| error_line("pairing-error", error, cx)),
-                )
-                .child(buttons),
-            cx,
-        )
-    }
-    fn pairing_buttons(&self, paired: bool, ready: bool, cx: &Context<Self>) -> impl IntoElement {
-        h_flex()
-            .gap_2()
-            .child(
-                Button::new("pairing-create")
-                    .label(if paired {
-                        "Replace pairing"
-                    } else {
-                        "Create pairing"
-                    })
-                    .disabled(!ready)
-                    .on_click(cx.listener(|this, _, _, cx| this.pair(cx))),
-            )
-            .when(paired, |this| {
-                this.child(
-                    Button::new("pairing-show")
-                        .label(if self.show_code {
-                            "Hide code"
-                        } else {
-                            "Show code"
-                        })
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.show_code = !this.show_code;
-                            cx.notify();
-                        })),
-                )
-                .when(self.show_code, |this| this.child(copy_link_button(cx)))
-                .child(
-                    Button::new("pairing-forget")
-                        .label("Unpair")
-                        .on_click(cx.listener(|this, _, _, cx| this.unpair(cx))),
-                )
-            })
-    }
-}
-
-/// Copies the pairing link, for a phone that cannot scan the code. The link
-/// is read when pressed, so a replaced pairing is never copied stale.
-fn copy_link_button(cx: &Context<SetupView>) -> impl IntoElement + use<> {
-    Button::new("pairing-copy")
-        .label("Copy link")
-        .on_click(cx.listener(|this, _, _, cx| {
-            if let Some(link) = this.hub.read(cx).link() {
-                cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(link));
-            }
-        }))
 }
 
 /// A step: its number, or a check once done, its title and its body.
-fn step(
+pub(super) fn step(
     number: u32,
     title: &'static str,
     done: bool,

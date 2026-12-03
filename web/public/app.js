@@ -1119,7 +1119,8 @@ function connect() {
       if (state.socket === socket) show();
     }, SILENT_AFTER);
     tellVisibility();
-    if (state.watching) send({ type: 'watch', session: state.watching });
+    // Always something: Vortex that has just been given this pairing waits for a message of this phone's before it takes it.
+    send({ type: 'watch', session: state.watching ?? '' });
   });
   socket.addEventListener('message', async (event) => {
     if (!(event.data instanceof ArrayBuffer) || !state.channel) return;

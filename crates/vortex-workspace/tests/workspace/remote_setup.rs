@@ -79,7 +79,7 @@ fn a_projects_settings_cannot_point_the_pairing_elsewhere(cx: &mut TestAppContex
 }
 
 #[gpui_kit::test]
-fn a_pairing_is_made_shown_on_request_and_forgotten(cx: &mut TestAppContext) {
+fn an_invitation_is_made_shown_on_request_and_ended(cx: &mut TestAppContext) {
     let dir = project();
     let data = tempfile::tempdir().expect("data");
     let (window, _) = open_workspace_keeping(cx, dir.path().to_path_buf(), Some(data.path()));
@@ -119,13 +119,14 @@ fn a_pairing_is_made_shown_on_request_and_forgotten(cx: &mut TestAppContext) {
     click(cx, window, "pairing-copy");
     let copied = cx.read_from_clipboard().and_then(|item| item.text());
     assert!(
-        copied.is_some_and(|link| link.starts_with("http://127.0.0.1:1/#v=1&room=")),
-        "the link the code carries is copied"
+        copied.is_some_and(|link| link.starts_with("http://127.0.0.1:1/#v=2&i=")),
+        "the invitation's link is copied, never a pairing's"
     );
     click(cx, window, "pairing-show");
     assert!(!has(cx, window, "pairing-code"));
     assert!(!has(cx, window, "pairing-copy"));
-    click(cx, window, "pairing-forget");
-    assert_eq!(labelled(cx, window, "Remote: no phone paired"), 1);
+    click(cx, window, "pairing-cancel");
     assert!(!has(cx, window, "pairing-show"), "nothing to show");
+    assert!(!has(cx, window, "pairing-forget"), "nobody was paired");
+    assert_eq!(labelled(cx, window, "Remote: no phone paired"), 1);
 }

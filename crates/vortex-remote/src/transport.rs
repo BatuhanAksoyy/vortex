@@ -93,7 +93,7 @@ impl Remote {
     pub fn start(pairing: &Pairing, relay: &str) -> anyhow::Result<(Self, Receiver<Event>)> {
         let url = pairing.socket_url(relay)?;
         let channel = Channel::new(pairing, Side::Desktop)?;
-        Self::spawn(url, channel, true)
+        Self::spawn(url, channel, false)
     }
 
     /// Asks the relay to wake a phone that has closed the app. Dropped while
@@ -104,16 +104,17 @@ impl Remote {
 }
 
 impl Remote<Grant> {
-    /// Waits in an invitation's room for a phone to ask to be let in. Unlike
-    /// a pairing's, this connection does not come back once it ends: a room
-    /// that was lost, or taken, is not one to wait in again.
+    /// Waits in an invitation's room for a phone to ask to be let in. Like a
+    /// pairing's it comes back after a drop, but not once the relay says
+    /// another socket took its place: only someone who knows the room can
+    /// have, and two ends taking the room from each other helps nobody.
     pub fn start_invite(
         invite: &Invite,
         relay: &str,
     ) -> anyhow::Result<(Self, Receiver<Event<Claim>>)> {
         let url = invite.socket_url(relay)?;
         let channel = Channel::for_invite(invite, Side::Desktop)?;
-        Self::spawn(url, channel, false)
+        Self::spawn(url, channel, true)
     }
 }
 
@@ -121,7 +122,7 @@ impl<O: Serialize + Send + 'static> Remote<O> {
     fn spawn<M: DeserializeOwned + Send + Sync + 'static>(
         url: String,
         channel: Channel,
-        keep_trying: bool,
+        yields_when_replaced: bool,
     ) -> anyhow::Result<(Self, Receiver<Event<M>>)> {
         let (outgoing, to_send) = async_channel::unbounded();
         let (events, received) = async_channel::unbounded();
@@ -132,7 +133,8 @@ impl<O: Serialize + Send + 'static> Remote<O> {
             to_send,
             events,
             stop: stop.clone(),
-            keep_trying,
+            yields_when_replaced,
+            replaced: false,
         };
         std::thread::Builder::new()
             .name("vortex-remote".to_owned())
@@ -160,8 +162,9 @@ struct Connection<O, M> {
     to_send: Receiver<Outgoing<O>>,
     events: Sender<Event<M>>,
     stop: Arc<AtomicBool>,
-    /// Whether to connect again when the connection ends.
-    keep_trying: bool,
+    /// Whether to stay away once another socket has taken the room's place.
+    yields_when_replaced: bool,
+    replaced: bool,
 }
 
 impl<O: Serialize, M: DeserializeOwned + Send + Sync + 'static> Connection<O, M> {
@@ -172,7 +175,9 @@ impl<O: Serialize, M: DeserializeOwned + Send + Sync + 'static> Connection<O, M>
             if let Err(error) = self.once() {
                 log::info!("the remote connection ended: {error:#}");
             }
-            if self.events.try_send(Event::Disconnected).is_err() || !self.keep_trying {
+            if self.events.try_send(Event::Disconnected).is_err()
+                || (self.yields_when_replaced && self.replaced)
+            {
                 return;
             }
             // A connection that held for a while was a good one.
@@ -249,9 +254,7 @@ impl<O: Serialize, M: DeserializeOwned + Send + Sync + 'static> Connection<O, M>
                 self.events.try_send(Event::PhoneLeft)?;
             }
             Ok(Message::Close(frame)) => {
-                if frame.is_some_and(|frame| u16::from(frame.code) == CLOSE_REPLACED) {
-                    self.events.try_send(Event::Replaced)?;
-                }
+                self.closed_by_relay(frame.map(|frame| u16::from(frame.code)))?;
                 return Ok(false);
             }
             Ok(_) => {}
@@ -259,6 +262,16 @@ impl<O: Serialize, M: DeserializeOwned + Send + Sync + 'static> Connection<O, M>
             Err(error) => return Err(error.into()),
         }
         Ok(true)
+    }
+
+    /// The relay closed the connection with `code`; being replaced is told, and
+    /// remembered, for a connection that stays away once it has been.
+    fn closed_by_relay(&mut self, code: Option<u16>) -> anyhow::Result<()> {
+        if code == Some(CLOSE_REPLACED) {
+            self.replaced = true;
+            self.events.try_send(Event::Replaced)?;
+        }
+        Ok(())
     }
 
     /// Sends some of what Vortex has queued; false once Vortex stopped

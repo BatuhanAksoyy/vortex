@@ -82,26 +82,42 @@ fn frames_go_both_ways_encrypted_and_a_joined_phone_is_noticed() {
 }
 
 /// Vortex's end against the real relay, with a phone in node: the same
-/// bytes through the Worker, as a person's phone would send them.
+/// bytes through the Worker as a person's phone would send them, from the
+/// invitation's request to a message in the pairing it was handed.
 #[test]
 #[ignore = "needs a relay: `cd web && npm run dev`, or VORTEX_TEST_RELAY"]
-fn a_phone_in_node_and_the_real_relay_talk_to_vortex() {
+fn a_phone_in_node_is_let_in_by_an_invitation_and_talks_to_vortex_through_the_real_relay() {
     let origin =
         std::env::var("VORTEX_TEST_RELAY").unwrap_or_else(|_| "http://localhost:8787".to_owned());
     let origin = origin.as_str();
-    let pairing = Pairing::generate().unwrap();
-    let (remote, events) = Remote::start(&pairing, origin).unwrap();
-    assert_eq!(events.recv_blocking().unwrap(), Event::Connected);
+    let invite = Invite::generate().unwrap();
+    let (invitation, claims) = Remote::start_invite(&invite, origin).unwrap();
+    assert_eq!(claims.recv_blocking().unwrap(), Event::Connected);
     let phone = std::process::Command::new("node")
         .arg(concat!(
             env!("CARGO_MANIFEST_DIR"),
             "/../../web/scripts/phone.mjs"
         ))
-        .arg(pairing.link(origin))
+        .arg(invite.link(origin))
         .arg(origin)
         .stdout(std::process::Stdio::piped())
         .spawn()
         .unwrap();
+    let nonce = loop {
+        match claims.recv_blocking().unwrap() {
+            Event::PhoneJoined => {}
+            Event::Message(Claim::PairClaim { nonce, .. }) => {
+                break crate::invite::parse_nonce(&nonce).unwrap();
+            }
+            other => panic!("unexpected {other:?}"),
+        }
+    };
+    let pairing = Pairing::generate().unwrap();
+    let (remote, events) = Remote::start(&pairing, origin).unwrap();
+    invitation.send(Grant::PairGrant {
+        sealed: crate::invite::seal_grant(&invite, &nonce, &pairing).unwrap(),
+    });
+    assert_eq!(events.recv_blocking().unwrap(), Event::Connected);
     loop {
         match events.recv_blocking().unwrap() {
             Event::PhoneJoined => {}
