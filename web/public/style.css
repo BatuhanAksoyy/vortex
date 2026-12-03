@@ -324,7 +324,15 @@ dialog.sheet::backdrop {
 }
 dialog.sheet:not([open])::backdrop { opacity: 0; }
 @starting-style { dialog.sheet[open]::backdrop { opacity: 0; } }
-.grip { inline-size: 2rem; block-size: 4px; margin: 0.5rem auto 0; border-radius: 2px; background: var(--border); }
+/* The grip is a handle: the line is only its mark, and the finger's place is as wide as the sheet and 44 px tall. */
+.grip {
+  position: relative; block-size: 1.5rem; margin-inline: -1rem; touch-action: none; cursor: grab;
+}
+.grip::before {
+  content: ""; position: absolute; inset-block-start: 0.5rem; inset-inline: calc(50% - 1rem);
+  block-size: 4px; border-radius: 2px; background: var(--border);
+}
+.sheet-head { touch-action: none; }
 .sheet-head { position: sticky; top: 0; display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; background: var(--surface); }
 .sheet-head h2 { margin: 0; font-size: 0.875rem; font-weight: 600; overflow-wrap: anywhere; }
 .detail {

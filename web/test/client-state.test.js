@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { MAX_ENTRIES, gather, mayReconnect, mergeEntries, meterSummary, parseFragment, readPairingInput } from '../public/state.js';
+import { MAX_ENTRIES, dragCloses, gather, mayReconnect, mergeEntries, meterSummary, parseFragment, readPairingInput } from '../public/state.js';
 
 /** @param {number} id @param {string} text @returns {import('../public/state.js').Entry} */
 const entry = (id, text) => ({ id, kind: 'agent', text });
@@ -80,4 +80,12 @@ test('a pasted or scanned pairing is read from a link or its fragment, and from 
   assert.match(errorOf('   ', origin), /Paste/);
   // The secret is not echoed back in what the person is told.
   assert.ok(!JSON.stringify(readPairingInput(`https://other.example/#${fragment}`, origin)).includes(key));
+});
+
+test('a sheet pulled down closes past a third of its height, or on a quick flick, and not for a small pull', () => {
+  assert.equal(dragCloses(0, 300, 2), false, 'not moved');
+  assert.equal(dragCloses(40, 300, 0.1), false, 'a small slow pull springs back');
+  assert.equal(dragCloses(101, 300, 0), true, 'past a third');
+  assert.equal(dragCloses(40, 300, 0.8), true, 'a quick flick');
+  assert.equal(dragCloses(10, 300, 2), false, 'too short to mean it');
 });

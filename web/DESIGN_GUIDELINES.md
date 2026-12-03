@@ -265,6 +265,9 @@ Escape, the Android back gesture and focus return to what opened it.
 - `surface`, 1 px `border` on the top and sides, top corners **12 px** (mobile exception: a 4 px corner looks
   like a mistake on a screen this size), a 32 × 4 px grip centered at the top.
 - The header is the title (14 px semibold) and a close control. The body scrolls; the header does not.
+- The grip says the sheet can be pulled, so it can: a finger on the grip or the title row (not on a control)
+  pulls the sheet down with it. Let go past a third of its height, or on a quick flick, and it closes; less, and it
+  springs back. The grip's place is as wide as the sheet, so the 32 px line is only its mark.
 - The dialog itself takes focus when it opens (`autofocus`, `tabindex="-1"`), so no control shows a focus ring until the user moves to it.
 - Dimmed backdrop; tapping it closes the sheet (`closedby="any"`, with a script fallback).
 - Opening slides up in 200 ms (`ease-out`); closing is the same reversed. With `prefers-reduced-motion` it just

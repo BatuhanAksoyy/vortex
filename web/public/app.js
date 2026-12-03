@@ -23,6 +23,7 @@ import {
 } from './state.js';
 import * as notify from './notify.js';
 import { canScan, scan } from './scan.js';
+import { dragToClose } from './sheet-drag.js';
 import { applyVars, keepVars, readScheme, setScheme, SCHEME_KEY, themeVars } from './theme.js';
 import { Pictures, MAX_PICTURE, keyOf } from './pictures.js';
 import { piecesOf, prepare, refusal, uploadId } from './uploads.js';
@@ -1325,6 +1326,7 @@ ui.allow.addEventListener('click', () => {
 
 for (const sheet of SHEETS) {
   lightDismiss(sheet);
+  dragToClose(sheet);
   // A sheet closed from anywhere may leave a question waiting as the banner.
   sheet.addEventListener('close', show);
 }

@@ -259,3 +259,15 @@ export function readPairingInput(text, origin) {
   const pairing = parseFragment(fragment.startsWith('#') ? fragment : `#${fragment}`);
   return pairing ?? { error: "That is not a pairing link from Vortex." };
 }
+
+/**
+ * Whether a sheet let go after being pulled down `offset` px closes: when it
+ * is a third of the way down, or the finger was still moving down quickly.
+ * @param {number} offset
+ * @param {number} height The sheet's height.
+ * @param {number} speed The finger's last speed, px per ms, down being positive.
+ */
+export function dragCloses(offset, height, speed) {
+  if (offset <= 0) return false;
+  return offset > height / 3 || (speed > 0.5 && offset > 24);
+}
