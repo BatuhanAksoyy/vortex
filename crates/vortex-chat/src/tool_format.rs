@@ -62,6 +62,22 @@ pub fn detail(input: &Value, root: &Path) -> String {
     )
 }
 
+/// A terminal's command in every line, cut to `limit` characters, for where
+/// the row's one line is not enough; `None` for another tool.
+pub fn whole_command(call: &vortex_agent::ToolCall, limit: usize) -> Option<String> {
+    if !shows_output(&call.name) {
+        return None;
+    }
+    let command = call.input.get("command")?.as_str()?;
+    let shown: String = command.chars().take(limit).collect();
+    let more = if shown.len() < command.len() {
+        "…"
+    } else {
+        ""
+    };
+    Some(format!("{shown}{more}"))
+}
+
 /// The file name a file tool works on, for prompts like "Make this edit to
 /// `main.rs`?".
 pub fn file_name(input: &Value) -> Option<&str> {

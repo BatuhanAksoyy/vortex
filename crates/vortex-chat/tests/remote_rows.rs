@@ -253,6 +253,36 @@ mod remote_rows {
         assert_eq!(rows(cx)[1].text, "Thought for 4.2s · ~214 tokens");
     }
 
+    /// A terminal's row opens, on the phone, to the whole command and not only
+    /// its first line, which is all the row's header has room for.
+    #[gpui_kit::test]
+    fn a_command_reaches_the_phone_in_every_line(cx: &mut TestAppContext) {
+        use vortex_agent::ToolCall;
+        let harness = Harness::new(cx);
+        harness.type_and_send(cx, "run it");
+        let command = "cd /work\ncargo test\n  --quiet";
+        let call = ToolCall {
+            id: "tool-1".into(),
+            parent: None,
+            name: "Bash".into(),
+            input: json!({ "command": command }),
+        };
+        harness.emit(cx, AgentEvent::ToolCall(call));
+        let rows = harness.view.read_with(cx, |chat, _| chat.remote_rows());
+        assert_eq!(rows[1].detail, command, "whole, as typed");
+        let long = "x".repeat(5_000);
+        let call = ToolCall {
+            id: "tool-2".into(),
+            parent: None,
+            name: "Bash".into(),
+            input: json!({ "command": long }),
+        };
+        harness.emit(cx, AgentEvent::ToolCall(call));
+        let rows = harness.view.read_with(cx, |chat, _| chat.remote_rows());
+        assert!(rows[2].detail.chars().count() < 1_300, "a long one is cut");
+        assert!(rows[2].detail.ends_with('…'), "and says so");
+    }
+
     /// The working row's words are the desktop's, for this turn, and nothing
     /// is said while nothing runs.
     #[gpui_kit::test]

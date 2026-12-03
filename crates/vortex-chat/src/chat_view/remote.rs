@@ -68,6 +68,8 @@ fn entry_pictures(entry: &Entry) -> &[vortex_agent::Picture] {
 
 /// How much of a tool's result goes to the phone.
 const RESULT_CHARS: usize = 1_200;
+/// How much of a terminal's command goes to the phone, whole lines of it.
+const COMMAND_CHARS: usize = 1_200;
 
 /// A request the agent waits on, worded as the prompt on the desktop is.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -157,7 +159,8 @@ impl ChatView {
 
     /// What the call was given, then what came of it.
     fn tool_detail(&self, call: &vortex_agent::ToolCall, result: Option<&ToolResult>) -> String {
-        let mut detail = tool_format::detail(&call.input, &self.cwd);
+        let mut detail = tool_format::whole_command(call, COMMAND_CHARS)
+            .unwrap_or_else(|| tool_format::detail(&call.input, &self.cwd));
         if let Some(result) = result.filter(|result| !result.output.is_empty()) {
             let shown: String = result.output.chars().take(RESULT_CHARS).collect();
             let more = if shown.len() < result.output.len() {
