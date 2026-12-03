@@ -270,6 +270,9 @@ impl ChatView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        // Open, the panel would take the click on the dialog's button for one
+        // outside it.
+        self.set_accounts_open(false, cx);
         let (view, id) = (cx.entity().downgrade(), id.to_owned());
         let label = self.account_label(&id, cx);
         window.open_alert_dialog(cx, move |alert, _, _| {
@@ -303,6 +306,9 @@ impl ChatView {
             cx.notify();
             removed
         });
+        // The panel shows what became of it, so it opens again, after the
+        // opening that clears what an earlier action left.
+        self.set_accounts_open(true, cx);
         match removed {
             Ok(_) => self.accounts_panel.notice = Some(format!("Removed {label}.")),
             Err(error) => {

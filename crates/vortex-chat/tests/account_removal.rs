@@ -64,7 +64,7 @@ mod account_removal {
         harness.with_window(cx, |window, cx| {
             window.render_frame(cx);
             assert!(window.try_find("ok").is_some(), "asked first");
-            window.press("enter", cx);
+            window.click("ok", cx);
         });
         cx.run_until_parked();
         let kept: Vec<String> = cx.update(|cx| {
@@ -72,6 +72,7 @@ mod account_removal {
             accounts.added().iter().map(|a| a.email.clone()).collect()
         });
         assert_eq!(kept, ["first@example.com"]);
+        assert!(shown(&harness, cx, "Removed second@example.com."));
     }
 
     fn account_of(harness: &Harness, cx: &mut TestAppContext) -> Option<String> {
