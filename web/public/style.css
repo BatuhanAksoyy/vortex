@@ -93,36 +93,36 @@ body {
 .icon.large { inline-size: 2rem; block-size: 2rem; }
 .caption { margin: 0; font-size: 0.75rem; color: var(--muted); }
 
-/* The bar */
+/* The top: the bar, in a chat only, and under it the strip that speaks while the way to Vortex is not good. */
+.top { z-index: 2; }
+.top.no-bar { padding-top: env(safe-area-inset-top); }
 .bar {
-  z-index: 2;
   display: flex; align-items: center; gap: 0.25rem;
   min-block-size: calc(var(--bar) + env(safe-area-inset-top));
-  /* The end matches the start: the status dot sits as far from the edge as the back arrow's mark. */
   padding: env(safe-area-inset-top) 0.875rem 0 0.25rem;
   background: var(--surface);
   border-block-end: 1px solid var(--border);
   container-type: inline-size;
 }
-/* Narrow: the state is its dot (the word stays for a screen reader), so the title keeps its room. */
-@container (max-width: 26rem) {
-  .state #status-text { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.link {
+  display: flex; align-items: center; justify-content: space-between; gap: 0.75rem;
+  min-block-size: 2.25rem; padding: 0.25rem 1rem; font-size: 0.8125rem; color: var(--muted);
+  background: var(--fill); border-block-end: 1px solid var(--border);
 }
+.link button.quiet { min-block-size: 2.25rem; }
+/* A screen's name, in the page, since the bar is for a chat. */
+.page-title { margin: 0; padding-block: 0.25rem 0.5rem; font-size: 1.25rem; font-weight: 600; line-height: 1.3; }
 .titles { flex: 1; min-inline-size: 0; padding-inline: 0.5rem; }
 .bar > .chip { flex: none; max-inline-size: none; margin-inline: 0.25rem; }
 .chip .short { display: none; }
 /* Narrow: the figures alone, so the title keeps its room. */
-@container (max-width: 26rem) {
+@container (max-width: 22rem) {
   .bar > .chip .long { display: none; }
   .bar > .chip .short { display: inline; }
 }
 .titles h1 { margin: 0; font-size: 0.875rem; font-weight: 600; line-height: 1.3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.logo { flex: none; inline-size: 1.75rem; block-size: 1.75rem; margin-inline-start: 0.5rem; border-radius: 6px; }
 .titles .caption { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .state { display: flex; align-items: center; gap: 0.35rem; margin: 0; font-size: 0.75rem; color: var(--muted); white-space: nowrap; }
-.state .dot { inline-size: var(--dot); block-size: var(--dot); border-radius: 50%; border: 1px solid var(--muted); }
-.state.online .dot { background: var(--success); border-color: var(--success); }
-.state.running .dot, .state.asking .dot { background: var(--accent); border-color: var(--accent); }
 
 /* Controls */
 button, textarea, input { font: inherit; color: inherit; }

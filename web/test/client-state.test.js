@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { MAX_ENTRIES, dragCloses, gather, homeState, mayReconnect, mergeEntries, meterParts, parseFragment, readPairingInput } from '../public/state.js';
+import { MAX_ENTRIES, dragCloses, gather, homeState, linkNote, mayReconnect, mergeEntries, meterParts, parseFragment, readPairingInput } from '../public/state.js';
 
 /** @param {number} id @param {string} text @returns {import('../public/state.js').Entry} */
 const entry = (id, text) => ({ id, kind: 'agent', text });
@@ -98,4 +98,16 @@ test('home is waiting, silent, unreachable, empty or full by what has been heard
   assert.equal(homeState({ ...base, unreachable: true, waited: true }), 'unreachable');
   assert.equal(homeState({ ...base, known: true }), 'empty', 'empty only once Vortex has said so');
   assert.equal(homeState({ ...base, known: true, count: 2, unreachable: true }), 'full', 'what was known stays while offline');
+});
+
+test('the way to Vortex is told in one line, and only a good one is silent', () => {
+  const open = { paired: true, readyState: 1, heard: false, waited: false };
+  assert.equal(linkNote({ ...open, paired: false }).phase, 'unpaired');
+  assert.equal(linkNote({ ...open, readyState: undefined }).phase, 'connecting');
+  assert.equal(linkNote({ ...open, readyState: 0 }).phase, 'connecting');
+  assert.deepEqual(linkNote({ ...open, readyState: 3 }), { phase: 'offline', text: 'Offline, retrying', retry: true });
+  assert.equal(linkNote(open).phase, 'waiting');
+  assert.equal(linkNote({ ...open, waited: true }).phase, 'silent');
+  assert.equal(linkNote({ ...open, heard: true, waited: true }).phase, 'online');
+  assert.equal(linkNote({ ...open, readyState: 3, heard: true }).retry, true, 'a lost connection is offline however it was before');
 });

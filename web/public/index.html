@@ -18,19 +18,24 @@
   <script type="module" src="/app.js"></script>
 </head>
 <body>
-  <header class="bar">
-    <button id="back" type="button" class="icon-button" aria-label="Back to sessions" hidden>
-      <svg class="icon" aria-hidden="true"><use href="/icons.svg#chevron-left"/></svg>
-    </button>
-    <img id="logo" class="logo" src="/icon-small.svg" alt="" width="28" height="28">
-    <div class="titles">
-      <h1 id="title">Vortex</h1>
-      <p id="subtitle" class="caption" hidden></p>
+  <div id="top" class="top no-bar">
+    <header id="bar" class="bar" hidden>
+      <button id="back" type="button" class="icon-button" aria-label="Back to sessions">
+        <svg class="icon" aria-hidden="true"><use href="/icons.svg#chevron-left"/></svg>
+      </button>
+      <div class="titles">
+        <h1 id="title">Vortex</h1>
+        <p id="subtitle" class="caption" hidden></p>
+      </div>
+      <button id="usage-chip" type="button" class="chip" aria-label="Usage" hidden></button>
+    </header>
+    <!-- Said aloud when the connection changes and stays changed; seen only while it is not good. -->
+    <p id="status" class="visually-hidden" role="status"></p>
+    <div id="link" class="link" aria-hidden="true" hidden>
+      <span id="link-text"></span>
+      <button id="reconnect" type="button" class="quiet" hidden>Retry</button>
     </div>
-    <button id="usage-chip" type="button" class="chip" aria-label="Usage" hidden></button>
-    <p id="status" class="state" role="status"><span class="dot"></span><span id="status-text">Connecting</span></p>
-    <button id="reconnect" type="button" class="quiet" hidden>Retry</button>
-  </header>
+  </div>
 
   <main>
     <div id="scroll" class="scroll">
@@ -51,27 +56,19 @@
       <p id="pair-error" class="caption error" role="alert" hidden></p>
     </section>
 
-    <section id="home" aria-label="Sessions" hidden>
+    <section id="home" aria-labelledby="home-title" hidden>
+      <h1 id="home-title" class="page-title">Sessions</h1>
       <div id="loading" class="rows" aria-hidden="true" hidden>
         <div class="sk"><span></span><span></span></div>
         <div class="sk"><span></span><span></span></div>
         <div class="sk"><span></span><span></span></div>
-      </div>
-      <div id="silent" class="empty" hidden>
-        <h2>Vortex is not answering</h2>
-        <p>The phone reaches the relay, but Vortex does not reply. Open Vortex on your computer and check that remote control is on.</p>
-      </div>
-      <div id="offline" class="empty" hidden>
-        <h2>Not connected</h2>
-        <p>This phone cannot reach the relay. It keeps trying, and you can try now.</p>
-        <button id="offline-retry" type="button" class="primary">Retry</button>
       </div>
       <p id="empty" class="empty" hidden>No session is open in Vortex. Open one there and it appears here.</p>
       <div id="groups"></div>
     </section>
 
     <section id="settings" aria-labelledby="settings-title" hidden>
-      <h2 id="settings-title" class="visually-hidden">Settings</h2>
+      <h1 id="settings-title" class="page-title">Settings</h1>
       <div class="setting">
         <fieldset class="segments">
           <legend>Appearance</legend>

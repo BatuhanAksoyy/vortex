@@ -292,3 +292,22 @@ export function homeState({ known, count, unreachable, heard, waited }) {
   if (!heard && waited) return 'silent';
   return 'loading';
 }
+
+/** The connection has to stay as it is this long before the strip says so: a reconnect that takes a moment is not news. */
+export const LINK_QUIET = 1000;
+
+/**
+ * What the phone knows of the way to Vortex, and the one line to say about it.
+ * @param {{ paired: boolean, readyState: number | undefined, heard: boolean, waited: boolean }} facts
+ * @returns {{ phase: 'unpaired' | 'connecting' | 'offline' | 'silent' | 'waiting' | 'online', text: string, retry: boolean }}
+ */
+export function linkNote({ paired, readyState, heard, waited }) {
+  if (!paired) return { phase: 'unpaired', text: 'Not paired', retry: false };
+  if (readyState === undefined || readyState === 0) return { phase: 'connecting', text: 'Connecting', retry: false };
+  if (readyState >= 2) return { phase: 'offline', text: 'Offline, retrying', retry: true };
+  if (heard) return { phase: 'online', text: 'Connected', retry: false };
+  if (waited) {
+    return { phase: 'silent', text: 'Vortex is not answering. Open it on your computer and check that remote control is on.', retry: false };
+  }
+  return { phase: 'waiting', text: 'Waiting for Vortex', retry: false };
+}

@@ -12,6 +12,8 @@ import {
   gather,
   mergeEntries,
   homeState,
+  linkNote,
+  LINK_QUIET,
   mayReconnect,
   SILENT_AFTER,
   meterParts,
@@ -60,9 +62,11 @@ const ui = {
   title: find('title', HTMLElement),
   subtitle: find('subtitle', HTMLElement),
   status: find('status', HTMLElement),
-  statusText: find('status-text', HTMLElement),
+  top: find('top', HTMLElement),
+  bar: find('bar', HTMLElement),
+  link: find('link', HTMLElement),
+  linkText: find('link-text', HTMLElement),
   back: find('back', HTMLButtonElement),
-  logo: find('logo', HTMLImageElement),
   home: find('home', HTMLElement),
   groups: find('groups', HTMLElement),
   settings: find('settings', HTMLElement),
@@ -82,9 +86,6 @@ const ui = {
   usageChip: find('usage-chip', HTMLButtonElement),
   empty: find('empty', HTMLElement),
   loading: find('loading', HTMLElement),
-  silent: find('silent', HTMLElement),
-  offline: find('offline', HTMLElement),
-  offlineRetry: find('offline-retry', HTMLButtonElement),
   chat: find('chat', HTMLElement),
   banner: find('ask-banner', HTMLButtonElement),
   bannerText: find('ask-banner-text', HTMLElement),
@@ -188,11 +189,30 @@ const state = {
 const log = new Log(ui.log, showDetail, watchTile);
 const pictures = new Pictures((message) => send(message), pictureChanged);
 
-/** @param {string} text @param {'' | 'online'} [kind] */
-function say(text, kind = '') {
-  ui.statusText.textContent = text;
-  ui.status.className = `state ${kind}`.trim();
-  ui.factConnection.textContent = text;
+/** The connection phase last drawn, and since when: the strip speaks only of what has lasted. */
+let linkPhase = '';
+let linkSince = 0;
+
+/** What the strip, the settings and the screen reader say about the way to Vortex. */
+function drawLink() {
+  const note = linkNote({
+    paired: state.pairing !== null,
+    readyState: state.socket?.readyState,
+    heard: state.heard,
+    waited: state.openedAt > 0 && Date.now() - state.openedAt >= SILENT_AFTER,
+  });
+  if (note.phase !== linkPhase) {
+    linkPhase = note.phase;
+    linkSince = Date.now();
+    setTimeout(drawLink, LINK_QUIET + 20);
+  }
+  const stable = Date.now() - linkSince >= LINK_QUIET;
+  const good = note.phase === 'online' || note.phase === 'unpaired';
+  ui.factConnection.textContent = note.text;
+  ui.link.hidden = good || !stable;
+  ui.linkText.textContent = note.text;
+  ui.reconnect.hidden = !note.retry;
+  if (stable) ui.status.textContent = good && note.phase === 'unpaired' ? '' : note.text;
 }
 
 /** @param {string | null} id */
@@ -237,8 +257,8 @@ function show() {
   ui.chat.hidden = !chatting;
   ui.dock.hidden = !chatting;
   ui.tabs.hidden = !paired || chatting;
-  ui.back.hidden = !chatting;
-  ui.logo.hidden = chatting;
+  ui.bar.hidden = !chatting;
+  ui.top.classList.toggle('no-bar', !chatting);
   const settings = state.view === 'settings';
   if (settings) ui.tabHome.removeAttribute('aria-current');
   else ui.tabHome.setAttribute('aria-current', 'page');
@@ -246,7 +266,6 @@ function show() {
   else ui.tabSettings.removeAttribute('aria-current');
   ui.tabDot.hidden = !state.sessions.some((one) => one.status === 'asking');
   if (chatting) ui.title.textContent = session?.title || 'New session';
-  else ui.title.textContent = state.view === 'settings' ? 'Settings' : 'Vortex';
   ui.subtitle.hidden = !chatting;
   if (chatting && session) fillMeta(ui.subtitle, describeParts(session));
   else ui.subtitle.textContent = '';
@@ -260,12 +279,10 @@ function show() {
     heard: state.heard,
     waited: state.openedAt > 0 && Date.now() - state.openedAt >= SILENT_AFTER,
   });
+  // Waiting shows rows to come; unreachable and silent say so in the strip, not here.
   ui.loading.hidden = home_ !== 'loading';
-  ui.silent.hidden = home_ !== 'silent';
-  ui.offline.hidden = home_ !== 'unreachable';
   ui.empty.hidden = home_ !== 'empty';
-  // The retry in the bar and the one on home would say the same thing twice.
-  ui.reconnect.hidden = !(state.pairing && mayReconnect(state.socket?.readyState)) || (home && !ui.offline.hidden);
+  drawLink();
   const waiting = state.asking !== null && !askSheet().open;
   ui.banner.hidden = !(chatting && waiting);
   if (!chatting) {
@@ -1076,7 +1093,6 @@ function connect() {
     setTimeout(() => {
       if (state.socket === socket) show();
     }, SILENT_AFTER);
-    say('Waiting for Vortex');
     tellVisibility();
     if (state.watching) send({ type: 'watch', session: state.watching });
   });
@@ -1084,8 +1100,9 @@ function connect() {
     if (!(event.data instanceof ArrayBuffer) || !state.channel) return;
     try {
       const plain = await state.channel.open(new Uint8Array(event.data));
-      say('Connected', 'online');
+      const first = !state.heard;
       state.heard = true;
+      if (first) show();
       receive(JSON.parse(decoder.decode(plain)));
     } catch {
       // A frame that is not Vortex's is dropped; the connection stays.
@@ -1093,7 +1110,6 @@ function connect() {
   });
   socket.addEventListener('close', () => {
     if (state.socket !== socket || !state.pairing) return;
-    say('Offline, retrying');
     drawReconnect();
     state.retryTimer = setTimeout(connect, state.retry);
     state.retry = Math.min(state.retry * 2, RETRY_LAST);
@@ -1122,7 +1138,6 @@ function reconnectIfDown() {
   if (mayReconnect(state.socket?.readyState)) reconnect();
 }
 ui.reconnect.addEventListener('click', reconnect);
-ui.offlineRetry.addEventListener('click', reconnect);
 ui.usageChip.addEventListener('click', openUsage);
 window.addEventListener('online', reconnectIfDown);
 document.addEventListener('visibilitychange', () => {
@@ -1147,7 +1162,6 @@ async function start() {
   state.pairing = readPairing();
   show();
   if (!state.pairing) {
-    say('Not paired');
     return;
   }
   await begin(state.pairing);
@@ -1414,7 +1428,6 @@ ui.unpair.addEventListener('click', () => {
   drawHome();
   drawChips();
   show();
-  say('Not paired');
 });
 
 ui.factApp.textContent = `Protocol ${PROTOCOL}`;

@@ -184,14 +184,19 @@ the chips and the composer take its place.
 Sheets are for what belongs to one screen and is quick: a tool's or subagent's detail, a permission, questions,
 a session's settings, its usage, a new session. They never navigate.
 
-### App bar
+### App bar and the connection
 
-Top, `surface`, 44 px, a bottom hairline. On a tab: the app's mark (28 px, the desktop app's icon) and the screen's
-name. In a chat: the back control, the title (14 px semibold, one line, truncated) with the project, harness and
-model under it (12 px `muted`). At the end the connection state, a dot and a word, not a pill: a `success` dot and
-"Connected", a hollow `muted` dot and "Offline, retrying". While the connection to the relay is down a quiet **Retry** button sits next to it (the
-phone also retries by itself when the network returns or the app is shown again); while the relay is up and Vortex is
-away there is nothing to retry, so it is not offered.
+The bar is for a chat: top, `surface`, 44 px, a bottom hairline, with the back control, the title (14 px semibold,
+one line, truncated) with the project, harness and model under it (12 px `muted`, separate words), and the usage at
+the end. The tabs have no bar: the screen's name is a 20 px heading at the top of its page, so the first thing
+there is the content.
+
+The way to Vortex is not drawn while it is good. When it is not, a strip (`fill`, one line of 13 px `muted`) sits at
+the very top, over a chat's bar and over a tab's page: "Connecting", "Waiting for Vortex", "Vortex is not answering.
+Open it on your computer and check that remote control is on." or "Offline, retrying" with **Retry** (the phone also
+retries by itself when the network returns or the app is shown again). The strip speaks only of a state that has
+lasted a second, so a reconnect that takes a moment does not flash it; a hidden live region says the same, so a
+screen reader hears a change; Settings always lists the state.
 
 ### Chips
 

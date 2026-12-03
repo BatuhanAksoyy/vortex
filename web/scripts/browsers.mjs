@@ -67,7 +67,7 @@ async function exercise(page, name) {
   await page.waitForSelector('#home:not([hidden]) .card', { timeout: 15000 });
   const home = await measure(page);
   if (home.pageScrolls) fail('the home screen scrolls the page');
-  if (Math.abs(home.barWide - home.across) > 1) fail(`the bar is wider than the screen on home (${home.barWide})`);
+  if (home.barWide !== 0) fail(`the bar shows on home (${home.barWide}): it is for a chat`);
   if (Math.abs(home.tabsBottom - home.viewport) > 1) fail(`the tab bar is not at the bottom (${home.tabsBottom} of ${home.viewport})`);
   if ((await page.locator('.project').count()) < 2) fail('sessions are not grouped by project');
   if (!(await page.locator('#tab-dot').isVisible())) fail('no mark on the tab while a session waits');
