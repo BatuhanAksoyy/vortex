@@ -56,6 +56,9 @@ impl End {
 #[derive(Debug)]
 pub(in crate::remote) struct Machine {
     phase: Phase,
+    /// Whether a phone has been told of on this connection to the relay: the
+    /// first is the one that was there, and a second is someone else.
+    joined_here: bool,
     nonce: [u8; invite::NONCE_BYTES],
 }
 
@@ -63,6 +66,7 @@ impl Machine {
     pub(in crate::remote) fn new() -> Self {
         Self {
             phase: Phase::Open,
+            joined_here: false,
             nonce: [0; invite::NONCE_BYTES],
         }
     }
@@ -82,13 +86,26 @@ impl Machine {
         }
     }
 
-    /// A phone came into the room. A second one is not the first's retry:
-    /// whoever knows the code could be there.
+    /// Vortex's connection to the relay was made, again after a drop. The
+    /// relay then says whether a phone is already in the room, which is not a
+    /// new phone.
+    pub(in crate::remote) fn connected(&mut self) {
+        self.joined_here = false;
+    }
+
+    /// The relay says a phone is in the room. The first on a connection is
+    /// the one there; a second on the same connection is no retry of the
+    /// first's, so whoever knows the code could be there.
     pub(in crate::remote) fn joined(&mut self) {
-        match self.phase {
-            Phase::Open => self.phase = Phase::Scanned,
-            Phase::Scanned | Phase::Asked { .. } | Phase::Allowed => self.end(End::SecondPhone),
-            Phase::Ended(_) => {}
+        if !self.joined_here {
+            self.joined_here = true;
+            if self.phase == Phase::Open {
+                self.phase = Phase::Scanned;
+            }
+            return;
+        }
+        if self.live() {
+            self.end(End::SecondPhone);
         }
     }
 

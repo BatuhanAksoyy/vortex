@@ -1310,7 +1310,8 @@ async function claimInvite() {
 /** Keeps the pairing Vortex handed over, in the place of any before it, and follows it. */
 async function adopt(/** @type {{ room: string, key: string }} */ pairing) {
   if (state.pairing) {
-    notify.unsubscribe(state.pairing.room);
+    // The browser's subscription stays: the new room is told of it in `begin`.
+    await notify.forget(state.pairing.room);
     forgetSessions();
   }
   localStorage.setItem(STORAGE, JSON.stringify(pairing));

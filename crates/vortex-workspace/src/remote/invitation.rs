@@ -64,6 +64,19 @@ pub(super) struct Invitations {
     pending: Option<Pending>,
 }
 
+impl Invitations {
+    /// Once the invitation is over, its room is closed and a pairing waiting
+    /// for the phone allowed is dropped, so what the dialog says is true.
+    fn settle(&mut self) {
+        if self.live.as_ref().is_some_and(|live| !live.machine.live()) {
+            if let Some(live) = &mut self.live {
+                live.remote = None;
+            }
+            self.pending = None;
+        }
+    }
+}
+
 /// How often the connection's events are looked at. They are polled rather
 /// than awaited so that nothing wakes the hub from the connection's own
 /// thread, which keeps a test's clock the only thing that moves it; a tenth of
@@ -119,10 +132,8 @@ fn keep_time(cx: &mut Context<Hub>) -> Task<()> {
     cx.spawn(async move |this, cx| {
         loop {
             cx.background_executor().timer(Duration::from_secs(1)).await;
-            if this
-                .update(cx, |this, cx| this.tick(Instant::now(), cx))
-                .is_err()
-            {
+            let running = this.update(cx, |this, cx| this.tick(Instant::now(), cx));
+            if !running.unwrap_or(false) {
                 return;
             }
         }
@@ -179,13 +190,6 @@ impl Hub {
         self.invitation()?.link
     }
 
-    /// Closes the invitation's room once it is over, and tells the dialog.
-    fn finish_if_over(live: &mut Live) {
-        if !live.machine.live() {
-            live.remote = None;
-        }
-    }
-
     pub fn cancel_invite(&mut self, cx: &mut Context<Self>) {
         self.invitations = Invitations::default();
         cx.notify();
@@ -194,8 +198,8 @@ impl Hub {
     pub fn deny_invite(&mut self, cx: &mut Context<Self>) {
         if let Some(live) = &mut self.invitations.live {
             live.machine.deny();
-            Self::finish_if_over(live);
         }
+        self.invitations.settle();
         cx.notify();
     }
 
@@ -207,6 +211,10 @@ impl Hub {
         let Some(live) = &mut self.invitations.live else {
             anyhow::bail!("there is no invitation");
         };
+        anyhow::ensure!(
+            live.online,
+            "the relay is not reached, so the phone could not hear"
+        );
         let Some(nonce) = live.machine.allow() else {
             anyhow::bail!("no phone is asking");
         };
@@ -236,26 +244,33 @@ impl Hub {
             return;
         };
         match event {
-            Event::Connected => live.online = true,
+            Event::Connected => {
+                live.online = true;
+                live.machine.connected();
+            }
             Event::Disconnected => live.online = false,
             Event::PhoneJoined => live.machine.joined(),
             Event::Message(claim) => live.machine.claimed(&live.invite, claim),
             Event::Replaced => live.machine.replaced(),
             Event::PhoneLeft => {}
         }
-        Self::finish_if_over(live);
+        self.invitations.settle();
         cx.notify();
     }
 
-    /// Time has come to `now`: an invitation past its life ends.
-    pub(super) fn tick(&mut self, now: Instant, cx: &mut Context<Self>) {
-        if let Some(live) = &mut self.invitations.live {
-            if now >= live.deadline {
-                live.machine.expire();
-                Self::finish_if_over(live);
-            }
-            cx.notify();
+    /// Time has come to `now`: an invitation past its life ends. Whether
+    /// there is anything left to time.
+    pub(super) fn tick(&mut self, now: Instant, cx: &mut Context<Self>) -> bool {
+        let Some(live) = &mut self.invitations.live else {
+            return false;
+        };
+        if now >= live.deadline {
+            live.machine.expire();
         }
+        let running = live.machine.live();
+        self.invitations.settle();
+        cx.notify();
+        running
     }
 
     /// The phone that was allowed came with its first message: the pairing
@@ -281,8 +296,8 @@ impl Hub {
             Err(error) => {
                 if let Some(live) = &mut self.invitations.live {
                     live.machine.not_saved(format!("{error:#}"));
-                    Self::finish_if_over(live);
                 }
+                self.invitations.settle();
             }
         }
         cx.notify();
@@ -292,8 +307,8 @@ impl Hub {
         if self.invitations.pending.take().is_some() {
             if let Some(live) = &mut self.invitations.live {
                 live.machine.no_phone();
-                Self::finish_if_over(live);
             }
+            self.invitations.settle();
             cx.notify();
         }
     }

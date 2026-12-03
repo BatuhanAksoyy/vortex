@@ -61,6 +61,27 @@ fn only_the_first_request_is_heard_and_a_second_phone_closes_the_invitation() {
 }
 
 #[test]
+fn a_desktop_that_reconnects_meets_the_same_phone_again_and_that_is_not_a_second_one() {
+    let mut machine = Machine::new();
+    machine.connected();
+    machine.joined();
+    machine.claimed(&invite(), &claim("Pixel", THREES));
+    // The relay drops and comes back: the phone is still there, and it is told again.
+    machine.connected();
+    machine.joined();
+    assert!(
+        matches!(machine.phase(), Phase::Asked { name, .. } if name == "Pixel"),
+        "the same request still waits"
+    );
+    machine.joined();
+    assert_eq!(
+        machine.phase(),
+        &Phase::Ended(End::SecondPhone),
+        "a second phone on one connection is another"
+    );
+}
+
+#[test]
 fn a_request_with_no_good_nonce_is_not_heard() {
     let mut machine = Machine::new();
     machine.claimed(
@@ -158,6 +179,7 @@ fn phase(hub: &Entity<Hub>, cx: &gpui_kit::TestAppContext) -> Option<Phase> {
 
 fn asks(hub: &Entity<Hub>, cx: &mut gpui_kit::TestAppContext) {
     hub.update(cx, |hub, cx| {
+        hub.on_invite_event(&Event::Connected, cx);
         hub.on_invite_event(&Event::PhoneJoined, cx);
         hub.on_invite_event(&Event::Message(claim("Pixel", THREES)), cx);
     });

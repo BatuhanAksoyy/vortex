@@ -98,14 +98,14 @@ impl SetupView {
                 .child(div().text_color(muted).child(Self::invitation_state(view)))
                 .child(self.invitation_buttons(cx))
                 .into_any_element(),
-            Phase::Asked { name, code } => Self::asked_body(name, code, cx),
+            Phase::Asked { name, code } => Self::asked_body(name, code, view.online, cx),
             Phase::Allowed => Self::allowed_body(cx),
             Phase::Ended(_) => div().into_any_element(),
         }
     }
 
     /// A phone asks: who it says it is, and the code both screens show.
-    fn asked_body(name: &str, code: &str, cx: &Context<Self>) -> AnyElement {
+    fn asked_body(name: &str, code: &str, online: bool, cx: &Context<Self>) -> AnyElement {
         let muted = cx.theme().muted_foreground;
         v_flex()
                 .id("pairing-asked")
@@ -128,6 +128,9 @@ impl SetupView {
                 .child(div().text_color(muted).child(
                     "Allow it only if the phone in your hand shows the same code. A name is whatever the phone says it is.",
                 ))
+                .when(!online, |this| {
+                    this.child(div().text_color(muted).child("Reaching the relay… Allow is there once it is."))
+                })
                 .child(
                     h_flex()
                         .gap_2()
@@ -135,6 +138,7 @@ impl SetupView {
                             Button::new("pairing-allow")
                                 .primary()
                                 .label("Allow")
+                                .disabled(!online)
                                 .on_click(cx.listener(|this, _, _, cx| this.allow(cx))),
                         )
                         .child(
@@ -146,6 +150,8 @@ impl SetupView {
                 .into_any_element()
     }
 
+    /// Nothing to press: the phone has the grant or will not, and the wait
+    /// ends by itself, since cancelling could strand a phone that took it.
     fn allowed_body(cx: &Context<Self>) -> AnyElement {
         let muted = cx.theme().muted_foreground;
         v_flex()
@@ -154,11 +160,6 @@ impl SetupView {
                 div()
                     .text_color(muted)
                     .child("Allowed. Waiting for the phone to connect."),
-            )
-            .child(
-                Button::new("pairing-cancel")
-                    .label("Cancel")
-                    .on_click(cx.listener(|this, _, _, cx| this.cancel_invite(cx))),
             )
             .into_any_element()
     }
@@ -286,6 +287,7 @@ mod tests {
             .expect("window")
         });
         hub.update(cx, |hub, cx| {
+            hub.on_invite_event(&Event::Connected, cx);
             hub.on_invite_event(&Event::PhoneJoined, cx);
             let claim = Claim::PairClaim {
                 name: "Pixel".into(),

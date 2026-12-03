@@ -55,6 +55,15 @@ export async function subscribe(room, kinds) {
   if (!response.ok) throw new Error('The relay did not take the subscription: this browser’s push service is not one it knows.');
 }
 
+/**
+ * Takes the room's record of this phone off the relay, and keeps the
+ * browser's subscription, for the room that replaces it.
+ * @param {string} room
+ */
+export async function forget(room) {
+  await fetch(route(room), { method: 'DELETE' }).catch(() => undefined);
+}
+
 /** @param {string} room */
 export async function unsubscribe(room) {
   await fetch(route(room), { method: 'DELETE' }).catch(() => undefined);
