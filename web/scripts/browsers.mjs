@@ -257,7 +257,7 @@ async function controlsFlow(page, name) {
   if (!(await text('#detail-body')).includes('Report:')) fail('a subagent row does not show its report');
   await page.click('[data-close="detail-sheet"]');
   // The usage chip says the plan and the context, and opens every meter.
-  const usage = page.locator('#usage-chip', { hasText: 'Plan 42% · Context 25%' });
+  const usage = page.locator('#usage-chip', { hasText: 'Plan 42% Context 25%' });
   if (!(await usage.isVisible())) fail('no usage chip');
   await usage.click();
   await page.waitForSelector('#usage-sheet[open]', { timeout: 3000 }).catch(() => fail('the usage chip does not open its sheet'));
@@ -288,7 +288,7 @@ async function controlsFlow(page, name) {
   if (!stopBox || stopBox.width < 44 || stopBox.height < 44) fail('the Stop button is smaller than a finger');
   // New meters change the usage chip's words in place; the settings chips are not drawn again.
   await page.locator('#usage-chip').evaluate((element) => element.setAttribute('data-seen', ''));
-  await page.waitForFunction(() => document.querySelector('#usage-chip[data-seen] .long')?.textContent === 'Plan 42% · Context 26%', null, { timeout: 8000 })
+  await page.waitForFunction(() => document.querySelector('#usage-chip[data-seen] .long')?.textContent === 'Plan 42% Context 26%', null, { timeout: 8000 })
     .catch(() => fail('new meters did not change the usage chip in place'));
   await page.locator('#controls-sheet label.option', { hasText: 'work@example.com' }).click();
   await page.waitForSelector('#toast:not([hidden])', { timeout: 5000 });

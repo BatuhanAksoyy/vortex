@@ -4,7 +4,7 @@
 // reader read the whole log again.
 
 import { parseMarkdown } from './md.js';
-import { describe } from './state.js';
+import { describeParts } from './state.js';
 
 /** @typedef {import('./state.js').Session} Session */
 /** @typedef {import('./state.js').Entry} Entry */
@@ -27,6 +27,17 @@ export function make(tag, className, text) {
   return element;
 }
 
+/**
+ * Words side by side with room between them: separate elements the style
+ * spaces, not one string joined by a mark.
+ * @param {HTMLElement} element
+ * @param {string[]} parts
+ */
+export function fillMeta(element, parts) {
+  element.classList.add('parts');
+  element.replaceChildren(...parts.flatMap((part, at) => (at ? [' ', make('span', undefined, part)] : [make('span', undefined, part)])));
+}
+
 /** A button that does not submit anything; every one is made here or has a `type`. */
 export function button(/** @type {string} */ className, /** @type {string} */ label) {
   const element = make('button', className, label);
@@ -46,7 +57,8 @@ export function icon(name) {
 }
 
 /**
- * A card for a session, which opens it.
+ * A row for a session, which opens it: its name and what it runs on, then
+ * the word for what it is doing when that is something.
  * @param {Session} session
  * @param {boolean} current
  * @param {(id: string) => void} open
@@ -54,15 +66,18 @@ export function icon(name) {
 export function sessionCard(session, current, open) {
   const card = button('card', '');
   if (current) card.setAttribute('aria-current', 'true');
-  card.append(make('span', 'name', session.title || 'New session'));
-  const meta = describe(session, false);
-  if (meta) card.append(make('span', 'meta', meta));
-  const state = STATES[/** @type {'running' | 'asking'} */ (session.status)];
-  if (state) {
-    const line = make('span', `state ${session.status}`);
-    line.append(make('span', 'dot'), document.createTextNode(state));
-    card.append(line);
+  const text = make('span', 'text');
+  text.append(make('span', 'name', session.title || 'New session'));
+  const parts = describeParts(session, false);
+  if (parts.length) {
+    const meta = make('span', 'meta');
+    fillMeta(meta, parts);
+    text.append(meta);
   }
+  card.append(text);
+  const state = STATES[/** @type {'running' | 'asking'} */ (session.status)];
+  if (state) card.append(make('span', `state ${session.status}`, state));
+  card.append(icon('chevron-right'));
   card.addEventListener('click', () => open(session.id));
   const item = make('li');
   item.append(card);
@@ -70,12 +85,14 @@ export function sessionCard(session, current, open) {
 }
 
 /**
- * A chip of the row above the composer.
- * @param {string} label
+ * A chip of the row above the composer; a list of words is drawn with room between them.
+ * @param {string | string[]} label
  * @param {() => void} act
  */
 export function chip(label, act) {
-  const element = button('chip', label);
+  const element = button('chip', '');
+  if (Array.isArray(label)) fillMeta(element, label);
+  else element.textContent = label;
   element.addEventListener('click', act);
   return element;
 }

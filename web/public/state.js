@@ -88,12 +88,13 @@ export const PROTOCOL = 1;
 
 /**
  * What a session is called on a card: its harness, model and account, and
- * its project unless that is the heading the card sits under.
+ * its project unless that is the heading the card sits under. Separate
+ * words, which are drawn with room between them, never joined by a mark.
+ * @param {import('./state.js').Session} session
+ * @returns {string[]}
  */
-export function describe(/** @type {import('./state.js').Session} */ session, withProject = true) {
-  return [withProject ? session.project : '', session.harness, session.model, session.account]
-    .filter(Boolean)
-    .join(' · ');
+export function describeParts(session, withProject = true) {
+  return /** @type {string[]} */ ([withProject ? session.project : '', session.harness, session.model, session.account].filter(Boolean));
 }
 
 /**
@@ -206,19 +207,23 @@ export function readKinds(saved) {
 }
 
 /**
- * What the usage chip says: the plan's share and how full the context is,
- * the two the desktop keeps in sight, or only "Usage". `short` leaves the
- * names out for a narrow bar; the full words are the chip's label.
+ * What the usage chip says, as separate words: the plan's share and how full
+ * the context is, the two the desktop keeps in sight, or only "Usage".
+ * `short` leaves the names out for a narrow bar.
  * @param {Meter[] | undefined} meters
+ * @returns {string[]}
  */
-export function meterSummary(meters, short = false) {
+export function meterParts(meters, short = false) {
   const percent = (/** @type {string} */ name) => meters?.find((meter) => meter.name === name)?.percent;
-  const plan = percent('Current session');
-  const context = percent('Context window');
   const named = (/** @type {string} */ name, /** @type {number | undefined} */ value) =>
     value === undefined ? '' : short ? `${value}%` : `${name} ${value}%`;
-  const parts = [named('Plan', plan), named('Context', context)].filter(Boolean);
-  return parts.length ? parts.join(' · ') : 'Usage';
+  const parts = [named('Plan', percent('Current session')), named('Context', percent('Context window'))].filter(Boolean);
+  return parts.length ? parts : ['Usage'];
+}
+
+/** The usage chip's words for a screen reader. */
+export function meterSummary(/** @type {Meter[] | undefined} */ meters) {
+  return meterParts(meters).join(', ');
 }
 
 /**

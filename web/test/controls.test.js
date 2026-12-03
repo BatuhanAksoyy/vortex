@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { NOTIFY_NOTES, answerOf, groupByProject, mayInterrupt, meterSummary, newSessionIn, notifyStatus, readKinds, shown } from '../public/state.js';
+import { NOTIFY_NOTES, answerOf, groupByProject, mayInterrupt, meterParts, meterSummary, newSessionIn, notifyStatus, readKinds, shown } from '../public/state.js';
 
 const session = (id, status = 'idle') => ({ id, title: id, project: 'p', status });
 const controls = {
@@ -72,11 +72,10 @@ test('both kinds are wanted until the person says otherwise', () => {
 });
 
 test('the usage chip names the plan and the context, the two kept in sight', () => {
-  assert.equal(meterSummary(undefined), 'Usage');
-  assert.equal(meterSummary([{ name: 'Tokens spent', value: '6.3k' }]), 'Usage');
-  assert.equal(meterSummary([{ name: 'Context window', value: '50k of 200k', percent: 25 }]), 'Context 25%');
-  assert.equal(
-    meterSummary([{ name: 'Current session', value: '0% used', percent: 0 }, { name: 'Context window', value: '', percent: 25 }]),
-    'Plan 0% · Context 25%',
-  );
+  assert.deepEqual(meterParts(undefined), ['Usage']);
+  assert.deepEqual(meterParts([{ name: 'Tokens spent', value: '6.3k' }]), ['Usage']);
+  assert.deepEqual(meterParts([{ name: 'Context window', value: '50k of 200k', percent: 25 }]), ['Context 25%']);
+  const both = [{ name: 'Current session', value: '0% used', percent: 0 }, { name: 'Context window', value: '', percent: 25 }];
+  assert.deepEqual(meterParts(both), ['Plan 0%', 'Context 25%']);
+  assert.equal(meterSummary(both), 'Plan 0%, Context 25%');
 });

@@ -54,3 +54,22 @@ test('the icons in use are in the sprite', () => {
   for (const id of used) assert.ok(sprite.includes(`id="${id}"`), `icon ${id}`);
   assert.ok(sprite.includes('Lucide'), 'the licence notice stays with the icons');
 });
+
+// Hallmark's Floor (github.com/nutlope/hallmark), the parts a machine can see: no label in tracked capitals, and
+// words are separate elements the style spaces, never one string joined by a middle dot.
+test('no label is set in capitals or tracked', () => {
+  const css = read('style.css');
+  assert.ok(!/text-transform:\s*uppercase|font-variant(-caps)?:\s*small-caps|letter-spacing/.test(css), 'tracked or capital labels');
+});
+
+test('words are not joined by a middle dot', () => {
+  for (const name of [...scripts, 'index.html']) {
+    assert.ok(!read(name).includes(' \u00b7 '), `${name} joins words with a middle dot`);
+  }
+});
+
+test('nothing transitions or animates everything, or a box size', () => {
+  const css = read('style.css');
+  assert.ok(!/transition:\s*all\b|transition-property:\s*all\b/.test(css), 'transition: all');
+  assert.ok(!/@keyframes[^{]*\{[^}]*\b(width|height|top|left)\s*:/s.test(css), 'an animated box size');
+});

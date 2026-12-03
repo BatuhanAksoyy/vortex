@@ -8,6 +8,7 @@
   <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
   <meta name="referrer" content="no-referrer">
   <title>Vortex Remote</title>
+  <meta name="description" content="Follow your Vortex sessions from your phone and answer when an agent waits for you.">
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="icon" href="/icon-small.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="/apple-touch-icon.png">
@@ -51,36 +52,54 @@
     </section>
 
     <section id="home" aria-label="Sessions" hidden>
+      <div id="loading" class="rows" aria-hidden="true" hidden>
+        <div class="sk"><span></span><span></span></div>
+        <div class="sk"><span></span><span></span></div>
+        <div class="sk"><span></span><span></span></div>
+      </div>
+      <div id="offline" class="empty" hidden>
+        <h2>Not connected</h2>
+        <p>This phone cannot reach the relay. It keeps trying, and you can try now.</p>
+        <button id="offline-retry" type="button" class="primary">Retry</button>
+      </div>
       <p id="empty" class="empty" hidden>No session is open in Vortex. Open one there and it appears here.</p>
       <div id="groups"></div>
     </section>
 
     <section id="settings" aria-labelledby="settings-title" hidden>
       <h2 id="settings-title" class="visually-hidden">Settings</h2>
-      <fieldset class="segments">
-        <legend>Appearance</legend>
-        <label><input type="radio" name="scheme" value="system" checked><span>System</span></label>
-        <label><input type="radio" name="scheme" value="light"><span>Light</span></label>
-        <label><input type="radio" name="scheme" value="dark"><span>Dark</span></label>
-      </fieldset>
-      <p id="theme-note" class="caption"></p>
-      <fieldset class="group notify">
-        <legend>Notifications</legend>
-        <label class="option"><input type="checkbox" id="notify-on"><span class="text"><span class="name">Notify me</span></span></label>
-        <div id="notify-kinds">
-          <label class="option"><input type="checkbox" id="notify-ask" checked><span class="text"><span class="name">When an agent waits for me</span></span></label>
-          <label class="option"><input type="checkbox" id="notify-done" checked><span class="text"><span class="name">When a turn ends</span></span></label>
-        </div>
-        <p id="notify-note" class="caption"></p>
-      </fieldset>
-      <dl class="facts">
-        <dt>Connection</dt><dd id="fact-connection"></dd>
-        <dt>Vortex</dt><dd id="fact-vortex">Not connected yet</dd>
-        <dt>Phone app</dt><dd id="fact-app"></dd>
-      </dl>
-      <div class="actions">
-        <button id="update" type="button" hidden>Update available. Reload</button>
-        <button id="unpair" type="button" class="danger">Unpair this phone</button>
+      <div class="setting">
+        <fieldset class="segments">
+          <legend>Appearance</legend>
+          <label><input type="radio" name="scheme" value="system" checked><span>System</span></label>
+          <label><input type="radio" name="scheme" value="light"><span>Light</span></label>
+          <label><input type="radio" name="scheme" value="dark"><span>Dark</span></label>
+        </fieldset>
+        <p id="theme-note" class="caption"></p>
+      </div>
+      <div class="setting">
+        <fieldset class="group notify">
+          <legend>Notifications</legend>
+          <label class="option"><input type="checkbox" id="notify-on"><span class="text"><span class="name">Notify me</span></span></label>
+          <div id="notify-kinds">
+            <label class="option"><input type="checkbox" id="notify-ask" checked><span class="text"><span class="name">When an agent waits for me</span></span></label>
+            <label class="option"><input type="checkbox" id="notify-done" checked><span class="text"><span class="name">When a turn ends</span></span></label>
+          </div>
+          <p id="notify-note" class="caption"></p>
+        </fieldset>
+      </div>
+      <div class="setting">
+        <h3>Connection</h3>
+        <dl class="facts">
+          <dt>Status</dt><dd id="fact-connection"></dd>
+          <dt>Vortex</dt><dd id="fact-vortex">Not connected yet</dd>
+          <dt>Phone app</dt><dd id="fact-app"></dd>
+        </dl>
+        <button id="update" type="button" class="wide" hidden>Update available. Reload</button>
+      </div>
+      <div class="setting">
+        <button id="unpair" type="button" class="danger wide">Unpair this phone</button>
+        <p class="caption">Pair it again from Vortex to reconnect.</p>
       </div>
     </section>
 

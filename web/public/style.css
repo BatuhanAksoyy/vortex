@@ -61,12 +61,13 @@
    the viewport. A document that scrolls under sticky bars and a keyboard moves
    in different ways in each browser; a fixed shell does not. --vh is set from
    the visual viewport, which follows the on-screen keyboard where dvh does not. */
-html { block-size: var(--vh, 100dvh); overflow: hidden; overscroll-behavior: none; }
+html { block-size: var(--vh, 100dvh); overflow: hidden; overflow: clip; overscroll-behavior: none; }
 body {
   font: 0.875rem/1.45 system-ui, sans-serif;
   margin: 0;
   block-size: 100%;
   overflow: hidden;
+  overflow: clip;
   display: grid;
   grid-template-rows: auto minmax(0, 1fr) auto;
   grid-template-columns: minmax(0, 1fr);
@@ -133,7 +134,8 @@ button:active { background: var(--fill); }
 button:focus-visible, textarea:focus-visible, .segments input:focus-visible + span, a:focus-visible {
   outline: 2px solid var(--accent); outline-offset: 2px;
 }
-button:disabled { opacity: 0.45; cursor: default; }
+/* Disabled says so three ways, not by fading alone: its fill, its ink and its cursor. */
+button:disabled { background: var(--fill); color: var(--muted); border-color: transparent; opacity: 0.6; cursor: not-allowed; }
 button.primary { background: var(--accent); color: var(--on-accent); border-color: transparent; }
 button.danger { color: var(--danger); }
 button.quiet { padding: 0 0.5rem; background: none; border-color: transparent; color: var(--accent); font-size: 0.75rem; }
@@ -147,21 +149,34 @@ button.quiet { padding: 0 0.5rem; background: none; border-color: transparent; c
 main { position: relative; min-block-size: 0; }
 .scroll { block-size: 100%; overflow-y: auto; overscroll-behavior: contain; overflow-anchor: none; }
 .scroll > section { padding: 0.75rem 1rem; }
-.section-title { margin: 0 0 0.5rem; font-size: 0.75rem; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); }
+.section-title { margin: 0 0 0.5rem; font-size: 0.8125rem; font-weight: 600; color: var(--muted); }
 .empty { display: grid; justify-items: center; align-content: start; gap: 0.5rem; text-align: center; color: var(--muted); padding-block: 3rem; }
 .empty h2 { margin: 0; font-size: 0.875rem; color: var(--text); }
 .empty p { margin: 0; max-inline-size: 28rem; }
 
-/* Sessions */
-.cards { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.5rem; }
+/* Words side by side, spaced by the style and not joined by a mark. */
+.parts > span + span { margin-inline-start: 0.5rem; }
+
+/* Sessions: rows under their project, a hairline apart; the word says what the session is doing. */
+.cards { list-style: none; margin: 0; padding: 0; }
+.cards li + li { border-block-start: 1px solid var(--border); }
 .card {
-  display: grid; inline-size: 100%; gap: 0.15rem; padding: 0.6rem 0.75rem; text-align: start;
-  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-box);
+  display: flex; align-items: center; gap: 0.75rem; min-block-size: 3.5rem;
+  margin-inline: -1rem; inline-size: calc(100% + 2rem); padding: 0.5rem 1rem; text-align: start;
+  background: none; border: 0; border-radius: 0;
 }
-.card[aria-current="true"] { border-color: var(--accent); }
+.card .text { display: grid; flex: 1; min-inline-size: 0; gap: 0.1rem; }
 .card .name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.card .meta { font-size: 0.75rem; color: var(--muted); overflow-wrap: anywhere; }
-.card .state { color: var(--accent); }
+.card .meta { font-size: 0.75rem; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.card .state { flex: none; font-size: 0.75rem; color: var(--muted); }
+.card .state.asking { color: var(--accent); font-weight: 600; }
+.card .icon { flex: none; color: var(--muted); }
+/* Home before Vortex has said what is open: rows in the shape of the ones to come. */
+.rows .sk { display: grid; gap: 0.4rem; padding-block: 0.9rem; }
+.rows .sk + .sk { border-block-start: 1px solid var(--border); }
+.rows .sk span { display: block; block-size: 0.75rem; border-radius: 3px; background: var(--fill); }
+.rows .sk span:first-child { inline-size: 65%; }
+.rows .sk span:last-child { inline-size: 40%; }
 
 /* The conversation: agent steps on a timeline, as on the desktop */
 #chat { display: flex; flex-direction: column; gap: 0.5rem; }
@@ -296,7 +311,7 @@ textarea {
 .picture img { max-inline-size: 100%; max-block-size: var(--tile); border-radius: var(--radius-box); object-fit: contain; }
 .picture-view { display: block; max-inline-size: 100%; max-block-size: 75dvh; margin: 0.5rem auto; object-fit: contain; }
 .composer .icon-button { background: var(--accent); border-radius: var(--radius-box); }
-.composer .icon-button:disabled { background: var(--fill); color: var(--muted); opacity: 1; }
+.composer .icon-button:disabled { background: var(--fill); color: var(--muted); opacity: 1; cursor: not-allowed; }
 .composer .attach { flex: none; background: none; color: var(--muted); }
 /* What goes with the next message, above the box, each with a way to take it off. */
 .attachments { display: flex; gap: 0.5rem; margin: 0; padding: 0.5rem 0.75rem 0; overflow-x: auto; list-style: none; scrollbar-width: none; }
@@ -349,8 +364,14 @@ dialog.sheet:not([open])::backdrop { opacity: 0; }
 .scan { inline-size: 100%; max-block-size: 60vh; object-fit: cover; border-radius: var(--radius-box); background: var(--fill); }
 .actions { display: flex; flex-wrap: wrap; gap: 0.5rem; justify-content: flex-end; margin-block-start: 0.75rem; }
 
-.segments { display: flex; margin: 0.5rem 0; padding: 0; border: 0; }
-.segments legend { margin-block-end: 0.35rem; padding: 0; font-size: 0.75rem; color: var(--muted); }
+.segments { display: flex; flex-wrap: wrap; margin: 0; padding: 0; border: 0; }
+.segments legend { inline-size: 100%; }
+.setting legend, .setting .group legend, .setting h3 { padding: 0; margin: 0 0 0.35rem; font-size: 0.8125rem; font-weight: 600; color: var(--muted); }
+.setting + .setting { margin-block-start: 1rem; padding-block-start: 1rem; border-block-start: 1px solid var(--border); }
+.setting .facts { margin: 0; }
+.setting .caption { margin-block-start: 0.5rem; }
+button.wide { inline-size: 100%; }
+.setting button.wide + .caption, .setting .facts + .wide { margin-block-start: 0.75rem; }
 .segments label { flex: 1; }
 .segments input { position: absolute; opacity: 0; }
 .segments span {
@@ -367,7 +388,7 @@ dialog.sheet:not([open])::backdrop { opacity: 0; }
 @media (prefers-reduced-motion: no-preference) {
   .row.enter { animation: arrive 0.16s ease-out; }
   .row[data-status="pending"]::before { animation: pulse 1s ease-in-out infinite; }
-  .chip.skeleton { animation: pulse 1.2s ease-in-out infinite; }
+  .chip.skeleton, .rows .sk span { animation: pulse 1.2s ease-in-out infinite; }
 }
 @keyframes arrive { from { opacity: 0; } }
 @keyframes pulse { 50% { opacity: 0.35; } }
@@ -398,10 +419,9 @@ dialog.sheet:focus-visible { outline: none; }
 .own:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 /* Home: a project's sessions under its name */
-.group-of-cards + .group-of-cards { margin-block-start: 0.75rem; }
+.group-of-cards + .group-of-cards { margin-block-start: 0.5rem; padding-block-start: 0.5rem; border-block-start: 1px solid var(--border); }
 .project { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; min-block-size: 2.75rem; }
-.project h2 { margin: 0; min-inline-size: 0; font-size: 0.75rem; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.card.waiting, .card:has(.state.asking) { border-color: var(--accent); }
+.project h2 { margin: 0; min-inline-size: 0; font-size: 0.8125rem; font-weight: 600; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* The tab bar: the two screens that are not a chat */
 .tabs {
@@ -419,4 +439,4 @@ dialog.sheet:focus-visible { outline: none; }
   position: absolute; inset-block-start: 0.5rem; inset-inline-start: calc(50% + 0.5rem);
   inline-size: 8px; block-size: 8px; border-radius: 50%; background: var(--accent);
 }
-.notify { margin-block: 1rem 0.5rem; }
+.notify { margin: 0; }

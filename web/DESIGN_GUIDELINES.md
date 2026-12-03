@@ -157,11 +157,15 @@ script fallback where `closedby` is unknown.
 
 The app behaves like a phone app, not like a web page: it has screens, and moving between them is navigation.
 
-- **Home** (the first screen): the sessions, grouped by project. A project's heading has a control to start a
-  session in it. A card shows the title, the harness and model, and the state (a dot and a word: working, waiting
-  for you). A session that waits for the person is the first of its group and its card has an `accent` border.
-  With no session open in Vortex it says so in one sentence.
-- **Settings**: appearance, notifications, the connection, unpairing. A screen of its own, not a sheet. The
+- **Home** (the first screen): the sessions, grouped by project, as rows a hairline apart and not as cards (a
+  list is for scanning). A project's name stands as written, with a control to start a session in it. A row
+  is the title, what the session runs on under it (the harness, model and account as separate words with room
+  between them), the word for what it is doing at the end (`accent` and semibold for "Waiting for you", `muted` for
+  "Working") and a chevron. A session that waits for the person is the first of its group. Home has four states:
+  waiting for Vortex (rows in the shape of the ones to come), unreachable (what is wrong, and Retry), empty (said only
+  once Vortex has said so: "No session is open in Vortex") and full.
+- **Settings**: appearance, notifications, the connection, unpairing, in groups a hairline apart; unpairing is the
+  last, full width, with a line saying how to pair again. A screen of its own, not a sheet. The
   notifications switch says why it cannot be turned on (blocked, an iPhone that has not added the app to the Home
   Screen, a browser without push) and, when on, offers the two kinds: an agent waits, a turn ends.
 - **Pair** (until the phone is paired): what to do in Vortex in one sentence, then **Scan QR code** (it opens a sheet with the camera; the
@@ -299,7 +303,7 @@ while a sheet is open does not replace it: the banner above the chat says it wai
 | **Danger** | Same as a button with `danger` text. Destructive but not primary. |
 | **Icon button** | 24 px Lucide icon in `muted`, no border, 44 × 44 px hit area. |
 | **Segmented choice** | A row of buttons sharing hairlines; the chosen one is `accent` filled. Used for System, Light, Dark. |
-| **Card** (a session) | `surface` fill, 1 px `border`, radius ×1.5, 12 px padding; the title, the project and harness under it in `muted`, and the status. The open one has an `accent` border. |
+| **Session row** | No fill, no box: 56 px at least, full width with 16 px sides so a press shows `fill` edge to edge, a hairline between rows; the title in semibold, what it runs on under it in `muted`, the state word, a chevron. |
 
 **States.** Pressed: `fill`. Focus: a 2 px `accent` outline offset by 2 px, shown for keyboard and switch
 focus (`:focus-visible`). Disabled: 45% opacity and not focusable. A control is never styled by its color
@@ -344,7 +348,18 @@ The desktop rules above bend in these places, and only these:
 - Zoom is never disabled; layouts survive 200% text.
 - Nothing is lost at 320 px wide.
 
-## 11. Checking a change
+## 11. The Hallmark Floor
+
+The phone app follows the Floor of [Hallmark](https://github.com/nutlope/hallmark) (its App-screens branch), which
+this file's own rules already agreed with except where noted. A machine checks the parts it can (`test/design.test.js`):
+every colour a token; no `transition: all`, no animated box size; no label in capitals or tracked; no words joined
+by a middle dot (they are separate elements the style spaces); focus shown on every control; disabled says so by
+fill, ink and cursor, not by fading alone; `overflow: clip` on the page, with `hidden` before it for a browser that
+does not know it. Departures, on the record: the type is 14 px and the system face, because the app is Vortex's own
+desktop type on a small screen (section 3); there is no Hallmark stamp or log, which are its bookkeeping for pages it
+builds; a status dot stays where it carries state that has no word (the connection, the tab's pending mark).
+
+## 12. Checking a change
 
 A change to the phone app is done when all of these hold.
 

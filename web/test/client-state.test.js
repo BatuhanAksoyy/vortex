@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { MAX_ENTRIES, dragCloses, gather, mayReconnect, mergeEntries, meterSummary, parseFragment, readPairingInput } from '../public/state.js';
+import { MAX_ENTRIES, dragCloses, gather, mayReconnect, mergeEntries, meterParts, parseFragment, readPairingInput } from '../public/state.js';
 
 /** @param {number} id @param {string} text @returns {import('../public/state.js').Entry} */
 const entry = (id, text) => ({ id, kind: 'agent', text });
@@ -48,14 +48,14 @@ test('reconnecting is offered when the socket is closed, not while it is open or
   assert.equal(mayReconnect(1), false, 'open: Vortex is away, the relay is not');
 });
 
-test('the usage summary names its figures, or only gives them for a narrow bar', () => {
+test('the usage words name their figures, or only gives them for a narrow bar', () => {
   const meters = [
     { name: 'Current session', value: '42%', percent: 42 },
     { name: 'Context window', value: '25%', percent: 25 },
   ];
-  assert.equal(meterSummary(meters), 'Plan 42% · Context 25%');
-  assert.equal(meterSummary(meters, true), '42% · 25%');
-  assert.equal(meterSummary([]), 'Usage');
+  assert.deepEqual(meterParts(meters), ['Plan 42%', 'Context 25%']);
+  assert.deepEqual(meterParts(meters, true), ['42%', '25%']);
+  assert.deepEqual(meterParts([]), ['Usage']);
 });
 
 /** The refusal for `text`, or an empty string if it was read. */

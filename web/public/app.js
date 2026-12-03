@@ -6,12 +6,13 @@ import { Channel, fromBase64Url } from './channel.js';
 import {
   PROTOCOL,
   answerOf,
-  describe,
+  describeParts,
   groupByProject,
   mayInterrupt,
   gather,
   mergeEntries,
   mayReconnect,
+  meterParts,
   meterSummary,
   NOTIFY_NOTES,
   newSessionIn,
@@ -27,7 +28,7 @@ import { dragToClose } from './sheet-drag.js';
 import { applyVars, keepVars, readScheme, setScheme, SCHEME_KEY, themeVars } from './theme.js';
 import { Pictures, MAX_PICTURE, keyOf } from './pictures.js';
 import { piecesOf, prepare, refusal, uploadId } from './uploads.js';
-import { Log, button, choiceGroup, chip, icon, make, meterView, sessionCard } from './views.js';
+import { Log, button, choiceGroup, chip, fillMeta, icon, make, meterView, sessionCard } from './views.js';
 
 /** @typedef {import('./state.js').Session} Session */
 /** @typedef {import('./state.js').Entry} Entry */
@@ -78,6 +79,9 @@ const ui = {
   scanVideo: find('scan-video', HTMLVideoElement),
   usageChip: find('usage-chip', HTMLButtonElement),
   empty: find('empty', HTMLElement),
+  loading: find('loading', HTMLElement),
+  offline: find('offline', HTMLElement),
+  offlineRetry: find('offline-retry', HTMLButtonElement),
   chat: find('chat', HTMLElement),
   banner: find('ask-banner', HTMLButtonElement),
   bannerText: find('ask-banner-text', HTMLElement),
@@ -136,6 +140,8 @@ const state = {
   /** Which screen is shown: the sessions, the settings, or a chat over the sessions. */
   /** @type {'home' | 'settings' | 'chat'} */ view: 'home',
   /** @type {Session[]} */ sessions: [],
+  /** Whether Vortex has said what sessions there are, as against none yet. */
+  sessionsKnown: false,
   /** What a new session may be started on, from Vortex's `sessions`. */
   /** @type {import('./state.js').Harness[]} */ harnesses: [],
   /** The session a new one is started next to, in its project. */
@@ -235,10 +241,17 @@ function show() {
   if (chatting) ui.title.textContent = session?.title || 'New session';
   else ui.title.textContent = state.view === 'settings' ? 'Settings' : 'Vortex';
   ui.subtitle.hidden = !chatting;
-  ui.subtitle.textContent = chatting && session ? describe(session) : '';
+  if (chatting && session) fillMeta(ui.subtitle, describeParts(session));
+  else ui.subtitle.textContent = '';
   drawUsageChip();
   ui.unpair.hidden = !paired;
-  ui.empty.hidden = state.sessions.length > 0;
+  // Home says which of its four states it is in: waiting, unreachable, empty or full.
+  const unreachable = state.socket !== null && mayReconnect(state.socket.readyState);
+  ui.loading.hidden = state.sessionsKnown || unreachable;
+  ui.offline.hidden = state.sessionsKnown || !unreachable;
+  ui.empty.hidden = !(state.sessionsKnown && state.sessions.length === 0);
+  // The retry in the bar and the one on home would say the same thing twice.
+  ui.reconnect.hidden = !(state.pairing && mayReconnect(state.socket?.readyState)) || (home && !ui.offline.hidden);
   const waiting = state.asking !== null && !askSheet().open;
   ui.banner.hidden = !(chatting && waiting);
   if (!chatting) {
@@ -487,7 +500,7 @@ function drawTile(/** @type {HTMLElement} */ tile) {
     tile.textContent = big ? 'Too large to show here. Open it in Vortex.' : 'Could not load the picture. Tap to try again.';
   } else {
     tile.setAttribute('aria-label', 'Picture');
-    tile.textContent = held?.state === 'loading' ? 'Loading the picture…' : `Picture · ${kb} KB`;
+    tile.textContent = held?.state === 'loading' ? 'Loading the picture…' : `Picture, ${kb} KB`;
   }
 }
 
@@ -610,6 +623,7 @@ function receive(message) {
       break;
     case 'sessions':
       state.sessions = message.sessions;
+      state.sessionsKnown = true;
       state.harnesses = message.harnesses ?? [];
       closeStaleAsk();
       follow();
@@ -717,13 +731,13 @@ function closeStaleAsk() {
 function ask(permission) {
   state.asking = permission;
   const session = sessionOf(permission.session);
-  const where = session ? `${session.title || 'New session'} · ${describe(session)}` : '';
+  const where = session ? [session.title || 'New session', ...describeParts(session)] : [];
   if (permission.questions?.length) {
-    ui.questionsSession.textContent = where;
+    fillMeta(ui.questionsSession, where);
     drawQuestions(permission);
   } else {
     ui.permissionTitle.textContent = permission.title;
-    ui.permissionSession.textContent = where;
+    fillMeta(ui.permissionSession, where);
     ui.permissionDetail.textContent = permission.detail || 'No more detail.';
     ui.permissionConfirm.hidden = true;
     ui.allow.textContent = 'Allow…';
@@ -845,7 +859,7 @@ function drawChips() {
   const chips = [];
   if (controls.models?.length) {
     const effort = model?.efforts?.length ? nameOf(model.efforts, now.effort) : '';
-    chips.push(chip([model?.name ?? now.model, effort].filter(Boolean).join(' · '), () => openControls('model')));
+    chips.push(chip([model?.name ?? now.model, effort].filter(Boolean), () => openControls('model')));
   }
   if (controls.modes?.length) chips.push(chip(nameOf(controls.modes, now.mode), () => openControls('mode')));
   // A chat on the harness's own sign-in has no account named, and is the one that most needs the way to another.
@@ -866,10 +880,11 @@ function drawUsageChip() {
   ui.usageChip.hidden = !chatting;
   if (!chatting) return;
   ui.usageChip.setAttribute('aria-label', `Usage: ${meterSummary(state.meters)}`);
-  ui.usageChip.replaceChildren(
-    make('span', 'long', meterSummary(state.meters)),
-    make('span', 'short', meterSummary(state.meters, true)),
-  );
+  const long = make('span', 'long');
+  const short = make('span', 'short');
+  fillMeta(long, meterParts(state.meters));
+  fillMeta(short, meterParts(state.meters, true));
+  ui.usageChip.replaceChildren(long, short);
 }
 
 /** New meters change the chip's words, and the sheet if it is open; nothing else moves. */
@@ -1067,7 +1082,7 @@ function connect() {
 
 /** The retry button is there while the connection to the relay is down. */
 function drawReconnect() {
-  ui.reconnect.hidden = !(state.pairing && mayReconnect(state.socket?.readyState));
+  show();
 }
 
 /** Tries again now instead of at the end of the wait; the old socket's close is then not its business. */
@@ -1086,6 +1101,7 @@ function reconnectIfDown() {
   if (mayReconnect(state.socket?.readyState)) reconnect();
 }
 ui.reconnect.addEventListener('click', reconnect);
+ui.offlineRetry.addEventListener('click', reconnect);
 ui.usageChip.addEventListener('click', openUsage);
 window.addEventListener('online', reconnectIfDown);
 document.addEventListener('visibilitychange', () => {
@@ -1364,6 +1380,7 @@ ui.unpair.addEventListener('click', () => {
   state.socket = null;
   drawReconnect();
   state.sessions = [];
+  state.sessionsKnown = false;
   state.entries.clear();
   state.knownControls.clear();
   state.knownMeters.clear();
