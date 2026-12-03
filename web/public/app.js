@@ -11,7 +11,9 @@ import {
   mayInterrupt,
   gather,
   mergeEntries,
+  homeState,
   mayReconnect,
+  SILENT_AFTER,
   meterParts,
   meterSummary,
   NOTIFY_NOTES,
@@ -80,6 +82,7 @@ const ui = {
   usageChip: find('usage-chip', HTMLButtonElement),
   empty: find('empty', HTMLElement),
   loading: find('loading', HTMLElement),
+  silent: find('silent', HTMLElement),
   offline: find('offline', HTMLElement),
   offlineRetry: find('offline-retry', HTMLButtonElement),
   chat: find('chat', HTMLElement),
@@ -142,6 +145,10 @@ const state = {
   /** @type {Session[]} */ sessions: [],
   /** Whether Vortex has said what sessions there are, as against none yet. */
   sessionsKnown: false,
+  /** Whether a frame of Vortex's has come over this connection. */
+  heard: false,
+  /** When this connection to the relay opened. */
+  openedAt: 0,
   /** What a new session may be started on, from Vortex's `sessions`. */
   /** @type {import('./state.js').Harness[]} */ harnesses: [],
   /** The session a new one is started next to, in its project. */
@@ -246,10 +253,17 @@ function show() {
   drawUsageChip();
   ui.unpair.hidden = !paired;
   // Home says which of its four states it is in: waiting, unreachable, empty or full.
-  const unreachable = state.socket !== null && mayReconnect(state.socket.readyState);
-  ui.loading.hidden = state.sessionsKnown || unreachable;
-  ui.offline.hidden = state.sessionsKnown || !unreachable;
-  ui.empty.hidden = !(state.sessionsKnown && state.sessions.length === 0);
+  const home_ = homeState({
+    known: state.sessionsKnown,
+    count: state.sessions.length,
+    unreachable: state.socket !== null && mayReconnect(state.socket.readyState),
+    heard: state.heard,
+    waited: state.openedAt > 0 && Date.now() - state.openedAt >= SILENT_AFTER,
+  });
+  ui.loading.hidden = home_ !== 'loading';
+  ui.silent.hidden = home_ !== 'silent';
+  ui.offline.hidden = home_ !== 'unreachable';
+  ui.empty.hidden = home_ !== 'empty';
   // The retry in the bar and the one on home would say the same thing twice.
   ui.reconnect.hidden = !(state.pairing && mayReconnect(state.socket?.readyState)) || (home && !ui.offline.hidden);
   const waiting = state.asking !== null && !askSheet().open;
@@ -1056,6 +1070,12 @@ function connect() {
   state.socket = socket;
   socket.addEventListener('open', () => {
     state.retry = RETRY_FIRST;
+    state.heard = false;
+    state.openedAt = Date.now();
+    // Home says Vortex is not answering once it has been quiet this long.
+    setTimeout(() => {
+      if (state.socket === socket) show();
+    }, SILENT_AFTER);
     say('Waiting for Vortex');
     tellVisibility();
     if (state.watching) send({ type: 'watch', session: state.watching });
@@ -1065,6 +1085,7 @@ function connect() {
     try {
       const plain = await state.channel.open(new Uint8Array(event.data));
       say('Connected', 'online');
+      state.heard = true;
       receive(JSON.parse(decoder.decode(plain)));
     } catch {
       // A frame that is not Vortex's is dropped; the connection stays.

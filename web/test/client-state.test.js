@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { MAX_ENTRIES, dragCloses, gather, mayReconnect, mergeEntries, meterParts, parseFragment, readPairingInput } from '../public/state.js';
+import { MAX_ENTRIES, dragCloses, gather, homeState, mayReconnect, mergeEntries, meterParts, parseFragment, readPairingInput } from '../public/state.js';
 
 /** @param {number} id @param {string} text @returns {import('../public/state.js').Entry} */
 const entry = (id, text) => ({ id, kind: 'agent', text });
@@ -88,4 +88,14 @@ test('a sheet pulled down closes past a third of its height, or on a quick flick
   assert.equal(dragCloses(101, 300, 0), true, 'past a third');
   assert.equal(dragCloses(40, 300, 0.8), true, 'a quick flick');
   assert.equal(dragCloses(10, 300, 2), false, 'too short to mean it');
+});
+
+test('home is waiting, silent, unreachable, empty or full by what has been heard', () => {
+  const base = { known: false, count: 0, unreachable: false, heard: false, waited: false };
+  assert.equal(homeState(base), 'loading', 'just connected');
+  assert.equal(homeState({ ...base, waited: true }), 'silent', 'the relay answers and Vortex does not');
+  assert.equal(homeState({ ...base, heard: true, waited: true }), 'loading', 'Vortex spoke, the sessions are on their way');
+  assert.equal(homeState({ ...base, unreachable: true, waited: true }), 'unreachable');
+  assert.equal(homeState({ ...base, known: true }), 'empty', 'empty only once Vortex has said so');
+  assert.equal(homeState({ ...base, known: true, count: 2, unreachable: true }), 'full', 'what was known stays while offline');
 });

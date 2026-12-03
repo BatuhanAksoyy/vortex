@@ -276,3 +276,19 @@ export function dragCloses(offset, height, speed) {
   if (offset <= 0) return false;
   return offset > height / 3 || (speed > 0.5 && offset > 24);
 }
+
+/** How long the relay may be reached with nothing from Vortex before home says Vortex is not answering. */
+export const SILENT_AFTER = 4000;
+
+/**
+ * Which of home's states to draw. The relay says nothing of Vortex to a phone,
+ * so the only evidence is whether a frame of Vortex's has come.
+ * @param {{ known: boolean, count: number, unreachable: boolean, heard: boolean, waited: boolean }} facts
+ * @returns {'full' | 'empty' | 'unreachable' | 'silent' | 'loading'}
+ */
+export function homeState({ known, count, unreachable, heard, waited }) {
+  if (known) return count > 0 ? 'full' : 'empty';
+  if (unreachable) return 'unreachable';
+  if (!heard && waited) return 'silent';
+  return 'loading';
+}
