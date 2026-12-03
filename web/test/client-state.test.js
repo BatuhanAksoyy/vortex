@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { MAX_ENTRIES, dragCloses, gather, homeState, linkNote, mayReconnect, mergeEntries, meterParts, parseFragment, readPairingInput } from '../public/state.js';
+import { MAX_ENTRIES, dragCloses, gather, homeState, linkNote, mayReconnect, pulled, mergeEntries, meterParts, parseFragment, readPairingInput } from '../public/state.js';
 
 /** @param {number} id @param {string} text @returns {import('../public/state.js').Entry} */
 const entry = (id, text) => ({ id, kind: 'agent', text });
@@ -110,4 +110,11 @@ test('the way to Vortex is told in one line, and only a good one is silent', () 
   assert.equal(linkNote({ ...open, waited: true }).phase, 'silent');
   assert.equal(linkNote({ ...open, heard: true, waited: true }).phase, 'online');
   assert.equal(linkNote({ ...open, readyState: 3, heard: true }).retry, true, 'a lost connection is offline however it was before');
+});
+
+test('a pull moves the page half as far as the finger, to a limit, and refreshes only from far enough', () => {
+  assert.deepEqual(pulled(-20), { offset: 0, armed: false });
+  assert.deepEqual(pulled(60), { offset: 30, armed: false });
+  assert.deepEqual(pulled(112), { offset: 56, armed: true });
+  assert.deepEqual(pulled(1000), { offset: 88, armed: true }, 'held back at the limit');
 });

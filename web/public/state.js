@@ -311,3 +311,20 @@ export function linkNote({ paired, readyState, heard, waited }) {
   }
   return { phase: 'waiting', text: 'Waiting for Vortex', retry: false };
 }
+
+/** How far a pull moves the page: half the finger's travel, to a limit, so it feels held back. */
+const PULL_LIMIT = 88;
+/** The page has been pulled this far when letting go refreshes. */
+const PULL_ARMED = 56;
+/** How long a refresh may take before it is called failed. */
+export const REFRESH_FOR = 6000;
+
+/**
+ * Where a pull down from the top has taken the page, and whether letting go now refreshes.
+ * @param {number} travel How far the finger has moved down from where it began.
+ * @returns {{ offset: number, armed: boolean }}
+ */
+export function pulled(travel) {
+  const offset = Math.min(Math.max(travel, 0) / 2, PULL_LIMIT);
+  return { offset, armed: offset >= PULL_ARMED };
+}

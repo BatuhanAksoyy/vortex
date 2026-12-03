@@ -163,7 +163,10 @@ The app behaves like a phone app, not like a web page: it has screens, and movin
   (their text starts where the name does), a hairline apart from there on; projects are told apart by space, not by lines. A row
   is the title, what the session runs on under it (the harness, model and account as separate words with room
   between them), the word for what it is doing at the end (`accent` and semibold for "Waiting for you", `muted` for
-  "Working") and a chevron. A session that waits for the person is the first of its group. Home has four states:
+  "Working") and a chevron. A session that waits for the person is the first of its group. Pulling the list down from its top refreshes it, as a browser's page does (the shell never scrolls the
+  page, so the browser's own gesture is not there): the page follows the finger at half speed over "Pull to refresh" and
+  then "Release to refresh", and the connection is made anew, which makes Vortex tell the sessions again. A
+  Refresh control beside the heading does the same with one tap, and spins while it works. Home has four states:
   waiting for Vortex (rows in the shape of the ones to come), unreachable (what is wrong, and Retry), empty (said only
   once Vortex has said so: "No session is open in Vortex") and full.
 - **Settings**: appearance, notifications, the connection, unpairing, in groups a hairline apart; unpairing is the

@@ -12,6 +12,8 @@ import {
   gather,
   mergeEntries,
   homeState,
+  pulled,
+  REFRESH_FOR,
   linkNote,
   LINK_QUIET,
   mayReconnect,
@@ -86,6 +88,8 @@ const ui = {
   usageChip: find('usage-chip', HTMLButtonElement),
   empty: find('empty', HTMLElement),
   loading: find('loading', HTMLElement),
+  pull: find('pull', HTMLElement),
+  refresh: find('refresh', HTMLButtonElement),
   chat: find('chat', HTMLElement),
   banner: find('ask-banner', HTMLButtonElement),
   bannerText: find('ask-banner-text', HTMLElement),
@@ -146,6 +150,9 @@ const state = {
   /** @type {Session[]} */ sessions: [],
   /** Whether Vortex has said what sessions there are, as against none yet. */
   sessionsKnown: false,
+  /** How many times Vortex has told the sessions; a refresh is done when it counts one more. */
+  sessionsSeq: 0,
+  refreshing: false,
   /** Whether a frame of Vortex's has come over this connection. */
   heard: false,
   /** When this connection to the relay opened. */
@@ -655,6 +662,7 @@ function receive(message) {
     case 'sessions':
       state.sessions = message.sessions;
       state.sessionsKnown = true;
+      state.sessionsSeq += 1;
       state.harnesses = message.harnesses ?? [];
       closeStaleAsk();
       follow();
@@ -1458,3 +1466,75 @@ async function watchForUpdates() {
 
 start();
 watchForUpdates();
+
+/**
+ * Fetches the sessions again, as a browser's pull to refresh does: the
+ * connection is made anew, and Vortex tells a phone that joins everything.
+ */
+function refreshSessions() {
+  if (state.refreshing || !state.pairing) return;
+  state.refreshing = true;
+  ui.refresh.setAttribute('aria-busy', 'true');
+  const before = state.sessionsSeq;
+  reconnect();
+  const started = Date.now();
+  const wait = setInterval(() => {
+    const done = state.sessionsSeq > before;
+    if (!done && Date.now() - started < REFRESH_FOR) return;
+    clearInterval(wait);
+    state.refreshing = false;
+    ui.refresh.removeAttribute('aria-busy');
+    ui.pull.textContent = done ? '' : 'Could not refresh';
+    settlePull(done ? 0 : 56);
+    if (!done) setTimeout(() => settlePull(0), 1500);
+  }, 100);
+}
+
+/** Puts the page back, or holds it down by `offset` px. */
+function settlePull(/** @type {number} */ offset) {
+  ui.scroll.removeAttribute('data-pulling');
+  ui.scroll.style.translate = offset ? `0 ${offset}px` : '';
+}
+
+/** Pulling the sessions down from their top refreshes them: the shell never scrolls the page, so the browser's own gesture is not there. */
+function pullToRefresh() {
+  /** @type {number | null} */
+  let from = null;
+  let armed = false;
+  const onHome = () => !ui.home.hidden && !openSheetId() && ui.scroll.scrollTop <= 0;
+  ui.scroll.addEventListener('touchstart', (event) => {
+    from = event.touches.length === 1 && onHome() && !state.refreshing ? (event.touches[0]?.clientY ?? null) : null;
+    armed = false;
+  }, { passive: true });
+  ui.scroll.addEventListener('touchmove', (event) => {
+    if (from === null) return;
+    const travel = (event.touches[0]?.clientY ?? from) - from;
+    if (travel <= 0 || ui.scroll.scrollTop > 0) {
+      if (ui.scroll.hasAttribute('data-pulling')) settlePull(0);
+      return;
+    }
+    // Only while pulling is the page held, or it would scroll under the finger.
+    if (event.cancelable) event.preventDefault();
+    const pull = pulled(travel);
+    armed = pull.armed;
+    ui.scroll.setAttribute('data-pulling', '');
+    ui.scroll.style.translate = `0 ${pull.offset}px`;
+    ui.pull.textContent = armed ? 'Release to refresh' : 'Pull to refresh';
+  }, { passive: false });
+  const release = () => {
+    const go = from !== null && armed;
+    from = null;
+    armed = false;
+    if (!go) {
+      settlePull(0);
+      return;
+    }
+    ui.pull.textContent = 'Refreshing';
+    settlePull(56);
+    refreshSessions();
+  };
+  ui.scroll.addEventListener('touchend', release);
+  ui.scroll.addEventListener('touchcancel', release);
+}
+pullToRefresh();
+ui.refresh.addEventListener('click', refreshSessions);

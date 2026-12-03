@@ -111,6 +111,7 @@ body {
 }
 .link button.quiet { min-block-size: 2.25rem; }
 /* A screen's name, in the page, since the bar is for a chat. */
+.page-head { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; margin-inline-end: -0.75rem; }
 .page-title { margin: 0; padding-block: 0.25rem 0.5rem; font-size: 1.25rem; font-weight: 600; line-height: 1.3; }
 .titles { flex: 1; min-inline-size: 0; padding-inline: 0.5rem; }
 .bar > .chip { flex: none; max-inline-size: none; margin-inline: 0.25rem; }
@@ -147,7 +148,15 @@ button.quiet { padding: 0 0.5rem; background: none; border-color: transparent; c
 .icon-button:active { color: var(--text); }
 
 main { position: relative; min-block-size: 0; }
-.scroll { block-size: 100%; overflow-y: auto; overscroll-behavior: contain; overflow-anchor: none; }
+.scroll { position: relative; z-index: 1; block-size: 100%; overflow-y: auto; overscroll-behavior: contain; overflow-anchor: none; background: var(--bg); }
+/* Pull to refresh: the page moves down with the finger over what says what letting go will do. */
+.pull { position: absolute; inset: 0 0 auto; z-index: 0; display: grid; place-items: center; block-size: 3.5rem; margin: 0; font-size: 0.8125rem; color: var(--muted); }
+.scroll[data-pulling] { transition: none; }
+@media (prefers-reduced-motion: no-preference) {
+  .scroll:not([data-pulling]) { transition: translate 0.2s ease-out; }
+  #refresh[aria-busy="true"] .icon { animation: spin 1s linear infinite; }
+}
+@keyframes spin { to { rotate: 1turn; } }
 .scroll > section { padding: 0.75rem 1rem; }
 .section-title { margin: 0 0 0.5rem; font-size: 0.8125rem; font-weight: 600; color: var(--muted); }
 .empty { display: grid; justify-items: center; align-content: start; gap: 0.5rem; text-align: center; color: var(--muted); padding-block: 3rem; }

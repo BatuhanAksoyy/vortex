@@ -38,6 +38,8 @@
   </div>
 
   <main>
+    <!-- Behind the page, shown as a pull moves it down. -->
+    <p id="pull" class="pull" aria-hidden="true"></p>
     <div id="scroll" class="scroll">
     <section id="pair" class="empty" hidden>
       <svg class="icon large" aria-hidden="true"><use href="/icons.svg#smartphone"/></svg>
@@ -57,7 +59,12 @@
     </section>
 
     <section id="home" aria-labelledby="home-title" hidden>
-      <h1 id="home-title" class="page-title">Sessions</h1>
+      <div class="page-head">
+        <h1 id="home-title" class="page-title">Sessions</h1>
+        <button id="refresh" type="button" class="icon-button" aria-label="Refresh sessions">
+          <svg class="icon" aria-hidden="true"><use href="/icons.svg#rotate-cw"/></svg>
+        </button>
+      </div>
       <div id="loading" class="rows" aria-hidden="true" hidden>
         <div class="sk"><span></span><span></span></div>
         <div class="sk"><span></span><span></span></div>
