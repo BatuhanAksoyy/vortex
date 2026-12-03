@@ -16,7 +16,7 @@ use gpui_kit::{
     div, px,
 };
 
-use super::ChatView;
+use super::{ChatView, pinned};
 use crate::{
     entry_view::{self, EntryContext},
     spinner,
@@ -66,6 +66,7 @@ impl ChatView {
             },
         )
         .with_row_style(StyleRefinement::default().pb(px(0.)))
+        .with_list_style(StyleRefinement::default().pt(px(pinned::FIRST_ROW_INSET)))
         .size_full()
         .px_4();
         div()

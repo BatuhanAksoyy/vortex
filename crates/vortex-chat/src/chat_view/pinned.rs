@@ -15,10 +15,13 @@ use gpui_kit::{
 
 use super::ChatView;
 use crate::{
-    entry_view,
+    entry_view, spinner,
     transcript::{Entry, EntryId, Transcript},
 };
 
+/// The space the list leaves above its first row, which a row's scroll
+/// offset counts but the row's own size does not.
+pub(super) const FIRST_ROW_INSET: f32 = 8.;
 /// What the header is taken to measure until it has been painted once.
 const HEADER_GUESS: f32 = 34.;
 
@@ -130,6 +133,7 @@ impl ChatView {
             .map(str::trim)
             .find(|line| !line.is_empty())?;
         let theme = cx.theme();
+        let accent = spinner::accent(cx);
         let scroller = self.scroller.clone();
         let geometry = self.geometry.clone();
         let measure = probe(move |bounds| geometry.set_header_height(bounds.size.height));
@@ -147,8 +151,16 @@ impl ChatView {
             .rounded(theme.radius * 1.5)
             .bg(theme.background)
             .cursor_pointer()
+            .group("chat-pinned-prompt")
             .child(measure)
-            .child(entry_view::user_box(cx).truncate().child(line.to_owned()))
+            .child(
+                entry_view::user_box(cx)
+                    .group_hover("chat-pinned-prompt", move |style| {
+                        style.border_color(accent.opacity(0.6))
+                    })
+                    .truncate()
+                    .child(line.to_owned()),
+            )
             .tooltip(|window, cx| Tooltip::new("Scroll to this message").build(window, cx))
             .on_click(move |_, _, cx| {
                 scroller.update(cx, |scroller, cx| scroller.scroll_to_item(row, cx));
@@ -158,7 +170,13 @@ impl ChatView {
 
     fn pinned_placement(&self, cx: &Context<Self>) -> Option<Placement> {
         let list = self.scroller.read(cx).logical_scroll_top();
-        let (top, scrolled) = (list.item_ix, list.offset_in_item);
+        let top = list.item_ix;
+        let inset = if top == 0 {
+            px(FIRST_ROW_INSET)
+        } else {
+            px(0.)
+        };
+        let scrolled = list.offset_in_item - inset;
         let row = pinned_row(&self.transcript, &self.geometry, top, scrolled)?;
         let offset = push(&self.transcript, &self.geometry, row, top, scrolled);
         let height = self.geometry.header_height();
