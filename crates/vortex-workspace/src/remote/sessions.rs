@@ -3,7 +3,8 @@
 use gpui_kit::{AnyWindowHandle, Context, Entity, EntityId};
 use vortex_chat::{ChatView, RowKind, RowStatus};
 use vortex_remote::{
-    Entry, EntryKind, EntryStatus, Harness, Meter, PictureInfo, Session, SessionStatus, ToPhone,
+    Entry, EntryKind, EntryStatus, Harness, HarnessAccounts, Meter, PictureInfo, Session,
+    SessionStatus, ToPhone,
 };
 
 use super::{Hub, Tracked};
@@ -119,16 +120,25 @@ impl Hub {
         if !self.online || !self.phone {
             return;
         }
-        let told = (self.sessions(cx), self.harnesses(cx));
+        let told = (self.sessions(cx), self.harnesses(cx), self.accounts(cx));
         let mut messages = Vec::new();
-        if self.told.as_ref() != Some(&told) {
-            self.told = Some(told.clone());
-            let (sessions, harnesses) = told;
+        let (told_sessions, told_accounts) = self
+            .told
+            .take()
+            .map_or((None, None), |(s, h, a)| (Some((s, h)), Some(a)));
+        let (sessions, harnesses, accounts) = told;
+        if told_sessions.as_ref() != Some(&(sessions.clone(), harnesses.clone())) {
             messages.push(ToPhone::Sessions {
-                sessions,
-                harnesses,
+                sessions: sessions.clone(),
+                harnesses: harnesses.clone(),
             });
         }
+        if told_accounts.as_ref() != Some(&accounts) {
+            messages.push(ToPhone::Accounts {
+                harnesses: accounts.clone(),
+            });
+        }
+        self.told = Some((sessions, harnesses, accounts));
         let watching = self.watching;
         for tracked in &mut self.chats {
             let Some(panel) = tracked.panel.upgrade() else {
@@ -157,6 +167,18 @@ impl Hub {
             return Vec::new();
         };
         super::control::controls(String::new(), chat.read(cx).remote_controls(cx)).harnesses
+    }
+
+    /// Every harness's accounts and their usage, the same for every chat.
+    fn accounts(&self, cx: &Context<Self>) -> Vec<HarnessAccounts> {
+        let chat = self
+            .chats
+            .iter()
+            .find_map(|tracked| tracked.panel.upgrade())
+            .map(|panel| panel.read(cx).chat().clone());
+        chat.map_or_else(Vec::new, |chat| {
+            super::control::accounts(chat.read(cx).remote_accounts(cx))
+        })
     }
 
     fn sessions(&self, cx: &Context<Self>) -> Vec<Session> {

@@ -88,6 +88,12 @@
       <div id="groups"></div>
     </section>
 
+    <section id="accounts" aria-labelledby="accounts-title" hidden>
+      <h1 id="accounts-title" class="page-title">Accounts</h1>
+      <p id="accounts-empty" class="empty" hidden>Vortex has not told its accounts yet.</p>
+      <div id="accounts-list"></div>
+    </section>
+
     <section id="settings" aria-labelledby="settings-title" hidden>
       <h1 id="settings-title" class="page-title">Settings</h1>
       <div class="setting">
@@ -143,6 +149,8 @@
   </main>
 
   <div id="dock" class="dock" hidden>
+    <!-- Said when Vortex says a usage limit stops this session's messages. -->
+    <p id="limit" class="limit" role="status" hidden></p>
     <div id="chips" class="chips" role="group" aria-label="Session settings" hidden></div>
     <ul id="attachments" class="attachments" aria-label="Attached files" hidden></ul>
     <form id="composer" class="composer">
@@ -165,6 +173,10 @@
     <button id="tab-home" type="button" aria-current="page">
       <svg class="icon" aria-hidden="true"><use href="/icons.svg#list"/></svg>
       <span>Sessions</span><span id="tab-dot" class="tab-dot" hidden></span>
+    </button>
+    <button id="tab-accounts" type="button">
+      <svg class="icon" aria-hidden="true"><use href="/icons.svg#user-round"/></svg>
+      <span>Accounts</span>
     </button>
     <button id="tab-settings" type="button">
       <svg class="icon" aria-hidden="true"><use href="/icons.svg#settings"/></svg>

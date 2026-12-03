@@ -136,9 +136,16 @@ impl Hub {
             Ok(message) => message,
             Err(text) => return self.refuse(text),
         };
-        let _ = window.update(cx, |_, window, cx| {
-            chat.update(cx, |chat, cx| chat.remote_send(message, window, cx));
+        let refused = window.update(cx, |_, window, cx| {
+            chat.update(cx, |chat, cx| {
+                // The phone would otherwise wait on a message that was never sent.
+                let limit = chat.remote_limit();
+                (!chat.remote_send(message, window, cx) && !limit.is_empty()).then_some(limit)
+            })
         });
+        if let Ok(Some(limit)) = refused {
+            self.refuse(format!("{limit}. Switch account or wait for the reset."));
+        }
     }
 
     /// `text` with the files the phone sent for it: a picture the agent is

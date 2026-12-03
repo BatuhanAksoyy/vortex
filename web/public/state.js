@@ -9,9 +9,11 @@
  * @typedef {{
  *   session: string, harness?: string, model?: string, models?: ModelChoice[], effort?: string,
  *   mode?: string, modes?: Choice[], account?: string, accounts?: Choice[], running?: boolean, working?: string, started_at?: number,
- *   harnesses?: Harness[]
+ *   harnesses?: Harness[], limit?: string
  * }} Controls
  * @typedef {{ name: string, value: string, percent?: number, notes?: string[] }} Meter
+ * @typedef {{ id: string, name: string, detail?: string, usual?: boolean, meters?: Meter[], limit?: string }} AccountUsage
+ * @typedef {{ id: string, name: string, accounts?: AccountUsage[] }} HarnessAccounts
  * @typedef {{ header: string, text: string, multi_select?: boolean, options?: Choice[] }} Question
  * @typedef {{ session: string, request: string, title: string, detail: string, questions?: Question[] }} Permission
  * @typedef {
@@ -22,6 +24,7 @@
  *   | ({ type: 'permission' } & Permission)
  *   | ({ type: 'controls' } & Controls)
  *   | { type: 'meters', session: string, meters: Meter[] }
+ *   | { type: 'accounts', harnesses: HarnessAccounts[] }
  *   | { type: 'refused', text: string }
  *   | ({ type: 'picture' } & import('./pictures.js').Piece)
  *   | { type: 'picture_missing', session: string, entry: number, index: number }
@@ -405,4 +408,22 @@ export const REFRESH_FOR = 6000;
 export function pulled(travel) {
   const offset = Math.min(Math.max(travel, 0) / 2, PULL_LIMIT);
   return { offset, armed: offset >= PULL_ARMED };
+}
+
+/**
+ * What an account's row says about itself, as words side by side: that it is
+ * the usual sign-in, then its plan.
+ * @param {AccountUsage} account
+ */
+export function accountParts(account) {
+  return [account.usual ? 'Usual sign-in' : '', account.detail ?? ''].filter((part) => part !== '');
+}
+
+/**
+ * Whether the composer may send: not while a message is on its way, nor
+ * while Vortex says a usage limit stops it, and only with something to send.
+ * @param {{ sending: boolean, limit?: string, text: string, files: number }} now
+ */
+export function mayWrite(now) {
+  return !now.sending && !now.limit && (now.text.trim() !== '' || now.files > 0);
 }

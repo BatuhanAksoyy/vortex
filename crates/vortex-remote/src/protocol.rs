@@ -3,7 +3,9 @@
 
 use serde::{Deserialize, Serialize};
 
-pub use crate::controls::{Choice, Controls, Harness, Meter, ModelChoice, Question};
+pub use crate::controls::{
+    AccountUsage, Choice, Controls, Harness, HarnessAccounts, Meter, ModelChoice, Question,
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -157,6 +159,9 @@ pub enum ToPhone {
     /// subagents. Apart from `Controls`, which a phone redraws its settings
     /// from: these change with every request.
     Meters { session: String, meters: Vec<Meter> },
+    /// Every account of every harness with its usage and limit, whichever
+    /// session is watched.
+    Accounts { harnesses: Vec<HarnessAccounts> },
     /// One piece of a picture the phone asked for: `parts` pieces make it,
     /// each `data` the base64 of a piece of the file, in order of `part`.
     Picture {
@@ -317,6 +322,12 @@ mod tests {
             panic!("not sessions");
         };
         assert_eq!(harnesses, []);
+        // Without a limit, as a Vortex that does not say sends it.
+        assert!(
+            !serde_json::to_string(&Controls::default())
+                .unwrap()
+                .contains("limit")
+        );
         // Controls with fields missing, as a Vortex that sends fewer would.
         let sparse = r#"{"type":"controls","session":"c1"}"#;
         let ToPhone::Controls(controls) = serde_json::from_str(sparse).unwrap() else {
@@ -344,6 +355,37 @@ mod tests {
         assert_eq!(
             serde_json::to_string(&EntryKind::Subagent).unwrap(),
             r#""subagent""#
+        );
+    }
+
+    #[test]
+    fn accounts_and_a_limit_have_the_shape_the_phone_reads() {
+        let accounts = ToPhone::Accounts {
+            harnesses: vec![crate::HarnessAccounts {
+                id: "claude".into(),
+                name: "Claude Code".into(),
+                accounts: vec![crate::AccountUsage {
+                    id: String::new(),
+                    name: "me@example.com".into(),
+                    detail: "Max".into(),
+                    usual: true,
+                    meters: Vec::new(),
+                    limit: "Usage limit reached, resets 15:00".into(),
+                }],
+            }],
+        };
+        assert_eq!(
+            serde_json::to_string(&accounts).unwrap(),
+            r#"{"type":"accounts","harnesses":[{"id":"claude","name":"Claude Code","accounts":[{"id":"","name":"me@example.com","detail":"Max","usual":true,"limit":"Usage limit reached, resets 15:00"}]}]}"#
+        );
+        let limited = Controls {
+            limit: "Usage limit reached".into(),
+            ..Controls::default()
+        };
+        assert!(
+            serde_json::to_string(&limited)
+                .unwrap()
+                .contains(r#""limit":"Usage limit reached""#)
         );
     }
 }

@@ -21,7 +21,7 @@ use gpui_kit::{
     AnyWindowHandle, App, AppContext as _, Context, Entity, EntityId, EventEmitter, Global,
     Subscription, Task, WeakEntity, Window,
 };
-use vortex_remote::{Event, Harness, Pairing, Remote, Saved, Sent, Session};
+use vortex_remote::{Event, Harness, HarnessAccounts, Pairing, Remote, Saved, Sent, Session};
 
 use vortex_chat::ChatView;
 
@@ -31,6 +31,9 @@ use crate::chat_panel::ChatPanel;
 /// outrun the relay's limits.
 const FLUSH: Duration = Duration::from_millis(250);
 const STATE_FILE: &str = "remote.json";
+
+/// What the phone was last told that does not belong to one session.
+type Told = (Vec<Session>, Vec<Harness>, Vec<HarnessAccounts>);
 
 struct Tracked {
     panel: WeakEntity<ChatPanel>,
@@ -73,8 +76,8 @@ pub struct Hub {
     retrying: bool,
     chats: Vec<Tracked>,
     watching: Option<EntityId>,
-    /// The sessions and harnesses the phone was last told of.
-    told: Option<(Vec<Session>, Vec<Harness>)>,
+    /// The sessions, harnesses and accounts the phone was last told of.
+    told: Option<Told>,
     /// Counts the moments of activity, so chats can be put in order of it.
     clock: u64,
     /// Files the phone is sending with its next message.

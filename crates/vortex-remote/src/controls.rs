@@ -63,6 +63,10 @@ pub struct Controls {
     /// What new sessions may be started on: harness and its accounts.
     #[serde(default)]
     pub harnesses: Vec<Harness>,
+    /// Set while a usage limit stops the session's messages, saying so and
+    /// when it resets, as the desktop's notice does. Empty when none does.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub limit: String,
 }
 
 /// A figure the desktop shows for a session, worded as it shows it.
@@ -84,6 +88,38 @@ pub struct Harness {
     pub name: String,
     #[serde(default)]
     pub accounts: Vec<Choice>,
+}
+
+/// One account of a harness with the usage it last reported, for the
+/// phone's accounts page.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AccountUsage {
+    /// What `Controls::account` and `SetAccount` call it; empty for the
+    /// harness's usual sign-in.
+    pub id: String,
+    pub name: String,
+    /// Its plan.
+    #[serde(default)]
+    pub detail: String,
+    /// The harness's own sign-in, which no account was added for.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub usual: bool,
+    /// Its usage windows, worded as the session's meters are; none until it
+    /// has reported any.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub meters: Vec<Meter>,
+    /// Set while a usage limit stops it, and when it resets.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub limit: String,
+}
+
+/// A harness with every account it signs in with, the usual sign-in first.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HarnessAccounts {
+    pub id: String,
+    pub name: String,
+    #[serde(default)]
+    pub accounts: Vec<AccountUsage>,
 }
 
 /// A question the agent asks, with options to choose from.

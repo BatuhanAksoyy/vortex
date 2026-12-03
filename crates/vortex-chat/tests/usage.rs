@@ -182,4 +182,49 @@ mod usage {
         harness.type_and_send(cx, "hi");
         assert_eq!(harness.commands(), [SessionCommand::Send("hi".into())]);
     }
+
+    #[gpui_kit::test]
+    fn a_phone_is_told_of_a_limit_and_its_message_is_not_sent(cx: &mut TestAppContext) {
+        let harness = Harness::new(cx);
+        harness.emit(cx, ready());
+        harness.commands();
+        let limit = |cx: &mut TestAppContext| {
+            harness
+                .view
+                .read_with(cx, |chat, cx| chat.remote_controls(cx).limit)
+        };
+        assert_eq!(limit(cx), "", "nothing stops it");
+        harness.emit(cx, usage(100, Some(HOUR)));
+        let said = limit(cx);
+        assert!(said.starts_with("Usage limit reached, resets "), "{said}");
+        let sent = harness.with_window(cx, |window, cx| {
+            harness.view.update(cx, |chat, cx| {
+                chat.remote_send(vortex_agent::Message::from("hi".to_owned()), window, cx)
+            })
+        });
+        assert!(!sent, "refused, which the hub tells the phone");
+        assert_eq!(harness.commands(), []);
+    }
+
+    #[gpui_kit::test]
+    fn a_phone_sees_every_account_with_the_usual_sign_in_first(cx: &mut TestAppContext) {
+        let harness = Harness::new(cx);
+        harness.emit(cx, ready());
+        harness.emit(cx, usage(100, Some(HOUR)));
+        let harnesses = harness
+            .view
+            .read_with(cx, vortex_chat::ChatView::remote_accounts);
+        let claude = harnesses
+            .iter()
+            .find(|harness| harness.id == "claude")
+            .expect("the chat's harness");
+        let usual = &claude.accounts[0];
+        assert!(usual.usual && usual.id.is_empty(), "{usual:?}");
+        assert_eq!(usual.name, "dev@example.com");
+        assert_eq!(usual.detail, "Pro");
+        let names: Vec<_> = usual.meters.iter().map(|m| m.name.as_str()).collect();
+        assert_eq!(names, ["Current session", "Weekly"]);
+        assert_eq!(usual.meters[0].percent, Some(100));
+        assert!(usual.limit.starts_with("Usage limit reached"), "{usual:?}");
+    }
 }

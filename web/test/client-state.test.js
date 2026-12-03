@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { MAX_ENTRIES, dragCloses, elapsedWords, sheetSnap, turnClock, gather, homeState, linkNote, mayReconnect, pulled, mergeEntries, meterParts, parseFragment, readPairingInput } from '../public/state.js';
+import { MAX_ENTRIES, accountParts, mayWrite, dragCloses, elapsedWords, sheetSnap, turnClock, gather, homeState, linkNote, mayReconnect, pulled, mergeEntries, meterParts, parseFragment, readPairingInput } from '../public/state.js';
 
 /** @param {number} id @param {string} text @returns {import('../public/state.js').Entry} */
 const entry = (id, text) => ({ id, kind: 'agent', text });
@@ -146,4 +146,20 @@ test('a pull moves the page half as far as the finger, to a limit, and refreshes
   assert.deepEqual(pulled(60), { offset: 30, armed: false });
   assert.deepEqual(pulled(112), { offset: 56, armed: true });
   assert.deepEqual(pulled(1000), { offset: 88, armed: true }, 'held back at the limit');
+});
+
+test('an account says it is the usual sign-in before its plan', () => {
+  assert.deepEqual(accountParts({ id: '', name: 'me@example.com', usual: true, detail: 'Max' }), ['Usual sign-in', 'Max']);
+  assert.deepEqual(accountParts({ id: 'a1', name: 'you@example.com', detail: 'Pro' }), ['Pro']);
+  assert.deepEqual(accountParts({ id: '', name: 'Usual Codex sign-in', usual: true }), ['Usual sign-in']);
+});
+
+test('a message is not sent while a usage limit stops it', () => {
+  const ready = { sending: false, limit: '', text: 'hi', files: 0 };
+  assert.equal(mayWrite(ready), true);
+  assert.equal(mayWrite({ ...ready, limit: 'Usage limit reached, resets 15:00' }), false);
+  assert.equal(mayWrite({ ...ready, limit: undefined }), true, 'a Vortex that does not say');
+  assert.equal(mayWrite({ ...ready, text: '  ' }), false);
+  assert.equal(mayWrite({ ...ready, text: '', files: 1 }), true);
+  assert.equal(mayWrite({ ...ready, sending: true }), false);
 });

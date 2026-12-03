@@ -55,6 +55,8 @@ pub struct RemoteControls {
     /// 0 when nothing runs. The phone counts the turn's time from it.
     pub started_at: u64,
     pub harnesses: Vec<RemoteHarness>,
+    /// What stops messages while a usage limit is reached; empty otherwise.
+    pub limit: String,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -150,6 +152,7 @@ impl ChatView {
             running: self.status() == Status::Running,
             working: self.working_words(),
             started_at: self.started_at(),
+            limit: self.remote_limit(),
             harnesses: self
                 .offered_agents(cx)
                 .into_iter()

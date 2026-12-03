@@ -18,8 +18,9 @@ pub use channel::{Channel, Side};
 pub use outbox::{MAX_TEXT, Sent};
 pub use pairing::{Invite, Pairing, relay_address};
 pub use protocol::{
-    Choice, Controls, Entry, EntryKind, EntryStatus, FromPhone, Harness, Meter, ModelChoice,
-    PROTOCOL, Palette, PictureInfo, Question, Session, SessionStatus, ToPhone,
+    AccountUsage, Choice, Controls, Entry, EntryKind, EntryStatus, FromPhone, Harness,
+    HarnessAccounts, Meter, ModelChoice, PROTOCOL, Palette, PictureInfo, Question, Session,
+    SessionStatus, ToPhone,
 };
 pub use store::{DEFAULT_RELAY, Saved};
 pub use transport::{Event, Remote, Wake};

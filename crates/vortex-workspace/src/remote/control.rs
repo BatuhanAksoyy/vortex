@@ -4,8 +4,13 @@
 //! lists; whatever it refuses comes back to the phone as a note saying why.
 
 use gpui_kit::{AnyWindowHandle, Context, EntityId};
-use vortex_chat::{RemoteChoice, RemoteControls, RemoteMeter, RemoteQuestion};
-use vortex_remote::{Choice, Controls, FromPhone, Harness, Meter, ModelChoice, Question, ToPhone};
+use vortex_chat::{
+    RemoteChoice, RemoteControls, RemoteHarnessAccounts, RemoteMeter, RemoteQuestion,
+};
+use vortex_remote::{
+    AccountUsage, Choice, Controls, FromPhone, Harness, HarnessAccounts, Meter, ModelChoice,
+    Question, ToPhone,
+};
 
 use super::Hub;
 
@@ -60,6 +65,7 @@ pub(super) fn controls(session: String, own: RemoteControls) -> Controls {
         running: own.running,
         working: own.working,
         started_at: (own.started_at != 0).then_some(own.started_at),
+        limit: own.limit,
         harnesses: own
             .harnesses
             .into_iter()
@@ -70,6 +76,29 @@ pub(super) fn controls(session: String, own: RemoteControls) -> Controls {
             })
             .collect(),
     }
+}
+
+/// Every harness's accounts with their usage, as the phone is told.
+pub(super) fn accounts(harnesses: Vec<RemoteHarnessAccounts>) -> Vec<HarnessAccounts> {
+    harnesses
+        .into_iter()
+        .map(|harness| HarnessAccounts {
+            id: harness.id,
+            name: harness.name,
+            accounts: harness
+                .accounts
+                .into_iter()
+                .map(|account| AccountUsage {
+                    id: account.id,
+                    name: account.name,
+                    detail: account.detail,
+                    usual: account.usual,
+                    meters: account.meters.into_iter().map(meter).collect(),
+                    limit: account.limit,
+                })
+                .collect(),
+        })
+        .collect()
 }
 
 pub(super) fn questions(questions: Vec<RemoteQuestion>) -> Vec<Question> {

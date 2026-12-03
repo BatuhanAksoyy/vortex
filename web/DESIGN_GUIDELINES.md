@@ -174,6 +174,12 @@ The app behaves like a phone app, not like a web page: it has screens, and movin
   last, full width, with a line saying how to pair again. A screen of its own, not a sheet. The
   notifications switch says why it cannot be turned on (blocked, an iPhone that has not added the app to the Home
   Screen, a browser without push) and, when on, offers the two kinds: an agent waits, a turn ends.
+- **Accounts**: every harness's accounts, each harness a heading like a project's, its accounts a hairline apart
+  with the usual sign-in first. An account is its name (semibold), then its plan and, for the usual sign-in, those
+  words as separate elements, then its usage as the session's meters are drawn (the current session and the
+  long window, a bar and when it resets). An account a usage limit stops says so in `danger` and semibold, with
+  when it resets; one that has reported nothing says "No usage reported yet". It shows what Vortex last knew of each
+  account, whichever session is open.
 - **Pair** (until the phone is paired): what to do in Vortex in one sentence, then **Scan QR code** (it opens a sheet with the camera; the
   browser's own QR reader where it has one, else the bundled jsQR, as on an iPhone) and **Enter link manually** (a field for the pairing
   link; whole link or only what follows `#`). A link of another relay or a text that is no link is refused in one
@@ -186,7 +192,7 @@ The app behaves like a phone app, not like a web page: it has screens, and movin
 - **Chat**: opened from a card and pushed over home, with a back control in the bar and on the phone's own back
   gesture (the browser history carries it: one entry for the chat, none for a sheet).
 
-Home and Settings are the two tabs of a tab bar at the bottom (icon over label, 56 px, `surface`, a top hairline,
+Home, Accounts and Settings are the three tabs of a tab bar at the bottom (icon over label, 56 px, `surface`, a top hairline,
 `accent` for the current one, a dot on Sessions while a session waits for the person). The chat has no tab bar:
 the chips and the composer take its place.
 
@@ -231,7 +237,10 @@ as captions. The phone words nothing itself. In a narrow bar the chip keeps only
 
 Bottom, `surface`, a top hairline. An attach control (a paperclip, `muted`), a text field (16 px, radius ×1.5,
 `field` border, `bg` fill) that grows to six lines, and a send control. The send control is `accent` and disabled
-(visibly) when there is neither text nor a file, and while a message and its files are on their way.
+(visibly) when there is neither text nor a file, while a message and its files are on their way, and while Vortex
+says a usage limit stops the session's messages. A line above the chips says it in `danger` and semibold ("Usage
+limit reached, resets 15:00"); the field stays writable, so a draft is kept until the limit ends or the account is
+changed from the chips.
 
 **Attachments.** Files and pictures chosen with the attach control show as cards in a row above the field (an
 icon, the name truncated, a 44 px remove control), and go with the next message. A photo too big, or of a kind

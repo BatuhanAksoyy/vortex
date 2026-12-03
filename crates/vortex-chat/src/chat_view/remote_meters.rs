@@ -100,7 +100,12 @@ impl ChatView {
 }
 
 /// A window of the plan, as the usage panel's row says it.
-fn window_meter(name: &str, window: UsageWindow, here: Option<u8>, now: SystemTime) -> RemoteMeter {
+pub(super) fn window_meter(
+    name: &str,
+    window: UsageWindow,
+    here: Option<u8>,
+    now: SystemTime,
+) -> RemoteMeter {
     let here = here.map(|here| here.min(window.percent));
     let notes = here
         .map(|here| {

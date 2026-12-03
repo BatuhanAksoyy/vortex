@@ -167,12 +167,20 @@ async function exercise(page, name) {
   if (back.highest > 30) fail(`coming back ran the chat from far up to its end (${back.highest} px)`);
   await page.goBack();
   await page.waitForSelector('#home:not([hidden]) .card');
+  await page.click('#tab-accounts');
+  await page.waitForSelector('#accounts:not([hidden]) .account');
+  if ((await measure(page)).pageScrolls) fail('the accounts screen scrolls the page');
+  const accountNames = await page.locator('#accounts .account .name').allInnerTexts();
+  if (accountNames[0] !== 'me@example.com') fail(`the usual sign-in is not first (${accountNames})`);
+  if (!(await page.locator('#accounts .account .limited').first().isVisible())) fail('an account at its limit does not say so');
+  if ((await page.locator('#accounts .account .meter').count()) !== 3) fail('the accounts do not show their usage');
   await page.click('#tab-settings');
   await page.waitForSelector('#settings:not([hidden])');
   if ((await measure(page)).pageScrolls) fail('the settings screen scrolls the page');
   await page.waitForFunction(() => (document.getElementById('notify-note')?.textContent ?? '').length > 20, null, { timeout: 5000 }).catch(() => fail('the notifications switch says nothing'));
   problems.push(...(await relayPush(page, name)));
   await page.click('#tab-home');
+  problems.push(...(await limitFlow(page, name)));
   problems.push(...(await controlsFlow(page, name)));
   return problems;
 }
@@ -211,6 +219,25 @@ async function relayPush(page, name) {
 /** @param {string[]} problems @param {string} name @param {string} what */
 function fail(problems, name, what) {
   problems.push(`${name}: ${what}`);
+}
+
+/**
+ * A session a usage limit stops says so above its composer and cannot send.
+ * @param {import('playwright').Page} page
+ * @param {string} name
+ * @returns {Promise<string[]>}
+ */
+async function limitFlow(page, name) {
+  /** @type {string[]} */
+  const problems = [];
+  await page.locator('.card', { hasText: 'Write the changelog' }).click();
+  await page.waitForSelector('#limit:not([hidden])', { timeout: 8000 }).catch(() => problems.push(`${name}: a limit is not said above the composer`));
+  await page.fill('#message', 'hello');
+  if (!(await page.locator('#send').isDisabled())) problems.push(`${name}: a message can be sent while a limit stops it`);
+  await page.fill('#message', '');
+  await page.goBack();
+  await page.waitForSelector('#home:not([hidden]) .card');
+  return problems;
 }
 
 /**

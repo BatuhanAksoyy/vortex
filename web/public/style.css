@@ -475,9 +475,9 @@ dialog.sheet:focus-visible { outline: none; }
 .project > .icon-button { margin-inline-end: -0.625rem; }
 .project h2 { flex: 1; margin: 0; min-inline-size: 0; font-size: 0.9375rem; font-weight: 600; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-/* The tab bar: the two screens that are not a chat */
+/* The tab bar: the three screens that are not a chat */
 .tabs {
-  z-index: 2; display: grid; grid-template-columns: 1fr 1fr;
+  z-index: 2; display: grid; grid-template-columns: repeat(3, 1fr);
   padding-block-end: env(safe-area-inset-bottom);
   background: var(--surface); border-block-start: 1px solid var(--border);
 }
@@ -492,3 +492,13 @@ dialog.sheet:focus-visible { outline: none; }
   inline-size: 8px; block-size: 8px; border-radius: 50%; background: var(--accent);
 }
 .notify { margin: 0; }
+
+/* The accounts page: each harness's accounts a hairline apart, the usual sign-in first. */
+.account { display: grid; gap: 0.5rem; padding-block: 0.75rem; }
+.account + .account { border-block-start: 1px solid var(--border); }
+.account-head { display: grid; gap: 0.1rem; }
+.account-head .name { font-weight: 600; overflow-wrap: anywhere; }
+.account-head .meta { font-size: 0.75rem; color: var(--muted); }
+.account .limited { margin: 0; font-weight: 600; color: var(--danger); }
+/* Said above the composer while a limit stops the session's messages. */
+.limit { margin: 0; padding: 0.5rem 0.75rem; font-size: 0.875rem; font-weight: 600; color: var(--danger); border-block-end: 1px solid var(--border); }

@@ -37,6 +37,7 @@ pub use chat_view::{
     asking::Question,
     attachments::Attachment,
     remote::{Ask, Facts, Row, RowKind, RowStatus},
+    remote_accounts::{RemoteAccount, RemoteHarnessAccounts},
     remote_controls::{RemoteChoice, RemoteControls, RemoteHarness, RemoteModel, RemoteQuestion},
     remote_meters::RemoteMeter,
     while_running::WhileRunning,

@@ -30,6 +30,7 @@ mod processes_page;
 mod prompts;
 mod recap;
 pub mod remote;
+pub mod remote_accounts;
 mod remote_agents;
 pub mod remote_controls;
 pub mod remote_meters;

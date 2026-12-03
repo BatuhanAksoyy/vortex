@@ -19,6 +19,8 @@ import {
   LINK_QUIET,
   mayReconnect,
   SILENT_AFTER,
+  accountParts,
+  mayWrite,
   meterParts,
   meterSummary,
   NOTIFY_NOTES,
@@ -80,6 +82,11 @@ const ui = {
   groups: find('groups', HTMLElement),
   settings: find('settings', HTMLElement),
   tabs: find('tabs', HTMLElement),
+  accounts: find('accounts', HTMLElement),
+  accountsList: find('accounts-list', HTMLElement),
+  accountsEmpty: find('accounts-empty', HTMLElement),
+  limit: find('limit', HTMLElement),
+  tabAccounts: find('tab-accounts', HTMLButtonElement),
   tabHome: find('tab-home', HTMLButtonElement),
   tabSettings: find('tab-settings', HTMLButtonElement),
   tabDot: find('tab-dot', HTMLElement),
@@ -162,8 +169,10 @@ const ui = {
 };
 
 const state = {
-  /** Which screen is shown: the sessions, the settings, or a chat over the sessions. */
-  /** @type {'home' | 'settings' | 'chat'} */ view: 'home',
+  /** Which screen is shown: the sessions, the accounts, the settings, or a chat over the sessions. */
+  /** @type {'home' | 'accounts' | 'settings' | 'chat'} */ view: 'home',
+  /** Every harness's accounts with their usage, from Vortex's `accounts`. */
+  /** @type {import('./state.js').HarnessAccounts[] | null} */ accounts: null,
   /** @type {Session[]} */ sessions: [],
   /** Whether Vortex has said what sessions there are, as against none yet. */
   sessionsKnown: false,
@@ -288,21 +297,21 @@ function show() {
   const inviting = state.invite !== null;
   const session = sessionOf(state.watching);
   const chatting = paired && !inviting && state.view === 'chat' && session !== undefined;
-  const home = paired && !inviting && !chatting && state.view !== 'settings';
+  const home = paired && !inviting && !chatting && state.view !== 'settings' && state.view !== 'accounts';
   ui.pair.hidden = paired || inviting;
   ui.invite.hidden = !inviting;
   ui.home.hidden = !home;
+  ui.accounts.hidden = !(paired && !inviting && !chatting && state.view === 'accounts');
   ui.settings.hidden = !(paired && !inviting && !chatting && state.view === 'settings');
   ui.chat.hidden = !chatting;
   ui.dock.hidden = !chatting;
   ui.tabs.hidden = !paired || inviting || chatting;
   ui.bar.hidden = !chatting;
   ui.top.classList.toggle('no-bar', !chatting);
-  const settings = state.view === 'settings';
-  if (settings) ui.tabHome.removeAttribute('aria-current');
-  else ui.tabHome.setAttribute('aria-current', 'page');
-  if (settings) ui.tabSettings.setAttribute('aria-current', 'page');
-  else ui.tabSettings.removeAttribute('aria-current');
+  for (const [view, tab] of /** @type {const} */ ([['home', ui.tabHome], ['accounts', ui.tabAccounts], ['settings', ui.tabSettings]])) {
+    if ((state.view === 'chat' ? 'home' : state.view) === view) tab.setAttribute('aria-current', 'page');
+    else tab.removeAttribute('aria-current');
+  }
   ui.tabDot.hidden = !state.sessions.some((one) => one.status === 'asking');
   if (chatting) ui.title.textContent = session?.title || 'New session';
   ui.subtitle.hidden = !chatting;
@@ -616,7 +625,7 @@ function enter(/** @type {string} */ id) {
   // row of chips that comes a moment later moves the whole chat up.
   const known = state.knownControls.get(id);
   const running = sessionOf(id)?.status === 'running';
-  state.controls = known ? { ...known, running, working: running ? known.working : '', started_at: running ? known.started_at : undefined } : null;
+  state.controls = known ? { ...known, limit: '', running, working: running ? known.working : '', started_at: running ? known.started_at : undefined } : null;
   state.awaitingControls = !known;
   state.meters = state.knownMeters.get(id) ?? [];
   state.chosen = {};
@@ -664,9 +673,10 @@ function closeChat() {
   else leave();
 }
 
-/** @param {'home' | 'settings'} view */
+/** @param {'home' | 'accounts' | 'settings'} view */
 function goTo(view) {
   state.view = view;
+  if (view === 'accounts') drawAccounts();
   show();
   ui.scroll.scrollTop = 0;
   if (view === 'settings') drawNotify();
@@ -732,6 +742,10 @@ function receive(message) {
       state.knownMeters.set(message.session, message.meters);
       drawMeters();
       break;
+    case 'accounts':
+      state.accounts = message.harnesses;
+      drawAccounts();
+      break;
     case 'picture':
       pictures.receive(message);
       break;
@@ -763,8 +777,50 @@ function follow() {
   show();
 }
 
+/** Every harness's accounts, the usual sign-in first, each with its usage and whether a limit stops it. */
+function drawAccounts() {
+  const harnesses = state.accounts ?? [];
+  ui.accountsEmpty.hidden = harnesses.length > 0;
+  ui.accountsList.replaceChildren(
+    ...harnesses.map((harness) => {
+      const section = make('section', 'group-of-cards');
+      const head = make('header', 'project');
+      head.append(make('h2', undefined, harness.name));
+      section.append(head, ...(harness.accounts ?? []).map(accountView));
+      return section;
+    }),
+  );
+}
+
+/** @param {import('./state.js').AccountUsage} account */
+function accountView(account) {
+  const box = make('article', 'account');
+  const head = make('div', 'account-head');
+  head.append(make('span', 'name', account.name));
+  const parts = accountParts(account);
+  if (parts.length > 0) {
+    const meta = make('span', 'meta');
+    fillMeta(meta, parts);
+    head.append(meta);
+  }
+  box.append(head);
+  if (account.limit) box.append(make('p', 'limited', account.limit));
+  const meters = account.meters ?? [];
+  if (meters.length > 0) box.append(...meters.map(meterView));
+  else if (!account.limit) box.append(make('p', 'caption', 'No usage reported yet'));
+  return box;
+}
+
+/** What stops the watched session's messages, said above the composer. */
+function drawLimit() {
+  const text = state.controls?.limit ?? '';
+  ui.limit.hidden = text === '';
+  ui.limit.textContent = text;
+}
+
 /** What the controls show changed: Vortex confirmed it, or refused it. */
 function settled() {
+  drawSend();
   drawChips();
   if (ui.controlsSheet.open) drawControls();
   if (ui.usageSheet.open) drawUsage();
@@ -938,6 +994,7 @@ function drawClock() {
 
 function drawChips() {
   const controls = state.controls;
+  drawLimit();
   drawWorking();
   // Stop sits by Send: a control that has to be found in a row that scrolls sideways is not one.
   ui.stop.hidden = !(controls?.session === state.watching && controls?.running);
@@ -1469,6 +1526,7 @@ function readPairing() {
 ui.back.addEventListener('click', closeChat);
 ui.stop.addEventListener('click', stopTurn);
 ui.tabHome.addEventListener('click', () => goTo('home'));
+ui.tabAccounts.addEventListener('click', () => goTo('accounts'));
 ui.tabSettings.addEventListener('click', () => goTo('settings'));
 window.addEventListener('popstate', () => {
   if (state.view === 'chat') leave();
@@ -1497,7 +1555,7 @@ function growComposer() {
 }
 /** Send is offered once there is text or a file to send, and not while one is on its way. */
 function drawSend() {
-  ui.send.disabled = state.sending || (ui.message.value.trim() === '' && state.attached.length === 0);
+  ui.send.disabled = !mayWrite({ sending: state.sending, limit: state.controls?.limit, text: ui.message.value, files: state.attached.length });
   ui.send.setAttribute('aria-busy', String(state.sending));
   ui.attach.disabled = state.sending;
 }
@@ -1569,6 +1627,10 @@ ui.composer.addEventListener('submit', async (event) => {
   const text = ui.message.value.trim();
   const session = state.watching;
   if ((!text && state.attached.length === 0) || !session || state.sending) return;
+  if (state.controls?.limit) {
+    toast(`${state.controls.limit}. Switch account or wait for the reset.`);
+    return;
+  }
   if (state.socket?.readyState !== WebSocket.OPEN) {
     toast('Not connected to Vortex. Your message is kept; send it again once connected.');
     return;

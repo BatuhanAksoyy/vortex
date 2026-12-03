@@ -156,6 +156,25 @@ const meters = {
     { name: 'Subagents', value: '0 running of 1' },
   ],
 };
+// Every harness's accounts and their usage, as `accounts` carries them: the usual sign-in first.
+const accounts = {
+  type: 'accounts',
+  harnesses: [
+    {
+      id: 'claude', name: 'Claude Code',
+      accounts: [
+        { id: '', name: 'me@example.com', detail: 'Max', usual: true, meters: [
+          { name: 'Current session', value: '42% used', percent: 42, notes: ['Resets 16:00'] },
+          { name: 'Weekly', value: '19% used', percent: 19, notes: ['Resets Mon 11:00'] },
+        ] },
+        { id: 'work', name: 'work@example.com', detail: 'Pro', limit: 'Usage limit reached, resets 18:30', meters: [
+          { name: 'Current session', value: '100% used', percent: 100, notes: ['Resets 18:30'] },
+        ] },
+      ],
+    },
+    { id: 'codex', name: 'Codex', accounts: [{ id: '', name: 'Usual Codex sign-in', usual: true }] },
+  ],
+};
 const questions = {
   type: 'permission', session: 'c1', request: 'q1', title: 'Claude Code has questions', detail: '',
   questions: [
@@ -180,6 +199,7 @@ socket.addEventListener('message', async (event) => {
     await send({ type: 'hello', protocol: 1, vortex: '1.4.0' });
     await send({ type: 'theme', name: 'Vortex Dark', light, dark });
     await send({ type: 'sessions', sessions, harnesses: controls.harnesses });
+    await send(accounts);
     return;
   }
   if (!(event.data instanceof ArrayBuffer)) return;
@@ -278,7 +298,7 @@ socket.addEventListener('message', async (event) => {
     }
     if (message.session === 'c3') {
       // A chat on the harness's own sign-in: no account named.
-      await send({ ...controls, session: 'c3', account: '' });
+      await send({ ...controls, session: 'c3', account: '', limit: 'Usage limit reached, resets 18:30' });
     }
     if (message.session === 'c1') {
       await send(controls);
