@@ -131,6 +131,10 @@ export class Room extends DurableObject {
       return;
     }
     const note = readNote(role, text);
+    if (note?.note === 'ping') {
+      ws.send('pong');
+      return;
+    }
     if (note?.note === 'visible') ws.serializeAttachment({ visible: note.visible });
     else if (note?.note === 'notify') await this.wake(note.kind);
   }

@@ -51,6 +51,8 @@ const STORAGE = 'vortex-remote-pairing';
 const KINDS_KEY = 'vortex-remote-notify';
 const RETRY_FIRST = 1000;
 const RETRY_LAST = 30000;
+const PHONE_PING_EVERY = 15000;
+const PHONE_SILENCE_LIMIT = 45000;
 /** Within this many pixels of the end counts as following it. Small: a reader who has moved up is not pulled back. */
 const NEAR_END = 24;
 /** After the reader's last scroll, the app does not move the log for this long (ms): setting it ends a phone's momentum. */
@@ -202,6 +204,9 @@ const state = {
   invite: null,
   /** @type {WebSocket | null} */ socket: null,
   /** @type {ReturnType<typeof setTimeout> | undefined} */ retryTimer: undefined,
+  /** @type {ReturnType<typeof setTimeout> | undefined} */ heartbeatTimer: undefined,
+  /** When the relay last answered this phone's heartbeat. */
+  lastPong: 0,
   /** @type {Channel | null} */ channel: null,
   /** @type {{ room: string, key: string } | null} */ pairing: null,
   /** What goes with the next message. */
@@ -1150,9 +1155,13 @@ function connect() {
   socket.binaryType = 'arraybuffer';
   state.socket = socket;
   socket.addEventListener('open', () => {
+    if (state.socket !== socket) return;
     state.retry = RETRY_FIRST;
     state.heard = false;
     state.openedAt = Date.now();
+    state.lastPong = Date.now();
+    clearTimeout(state.heartbeatTimer);
+    state.heartbeatTimer = setTimeout(() => pingRelay(socket), PHONE_PING_EVERY);
     // Home says Vortex is not answering once it has been quiet this long.
     setTimeout(() => {
       if (state.socket === socket) show();
@@ -1162,6 +1171,11 @@ function connect() {
     send({ type: 'watch', session: state.watching ?? '' });
   });
   socket.addEventListener('message', async (event) => {
+    if (state.socket !== socket) return;
+    if (event.data === 'pong') {
+      state.lastPong = Date.now();
+      return;
+    }
     if (!(event.data instanceof ArrayBuffer) || !state.channel) return;
     try {
       const plain = await state.channel.open(new Uint8Array(event.data));
@@ -1175,11 +1189,23 @@ function connect() {
   });
   socket.addEventListener('close', () => {
     if (state.socket !== socket || !state.pairing) return;
+    clearTimeout(state.heartbeatTimer);
     drawReconnect();
     state.retryTimer = setTimeout(connect, state.retry);
     state.retry = Math.min(state.retry * 2, RETRY_LAST);
   });
   drawReconnect();
+}
+
+/** A WebSocket can stay open after its network path has gone away. Confirm the relay answers and replace a silent socket. */
+function pingRelay(/** @type {WebSocket} */ socket) {
+  if (state.socket !== socket || socket.readyState !== WebSocket.OPEN) return;
+  if (Date.now() - state.lastPong >= PHONE_SILENCE_LIMIT) {
+    reconnect();
+    return;
+  }
+  socket.send('ping');
+  state.heartbeatTimer = setTimeout(() => pingRelay(socket), PHONE_PING_EVERY);
 }
 
 /** The retry button is there while the connection to the relay is down. */
@@ -1191,6 +1217,7 @@ function drawReconnect() {
 function reconnect() {
   if (!state.pairing || !state.channel) return;
   clearTimeout(state.retryTimer);
+  clearTimeout(state.heartbeatTimer);
   const old = state.socket;
   state.socket = null;
   old?.close();
@@ -1621,6 +1648,7 @@ ui.unpair.addEventListener('click', () => {
 /** What this phone knew of Vortex's sessions, and the connection that told it. */
 function forgetSessions() {
   clearTimeout(state.retryTimer);
+  clearTimeout(state.heartbeatTimer);
   state.socket?.close();
   state.socket = null;
   state.heard = false;

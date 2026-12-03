@@ -122,6 +122,8 @@ test('a desktop may say what to wake the phone for, a phone whether it is lookin
   assert.equal(readNote('desktop', 'visible'), null, 'a desktop does not speak for a phone');
   assert.deepEqual(readNote('phone', 'visible'), { note: 'visible', visible: true });
   assert.deepEqual(readNote('phone', 'hidden'), { note: 'visible', visible: false });
+  assert.deepEqual(readNote('phone', 'ping'), { note: 'ping' }, 'the phone checks that the relay can still hear it');
+  assert.equal(readNote('desktop', 'ping'), null, 'a desktop cannot use the phone heartbeat');
   assert.equal(readNote('phone', 'notify:ask'), null, 'a phone cannot wake itself');
   assert.equal(readNote('phone', PHONE_JOINED), null, 'nor say what the relay says');
 });

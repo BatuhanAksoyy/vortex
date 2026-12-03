@@ -63,7 +63,7 @@ export function leave(role, closing, inRole) {
   for (const desktop of inRole('desktop')) desktop.send(PHONE_LEFT);
 }
 
-/** What a desktop may say in text, to have the phone woken, and what a phone may say, of itself. */
+/** What a desktop may say in text, and what a phone may say of itself or its connection. */
 export const KINDS = ['ask', 'done'];
 /** A push of one kind is sent at most this often, in milliseconds. */
 export const PUSH_GAP = 5000;
@@ -73,7 +73,7 @@ export const PUSH_GAP = 5000;
  * of it is passed on: the relay never forwards text.
  * @param {Role} role
  * @param {string} text
- * @returns {{ note: 'notify', kind: string } | { note: 'visible', visible: boolean } | null}
+ * @returns {{ note: 'notify', kind: string } | { note: 'visible', visible: boolean } | { note: 'ping' } | null}
  */
 export function readNote(role, text) {
   if (role === 'desktop') {
@@ -81,6 +81,7 @@ export function readNote(role, text) {
     return KINDS.includes(kind) ? { note: 'notify', kind } : null;
   }
   if (text === 'visible' || text === 'hidden') return { note: 'visible', visible: text === 'visible' };
+  if (text === 'ping') return { note: 'ping' };
   return null;
 }
 
