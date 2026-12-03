@@ -26,6 +26,8 @@ mod layout;
 mod menu_keys;
 mod native;
 mod picture_viewer;
+mod pinned;
+pub(crate) use pinned::RowGeometry;
 mod processes_page;
 mod prompts;
 mod recap;
@@ -125,6 +127,8 @@ pub struct ChatView {
     scroller: Entity<MessageScrollerState>,
     /// The transcript's width last frame, and how many times it changed.
     transcript_width: Rc<Cell<(Option<Pixels>, u32)>>,
+    /// Where the transcript's rows last painted sat; see `pinned`.
+    geometry: RowGeometry,
     composer: Entity<TextareaState>,
     /// The message the agent predicts the user sends next, offered in the
     /// empty composer.
@@ -197,6 +201,7 @@ impl ChatView {
             agent,
             scroller: cx.new(|cx| MessageScrollerState::new(1, cx)),
             transcript_width: Rc::default(),
+            geometry: RowGeometry::default(),
             composer,
             suggestion: None,
             recap: recap::RecapWatch::default(),

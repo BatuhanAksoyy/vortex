@@ -23,7 +23,7 @@ use gpui_kit::{
 use vortex_agent::{Message, ToolCall};
 
 use crate::{
-    chat_view::ChatView,
+    chat_view::{ChatView, RowGeometry},
     literal::literal_markdown,
     pictures,
     scale::{ScaledIcon as _, ScaledText as _},
@@ -48,6 +48,8 @@ pub struct EntryContext<'a> {
     pub root: &'a Path,
     /// How many times the transcript's width changed; see `width_watch`.
     pub width_changes: u32,
+    /// Where rows sit, which a row reports as it is painted.
+    pub geometry: &'a RowGeometry,
     /// Whether the timeline continues into the previous / next row.
     pub line_above: bool,
     pub line_below: bool,
@@ -152,9 +154,21 @@ pub fn markdown_source(entry: &Entry, toggled: bool) -> Option<String> {
     }
 }
 
-fn user(message: &Message, context: &EntryContext, cx: &App) -> AnyElement {
+/// The box a user message sits in, tinted so it never reads as a tool's
+/// output box. The pinned message wears it too, to hand over to it unseen.
+pub(crate) fn user_box(cx: &App) -> Div {
     let theme = cx.theme();
     let accent = spinner::accent(cx);
+    v_flex()
+        .px_3()
+        .py_1p5()
+        .rounded(theme.radius * 1.5)
+        .border_1()
+        .border_color(accent.opacity(0.35))
+        .bg(accent.opacity(0.1))
+}
+
+fn user(message: &Message, context: &EntryContext, cx: &App) -> AnyElement {
     let text = message.text.as_str();
     let lines = text.lines().count();
     let long = lines > USER_PREVIEW_LINES;
@@ -175,35 +189,40 @@ fn user(message: &Message, context: &EntryContext, cx: &App) -> AnyElement {
         .gap_0p5()
         .children(message.sent_at.map(|at| sent::time(context.id, at, cx)))
         .child(
-            // Tinted, so a message never reads as a tool's output box.
-            v_flex()
-                .id(SharedString::from(format!("user-bubble-{}", context.id)))
-                .test_support()
-                .w_full()
-                .min_w_0()
-                .px_3()
-                .py_1p5()
-                .rounded(theme.radius * 1.5)
-                .border_1()
-                .border_color(accent.opacity(0.35))
-                .bg(accent.opacity(0.1))
-                .gap_1()
-                .when(!message.pictures.is_empty(), |this| {
-                    let id = format!("user-picture-{}", context.id);
-                    this.child(pictures::gallery(id, &message.pictures, context.view, cx))
-                })
-                .when(!text.is_empty(), |this| {
-                    let body = context.found_text.map_or_else(
-                        || {
-                            let id = format!("user-text-{}-{}", context.id, context.width_changes);
-                            TextView::markdown(SharedString::from(id), literal_markdown(&shown))
-                        },
-                        TextView::new,
-                    );
-                    this.child(body.selectable(true))
-                })
-                .children(more)
-                .children(message.files.iter().map(|path| attached_file(path, cx))),
+            // The probe sits beside the box: inside it, the padding would offset it.
+            div()
+                .relative()
+                .child(context.geometry.box_probe(context.id))
+                .child(
+                    user_box(cx)
+                        .id(SharedString::from(format!("user-bubble-{}", context.id)))
+                        .test_support()
+                        .w_full()
+                        .min_w_0()
+                        .gap_1()
+                        .when(!message.pictures.is_empty(), |this| {
+                            let id = format!("user-picture-{}", context.id);
+                            this.child(pictures::gallery(id, &message.pictures, context.view, cx))
+                        })
+                        .when(!text.is_empty(), |this| {
+                            let body = context.found_text.map_or_else(
+                                || {
+                                    let id = format!(
+                                        "user-text-{}-{}",
+                                        context.id, context.width_changes
+                                    );
+                                    TextView::markdown(
+                                        SharedString::from(id),
+                                        literal_markdown(&shown),
+                                    )
+                                },
+                                TextView::new,
+                            );
+                            this.child(body.selectable(true))
+                        })
+                        .children(more)
+                        .children(message.files.iter().map(|path| attached_file(path, cx))),
+                ),
         )
         .context_menu(copy_menu::copy_menu(text.to_owned()))
         .into_any_element()

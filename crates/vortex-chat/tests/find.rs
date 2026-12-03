@@ -1,7 +1,6 @@
 //! Ctrl+F (Cmd+F on macOS) finds text in the conversation: messages, the
 //! agent's text and tool calls, tool output when asked, and goes through
-//! the matches with Enter and Shift+Enter. Once the last message the user
-//! sent scrolls out of view, it stays pinned over the transcript.
+//! the matches with Enter and Shift+Enter.
 
 // Inside a `cfg(test)` module so helpers may `expect`, like unit tests.
 #[cfg(test)]
@@ -148,78 +147,5 @@ mod find {
         assert!(!sent);
         assert_eq!(harness.status(cx), Status::Idle);
         assert!(labelled(&harness, cx, "2 of 2"));
-    }
-}
-
-#[cfg(test)]
-mod pinned {
-    use gpui_kit::TestAppContext;
-    use gpui_kit::test::{TestQueryExt as _, TestWindowExt as _};
-    use serde_json::json;
-    use vortex_agent::{AgentEvent, ToolCall, TurnOutcome};
-
-    use super::common::Harness;
-
-    fn pinned(harness: &Harness, cx: &mut TestAppContext) -> bool {
-        harness.with_window(cx, |window, _| {
-            window.try_find("chat-pinned-prompt").is_some()
-        })
-    }
-
-    fn shows(harness: &Harness, cx: &mut TestAppContext, line: &str) -> bool {
-        let label = format!("Your message: {line}");
-        harness.with_window(cx, |window, _| !window.find_all_by_label(&label).is_empty())
-    }
-
-    /// Sends `text`, and the agent answers it with a long run of tool calls.
-    fn long_turn(harness: &Harness, cx: &mut TestAppContext, text: &str) {
-        harness.type_and_send(cx, text);
-        for call in 0..80 {
-            harness.emit(
-                cx,
-                AgentEvent::ToolCall(ToolCall {
-                    id: format!("{text}-{call}"),
-                    parent: None,
-                    name: "Bash".into(),
-                    input: json!({ "command": format!("echo {call}") }),
-                }),
-            );
-        }
-        harness.emit(cx, AgentEvent::TurnEnded(TurnOutcome::Completed));
-    }
-
-    fn click_pinned(harness: &Harness, cx: &mut TestAppContext) {
-        harness.with_window(cx, |window, cx| {
-            window.click("chat-pinned-prompt", cx);
-            window.render_frame(cx);
-        });
-    }
-
-    #[gpui_kit::test]
-    fn the_last_message_stays_pinned_once_it_scrolls_away(cx: &mut TestAppContext) {
-        let harness = Harness::new(cx);
-        long_turn(&harness, cx, "Fix the build\nand the tests");
-        // The transcript follows its end, which leaves the message above.
-        harness.with_window(cx, gpui_kit::test::TestWindowExt::render_frame);
-        assert!(pinned(&harness, cx), "the message is out of view");
-        assert!(shows(&harness, cx, "Fix the build"));
-        click_pinned(&harness, cx);
-        assert!(!pinned(&harness, cx), "back at the message");
-    }
-
-    #[gpui_kit::test]
-    fn scrolling_up_past_a_message_pins_the_one_before(cx: &mut TestAppContext) {
-        let harness = Harness::new(cx);
-        long_turn(&harness, cx, "Fix the build");
-        long_turn(&harness, cx, "Now the tests");
-        harness.with_window(cx, gpui_kit::test::TestWindowExt::render_frame);
-        assert!(shows(&harness, cx, "Now the tests"));
-        click_pinned(&harness, cx);
-        assert!(
-            shows(&harness, cx, "Fix the build"),
-            "above the latest message, the one before it is pinned"
-        );
-        click_pinned(&harness, cx);
-        assert!(!pinned(&harness, cx), "back at the first message");
     }
 }

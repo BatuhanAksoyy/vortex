@@ -6,13 +6,11 @@
 
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyElement, Context, ExternalPaths, SharedString, StyleRefinement, TestSupportExt, Window,
-    canvas,
+    AnyElement, Context, ExternalPaths, Hsla, StyleRefinement, TestSupportExt, Window, canvas,
     component::{
         ActiveTheme,
         input::Search,
         message_scroller::{MessageScroller, MessageScrollerState},
-        tooltip::Tooltip,
         v_flex,
     },
     div, px,
@@ -22,7 +20,7 @@ use super::ChatView;
 use crate::{
     entry_view::{self, EntryContext},
     spinner,
-    transcript::{Entry, Status},
+    transcript::{EntryId, Status},
 };
 
 impl ChatView {
@@ -71,62 +69,16 @@ impl ChatView {
         .size_full()
         .px_4();
         div()
+            .id("chat-transcript-area")
+            .test_support()
             .relative()
             .flex_1()
             .min_h_0()
+            .overflow_hidden()
             .child(self.width_watch())
             .child(list)
             .children(self.render_pinned_prompt(cx))
             .into_any_element()
-    }
-
-    /// The last message the user sent above the transcript's view, which
-    /// the rows in view answer; a click scrolls back to it. Read each frame,
-    /// as scrolling redraws the window anyway.
-    fn render_pinned_prompt(&self, cx: &Context<Self>) -> Option<AnyElement> {
-        let top = self.scroller.read(cx).logical_scroll_top().item_ix;
-        let (row, message) =
-            (0..top.min(self.transcript.len())).rev().find_map(|row| {
-                match self.transcript.entry(row) {
-                    Some((_, Entry::User(message))) => Some((row, message)),
-                    _ => None,
-                }
-            })?;
-        let line = message
-            .text
-            .lines()
-            .map(str::trim)
-            .find(|line| !line.is_empty())?;
-        let theme = cx.theme();
-        let scroller = self.scroller.clone();
-        let hover = theme.list_hover;
-        let pinned = div()
-            .id("chat-pinned-prompt")
-            .test_support()
-            .aria_label(SharedString::from(format!("Your message: {line}")))
-            .absolute()
-            .top_0()
-            .left_0()
-            .right_0()
-            .mx_4()
-            .mt_1()
-            .px_3()
-            .py_1p5()
-            .rounded(theme.radius)
-            .border_1()
-            .border_color(theme.border)
-            .bg(theme.secondary)
-            .shadow_sm()
-            .cursor_pointer()
-            .hover(move |style| style.bg(hover))
-            .text_sm()
-            .truncate()
-            .child(line.to_owned())
-            .tooltip(|window, cx| Tooltip::new("Scroll to this message").build(window, cx))
-            .on_click(move |_, _, cx| {
-                scroller.update(cx, |scroller, cx| scroller.scroll_to_item(row, cx));
-            });
-        Some(pinned.into_any_element())
     }
 
     /// Remeasures every row when the transcript's width changes, and counts
@@ -137,6 +89,7 @@ impl ChatView {
     fn width_watch(&self) -> impl IntoElement + use<> {
         let scroller = self.scroller.clone();
         let last = self.transcript_width.clone();
+        let geometry = self.geometry.clone();
         canvas(
             move |bounds, _, cx| {
                 let (width, changes) = last.get();
@@ -148,6 +101,7 @@ impl ChatView {
                     changes + u32::from(width.is_some()),
                 ));
                 if width.is_some() {
+                    geometry.clear();
                     scroller.update(cx, MessageScrollerState::remeasure);
                 }
             },
@@ -185,6 +139,7 @@ impl ChatView {
                 view,
                 root: &self.cwd,
                 width_changes: self.transcript_width.get().1,
+                geometry: &self.geometry,
                 line_above,
                 line_below: false,
                 found_text: None,
@@ -199,25 +154,36 @@ impl ChatView {
             view,
             root: &self.cwd,
             width_changes: self.transcript_width.get().1,
+            geometry: &self.geometry,
             line_above: line_above && entry_view::on_timeline(entry),
             line_below: line_below && entry_view::on_timeline(entry),
             found_text: self.found_text(id),
         };
         let row = entry_view::render(entry, &context, cx);
-        let Some(mark) = self.row_mark(id, cx) else {
-            return row;
+        let row = match self.row_mark(id, cx) {
+            Some(mark) => marked(id, mark, row, cx),
+            None => row,
         };
         div()
-            .id(("found-row", id))
-            .test_support()
-            .aria_label("Search match")
-            .rounded(cx.theme().radius)
-            .border_l_2()
-            .border_color(mark)
-            .bg(mark.opacity(0.4))
+            .relative()
+            .child(self.geometry.row_probe(id))
             .child(row)
             .into_any_element()
     }
+}
+
+/// `row`, marked as a match of the search.
+fn marked(id: EntryId, mark: Hsla, row: AnyElement, cx: &gpui_kit::App) -> AnyElement {
+    div()
+        .id(("found-row", id))
+        .test_support()
+        .aria_label("Search match")
+        .rounded(cx.theme().radius)
+        .border_l_2()
+        .border_color(mark)
+        .bg(mark.opacity(0.4))
+        .child(row)
+        .into_any_element()
 }
 
 impl Render for ChatView {

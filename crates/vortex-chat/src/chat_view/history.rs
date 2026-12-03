@@ -137,6 +137,7 @@ impl ChatView {
         self.conversation = None;
         self.history_load = None;
         self.transcript = Transcript::default();
+        self.geometry.clear();
         self.toggled.clear();
         self.find = None;
         self.agent.reset_context();
@@ -173,6 +174,7 @@ impl ChatView {
             stored: true,
         });
         self.transcript = Transcript::default();
+        self.geometry.clear();
         self.toggled.clear();
         self.agent.reset_context();
         self.drop_suggestion(window, cx);
