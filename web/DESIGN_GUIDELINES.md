@@ -195,7 +195,7 @@ the end. The tabs have no bar: the screen's name is a 20 px heading at the top o
 there is the content.
 
 The way to Vortex is not drawn while it is good. When it is not, a strip (`fill`, one line of 13 px `muted`) sits at
-the very top, over a chat's bar and over a tab's page: "Connecting", "Waiting for Vortex", "Vortex is not answering.
+the very top: under a chat's bar, and over a tab's page: "Connecting", "Waiting for Vortex", "Vortex is not answering.
 Open it on your computer and check that remote control is on." or "Offline, retrying" with **Retry** (the phone also
 retries by itself when the network returns or the app is shown again). The strip speaks only of a state that has
 lasted a second, so a reconnect that takes a moment does not flash it; a hidden live region says the same, so a

@@ -1496,17 +1496,17 @@ function settlePull(/** @type {number} */ offset) {
   ui.scroll.style.translate = offset ? `0 ${offset}px` : '';
 }
 
-/** Pulling the sessions down from their top refreshes them: the shell never scrolls the page, so the browser's own gesture is not there. */
+/** Pulling the sessions down from their top refreshes them (the listeners are on home, not on the scroller the chat shares, so the chat's scrolling never waits on them): the shell never scrolls the page, so the browser's own gesture is not there. */
 function pullToRefresh() {
   /** @type {number | null} */
   let from = null;
   let armed = false;
   const onHome = () => !ui.home.hidden && !openSheetId() && ui.scroll.scrollTop <= 0;
-  ui.scroll.addEventListener('touchstart', (event) => {
+  ui.home.addEventListener('touchstart', (event) => {
     from = event.touches.length === 1 && onHome() && !state.refreshing ? (event.touches[0]?.clientY ?? null) : null;
     armed = false;
   }, { passive: true });
-  ui.scroll.addEventListener('touchmove', (event) => {
+  ui.home.addEventListener('touchmove', (event) => {
     if (from === null) return;
     const travel = (event.touches[0]?.clientY ?? from) - from;
     if (travel <= 0 || ui.scroll.scrollTop > 0) {
@@ -1533,8 +1533,8 @@ function pullToRefresh() {
     settlePull(56);
     refreshSessions();
   };
-  ui.scroll.addEventListener('touchend', release);
-  ui.scroll.addEventListener('touchcancel', release);
+  ui.home.addEventListener('touchend', release);
+  ui.home.addEventListener('touchcancel', release);
 }
 pullToRefresh();
 ui.refresh.addEventListener('click', refreshSessions);

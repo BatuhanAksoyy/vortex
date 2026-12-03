@@ -40,6 +40,8 @@
   --field: light-dark(
     var(--field-light, color-mix(in oklab, var(--text-light) 35%, var(--bg-light))),
     var(--field-dark, color-mix(in oklab, var(--text-dark) 35%, var(--bg-dark))));
+  /* Accent for small text: darkened toward the text colour so it reads at 4.5:1 on the page in both looks. */
+  --accent-ink: color-mix(in oklab, var(--accent) 65%, var(--text));
   /* The user's box: the accent over the page, with a border toward the accent. */
   --tint: color-mix(in oklab, var(--accent) 10%, var(--bg));
   --tint-border: color-mix(in oklab, var(--accent) 35%, var(--border));
@@ -106,7 +108,7 @@ body {
 }
 .link {
   display: flex; align-items: center; justify-content: space-between; gap: 0.75rem;
-  min-block-size: 2.25rem; padding: 0.25rem 1rem; font-size: 0.8125rem; color: var(--muted);
+  min-block-size: 2.25rem; padding: 0.25rem 1rem; font-size: 0.8125rem; color: var(--text);
   background: var(--fill); border-block-end: 1px solid var(--border);
 }
 .link button.quiet { min-block-size: 2.25rem; }
@@ -158,6 +160,8 @@ main { position: relative; min-block-size: 0; }
 }
 @keyframes spin { to { rotate: 1turn; } }
 .scroll > section { padding: 0.75rem 1rem; }
+/* Home fills the page, so a pull from the blank under a short list still reaches it. */
+#home { min-block-size: 100%; box-sizing: border-box; }
 .section-title { margin: 0 0 0.5rem; font-size: 0.8125rem; font-weight: 600; color: var(--muted); }
 .empty { display: grid; justify-items: center; align-content: start; gap: 0.5rem; text-align: center; color: var(--muted); padding-block: 3rem; }
 .empty h2 { margin: 0; font-size: 0.875rem; color: var(--text); }
@@ -180,7 +184,7 @@ main { position: relative; min-block-size: 0; }
 .card .name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .card .meta { font-size: 0.75rem; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .card .state { flex: none; font-size: 0.75rem; color: var(--muted); }
-.card .state.asking { color: var(--accent); font-weight: 600; }
+.card .state.asking { color: var(--accent-ink); font-weight: 600; }
 .card .icon { flex: none; color: var(--muted); }
 /* Home before Vortex has said what is open: rows in the shape of the ones to come. */
 .rows .sk { display: grid; gap: 0.4rem; padding-block: 0.9rem; }
