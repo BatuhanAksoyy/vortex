@@ -1151,9 +1151,7 @@ ui.manual.addEventListener('submit', (event) => {
 
 /** @type {(() => void) | null} */
 let stopScan = null;
-canScan().then((can) => {
-  ui.scan.hidden = !can;
-});
+ui.scan.hidden = !canScan();
 ui.scan.addEventListener('click', async () => {
   ui.pairError.hidden = true;
   openSheet(ui.scanSheet);

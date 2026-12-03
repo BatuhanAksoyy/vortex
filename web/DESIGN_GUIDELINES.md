@@ -164,8 +164,8 @@ The app behaves like a phone app, not like a web page: it has screens, and movin
 - **Settings**: appearance, notifications, the connection, unpairing. A screen of its own, not a sheet. The
   notifications switch says why it cannot be turned on (blocked, an iPhone that has not added the app to the Home
   Screen, a browser without push) and, when on, offers the two kinds: an agent waits, a turn ends.
-- **Pair** (until the phone is paired): what to do in Vortex in one sentence, then **Scan QR code** (only where the
-  browser can read QR codes; it opens a sheet with the camera) and **Enter link manually** (a field for the pairing
+- **Pair** (until the phone is paired): what to do in Vortex in one sentence, then **Scan QR code** (it opens a sheet with the camera; the
+  browser's own QR reader where it has one, else the bundled jsQR, as on an iPhone) and **Enter link manually** (a field for the pairing
   link; whole link or only what follows `#`). A link of another relay or a text that is no link is refused in one
   line, and what was entered is never kept.
 - **Chat**: opened from a card and pushed over home, with a back control in the bar and on the phone's own back

@@ -5,7 +5,8 @@ import { test } from 'node:test';
 
 const publicDir = new URL('../public/', import.meta.url);
 const read = (/** @type {string} */ name) => readFileSync(new URL(name, publicDir), 'utf8');
-const scripts = readdirSync(publicDir).filter((name) => name.endsWith('.js') && name !== 'sw.js');
+// jsqr.js is a third party's, copied as it came.
+const scripts = readdirSync(publicDir).filter((name) => name.endsWith('.js') && name !== 'sw.js' && name !== 'jsqr.js');
 
 test('a colour is written once, in the style sheet\'s token block', () => {
   const css = read('style.css');
