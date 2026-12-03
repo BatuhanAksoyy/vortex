@@ -3,7 +3,8 @@
 //! selection, so a drag across rows copies them without their numbers.
 //! Long lines wrap: the box is as wide as the chat and does not scroll
 //! sideways. A copy button in its corner, shown while the pointer is over
-//! it, copies every line, those left out of view too.
+//! it, copies every line, those left out of view too. An entry can hold two
+//! boxes, a command and what it printed, each its own [`Part`].
 
 use gpui_kit::prelude::*;
 use gpui_kit::{
@@ -18,14 +19,56 @@ use crate::transcript::EntryId;
 
 /// Rows kept per block; the rest would never be read in a chat.
 const MAX_ROWS: usize = 200;
-/// The low bits of a row's document order, which hold its index.
-const ROW_BITS: u32 = 16;
+/// The low bits of a row's document order, which hold its part and index.
+const ROW_BITS: u32 = 17;
+/// Output rows come after the command's in reading order.
+const OUTPUT_ROWS: u64 = 1 << 16;
 /// About eight rows, like the reference panel, before the box scrolls.
 const MAX_HEIGHT: f32 = 168.;
 const GUTTER_WIDTH: f32 = 36.;
 /// About one digit of the monospace font at its usual size.
 const DIGIT_WIDTH: f32 = 8.5;
-const COPY_GROUP: &str = "tool-output";
+/// Wide enough for the `$` that leads a command.
+const PROMPT_WIDTH: f32 = 24.;
+
+/// Which of an entry's boxes a call draws; each has ids of its own.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Part {
+    /// A terminal's command, led by a `$`.
+    Command,
+    /// What a tool printed or changed.
+    Output,
+}
+
+impl Part {
+    fn box_id(self) -> &'static str {
+        match self {
+            Self::Command => "tool-command",
+            Self::Output => "tool-output",
+        }
+    }
+
+    fn copy_id(self) -> &'static str {
+        match self {
+            Self::Command => "tool-command-copy",
+            Self::Output => "tool-output-copy",
+        }
+    }
+
+    fn line_id(self) -> &'static str {
+        match self {
+            Self::Command => "command-line",
+            Self::Output => "line",
+        }
+    }
+
+    fn first_row(self) -> u64 {
+        match self {
+            Self::Command => 0,
+            Self::Output => OUTPUT_ROWS,
+        }
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LineKind {
@@ -86,71 +129,109 @@ pub fn patch_lines(patch: &[Hunk]) -> Vec<CodeLine> {
     lines
 }
 
-/// The box for transcript entry `entry`. `numbered` shows line numbers
-/// from 1, which is only true for whole files and command output.
-pub fn render(entry: EntryId, lines: &[CodeLine], numbered: bool, cx: &App) -> AnyElement {
-    let theme = cx.theme();
-    // Plain unnumbered output (a terminal) has nothing to put in a gutter.
-    let gutter_shown = numbered
+/// How a box's rows are laid out, from its lines.
+struct Layout {
+    part: Part,
+    numbered: bool,
+    /// A patch shows numbers in the gutter, so its signs go before the text.
+    signed: bool,
+    /// The gutter's width; none for plain unnumbered output (a terminal's),
+    /// which has nothing to put in one.
+    gutter: Option<Pixels>,
+}
+
+fn layout(part: Part, lines: &[CodeLine], numbered: bool) -> Layout {
+    let shown = part == Part::Command
+        || numbered
         || lines
             .iter()
             .any(|line| line.kind != LineKind::Plain || line.number.is_some());
-    // A patch shows numbers in the gutter, so its signs go before the text.
-    let signed = lines.iter().any(|line| line.number.is_some());
-    let gutter_width = gutter_width(lines);
-    let rows = lines
-        .iter()
-        .take(MAX_ROWS)
-        .enumerate()
-        .map(|(index, line)| {
-            let (background, marker) = match line.kind {
-                LineKind::Plain => (None, ""),
-                LineKind::Added => (Some(theme.success.opacity(0.25)), "+"),
-                LineKind::Removed => (Some(theme.danger.opacity(0.25)), "-"),
-            };
-            let gutter = match (numbered, line.number) {
-                (true, _) => (index + 1).to_string(),
-                (false, Some(number)) => number.to_string(),
-                (false, None) if signed => String::new(),
-                (false, None) => marker.to_owned(),
-            };
-            h_flex()
-                .when(!gutter_shown, Styled::pl_2)
-                .when(gutter_shown, |this| {
-                    this.child(
-                        div()
-                            .w(gutter_width)
-                            .flex_none()
-                            .pr_3()
-                            .text_right()
-                            .text_color(theme.muted_foreground)
-                            .child(gutter),
-                    )
-                })
-                .items_start()
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .px_1()
-                        .when_some(background, Styled::bg)
-                        .child(row_text(entry, index, shown_text(line, marker, signed))),
-                )
-        });
+    let width = match part {
+        Part::Command => px(PROMPT_WIDTH),
+        Part::Output => gutter_width(lines),
+    };
+    Layout {
+        part,
+        numbered,
+        signed: lines.iter().any(|line| line.number.is_some()),
+        gutter: shown.then_some(width),
+    }
+}
+
+/// What a row's gutter says: the `$` of a command, a line number, or a sign.
+fn gutter_text(layout: &Layout, index: usize, line: &CodeLine, marker: &str) -> String {
+    match (layout.part, layout.numbered, line.number) {
+        (Part::Command, _, _) => prompt(index).to_owned(),
+        (_, true, _) => (index + 1).to_string(),
+        (_, false, Some(number)) => number.to_string(),
+        (_, false, None) if layout.signed => String::new(),
+        (_, false, None) => marker.to_owned(),
+    }
+}
+
+fn row(
+    entry: EntryId,
+    layout: &Layout,
+    index: usize,
+    line: &CodeLine,
+    cx: &App,
+) -> impl IntoElement + use<> {
+    let theme = cx.theme();
+    let (background, marker) = match line.kind {
+        LineKind::Plain => (None, ""),
+        LineKind::Added => (Some(theme.success.opacity(0.25)), "+"),
+        LineKind::Removed => (Some(theme.danger.opacity(0.25)), "-"),
+    };
+    let gutter = layout.gutter.map(|width| {
+        div()
+            .w(width)
+            .flex_none()
+            .pr_3()
+            .text_right()
+            .text_color(theme.muted_foreground)
+            .child(gutter_text(layout, index, line, marker))
+    });
+    let text = shown_text(line, marker, layout.signed);
+    h_flex()
+        .when(gutter.is_none(), Styled::pl_2)
+        .children(gutter)
+        .items_start()
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .px_1()
+                .when_some(background, Styled::bg)
+                .child(row_text(entry, layout.part, index, text)),
+        )
+}
+
+/// The box for `part` of transcript entry `entry`. `numbered` shows line
+/// numbers from 1, which is only true for whole files.
+pub fn render(
+    entry: EntryId,
+    part: Part,
+    lines: &[CodeLine],
+    numbered: bool,
+    cx: &App,
+) -> AnyElement {
+    let layout = layout(part, lines, numbered);
+    let rows = (lines.iter().take(MAX_ROWS).enumerate())
+        .map(|(index, line)| row(entry, &layout, index, line, cx));
     let rows = v_flex().py_1().children(rows).children(left_out(lines, cx));
     div()
         .relative()
-        .group(COPY_GROUP)
-        .child(scrolled(entry, rows, cx))
-        .child(copy_button(entry, lines))
+        .group(part.box_id())
+        .child(scrolled(entry, part, rows, cx))
+        .child(copy_button(entry, part, lines))
         .into_any_element()
 }
 
 /// The box itself, which scrolls once its rows pass `MAX_HEIGHT`.
-fn scrolled(entry: EntryId, rows: gpui_kit::Div, cx: &App) -> impl IntoElement + use<> {
+fn scrolled(entry: EntryId, part: Part, rows: gpui_kit::Div, cx: &App) -> impl IntoElement + use<> {
     let theme = cx.theme();
     div()
-        .id(("tool-output", entry))
+        .id((part.box_id(), entry))
         .test_support()
         .max_h(px(MAX_HEIGHT))
         .overflow_y_scroll()
@@ -164,16 +245,16 @@ fn scrolled(entry: EntryId, rows: gpui_kit::Div, cx: &App) -> impl IntoElement +
 }
 
 /// Every line's text, at the box's top right while the pointer is over it.
-fn copy_button(entry: EntryId, lines: &[CodeLine]) -> impl IntoElement + use<> {
+fn copy_button(entry: EntryId, part: Part, lines: &[CodeLine]) -> impl IntoElement + use<> {
     let all: Vec<&str> = lines.iter().map(|line| line.text.as_str()).collect();
     div()
         .absolute()
         .top_1()
         .right_1()
         .opacity(0.)
-        .group_hover(COPY_GROUP, |style| style.opacity(1.))
+        .group_hover(part.box_id(), |style| style.opacity(1.))
         .child(
-            Clipboard::new(("tool-output-copy", entry))
+            Clipboard::new((part.copy_id(), entry))
                 .tooltip("Copy")
                 .value(all.join("\n")),
         )
@@ -182,9 +263,10 @@ fn copy_button(entry: EntryId, lines: &[CodeLine]) -> impl IntoElement + use<> {
 /// A row's text, placed in reading order: the window copies a selection
 /// in its participants' document order, which would otherwise be the same
 /// for every row and leave them in no particular order.
-fn row_text(entry: EntryId, index: usize, text: String) -> SelectableText {
+fn row_text(entry: EntryId, part: Part, index: usize, text: String) -> SelectableText {
     let row = u64::try_from(index).unwrap_or(u64::MAX);
-    SelectableText::new(("line", index), text).document_order(entry << ROW_BITS | row)
+    SelectableText::new((part.line_id(), index), text)
+        .document_order(entry << ROW_BITS | (part.first_row() + row))
 }
 
 /// Says how many rows past `MAX_ROWS` the box leaves out, if any.
@@ -207,6 +289,11 @@ fn gutter_width(lines: &[CodeLine]) -> Pixels {
         .unwrap_or(0);
     let digits = largest.checked_ilog10().map_or(1, |log| log + 1);
     px(GUTTER_WIDTH.max(f32::from(u16::try_from(digits).unwrap_or(u16::MAX)) * DIGIT_WIDTH + 16.))
+}
+
+/// The `$` that leads a command's first line.
+fn prompt(index: usize) -> &'static str {
+    if index == 0 { "$" } else { "" }
 }
 
 fn shown_text(line: &CodeLine, marker: &str, signed: bool) -> String {

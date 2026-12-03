@@ -6,7 +6,7 @@ use vortex_agent::ToolCall;
 
 use super::{EntryContext, sub_line};
 use crate::{
-    code_block::{self, CodeLine, LineKind},
+    code_block::{self, CodeLine, LineKind, Part},
     tool_format::{self, EditDiff},
     transcript::ToolResult,
 };
@@ -20,32 +20,49 @@ pub(super) fn render(
     if let Some(diff) = tool_format::edit_diff(&call.name, &call.input) {
         return edit(&diff, result, context, cx);
     }
-    // The header holds a command's first line cut short; opened, the row
-    // shows it whole, as typed, above what it printed.
-    let mut lines = command_lines(call, context);
     let mut body = Vec::new();
-    if let Some(result) = result {
-        let shown = (tool_format::shows_output(&call.name) || context.toggled)
-            && !result.output.trim().is_empty();
-        if shown {
-            lines.extend(
-                result
-                    .output
-                    .lines()
-                    .map(|line| CodeLine::new(line, LineKind::Plain)),
-            );
-        } else {
-            body.push(sub_line(
-                &tool_format::summary(&call.name, &result.output),
-                result.is_error,
-                cx,
-            ));
-        }
+    // The header holds a command's first line cut short; opened, the row
+    // shows it whole in a box of its own above what it printed.
+    let command = command_lines(call, context);
+    if !command.is_empty() {
+        body.push(code_block::render(
+            context.id,
+            Part::Command,
+            &command,
+            false,
+            cx,
+        ));
     }
-    if !lines.is_empty() {
-        body.insert(0, code_block::render(context.id, &lines, false, cx));
+    let Some(result) = result else { return body };
+    let shown = (tool_format::shows_output(&call.name) || context.toggled)
+        && !result.output.trim().is_empty();
+    if shown {
+        body.extend(output_box(&result.output, context, cx));
+    } else {
+        body.push(sub_line(
+            &tool_format::summary(&call.name, &result.output),
+            result.is_error,
+            cx,
+        ));
     }
     body
+}
+
+/// What a command printed, in a box of its own; none when it printed nothing.
+fn output_box(text: &str, context: &EntryContext, cx: &App) -> Option<AnyElement> {
+    if text.trim().is_empty() {
+        return None;
+    }
+    let lines: Vec<_> = (text.lines())
+        .map(|line| CodeLine::new(line, LineKind::Plain))
+        .collect();
+    Some(code_block::render(
+        context.id,
+        Part::Output,
+        &lines,
+        false,
+        cx,
+    ))
 }
 
 fn edit(
@@ -66,12 +83,11 @@ fn edit(
     };
     vec![
         sub_line(&summary, error.is_some(), cx),
-        code_block::render(context.id, &lines, numbered, cx),
+        code_block::render(context.id, Part::Output, &lines, numbered, cx),
     ]
 }
 
-/// A terminal's command, every line of it, once its row is opened: `$` on
-/// the first line and the rest indented under it.
+/// A terminal's command, every line of it, once its row is opened.
 fn command_lines(call: &ToolCall, context: &EntryContext) -> Vec<CodeLine> {
     if !context.toggled || !tool_format::shows_output(&call.name) {
         return Vec::new();
@@ -83,11 +99,7 @@ fn command_lines(call: &ToolCall, context: &EntryContext) -> Vec<CodeLine> {
     command
         .unwrap_or_default()
         .lines()
-        .enumerate()
-        .map(|(index, line)| {
-            let lead = if index == 0 { "$ " } else { "  " };
-            CodeLine::new(format!("{lead}{line}"), LineKind::Plain)
-        })
+        .map(|line| CodeLine::new(line, LineKind::Plain))
         .collect()
 }
 
