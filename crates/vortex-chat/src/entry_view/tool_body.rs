@@ -34,6 +34,11 @@ pub(super) fn render(
         ));
     }
     let Some(result) = result else { return body };
+    if let Some(screen) = tool_format::terminal_screen(&call.name, &result.output) {
+        body.push(sub_line(screen.heading, result.is_error, cx));
+        body.extend(output_box(screen.text, context, cx));
+        return body;
+    }
     let shown = (tool_format::shows_output(&call.name) || context.toggled)
         && !result.output.trim().is_empty();
     if shown {
