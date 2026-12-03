@@ -207,14 +207,17 @@ export function readKinds(saved) {
 
 /**
  * What the usage chip says: the plan's share and how full the context is,
- * the two the desktop keeps in sight, or only "Usage".
+ * the two the desktop keeps in sight, or only "Usage". `short` leaves the
+ * names out for a narrow bar; the full words are the chip's label.
  * @param {Meter[] | undefined} meters
  */
-export function meterSummary(meters) {
+export function meterSummary(meters, short = false) {
   const percent = (/** @type {string} */ name) => meters?.find((meter) => meter.name === name)?.percent;
   const plan = percent('Current session');
   const context = percent('Context window');
-  const parts = [plan !== undefined ? `Plan ${plan}%` : '', context !== undefined ? `Context ${context}%` : ''].filter(Boolean);
+  const named = (/** @type {string} */ name, /** @type {number | undefined} */ value) =>
+    value === undefined ? '' : short ? `${value}%` : `${name} ${value}%`;
+  const parts = [named('Plan', plan), named('Context', context)].filter(Boolean);
   return parts.length ? parts.join(' · ') : 'Usage';
 }
 

@@ -184,7 +184,7 @@ model under it (12 px `muted`). At the end the connection state, a dot and a wor
 ### Chips
 
 Above the composer, one row, scrolling sideways if it must: the model with its effort, the permission mode and
-the account, each a chip (12 px, `fill`, radius ×1.5, 44 px hit area through padding), then the usage chip. A chip shows only what Vortex offered for this session in `controls`, so a
+the account, each a chip (12 px, `fill`, radius ×1.5, 44 px hit area through padding). A chip shows only what Vortex offered for this session in `controls`, so a
 Vortex that sends none shows no row. The settings chips open the one controls sheet, scrolled to the chip's own
 group with its choice focused: the account chip lands on the accounts, not on the models. The account group is
 followed by one "Continue in <harness>" group for each other harness (its accounts and its usual sign-in); a
@@ -195,11 +195,11 @@ where motion is allowed) until Vortex's `controls` comes, so nothing moves when 
 that came a moment after the chat would move the whole chat up. Vortex answers `watch` at once, not after the
 pause that gathers streamed text.
 
-The **usage chip** comes last and names the two figures the desktop keeps in sight, the plan's current session and
+The **usage chip** sits in the app bar to the right of the session's title, where the desktop keeps its usage by the session's name, and names the two figures the desktop keeps in sight, the plan's current session and
 how full the context is ("Plan 42% · Context 25%", or "Usage" when neither is known). It opens the usage sheet:
 each meter Vortex sent, in the desktop panels' own words (plan windows, context window, tokens spent, prompt
 cache, subagents), a 6 px bar for one that fills (`muted`, `accent` from 80%, `danger` when full) and its notes
-as captions. The phone words nothing itself.
+as captions. The phone words nothing itself. In a narrow bar the chip keeps only the figures ("42% · 25%"), and its label for a screen reader stays whole, so the title keeps its room.
 
 ### Composer
 

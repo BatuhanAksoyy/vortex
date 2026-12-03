@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { MAX_ENTRIES, gather, mayReconnect, mergeEntries, parseFragment } from '../public/state.js';
+import { MAX_ENTRIES, gather, mayReconnect, mergeEntries, meterSummary, parseFragment } from '../public/state.js';
 
 /** @param {number} id @param {string} text @returns {import('../public/state.js').Entry} */
 const entry = (id, text) => ({ id, kind: 'agent', text });
@@ -46,4 +46,14 @@ test('reconnecting is offered when the socket is closed, not while it is open or
   assert.equal(mayReconnect(2), true, 'closing');
   assert.equal(mayReconnect(0), false, 'connecting');
   assert.equal(mayReconnect(1), false, 'open: Vortex is away, the relay is not');
+});
+
+test('the usage summary names its figures, or only gives them for a narrow bar', () => {
+  const meters = [
+    { name: 'Current session', value: '42%', percent: 42 },
+    { name: 'Context window', value: '25%', percent: 25 },
+  ];
+  assert.equal(meterSummary(meters), 'Plan 42% · Context 25%');
+  assert.equal(meterSummary(meters, true), '42% · 25%');
+  assert.equal(meterSummary([]), 'Usage');
 });

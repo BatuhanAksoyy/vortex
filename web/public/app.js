@@ -66,6 +66,7 @@ const ui = {
   tabDot: find('tab-dot', HTMLElement),
   pair: find('pair', HTMLElement),
   reconnect: find('reconnect', HTMLButtonElement),
+  usageChip: find('usage-chip', HTMLButtonElement),
   empty: find('empty', HTMLElement),
   chat: find('chat', HTMLElement),
   banner: find('ask-banner', HTMLButtonElement),
@@ -224,6 +225,7 @@ function show() {
   else ui.title.textContent = state.view === 'settings' ? 'Settings' : 'Vortex';
   ui.subtitle.hidden = !chatting;
   ui.subtitle.textContent = chatting && session ? describe(session) : '';
+  drawUsageChip();
   ui.unpair.hidden = !paired;
   ui.empty.hidden = state.sessions.length > 0;
   const waiting = state.asking !== null && !askSheet().open;
@@ -815,7 +817,6 @@ function drawChips() {
   // Stop sits by Send: a control that has to be found in a row that scrolls sideways is not one.
   ui.stop.hidden = !(controls?.session === state.watching && controls?.running);
   if (!controls || controls.session !== state.watching) {
-    usageChip = null;
     // Until Vortex says what the chat is set to, the row holds its place, so
     // the chips that come do not move the chat up under the reader.
     const waiting = state.view === 'chat' && state.awaitingControls;
@@ -840,8 +841,6 @@ function drawChips() {
   if (controls.accounts?.length || otherHarnesses(controls).length) chips.push(chip(now.account ? nameOf(controls.accounts, now.account) : 'Default account', () => openControls('account')));
   const waiting = Object.keys(state.chosen).length > 0;
   for (const one of chips) one.setAttribute('aria-busy', String(waiting));
-  usageChip = state.meters.length ? chip(meterSummary(state.meters), openUsage) : null;
-  if (usageChip) chips.push(usageChip);
   ui.chips.replaceChildren(...chips);
   ui.chips.hidden = chips.length === 0;
 }
@@ -850,14 +849,21 @@ function stopTurn() {
   if (state.watching) send({ type: 'stop', session: state.watching });
 }
 
-/** The usage chip, kept to be changed in place: meters change with every request, the other chips seldom. */
-/** @type {HTMLElement | null} */
-let usageChip = null;
+/** The usage beside the title, as the desktop shows it beside the session's name; it changes with every request. */
+function drawUsageChip() {
+  const chatting = state.view === 'chat' && state.watching !== null && state.meters.length > 0;
+  ui.usageChip.hidden = !chatting;
+  if (!chatting) return;
+  ui.usageChip.setAttribute('aria-label', `Usage: ${meterSummary(state.meters)}`);
+  ui.usageChip.replaceChildren(
+    make('span', 'long', meterSummary(state.meters)),
+    make('span', 'short', meterSummary(state.meters, true)),
+  );
+}
 
-/** New meters change the usage chip's words, and the sheet if it is open; nothing else moves. */
+/** New meters change the chip's words, and the sheet if it is open; nothing else moves. */
 function drawMeters() {
-  if (usageChip && state.meters.length) usageChip.textContent = meterSummary(state.meters);
-  else drawChips();
+  drawUsageChip();
   if (ui.usageSheet.open) drawUsage();
 }
 
@@ -1069,6 +1075,7 @@ function reconnectIfDown() {
   if (mayReconnect(state.socket?.readyState)) reconnect();
 }
 ui.reconnect.addEventListener('click', reconnect);
+ui.usageChip.addEventListener('click', openUsage);
 window.addEventListener('online', reconnectIfDown);
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible') reconnectIfDown();
