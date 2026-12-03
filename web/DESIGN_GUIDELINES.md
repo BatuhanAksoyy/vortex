@@ -158,7 +158,9 @@ script fallback where `closedby` is unknown.
 The app behaves like a phone app, not like a web page: it has screens, and moving between them is navigation.
 
 - **Home** (the first screen): the sessions, grouped by project, as rows a hairline apart and not as cards (a
-  list is for scanning). A project's name stands as written, with a control to start a session in it. A row
+  list is for scanning). A project is a heading with a folder icon, its name as written in `text` and semibold, and a control to
+  start a session in it; it stays at the top of the list while its sessions scroll. Its sessions are set in under the name
+  (their text starts where the name does), a hairline apart from there on; projects are told apart by space, not by lines. A row
   is the title, what the session runs on under it (the harness, model and account as separate words with room
   between them), the word for what it is doing at the end (`accent` and semibold for "Waiting for you", `muted` for
   "Working") and a chevron. A session that waits for the person is the first of its group. Home has four states:

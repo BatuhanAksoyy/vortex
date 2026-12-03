@@ -297,7 +297,7 @@ function drawHome() {
     ...groupByProject(state.sessions).map((group) => {
       const section = make('section', 'group-of-cards');
       const head = make('header', 'project');
-      head.append(make('h2', undefined, group.project));
+      head.append(icon('folder'), make('h2', undefined, group.project));
       const first = group.sessions[0];
       if (first && state.harnesses.length > 0) {
         const add = button('icon-button', '');

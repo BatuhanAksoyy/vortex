@@ -23,6 +23,9 @@ const sessions = [
   { id: 'c1', title: 'Fix the flaky watcher test that only fails when the machine has no file events', project: 'vortex', status: 'asking', harness: 'Claude Code', model: 'Opus 5.5', account: 'me@example.com' },
   { id: 'c2', title: 'Redesign the remote app', project: 'vortex-with-a-rather-long-project-name', status: 'running', harness: 'Codex', model: 'GPT-5', account: '' },
   { id: 'c3', title: 'Write the changelog', project: 'notes', status: 'idle', harness: 'Claude Code', model: 'Sonnet 5.5', account: 'me@example.com' },
+  { id: 'c4', title: 'Add a retry button to the phone app', project: 'vortex', status: 'idle', harness: 'Claude Code', model: 'Sonnet 5.5', account: 'me@example.com' },
+  { id: 'c5', title: 'Why does the relay close idle sockets?', project: 'vortex', status: 'running', harness: 'Codex', model: 'GPT-5', account: '' },
+  { id: 'c6', title: 'Release notes for 1.5', project: 'notes', status: 'idle', harness: 'Codex', model: 'GPT-5', account: '' },
 ];
 
 /** A PNG of `w` by `h`, `noisy` for one that does not compress, so it is more than one piece. */
@@ -173,8 +176,8 @@ socket.addEventListener('message', async (event) => {
       await send({ type: 'refused', text: 'Vortex does not offer that harness.' });
       return;
     }
-    sessions.push({ id: 'c4', title: 'New session', project: 'vortex', status: 'idle', harness: message.harness, model: 'Opus 5.5', account: message.account });
-    entries.c4 = [];
+    sessions.push({ id: 'c9', title: 'New session', project: 'vortex', status: 'idle', harness: message.harness, model: 'Opus 5.5', account: message.account });
+    entries.c9 = [];
     await send({ type: 'sessions', sessions, harnesses: controls.harnesses });
     return;
   }
