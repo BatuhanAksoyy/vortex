@@ -32,6 +32,33 @@ export function other(role) {
 }
 
 /**
+ * Gives `data` to each of `peers`. A socket that was closed, as one that a
+ * newer one replaced is, may still be listed until its close finishes, and
+ * sending to it throws: that must not keep the frame from the sockets after
+ * it, which is where the one that took its place is.
+ * @param {Peer[]} peers
+ * @param {string | ArrayBuffer} data
+ */
+function deliver(peers, data) {
+  for (const peer of peers) {
+    try {
+      peer.send(data);
+    } catch {
+      // Gone; its close is handled when it comes.
+    }
+  }
+}
+
+/** @param {Peer} peer @param {number} code @param {string} reason */
+function closeQuietly(peer, code, reason) {
+  try {
+    peer.close(code, reason);
+  } catch {
+    // Already closed.
+  }
+}
+
+/**
  * A socket joins as `role`, and takes the place of the one already there.
  * Whichever of the two came second makes the desktop send the state: the
  * desktop is told of a phone that is there, as the phone arrives or as the
@@ -42,11 +69,11 @@ export function other(role) {
  * @param {(role: Role) => Peer[]} inRole
  */
 export function join(role, joined, before, inRole) {
-  for (const old of before) old.close(CLOSE_REPLACED, 'replaced by a newer connection');
+  for (const old of before) closeQuietly(old, CLOSE_REPLACED, 'replaced by a newer connection');
   if (role === 'phone') {
-    for (const desktop of inRole('desktop')) desktop.send(PHONE_JOINED);
+    deliver(inRole('desktop'), PHONE_JOINED);
   } else if (inRole('phone').length > 0) {
-    joined.send(PHONE_JOINED);
+    deliver([joined], PHONE_JOINED);
   }
 }
 
@@ -60,7 +87,7 @@ export function join(role, joined, before, inRole) {
 export function leave(role, closing, inRole) {
   if (role !== 'phone') return;
   if (inRole('phone').some((phone) => phone !== closing)) return;
-  for (const desktop of inRole('desktop')) desktop.send(PHONE_LEFT);
+  deliver(inRole('desktop'), PHONE_LEFT);
 }
 
 /** What a desktop may say in text, and what a phone may say of itself or its connection. */
@@ -130,12 +157,12 @@ export function withinRate(from, rates, now) {
 export function forward(role, from, data, inRole, rates, now) {
   if (typeof data === 'string') return;
   if (data.byteLength > MAX_FRAME) {
-    from.close(CLOSE_TOO_BIG, 'frame too big');
+    closeQuietly(from, CLOSE_TOO_BIG, 'frame too big');
     return;
   }
   if (!withinRate(from, rates, now)) {
-    from.close(CLOSE_RATE, 'too many frames');
+    closeQuietly(from, CLOSE_RATE, 'too many frames');
     return;
   }
-  for (const peer of inRole(other(role))) peer.send(data);
+  deliver(inRole(other(role)), data);
 }

@@ -138,3 +138,30 @@ test('a push goes only to a phone that asked for it and is not looking, and not 
   assert.equal(shouldPush(sub, 'ask', [], 1000, 1000 + PUSH_GAP - 1), false);
   assert.equal(shouldPush(sub, 'ask', [], 1000, 1000 + PUSH_GAP), true);
 });
+
+/** A socket that was closed and is listed still: it throws when given anything. */
+function closedPeer() {
+  return {
+    send: () => {
+      throw new TypeError("Can't call WebSocket send() after close()");
+    },
+    close: () => {
+      throw new TypeError('already closed');
+    },
+  };
+}
+
+test('a socket that was replaced and is listed still does not keep the frame from the one that took its place', () => {
+  const desktop = peer();
+  const stale = closedPeer();
+  const phone = peer();
+  const frame = new Uint8Array([1, 2, 3]).buffer;
+  forward('desktop', /** @type {any} */ (desktop), frame, (role) => (role === 'phone' ? [stale, phone] : [desktop]), new Map(), 0);
+  assert.deepEqual(phone.sent, [frame], 'the phone that is there is given the frame');
+  // Joining as the newer socket closes the stale one, which may throw, and still tells the desktop.
+  const told = peer();
+  join('phone', phone, [stale], () => [told]);
+  assert.deepEqual(told.sent, [PHONE_JOINED]);
+  leave('phone', stale, (role) => (role === 'phone' ? [stale] : [told]));
+  assert.deepEqual(told.sent, [PHONE_JOINED, PHONE_LEFT]);
+});
