@@ -16,6 +16,8 @@ case "$target" in
   *) echo "unsupported target: $target" >&2; exit 1 ;;
 esac
 
+# What macOS knows the app by, also for the permissions the user gives it.
+identifier="io.github.batuhanaksoyy.vortex"
 binary="target/$target/release/vortex"
 [ -x "$binary" ] || { echo "build $binary first" >&2; exit 1; }
 
@@ -35,7 +37,7 @@ cat > "$app/Contents/Info.plist" <<PLIST
 <dict>
   <key>CFBundleName</key><string>Vortex</string>
   <key>CFBundleDisplayName</key><string>Vortex</string>
-  <key>CFBundleIdentifier</key><string>io.github.batuhanaksoyy.vortex</string>
+  <key>CFBundleIdentifier</key><string>$identifier</string>
   <key>CFBundleExecutable</key><string>vortex</string>
   <key>CFBundleIconFile</key><string>Vortex</string>
   <key>CFBundlePackageType</key><string>APPL</string>
@@ -50,7 +52,17 @@ PLIST
 
 # Ad hoc: Apple silicon runs no unsigned code. Without a Developer ID the
 # first start still needs Open from the app's context menu.
-codesign --force --deep --sign - "$app"
+#
+# An ad hoc signature's own requirement is the build's hash, which is new
+# with every release, so macOS takes each update for another app and asks
+# again for the folders (Documents, Desktop, ...) the user had allowed. The
+# requirement is therefore set to the bundle identifier, which every release
+# has: the permissions given to one stay with the next.
+codesign --force --deep --sign - -r="designated => identifier \"$identifier\"" "$app"
+if codesign -d -r- "$app" 2>&1 | grep -q cdhash; then
+  echo "the app's requirement is its build's hash; permissions would not survive an update" >&2
+  exit 1
+fi
 
 mkdir -p "$out"
 ditto -c -k --keepParent "$app" "$out/Vortex-$version-macos-$arch.zip"
