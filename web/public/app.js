@@ -3,6 +3,7 @@
 // carries is encrypted.
 
 import { Channel, fromBase64Url } from './channel.js';
+import { claimText, deviceName, newNonce, openGrant, pairCode } from './invite.js';
 import {
   PROTOCOL,
   answerOf,
@@ -23,7 +24,9 @@ import {
   NOTIFY_NOTES,
   newSessionIn,
   notifyStatus,
+  INVITE_WAIT,
   parseFragment,
+  parseInvite,
   readPairingInput,
   readKinds,
   shown,
@@ -77,6 +80,13 @@ const ui = {
   tabSettings: find('tab-settings', HTMLButtonElement),
   tabDot: find('tab-dot', HTMLElement),
   pair: find('pair', HTMLElement),
+  invite: find('invite', HTMLElement),
+  inviteTitle: find('invite-title', HTMLElement),
+  inviteText: find('invite-text', HTMLElement),
+  inviteCode: find('invite-code', HTMLElement),
+  inviteNote: find('invite-note', HTMLElement),
+  inviteGo: find('invite-go', HTMLButtonElement),
+  inviteCancel: find('invite-cancel', HTMLButtonElement),
   reconnect: find('reconnect', HTMLButtonElement),
   scan: find('scan', HTMLButtonElement),
   enter: find('enter', HTMLButtonElement),
@@ -180,6 +190,11 @@ const state = {
   /** The sessions there were when a new one was asked for, until it appears. */
   /** @type {Set<string> | null} */ before: null,
   /** @type {{ harness: string, account: string }} */ pick: { harness: '', account: '' },
+  /**
+   * An invitation being used: asked about, then waiting for Vortex to allow it.
+   * @type {{ room: string, secret: Uint8Array<ArrayBuffer>, phase: 'ready' | 'asking' | 'failed', code: string, text: string, socket: WebSocket | null, timer: ReturnType<typeof setTimeout> | undefined } | null}
+   */
+  invite: null,
   /** @type {WebSocket | null} */ socket: null,
   /** @type {ReturnType<typeof setTimeout> | undefined} */ retryTimer: undefined,
   /** @type {Channel | null} */ channel: null,
@@ -255,15 +270,17 @@ function askSheet() {
 
 function show() {
   const paired = state.pairing !== null;
+  const inviting = state.invite !== null;
   const session = sessionOf(state.watching);
-  const chatting = paired && state.view === 'chat' && session !== undefined;
-  const home = paired && !chatting && state.view !== 'settings';
-  ui.pair.hidden = paired;
+  const chatting = paired && !inviting && state.view === 'chat' && session !== undefined;
+  const home = paired && !inviting && !chatting && state.view !== 'settings';
+  ui.pair.hidden = paired || inviting;
+  ui.invite.hidden = !inviting;
   ui.home.hidden = !home;
-  ui.settings.hidden = !(paired && !chatting && state.view === 'settings');
+  ui.settings.hidden = !(paired && !inviting && !chatting && state.view === 'settings');
   ui.chat.hidden = !chatting;
   ui.dock.hidden = !chatting;
-  ui.tabs.hidden = !paired || chatting;
+  ui.tabs.hidden = !paired || inviting || chatting;
   ui.bar.hidden = !chatting;
   ui.top.classList.toggle('no-bar', !chatting);
   const settings = state.view === 'settings';
@@ -1163,11 +1180,12 @@ async function start() {
   // A reload inside a chat starts on the sessions; the entry the chat left would make back do nothing.
   if (history.state?.chat) history.replaceState(null, '');
   const link = parseFragment(location.hash);
-  if (link) {
-    localStorage.setItem(STORAGE, JSON.stringify(link));
-    history.replaceState(null, '', location.pathname);
-  }
+  const invite = parseInvite(location.hash);
+  if (link) localStorage.setItem(STORAGE, JSON.stringify(link));
+  if (link || invite) history.replaceState(null, '', location.pathname);
   state.pairing = readPairing();
+  // A link opened by the camera is not yet the person's choice to pair: it waits for a tap.
+  if (invite) openInvite(invite, false);
   show();
   if (!state.pairing) {
     return;
@@ -1195,9 +1213,116 @@ async function pairWith(/** @type {string} */ text) {
   ui.pairError.hidden = true;
   ui.manualLink.value = '';
   ui.manual.hidden = true;
+  // Scanned or pasted here, so the person has chosen: the request goes at once.
+  if ('invite' in read) {
+    openInvite(read.invite, true);
+    return;
+  }
   localStorage.setItem(STORAGE, JSON.stringify(read));
   await begin(read);
 }
+
+/** Starts using an invitation; `claim` sends the request now, else after a tap. */
+function openInvite(/** @type {{ room: string, key: string }} */ invite, /** @type {boolean} */ claim) {
+  endInvite();
+  state.invite = { room: invite.room, secret: fromBase64Url(invite.key), phase: 'ready', code: '', text: '', socket: null, timer: undefined };
+  drawInvite();
+  show();
+  if (claim) claimInvite();
+}
+
+/** Drops the invitation, and with it its room and its wait. */
+function endInvite() {
+  const { invite } = state;
+  if (!invite) return;
+  state.invite = null;
+  clearTimeout(invite.timer);
+  invite.socket?.close();
+  show();
+}
+
+function failInvite(/** @type {NonNullable<typeof state.invite>} */ invite, /** @type {string} */ text) {
+  if (state.invite !== invite) return;
+  clearTimeout(invite.timer);
+  invite.socket?.close();
+  invite.phase = 'failed';
+  invite.text = text;
+  drawInvite();
+}
+
+function drawInvite() {
+  const { invite } = state;
+  if (!invite) return;
+  const copy = {
+    ready: ['Pair this phone with Vortex?', 'Vortex will ask you to allow it, on your computer.'],
+    asking: ['Allow it in Vortex', 'Vortex is asking you to allow this phone. Check that it shows this code:'],
+    failed: ['This phone was not paired', invite.text],
+  }[invite.phase];
+  ui.inviteTitle.textContent = copy[0];
+  ui.inviteText.textContent = copy[1];
+  ui.inviteCode.hidden = invite.phase !== 'asking';
+  ui.inviteCode.textContent = invite.code;
+  // A browser outside the Home Screen app on an iPhone keeps a pairing of its own.
+  ui.inviteNote.hidden = !(invite.phase === 'ready' && /iPhone|iPad/.test(navigator.userAgent) && /** @type {any} */ (navigator).standalone !== true);
+  ui.inviteGo.hidden = invite.phase !== 'ready';
+  ui.inviteCancel.textContent = invite.phase === 'failed' ? 'Close' : 'Cancel';
+}
+
+/** Asks Vortex, in the invitation's room, to let this phone in. */
+async function claimInvite() {
+  const invite = state.invite;
+  if (!invite || invite.phase !== 'ready') return;
+  invite.phase = 'asking';
+  const nonce = newNonce();
+  invite.code = await pairCode(invite.secret, nonce);
+  const channel = await Channel.create(invite.secret, 'phone', undefined, true);
+  drawInvite();
+  const scheme = location.protocol === 'https:' ? 'wss' : 'ws';
+  const socket = new WebSocket(`${scheme}://${location.host}/room/${invite.room}?role=phone`);
+  socket.binaryType = 'arraybuffer';
+  invite.socket = socket;
+  invite.timer = setTimeout(() => failInvite(invite, 'Vortex did not allow it in time. Ask Vortex for a new code.'), INVITE_WAIT);
+  socket.addEventListener('open', async () => {
+    socket.send(await channel.seal(encoder.encode(claimText(deviceName(navigator.userAgent), nonce))));
+  });
+  socket.addEventListener('message', async (event) => {
+    if (!(event.data instanceof ArrayBuffer) || state.invite !== invite) return;
+    try {
+      const message = JSON.parse(decoder.decode(await channel.open(new Uint8Array(event.data))));
+      if (message.type !== 'pair_grant' || typeof message.sealed !== 'string') return;
+      const pairing = await openGrant(invite.secret, nonce, message.sealed);
+      await adopt(pairing);
+    } catch {
+      // A frame that is not Vortex's answer is dropped; the wait goes on.
+    }
+  });
+  socket.addEventListener('close', (event) => {
+    failInvite(
+      invite,
+      event.code === 4000
+        ? 'Someone else joined this invitation, so it was closed. Ask Vortex for a new code.'
+        : 'The invitation ended before Vortex let this phone in. Ask Vortex for a new code.',
+    );
+  });
+}
+
+/** Keeps the pairing Vortex handed over, in the place of any before it, and follows it. */
+async function adopt(/** @type {{ room: string, key: string }} */ pairing) {
+  if (state.pairing) {
+    notify.unsubscribe(state.pairing.room);
+    forgetSessions();
+  }
+  localStorage.setItem(STORAGE, JSON.stringify(pairing));
+  // The invitation's close must not read as a failure now.
+  const invite = state.invite;
+  state.invite = null;
+  clearTimeout(invite?.timer);
+  invite?.socket?.close();
+  await begin(pairing);
+}
+
+ui.inviteGo.addEventListener('click', claimInvite);
+ui.inviteCancel.addEventListener('click', endInvite);
 
 ui.enter.addEventListener('click', () => {
   ui.manual.hidden = !ui.manual.hidden;
@@ -1418,9 +1543,18 @@ ui.unpair.addEventListener('click', () => {
   if (state.pairing) notify.unsubscribe(state.pairing.room);
   localStorage.removeItem(STORAGE);
   state.pairing = null;
+  forgetSessions();
+  drawHome();
+  drawChips();
+  show();
+});
+
+/** What this phone knew of Vortex's sessions, and the connection that told it. */
+function forgetSessions() {
   clearTimeout(state.retryTimer);
   state.socket?.close();
   state.socket = null;
+  state.heard = false;
   drawReconnect();
   state.sessions = [];
   state.sessionsKnown = false;
@@ -1433,10 +1567,7 @@ ui.unpair.addEventListener('click', () => {
   state.asking = null;
   state.chosen = {};
   state.view = 'home';
-  drawHome();
-  drawChips();
-  show();
-});
+}
 
 ui.factApp.textContent = `Protocol ${PROTOCOL}`;
 

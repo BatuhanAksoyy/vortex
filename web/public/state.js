@@ -83,6 +83,23 @@ export function parseFragment(fragment) {
   return { room, key };
 }
 
+/**
+ * Reads the invitation out of a link's fragment: what a QR code carries.
+ * @param {string} fragment
+ * @returns {{ room: string, key: string } | null}
+ */
+export function parseInvite(fragment) {
+  const params = new URLSearchParams(fragment.replace(/^#/, ''));
+  const room = params.get('i');
+  const key = params.get('k');
+  if (params.get('v') !== '2' || !room || !key) return null;
+  if (!/^[A-Za-z0-9_-]{22}$/.test(room) || !/^[A-Za-z0-9_-]{43}$/.test(key)) return null;
+  return { room, key };
+}
+
+/** How long the phone waits for Vortex to allow it, a little over an invitation's life. */
+export const INVITE_WAIT = 6 * 60 * 1000;
+
 /** The protocol this app speaks; Vortex says its own in `hello`. */
 export const PROTOCOL = 1;
 
@@ -242,7 +259,7 @@ export function mayReconnect(readyState) {
  * this app would pair with a room that relay does not have.
  * @param {string} text
  * @param {string} origin The relay this app was served from.
- * @returns {{ room: string, key: string } | { error: string }}
+ * @returns {{ room: string, key: string } | { invite: { room: string, key: string } } | { error: string }}
  */
 export function readPairingInput(text, origin) {
   const input = text.trim();
@@ -261,7 +278,10 @@ export function readPairingInput(text, origin) {
   } else if (input.includes('#')) {
     fragment = input.slice(input.indexOf('#'));
   }
-  const pairing = parseFragment(fragment.startsWith('#') ? fragment : `#${fragment}`);
+  const hash = fragment.startsWith('#') ? fragment : `#${fragment}`;
+  const invite = parseInvite(hash);
+  if (invite) return { invite };
+  const pairing = parseFragment(hash);
   return pairing ?? { error: "That is not a pairing link from Vortex." };
 }
 

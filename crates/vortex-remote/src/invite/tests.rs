@@ -65,3 +65,12 @@ fn what_a_phone_says_reads_and_the_unknown_does_not() {
     );
     assert!(parse_nonce("AA").is_err());
 }
+
+/// A grant sealed once, by this end; the web client's test opens the same
+/// text, so the two cannot drift apart unnoticed.
+#[test]
+fn a_grant_sealed_before_still_opens() {
+    let sealed = "c_RTztz7cv7zsknNU3fbrcYxf9Hn2F1DwrjdEBouhC0QeLlcX9lePSWxdHSW4tlYVFKOP82b14lRmXC7sUM9TxWSA2abmTLAkgTjpgqUg9zn4im77ouNvCpd2oId95fs4ucjYslmfvD7e_eddlN9ScQ";
+    let opened = open_grant(&invite(), &[1; NONCE_BYTES], sealed).unwrap();
+    assert_eq!(opened, Pairing::from_parts([3; 16], [4; 32]));
+}

@@ -7,6 +7,14 @@ const RUNS_KEPT = 32;
 const info = new TextEncoder();
 const DESKTOP_TO_PHONE = 'vortex-remote v1 desktop->phone';
 const PHONE_TO_DESKTOP = 'vortex-remote v1 phone->desktop';
+// An invitation's room has labels of its own, so its key opens nothing of a pairing's.
+const INVITE_DESKTOP_TO_PHONE = 'vortex-remote v1 pair desktop->phone';
+const INVITE_PHONE_TO_DESKTOP = 'vortex-remote v1 pair phone->desktop';
+
+/** @param {Uint8Array} bytes */
+export function toBase64Url(bytes) {
+  return btoa(String.fromCharCode(...bytes)).replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '');
+}
 
 /** @param {string} text @returns {Uint8Array<ArrayBuffer>} */
 export function fromBase64Url(text) {
@@ -57,10 +65,13 @@ export class Channel {
    * @param {Uint8Array<ArrayBuffer>} secret  the pairing's 32 bytes
    * @param {'desktop' | 'phone'} side
    * @param {Uint8Array<ArrayBuffer>} [prefix]  random unless a test fixes it
+   * @param {boolean} [invite]  the channel of an invitation's room, not of a pairing's
    */
-  static async create(secret, side, prefix = crypto.getRandomValues(new Uint8Array(PREFIX_BYTES))) {
-    const [mine, theirs] =
-      side === 'desktop' ? [DESKTOP_TO_PHONE, PHONE_TO_DESKTOP] : [PHONE_TO_DESKTOP, DESKTOP_TO_PHONE];
+  static async create(secret, side, prefix = crypto.getRandomValues(new Uint8Array(PREFIX_BYTES)), invite = false) {
+    const [toPhone, toDesktop] = invite
+      ? [INVITE_DESKTOP_TO_PHONE, INVITE_PHONE_TO_DESKTOP]
+      : [DESKTOP_TO_PHONE, PHONE_TO_DESKTOP];
+    const [mine, theirs] = side === 'desktop' ? [toPhone, toDesktop] : [toDesktop, toPhone];
     return new Channel(await derive(secret, mine), await derive(secret, theirs), prefix);
   }
 

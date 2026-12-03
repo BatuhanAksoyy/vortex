@@ -11,5 +11,5 @@
     "lib": ["ES2022", "DOM", "DOM.Iterable"],
     "types": ["node"]
   },
-  "include": ["public/app.js", "public/channel.js", "public/notify.js", "public/pictures.js", "public/uploads.js", "public/state.js", "public/theme.js", "public/md.js", "public/views.js", "public/sheet-drag.js", "public/scan.js", "test/theme.test.js", "test/md.test.js", "test/design.test.js", "test/sw.test.js", "test/client.test.js", "test/client-state.test.js"]
+  "include": ["public/app.js", "public/channel.js", "public/notify.js", "public/pictures.js", "public/uploads.js", "public/state.js", "public/theme.js", "public/md.js", "public/views.js", "public/sheet-drag.js", "public/invite.js", "test/invite.test.js", "public/scan.js", "test/theme.test.js", "test/md.test.js", "test/design.test.js", "test/sw.test.js", "test/client.test.js", "test/client-state.test.js"]
 }

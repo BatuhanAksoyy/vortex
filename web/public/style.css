@@ -376,6 +376,7 @@ dialog.sheet:not([open])::backdrop { opacity: 0; }
 .manual { display: grid; gap: 0.5rem; inline-size: min(100%, 28rem); margin-block-start: 0.5rem; }
 .manual textarea { inline-size: 100%; box-sizing: border-box; overflow-wrap: anywhere; }
 .caption.error { color: var(--danger); }
+.code { margin: 0.25rem 0; font-size: 1.75rem; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--text); }
 .scan { inline-size: 100%; max-block-size: 60vh; object-fit: cover; border-radius: var(--radius-box); background: var(--fill); }
 .actions { display: flex; flex-wrap: wrap; gap: 0.5rem; justify-content: flex-end; margin-block-start: 0.75rem; }
 

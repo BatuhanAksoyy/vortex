@@ -3,17 +3,61 @@
 // light and dark themes, sample sessions with every kind of row, and a
 // permission request to the phone that opens it.
 //
-//   node scripts/desktop.mjs [http://localhost:8787]
+//   node scripts/desktop.mjs [http://localhost:8787] [--invite]
+// With --invite it prints an invitation's link instead, and pairs the phone that uses it.
 import { webcrypto } from 'node:crypto';
 import { crc32, deflateSync } from 'node:zlib';
-import { Channel } from '../public/channel.js';
+import { Channel, fromBase64Url } from '../public/channel.js';
+import { pairCode } from '../public/invite.js';
 
 const origin = process.argv[2] ?? 'http://localhost:8787';
 const url64 = (/** @type {Uint8Array} */ bytes) => Buffer.from(bytes).toString('base64url');
-const room = url64(webcrypto.getRandomValues(new Uint8Array(16)));
-const secret = webcrypto.getRandomValues(new Uint8Array(32));
+let room = url64(webcrypto.getRandomValues(new Uint8Array(16)));
+let secret = webcrypto.getRandomValues(new Uint8Array(32));
+
+/**
+ * What Vortex does with an invitation: waits in its room for a phone's
+ * request, shows who asks and the six digits, allows it at once and hands the
+ * phone a pairing of its own, sealed to that request.
+ */
+async function invitation() {
+  const inviteRoom = url64(webcrypto.getRandomValues(new Uint8Array(16)));
+  const inviteSecret = webcrypto.getRandomValues(new Uint8Array(32));
+  const invited = await Channel.create(inviteSecret, 'desktop', undefined, true);
+  console.log(`${origin}/#v=2&i=${inviteRoom}&k=${url64(inviteSecret)}`);
+  const ws = new WebSocket(`${origin.replace('http', 'ws')}/room/${inviteRoom}?role=desktop`);
+  ws.binaryType = 'arraybuffer';
+  return new Promise((resolve) => {
+    ws.addEventListener('message', async (event) => {
+      if (typeof event.data === 'string') return;
+      const claim = JSON.parse(new TextDecoder().decode(await invited.open(new Uint8Array(event.data))));
+      if (claim.type !== 'pair_claim') return;
+      const nonce = fromBase64Url(claim.nonce);
+      console.error(`${claim.name} asks to pair; the code is ${await pairCode(inviteSecret, nonce)}`);
+      const next = { room: url64(webcrypto.getRandomValues(new Uint8Array(16))), secret: webcrypto.getRandomValues(new Uint8Array(32)) };
+      const sealed = await sealGrant(inviteSecret, nonce, { room: next.room, key: url64(next.secret) });
+      ws.send(await invited.seal(new TextEncoder().encode(JSON.stringify({ type: 'pair_grant', sealed }))));
+      setTimeout(() => ws.close(), 300);
+      resolve(next);
+    });
+  });
+}
+
+/** The pairing sealed for the request that carried `nonce`, as invite.rs seals it. */
+async function sealGrant(inviteSecret, nonce, pairing) {
+  const base = await webcrypto.subtle.importKey('raw', inviteSecret, 'HKDF', false, ['deriveKey']);
+  const key = await webcrypto.subtle.deriveKey({ name: 'HKDF', hash: 'SHA-256', salt: nonce, info: new TextEncoder().encode('vortex-remote v1 pair grant') }, base, { name: 'AES-GCM', length: 256 }, false, ['encrypt']);
+  const iv = webcrypto.getRandomValues(new Uint8Array(12));
+  const sealed = new Uint8Array(await webcrypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, new TextEncoder().encode(JSON.stringify(pairing))));
+  return url64(Buffer.concat([iv, sealed]));
+}
+
+if (process.argv.includes('--invite')) {
+  ({ room, secret } = await invitation());
+} else {
+  console.log(`${origin}/#v=1&room=${room}&key=${url64(secret)}`);
+}
 const channel = await Channel.create(secret, 'desktop');
-console.log(`${origin}/#v=1&room=${room}&key=${url64(secret)}`);
 
 // assets/themes/vortex.json, as the desktop sends it.
 const dark = { background: '#1f1f1f', surface: '#181818', text: '#cccccc', muted: '#9d9d9d', border: '#3c3c3c', accent: '#d97757', on_accent: '#ffffff', danger: '#f87171', success: '#4ade80', fill: '#2b2b2b', field: '#4b4b4b' };
