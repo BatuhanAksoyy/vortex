@@ -69,16 +69,25 @@ impl ChatView {
         .with_list_style(StyleRefinement::default().pt(px(pinned::FIRST_ROW_INSET)))
         .size_full()
         .px_4();
-        div()
-            .id("chat-transcript-area")
-            .test_support()
-            .relative()
+        // The gap is outside the area: the pinned header takes the place of the
+        // message's own box at the area's top edge, so a gap inside it would
+        // make the hand-over jump by that much.
+        v_flex()
             .flex_1()
             .min_h_0()
-            .overflow_hidden()
-            .child(self.width_watch())
-            .child(list)
-            .children(self.render_pinned_prompt(cx))
+            .pt(px(pinned::TOP_GAP))
+            .child(
+                div()
+                    .id("chat-transcript-area")
+                    .test_support()
+                    .relative()
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_hidden()
+                    .child(self.width_watch())
+                    .child(list)
+                    .children(self.render_pinned_prompt(cx)),
+            )
             .into_any_element()
     }
 

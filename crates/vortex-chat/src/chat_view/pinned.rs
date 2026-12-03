@@ -22,6 +22,9 @@ use crate::{
 /// The space the list leaves above its first row, which a row's scroll
 /// offset counts but the row's own size does not.
 pub(super) const FIRST_ROW_INSET: f32 = 8.;
+/// The space between the title bar and the transcript, so the pinned
+/// header does not sit against the bar.
+pub(super) const TOP_GAP: f32 = 8.;
 /// What the header is taken to measure until it has been painted once.
 const HEADER_GUESS: f32 = 34.;
 
