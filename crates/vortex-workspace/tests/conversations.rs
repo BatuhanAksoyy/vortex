@@ -118,6 +118,18 @@ mod conversations {
         cx.run_until_parked();
     }
 
+    /// Says `text` in the only chat, which the stand-in answers as a new
+    /// conversation of the id after `id:`.
+    fn say(cx: &mut TestAppContext, window: AnyWindowHandle, text: &str) {
+        click(cx, window, "chat-composer");
+        cx.update_window(window, |_, window, cx| {
+            window.input(text, cx);
+            window.press("enter", cx);
+        })
+        .expect("window");
+        cx.run_until_parked();
+    }
+
     #[gpui_kit::test]
     fn a_name_the_user_gave_replaces_the_title_the_harness_made(cx: &mut TestAppContext) {
         let backend = Stored::default();
@@ -130,9 +142,47 @@ mod conversations {
             "shown under the name given"
         );
         assert_eq!(labels(cx, window, "Conversation: Fix the build"), 0);
-        // Listing the conversations again, as a turn's end does, keeps it.
+        // Another turn lists the conversations again, which keeps the name.
+        say(cx, window, "id:s-new");
+        assert!(
+            labels(cx, window, "Conversation: Release notes") > 0,
+            "still under it after the conversations were listed again"
+        );
         click(cx, window, "chat-title");
         assert!(labels(cx, window, "Release notes") > 0, "listed by it too");
+    }
+
+    #[gpui_kit::test]
+    fn a_new_conversation_not_listed_yet_takes_its_name(cx: &mut TestAppContext) {
+        let backend = Stored::default();
+        let window = open(cx, backend);
+        say(cx, window, "id:s-fresh");
+        rename_from_the_tab(cx, window, "Release notes");
+        assert!(labels(cx, window, "Conversation: Release notes") > 0);
+        say(cx, window, "id:s-fresh");
+        assert!(
+            labels(cx, window, "Conversation: Release notes") > 0,
+            "the listing, which lacks it, does not take the name back"
+        );
+    }
+
+    #[gpui_kit::test]
+    fn a_name_is_kept_in_the_data_folder(cx: &mut TestAppContext) {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let window = open_in(
+            cx,
+            Stored::default(),
+            Some(dir.path().join("layouts.json")),
+            no_accounts(),
+            Some(env!("CARGO_MANIFEST_DIR").into()),
+        );
+        pick(cx, window, "s-new");
+        rename_from_the_tab(cx, window, "Release notes");
+        let kept = std::fs::read_to_string(dir.path().join("session-names.json"));
+        assert!(
+            kept.is_ok_and(|text| text.contains("Release notes")),
+            "written beside the layouts"
+        );
     }
 
     #[gpui_kit::test]

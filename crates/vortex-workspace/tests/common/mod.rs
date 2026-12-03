@@ -74,10 +74,25 @@ async fn hold(
     commands: async_channel::Receiver<vortex_agent::SessionCommand>,
 ) {
     while let Ok(command) = commands.recv().await {
-        if let vortex_agent::SessionCommand::SetMode(mode) = command {
-            let _ = events
-                .send(vortex_agent::AgentEvent::ModeChanged(mode))
-                .await;
+        match command {
+            vortex_agent::SessionCommand::SetMode(mode) => {
+                let _ = events
+                    .send(vortex_agent::AgentEvent::ModeChanged(mode))
+                    .await;
+            }
+            // A message `id:NAME` is answered as a conversation stored under
+            // that id starting, as a new one does on its first message.
+            vortex_agent::SessionCommand::Send(message) => {
+                if let Some(id) = message.text.strip_prefix("id:") {
+                    let started = vortex_agent::AgentEvent::Started {
+                        session_id: id.to_owned(),
+                        model: "test".to_owned(),
+                        cli_version: None,
+                    };
+                    let _ = events.send(started).await;
+                }
+            }
+            _ => {}
         }
     }
 }

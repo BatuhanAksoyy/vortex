@@ -119,11 +119,18 @@ impl Workspace {
                 continue;
             }
             let chat = tab.panel.read(cx).chat().clone();
+            // A conversation not listed yet, as a new one is not, keeps the
+            // name given to it.
+            let named = chat.read(cx).session_id().and_then(|id| {
+                let list = project.read(cx).sessions().read(cx);
+                list.name(id).map(str::to_owned)
+            });
             chat.update(cx, |chat, cx| {
                 let listed = chat
                     .session_id()
                     .and_then(|id| sessions.iter().find(|session| session.id == id));
-                chat.set_stored_title(listed.map(|session| session.title.as_str()), cx);
+                let title = listed.map(|session| session.title.as_str());
+                chat.set_stored_title(title.or(named.as_deref()), cx);
             });
         }
     }

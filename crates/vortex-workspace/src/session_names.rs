@@ -49,6 +49,10 @@ impl SessionNames {
             .with_context(|| format!("cannot write {}", path.display()))
     }
 
+    pub fn get(&self, id: &str) -> Option<&str> {
+        self.names.get(id).map(String::as_str)
+    }
+
     /// Titles the conversations in `sessions` that have a name.
     pub fn apply(&self, sessions: &mut [PastSession]) {
         for session in sessions {

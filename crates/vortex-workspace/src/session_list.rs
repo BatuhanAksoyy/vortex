@@ -59,6 +59,11 @@ impl SessionList {
         Ok(())
     }
 
+    /// The name the user gave conversation `id`, listed or not.
+    pub fn name(&self, id: &str) -> Option<&str> {
+        self.names.get(id)
+    }
+
     /// The listed conversations, most recently active first.
     pub fn sessions(&self) -> &[PastSession] {
         &self.sessions
