@@ -3,9 +3,10 @@
 use anyhow::{Context as _, anyhow, bail};
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 
-const ROOM_BYTES: usize = 16;
+pub(crate) const ROOM_BYTES: usize = 16;
 pub(crate) const SECRET_BYTES: usize = 32;
 const VERSION: &str = "1";
+const INVITE_VERSION: &str = "2";
 
 /// One paired phone: the room it meets Vortex in, and the secret only the
 /// two of them know. Forgetting it revokes the phone.
@@ -83,6 +84,68 @@ impl Pairing {
     }
 }
 
+/// What a QR code carries: a short-lived, single-use invitation to pair,
+/// with a room and a secret of its own. It is never the pairing: the phone
+/// that is let in is handed a fresh one, so a copied code is worth nothing
+/// once it has been used or has run out.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Invite(Pairing);
+
+impl Invite {
+    pub fn generate() -> anyhow::Result<Self> {
+        Pairing::generate().map(Self)
+    }
+
+    #[must_use]
+    pub fn from_parts(room: [u8; ROOM_BYTES], secret: [u8; SECRET_BYTES]) -> Self {
+        Self(Pairing::from_parts(room, secret))
+    }
+
+    pub(crate) fn secret(&self) -> &[u8; SECRET_BYTES] {
+        self.0.secret()
+    }
+
+    /// The room's name in the relay's paths.
+    #[must_use]
+    pub fn room(&self) -> String {
+        self.0.room()
+    }
+
+    /// What the QR encodes. A version of its own, so a phone app that does
+    /// not know invitations reads it as no link of ours.
+    #[must_use]
+    pub fn link(&self, relay: &str) -> String {
+        let relay = relay.trim_end_matches('/');
+        let secret = URL_SAFE_NO_PAD.encode(self.0.secret);
+        format!("{relay}/#v={INVITE_VERSION}&i={}&k={secret}", self.0.room())
+    }
+
+    /// The address Vortex's end of the invitation's room is reached at.
+    pub fn socket_url(&self, relay: &str) -> anyhow::Result<String> {
+        self.0.socket_url(relay)
+    }
+
+    /// Reads a link made by [`Invite::link`].
+    pub fn parse(link: &str) -> anyhow::Result<Self> {
+        let (_, fragment) = link.split_once('#').context("the link has no fragment")?;
+        let (mut version, mut room, mut key) = (None, None, None);
+        for pair in fragment.split('&') {
+            match pair.split_once('=') {
+                Some(("v", value)) => version = Some(value),
+                Some(("i", value)) => room = Some(value),
+                Some(("k", value)) => key = Some(value),
+                _ => {}
+            }
+        }
+        if version != Some(INVITE_VERSION) {
+            bail!("not an invitation");
+        }
+        let room = decode(room.context("no room")?)?;
+        let secret = decode(key.context("no key")?)?;
+        Ok(Self::from_parts(room, secret))
+    }
+}
+
 /// `text` as a relay's address without a trailing slash, if it is one:
 /// `https://…`, or `http://` for a relay on this machine.
 pub fn relay_address(text: &str) -> anyhow::Result<String> {
@@ -121,6 +184,23 @@ mod tests {
         assert_eq!(before, "https://relay.example.dev/");
         assert!(!before.contains(&URL_SAFE_NO_PAD.encode(pairing.secret)));
         assert_eq!(Pairing::parse(&link).unwrap(), pairing);
+    }
+
+    #[test]
+    fn an_invitation_is_its_own_link_and_is_no_pairing() {
+        let invite = Invite::generate().unwrap();
+        let link = invite.link("https://relay.example.dev/");
+        assert!(link.contains("#v=2&i="));
+        assert_eq!(Invite::parse(&link).unwrap(), invite);
+        assert!(
+            Pairing::parse(&link).is_err(),
+            "a pairing's reader refuses it"
+        );
+        let pairing = Pairing::from_parts([1; 16], [2; 32]).link("https://r.dev");
+        assert!(
+            Invite::parse(&pairing).is_err(),
+            "and an invitation's reader a pairing"
+        );
     }
 
     #[test]

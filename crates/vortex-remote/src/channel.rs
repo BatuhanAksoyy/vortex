@@ -9,7 +9,7 @@ use anyhow::{Context as _, anyhow, bail};
 use hkdf::Hkdf;
 use sha2::Sha256;
 
-use crate::pairing::Pairing;
+use crate::pairing::{Invite, Pairing};
 
 const PREFIX_BYTES: usize = 4;
 const COUNTER_BYTES: usize = 8;
@@ -19,6 +19,10 @@ const RUNS_KEPT: usize = 32;
 const KEY_BYTES: usize = 32;
 const DESKTOP_TO_PHONE: &[u8] = b"vortex-remote v1 desktop->phone";
 const PHONE_TO_DESKTOP: &[u8] = b"vortex-remote v1 phone->desktop";
+/// An invitation's room has labels of its own, so a key made for it opens
+/// nothing of a pairing's.
+const INVITE_DESKTOP_TO_PHONE: &[u8] = b"vortex-remote v1 pair desktop->phone";
+const INVITE_PHONE_TO_DESKTOP: &[u8] = b"vortex-remote v1 pair phone->desktop";
 
 /// Which end of the pairing this is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -39,9 +43,13 @@ pub struct Channel {
 
 impl Channel {
     pub fn new(pairing: &Pairing, side: Side) -> anyhow::Result<Self> {
-        let mut prefix = [0; PREFIX_BYTES];
-        getrandom::fill(&mut prefix).map_err(|error| anyhow!("no randomness: {error}"))?;
-        Self::with_prefix(pairing, side, prefix)
+        Self::with_prefix(pairing, side, random_prefix()?)
+    }
+
+    /// The channel of an invitation's room.
+    pub fn for_invite(invite: &Invite, side: Side) -> anyhow::Result<Self> {
+        let labels = (INVITE_DESKTOP_TO_PHONE, INVITE_PHONE_TO_DESKTOP);
+        Self::build(invite.secret(), side, labels, random_prefix()?)
     }
 
     fn with_prefix(
@@ -49,13 +57,23 @@ impl Channel {
         side: Side,
         prefix: [u8; PREFIX_BYTES],
     ) -> anyhow::Result<Self> {
+        let labels = (DESKTOP_TO_PHONE, PHONE_TO_DESKTOP);
+        Self::build(pairing.secret(), side, labels, prefix)
+    }
+
+    fn build(
+        secret: &[u8; 32],
+        side: Side,
+        (from_desktop, from_phone): (&[u8], &[u8]),
+        prefix: [u8; PREFIX_BYTES],
+    ) -> anyhow::Result<Self> {
         let (sending, receiving) = match side {
-            Side::Desktop => (DESKTOP_TO_PHONE, PHONE_TO_DESKTOP),
-            Side::Phone => (PHONE_TO_DESKTOP, DESKTOP_TO_PHONE),
+            Side::Desktop => (from_desktop, from_phone),
+            Side::Phone => (from_phone, from_desktop),
         };
         Ok(Self {
-            sending: cipher(pairing, sending)?,
-            receiving: cipher(pairing, receiving)?,
+            sending: cipher(secret, sending)?,
+            receiving: cipher(secret, receiving)?,
             prefix,
             next: 0,
             seen: Vec::new(),
@@ -107,9 +125,15 @@ impl Channel {
     }
 }
 
-fn cipher(pairing: &Pairing, info: &[u8]) -> anyhow::Result<Aes256Gcm> {
+fn random_prefix() -> anyhow::Result<[u8; PREFIX_BYTES]> {
+    let mut prefix = [0; PREFIX_BYTES];
+    getrandom::fill(&mut prefix).map_err(|error| anyhow!("no randomness: {error}"))?;
+    Ok(prefix)
+}
+
+fn cipher(secret: &[u8; 32], info: &[u8]) -> anyhow::Result<Aes256Gcm> {
     let mut key = [0; KEY_BYTES];
-    Hkdf::<Sha256>::new(None, pairing.secret())
+    Hkdf::<Sha256>::new(None, secret)
         .expand(info, &mut key)
         .map_err(|_| anyhow!("cannot derive a key"))?;
     Aes256Gcm::new_from_slice(&key).map_err(|_| anyhow!("cannot use the key"))
@@ -204,6 +228,36 @@ mod tests {
         assert_eq!(
             hex(&frame),
             "010203040000000000000000cc33bc1508c6349d11bfee148f4b2a7dbf7defbd7d"
+        );
+    }
+
+    #[test]
+    fn an_invitations_channel_is_not_a_pairings() {
+        let secret: [u8; 32] = std::array::from_fn(|i| u8::try_from(i).unwrap_or(0));
+        let invite = Invite::from_parts([7; 16], secret);
+        let mut desktop = Channel::for_invite(&invite, Side::Desktop).unwrap();
+        let mut phone = Channel::for_invite(&invite, Side::Phone).unwrap();
+        let frame = desktop.seal(b"hello").unwrap();
+        assert_eq!(phone.open(&frame).unwrap(), b"hello");
+        let mut pairing_phone = Channel::new(&pairing(), Side::Phone).unwrap();
+        assert!(
+            pairing_phone.open(&frame).is_err(),
+            "the same secret, other labels"
+        );
+    }
+
+    /// The web client's test holds the same vector.
+    #[test]
+    fn an_invitation_frame_has_the_bytes_the_phone_expects() {
+        let secret: [u8; 32] = std::array::from_fn(|i| u8::try_from(i).unwrap_or(0));
+        let invite = Invite::from_parts([7; 16], secret);
+        let labels: (&[u8], &[u8]) = (INVITE_DESKTOP_TO_PHONE, INVITE_PHONE_TO_DESKTOP);
+        let mut desktop =
+            Channel::build(invite.secret(), Side::Desktop, labels, [1, 2, 3, 4]).unwrap();
+        let frame = desktop.seal(b"hello").unwrap();
+        assert_eq!(
+            hex(&frame),
+            "010203040000000000000000cda2e94e1c160b9fc92b7953d50eeef264b2b204ef"
         );
     }
 }

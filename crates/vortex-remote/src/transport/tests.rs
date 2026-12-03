@@ -149,3 +149,65 @@ fn a_wake_reaches_the_relay_as_a_word_of_text_and_nothing_more() {
     assert_eq!(first, Message::text("notify:ask"));
     assert_eq!(second, Message::text("notify:done"));
 }
+
+/// An invitation's room: the phone's request arrives, a grant goes back, and
+/// a connection the relay closes as replaced is the end of it, not a cue to
+/// come back.
+#[test]
+fn an_invitation_hears_one_request_answers_it_and_does_not_come_back_once_replaced() {
+    use tungstenite::protocol::{CloseFrame, frame::coding::CloseCode};
+
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let invite = Invite::generate().unwrap();
+    let mut phone = Channel::for_invite(&invite, Side::Phone).unwrap();
+    let nonce = [5; crate::invite::NONCE_BYTES];
+    let claim = Claim::PairClaim {
+        name: "Pixel".into(),
+        nonce: base64::Engine::encode(&base64::engine::general_purpose::URL_SAFE_NO_PAD, nonce),
+    };
+    let frame = phone.seal(&serde_json::to_vec(&claim).unwrap()).unwrap();
+    let relay = std::thread::spawn(move || {
+        let (stream, _) = listener.accept().unwrap();
+        let mut socket = tungstenite::accept(stream).unwrap();
+        socket.send(Message::text(PHONE_JOINED)).unwrap();
+        socket.send(Message::binary(frame)).unwrap();
+        let grant = loop {
+            let message = socket.read().unwrap();
+            if message.is_binary() {
+                break message.into_data();
+            }
+        };
+        socket
+            .close(Some(CloseFrame {
+                code: CloseCode::from(4000),
+                reason: "replaced by a newer connection".into(),
+            }))
+            .unwrap();
+        // The desktop must not knock again: a second connection would be
+        // accepted here.
+        listener.set_nonblocking(true).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(2500));
+        (grant, listener.accept().is_ok())
+    });
+    let relay_url = format!("http://127.0.0.1:{port}");
+    let (remote, events) = Remote::start_invite(&invite, &relay_url).unwrap();
+    let wait = || events.recv_blocking().unwrap();
+    assert_eq!(wait(), Event::Connected);
+    assert_eq!(wait(), Event::PhoneJoined);
+    assert_eq!(wait(), Event::Message(claim));
+    let granted = Pairing::generate().unwrap();
+    remote.send(Grant::PairGrant {
+        sealed: crate::invite::seal_grant(&invite, &nonce, &granted).unwrap(),
+    });
+    assert_eq!(wait(), Event::Replaced);
+    assert_eq!(wait(), Event::Disconnected);
+    let (grant, came_back) = relay.join().unwrap();
+    assert!(!came_back, "an invitation's connection is not tried again");
+    let plain = phone.open(&grant).unwrap();
+    let Grant::PairGrant { sealed } = serde_json::from_slice(&plain).unwrap();
+    assert_eq!(
+        crate::invite::open_grant(&invite, &nonce, &sealed).unwrap(),
+        granted
+    );
+}

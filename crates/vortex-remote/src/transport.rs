@@ -13,9 +13,13 @@ use std::{
 
 use anyhow::{Context as _, anyhow};
 use async_channel::{Receiver, Sender, TryRecvError};
+use serde::{Serialize, de::DeserializeOwned};
 use tungstenite::{Message, WebSocket};
 
-use crate::{Channel, FromPhone, Pairing, Side, ToPhone};
+use crate::{
+    Channel, FromPhone, Invite, Pairing, Side, ToPhone,
+    invite::{Claim, Grant},
+};
 
 /// How long a read waits, which is how often what Vortex wants to send is
 /// looked at.
@@ -51,14 +55,19 @@ impl Wake {
     }
 }
 
+/// The close code the relay uses when another socket took this one's place.
+const CLOSE_REPLACED: u16 = 4000;
+
 /// What is queued for the relay.
-enum Outgoing {
-    Message(ToPhone),
+enum Outgoing<O> {
+    Message(O),
     Wake(Wake),
 }
 
+/// What happens at the relay, with `M` the messages the phone sends: a
+/// pairing's, or an invitation's.
 #[derive(Debug, PartialEq, Eq)]
-pub enum Event {
+pub enum Event<M = FromPhone> {
     /// The relay is reached.
     Connected,
     Disconnected,
@@ -66,12 +75,16 @@ pub enum Event {
     PhoneJoined,
     /// The last phone went; what is sent now is read by nobody.
     PhoneLeft,
-    Message(FromPhone),
+    Message(M),
+    /// Another socket took this one's place in the room, which only
+    /// someone who knows the room's name can do.
+    Replaced,
 }
 
-/// The connection; it ends when this is dropped.
-pub struct Remote {
-    outgoing: Sender<Outgoing>,
+/// The connection; it ends when this is dropped. `O` is what is sent to the
+/// phone: a pairing's messages, or an invitation's grant.
+pub struct Remote<O = ToPhone> {
+    outgoing: Sender<Outgoing<O>>,
     stop: Arc<AtomicBool>,
 }
 
@@ -80,6 +93,36 @@ impl Remote {
     pub fn start(pairing: &Pairing, relay: &str) -> anyhow::Result<(Self, Receiver<Event>)> {
         let url = pairing.socket_url(relay)?;
         let channel = Channel::new(pairing, Side::Desktop)?;
+        Self::spawn(url, channel, true)
+    }
+
+    /// Asks the relay to wake a phone that has closed the app. Dropped while
+    /// the relay is not reached: a push that late would be stale.
+    pub fn wake(&self, wake: Wake) {
+        let _ = self.outgoing.try_send(Outgoing::Wake(wake));
+    }
+}
+
+impl Remote<Grant> {
+    /// Waits in an invitation's room for a phone to ask to be let in. Unlike
+    /// a pairing's, this connection does not come back once it ends: a room
+    /// that was lost, or taken, is not one to wait in again.
+    pub fn start_invite(
+        invite: &Invite,
+        relay: &str,
+    ) -> anyhow::Result<(Self, Receiver<Event<Claim>>)> {
+        let url = invite.socket_url(relay)?;
+        let channel = Channel::for_invite(invite, Side::Desktop)?;
+        Self::spawn(url, channel, false)
+    }
+}
+
+impl<O: Serialize + Send + 'static> Remote<O> {
+    fn spawn<M: DeserializeOwned + Send + Sync + 'static>(
+        url: String,
+        channel: Channel,
+        keep_trying: bool,
+    ) -> anyhow::Result<(Self, Receiver<Event<M>>)> {
         let (outgoing, to_send) = async_channel::unbounded();
         let (events, received) = async_channel::unbounded();
         let stop = Arc::new(AtomicBool::new(false));
@@ -89,6 +132,7 @@ impl Remote {
             to_send,
             events,
             stop: stop.clone(),
+            keep_trying,
         };
         std::thread::Builder::new()
             .name("vortex-remote".to_owned())
@@ -99,32 +143,28 @@ impl Remote {
 
     /// Sends `message` to the phone, if it is connected; otherwise it is
     /// dropped, as the phone is told everything again when it comes.
-    pub fn send(&self, message: ToPhone) {
+    pub fn send(&self, message: O) {
         let _ = self.outgoing.try_send(Outgoing::Message(message));
-    }
-
-    /// Asks the relay to wake a phone that has closed the app. Dropped while
-    /// the relay is not reached: a push that late would be stale.
-    pub fn wake(&self, wake: Wake) {
-        let _ = self.outgoing.try_send(Outgoing::Wake(wake));
     }
 }
 
-impl Drop for Remote {
+impl<O> Drop for Remote<O> {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::Relaxed);
     }
 }
 
-struct Connection {
+struct Connection<O, M> {
     url: String,
     channel: Channel,
-    to_send: Receiver<Outgoing>,
-    events: Sender<Event>,
+    to_send: Receiver<Outgoing<O>>,
+    events: Sender<Event<M>>,
     stop: Arc<AtomicBool>,
+    /// Whether to connect again when the connection ends.
+    keep_trying: bool,
 }
 
-impl Connection {
+impl<O: Serialize, M: DeserializeOwned + Send + Sync + 'static> Connection<O, M> {
     fn run(mut self) {
         let mut delay = FIRST_RETRY;
         while !self.stopped() {
@@ -132,7 +172,7 @@ impl Connection {
             if let Err(error) = self.once() {
                 log::info!("the remote connection ended: {error:#}");
             }
-            if self.events.try_send(Event::Disconnected).is_err() {
+            if self.events.try_send(Event::Disconnected).is_err() || !self.keep_trying {
                 return;
             }
             // A connection that held for a while was a good one.
@@ -208,7 +248,12 @@ impl Connection {
             Ok(Message::Text(note)) if note.as_str() == PHONE_LEFT => {
                 self.events.try_send(Event::PhoneLeft)?;
             }
-            Ok(Message::Close(_)) => return Ok(false),
+            Ok(Message::Close(frame)) => {
+                if frame.is_some_and(|frame| u16::from(frame.code) == CLOSE_REPLACED) {
+                    self.events.try_send(Event::Replaced)?;
+                }
+                return Ok(false);
+            }
             Ok(_) => {}
             Err(tungstenite::Error::Io(error)) if is_timeout(&error) => {}
             Err(error) => return Err(error.into()),
@@ -240,7 +285,7 @@ impl Connection {
         let message = self
             .channel
             .open(frame)
-            .and_then(|plain| Ok(serde_json::from_slice::<FromPhone>(&plain)?));
+            .and_then(|plain| Ok(serde_json::from_slice::<M>(&plain)?));
         match message {
             Ok(message) => self.events.try_send(Event::Message(message))?,
             Err(error) => log::warn!("a frame from the relay was refused: {error:#}"),

@@ -355,6 +355,8 @@ impl Hub {
                 self.phone = false;
                 self.retrying = true;
             }
+            // A second Vortex took the room's place; this one comes back by itself, as it does after any drop.
+            Event::Replaced => {}
             Event::PhoneLeft => {
                 self.phone = false;
                 self.watching = None;

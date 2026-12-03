@@ -5,6 +5,7 @@
 mod channel;
 mod controls;
 pub mod deploy;
+pub mod invite;
 mod outbox;
 mod pairing;
 pub mod pictures;
@@ -15,7 +16,7 @@ pub mod uploads;
 
 pub use channel::{Channel, Side};
 pub use outbox::{MAX_TEXT, Sent};
-pub use pairing::{Pairing, relay_address};
+pub use pairing::{Invite, Pairing, relay_address};
 pub use protocol::{
     Choice, Controls, Entry, EntryKind, EntryStatus, FromPhone, Harness, Meter, ModelChoice,
     PROTOCOL, Palette, PictureInfo, Question, Session, SessionStatus, ToPhone,
