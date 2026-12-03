@@ -14,6 +14,8 @@ use gpui_kit::{
     div,
 };
 use vortex_agent::{PastSession, Pending};
+
+use crate::session_names::SessionNames;
 use vortex_chat::scale::ScaledText as _;
 
 pub enum SessionListEvent {
@@ -29,6 +31,7 @@ pub struct SessionList {
     loaded: bool,
     error: Option<String>,
     load: Option<Task<()>>,
+    names: SessionNames,
 }
 
 impl EventEmitter<SessionListEvent> for SessionList {}
@@ -39,6 +42,21 @@ impl SessionList {
             self.running = running;
             cx.notify();
         }
+    }
+
+    /// Keeps the names given to conversations in `dir`.
+    pub fn keep_names_in(&mut self, dir: Option<&std::path::Path>) {
+        self.names = SessionNames::in_dir(dir);
+    }
+
+    /// Names conversation `id`, which shows in place of what the harness
+    /// calls it from now on.
+    pub fn rename(&mut self, id: &str, name: &str, cx: &mut Context<Self>) -> anyhow::Result<()> {
+        self.names.set(id, name)?;
+        self.names.apply(&mut self.sessions);
+        cx.emit(SessionListEvent::Loaded);
+        cx.notify();
+        Ok(())
     }
 
     /// The listed conversations, most recently active first.
@@ -94,7 +112,8 @@ impl SessionList {
     fn show(&mut self, listed: anyhow::Result<Vec<PastSession>>, cx: &mut Context<Self>) {
         self.loaded = true;
         match listed {
-            Ok(sessions) => {
+            Ok(mut sessions) => {
+                self.names.apply(&mut sessions);
                 self.sessions = sessions;
                 self.error = None;
             }

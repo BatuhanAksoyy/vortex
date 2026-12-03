@@ -7,6 +7,10 @@ use gpui_kit::{
 use vortex_chat::ChatView;
 
 use super::{ChatPanel, ChatPanelEvent};
+use crate::{
+    name_prompt::{self, Question},
+    project::Project,
+};
 
 /// The tab's menu: what its buttons and close do, and the conversation's id
 /// once there is one.
@@ -31,10 +35,38 @@ pub(super) fn build(
         .item(item("Split Right", ChatPanelEvent::SplitRight))
         .separator()
         .item(item("Close", ChatPanelEvent::Close));
-    match chat.read(cx).session_id().map(str::to_owned) {
-        Some(id) => menu.separator().item(copy_id(id)),
+    let Some(id) = chat.read(cx).session_id().map(str::to_owned) else {
+        return menu;
+    };
+    let project = panel
+        .upgrade()
+        .map(|panel| panel.read(cx).project().clone());
+    let menu = menu.separator();
+    let menu = match project {
+        Some(project) => menu.item(rename(id.clone(), project, chat.clone())),
         None => menu,
-    }
+    };
+    menu.item(copy_id(id))
+}
+
+/// Asks for a name for the conversation, which then shows in its tab and
+/// wherever else it is listed, in place of what the harness calls it.
+fn rename(id: String, project: Entity<Project>, chat: Entity<ChatView>) -> PopupMenuItem {
+    PopupMenuItem::new("Rename…").on_click(move |_, window: &mut Window, cx| {
+        let current = chat.read(cx).title().unwrap_or_default().to_owned();
+        let question = Question {
+            title: "Rename session".into(),
+            action: "Rename",
+            initial: current,
+        };
+        let (id, project) = (id.clone(), project.clone());
+        let submit = move |name: &str, _: &mut Window, cx: &mut App| {
+            anyhow::ensure!(!name.is_empty(), "Give the session a name.");
+            let sessions = project.read(cx).sessions().clone();
+            sessions.update(cx, |sessions, cx| sessions.rename(&id, name, cx))
+        };
+        name_prompt::ask(question, submit, window, cx);
+    })
 }
 
 fn copy_id(id: String) -> PopupMenuItem {

@@ -88,6 +88,53 @@ mod conversations {
         );
     }
 
+    /// Renames the conversation of the only chat from its tab's menu.
+    fn rename_from_the_tab(cx: &mut TestAppContext, window: AnyWindowHandle, name: &str) {
+        let select_all = if cfg!(target_os = "macos") {
+            "cmd-a"
+        } else {
+            "ctrl-a"
+        };
+        cx.update_window(window, |_, window, cx| {
+            window.render_frame(cx);
+            window.right_click("chat-tab-title", cx);
+        })
+        .expect("window");
+        cx.run_until_parked();
+        cx.update_window(window, |_, window, cx| {
+            window.render_frame(cx);
+            // New, in a worktree, split, —, close, —, then rename.
+            window.within("popup-menu").click(6_usize, cx);
+        })
+        .expect("window");
+        cx.run_until_parked();
+        cx.update_window(window, |_, window, cx| {
+            window.render_frame(cx);
+            window.press(select_all, cx);
+            window.input(name, cx);
+            window.press("enter", cx);
+        })
+        .expect("window");
+        cx.run_until_parked();
+    }
+
+    #[gpui_kit::test]
+    fn a_name_the_user_gave_replaces_the_title_the_harness_made(cx: &mut TestAppContext) {
+        let backend = Stored::default();
+        let window = open(cx, backend);
+        pick(cx, window, "s-new");
+        assert!(labels(cx, window, "Conversation: Fix the build") > 0);
+        rename_from_the_tab(cx, window, "Release notes");
+        assert!(
+            labels(cx, window, "Conversation: Release notes") > 0,
+            "shown under the name given"
+        );
+        assert_eq!(labels(cx, window, "Conversation: Fix the build"), 0);
+        // Listing the conversations again, as a turn's end does, keeps it.
+        click(cx, window, "chat-title");
+        assert!(labels(cx, window, "Release notes") > 0, "listed by it too");
+    }
+
     #[gpui_kit::test]
     fn escape_or_the_shown_conversation_closes_the_page(cx: &mut TestAppContext) {
         let backend = Stored::default();

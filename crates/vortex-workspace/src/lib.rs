@@ -28,6 +28,7 @@ mod repo_status;
 mod saved_layout;
 mod search_page;
 mod session_list;
+mod session_names;
 mod settings_page;
 mod shortcuts_page;
 mod side_panel;

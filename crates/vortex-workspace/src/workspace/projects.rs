@@ -46,6 +46,12 @@ impl Workspace {
         let watch = Self::watch_config(window, cx);
         let _previous = self.config_watch.replace(watch);
         let project = cx.new(|cx| Project::new(root, window, cx));
+        let data_dir = self.data_dir.clone();
+        project.update(cx, |project, cx| {
+            project.sessions().update(cx, |sessions, _| {
+                sessions.keep_names_in(data_dir.as_deref());
+            });
+        });
         let subscription = cx.subscribe_in(&project, window, Self::on_project);
         self.projects.push((project.clone(), subscription));
         let backends = self.backends.clone();
