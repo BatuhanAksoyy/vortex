@@ -44,6 +44,7 @@ const USAGE_CONFIG_DIR: &str = "usage-config";
 const CREDENTIALS_VAR: &str = "CLAUDE_SECURESTORAGE_CONFIG_DIR";
 
 const LIST_FILE: &str = "accounts.json";
+const USUAL_FILE: &str = "usual.json";
 const USAGE_FILE: &str = "usage.json";
 const CREDENTIALS_DIR: &str = "accounts";
 
@@ -60,6 +61,22 @@ pub struct Account {
     pub agent: String,
 }
 
+/// Who a harness's usual sign-in last turned out to be, which only a
+/// session running with it can tell.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UsualSignIn {
+    pub email: String,
+    #[serde(default)]
+    pub plan: String,
+}
+
+/// The id a harness's usual sign-in is listed and its usage kept under;
+/// no added account has one like it.
+#[must_use]
+pub fn usual_id(agent: &str) -> String {
+    format!("usual-{agent}")
+}
+
 fn claude() -> String {
     CLAUDE.to_owned()
 }
@@ -74,6 +91,8 @@ pub struct Accounts {
     dir: PathBuf,
     added: Vec<Account>,
     usage: HashMap<String, KnownUsage>,
+    /// Each harness's usual sign-in, by harness, as a session last saw it.
+    usual: HashMap<String, UsualSignIn>,
     /// Until when an account's usage is not asked for: an ask is under way,
     /// or the last one was refused.
     not_before: HashMap<String, SystemTime>,
@@ -94,10 +113,12 @@ impl Accounts {
             }
         };
         let usage = usage::load(&dir.join(USAGE_FILE));
+        let usual = usage::load_usual(&dir.join(USUAL_FILE));
         Ok(Self {
             dir,
             added,
             usage,
+            usual,
             not_before: HashMap::new(),
             refused: HashMap::new(),
         })
@@ -110,6 +131,7 @@ impl Accounts {
             dir,
             added: Vec::new(),
             usage: HashMap::new(),
+            usual: HashMap::new(),
             not_before: HashMap::new(),
             refused: HashMap::new(),
         }
@@ -221,7 +243,24 @@ impl Accounts {
         Ok(true)
     }
 
-    /// The plan usage added account `id` last reported.
+    /// Who harness `agent`'s usual sign-in is, once a session has run with it.
+    #[must_use]
+    pub fn usual(&self, agent: &str) -> Option<&UsualSignIn> {
+        self.usual.get(agent)
+    }
+
+    /// Keeps who harness `agent`'s usual sign-in is, across restarts.
+    pub fn set_usual(&mut self, agent: &str, sign_in: UsualSignIn) -> anyhow::Result<()> {
+        if self.usual.get(agent) == Some(&sign_in) {
+            return Ok(());
+        }
+        self.usual.insert(agent.to_owned(), sign_in);
+        let text = serde_json::to_string_pretty(&self.usual)?;
+        self.write(USUAL_FILE, &text)
+    }
+
+    /// The plan usage account `id` last reported: an added account's, or a
+    /// harness's usual sign-in's under [`usual_id`].
     #[must_use]
     pub fn usage(&self, id: &str) -> Option<KnownUsage> {
         self.usage.get(id).copied()
@@ -282,9 +321,11 @@ impl Accounts {
         env
     }
 
-    /// Keeps the usage added account `id` reported, across restarts.
+    /// Keeps the usage account `id` reported, across restarts; an account
+    /// that is neither added nor a usual sign-in keeps none.
     pub fn set_usage(&mut self, id: &str, known: KnownUsage) -> anyhow::Result<()> {
-        if self.find(id).is_none() || self.usage(id) == Some(known) {
+        let usual = [CLAUDE, CODEX].iter().any(|agent| usual_id(agent) == id);
+        if !(usual || self.find(id).is_some()) || self.usage(id) == Some(known) {
             return Ok(());
         }
         self.usage.insert(id.to_owned(), known);

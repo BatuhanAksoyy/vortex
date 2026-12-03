@@ -227,3 +227,27 @@ fn removing_an_account_leaves_what_its_store_links_to() {
         "kept"
     );
 }
+
+#[test]
+fn a_usual_sign_in_keeps_its_usage_and_who_it_is_across_loads() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut accounts = Accounts::load(dir.path().to_owned()).unwrap();
+    let known = KnownUsage {
+        usage: vortex_agent::Usage::default(),
+        reported_at: UNIX_EPOCH + Duration::from_secs(5),
+    };
+    let id = usual_id("claude");
+    assert_eq!(id, "usual-claude");
+    accounts.set_usage(&id, known).unwrap();
+    let me = UsualSignIn {
+        email: "me@example.com".into(),
+        plan: "Claude Max".into(),
+    };
+    accounts.set_usual("claude", me.clone()).unwrap();
+    accounts.set_usage("account-unknown", known).unwrap();
+    let again = Accounts::load(dir.path().to_owned()).unwrap();
+    assert_eq!(again.usage(&id), Some(known));
+    assert_eq!(again.usual("claude"), Some(&me));
+    assert_eq!(again.usual("codex"), None);
+    assert_eq!(again.usage("account-unknown"), None, "not an account");
+}

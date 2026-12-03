@@ -21,6 +21,9 @@ use gpui_kit::{
 
 mod remove_menu;
 mod row_usage;
+mod rows;
+
+use rows::{Group, Row};
 
 use super::ChatView;
 use crate::{
@@ -31,24 +34,6 @@ use crate::{
 
 const PANEL_WIDTH: f32 = 280.;
 const TRIGGER_MAX_WIDTH: f32 = 240.;
-
-/// One account as the panel lists it.
-struct Row {
-    id: String,
-    /// `None` for a harness's usual sign-in.
-    account: Option<String>,
-    agent: &'static str,
-    name: String,
-    detail: String,
-    /// The plan usage it last reported.
-    usage: Option<row_usage::RowUsage>,
-}
-
-/// One harness's accounts.
-struct Group {
-    agent: &'static str,
-    rows: Vec<Row>,
-}
 
 /// What the panel shows, copied out of the view each render.
 struct Shown {
@@ -136,35 +121,9 @@ impl ChatView {
     }
 
     fn shown_accounts(&self, cx: &App) -> Shown {
-        let accounts = self.accounts.read(cx);
-        let groups = self.offered_agents(cx).into_iter().map(|agent| Group {
-            agent,
-            rows: (accounts.added_for(agent))
-                .map(|account| Row {
-                    id: account.id.clone(),
-                    account: Some(account.id.clone()),
-                    agent,
-                    name: account.email.clone(),
-                    detail: short_plan(&account.plan).to_owned(),
-                    usage: if self.account.as_deref() == Some(account.id.as_str()) {
-                        Some(row_usage::RowUsage {
-                            usage: self.agent.usage(),
-                            reported_at: self.agent.usage_updated_at(),
-                        })
-                    } else {
-                        accounts
-                            .usage(&account.id)
-                            .map(|known| row_usage::RowUsage {
-                                usage: known.usage,
-                                reported_at: Some(known.reported_at),
-                            })
-                    },
-                })
-                .collect(),
-        });
         let panel = &self.accounts_panel;
         Shown {
-            groups: groups.collect(),
+            groups: rows::groups(self, cx),
             agent: self.backend.name(),
             current: self.account.clone(),
             busy: self.status() == Status::Running,
@@ -230,14 +189,6 @@ fn render_group(
     cx: &App,
 ) -> impl IntoElement + use<> {
     let several = shown.groups.len() > 1;
-    let usual = (group.agent != shown.agent && group.rows.is_empty()).then(|| Row {
-        id: format!("usual-{}", group.agent),
-        account: None,
-        agent: group.agent,
-        name: format!("Usual {} sign-in", title(group.agent)),
-        detail: String::new(),
-        usage: None,
-    });
     v_flex()
         .gap_1()
         .when(several, |this| {
@@ -255,7 +206,6 @@ fn render_group(
                 .iter()
                 .map(|row| account_row(row, shown, view, cx)),
         )
-        .children(usual.map(|row| account_row(&row, shown, view, cx)))
 }
 
 fn account_row(
@@ -266,6 +216,10 @@ fn account_row(
 ) -> impl IntoElement + use<> {
     let theme = cx.theme();
     let current = row.agent == shown.agent && shown.current == row.account;
+    // Added accounts are used instead of the chat's own harness's usual
+    // sign-in, so that row only tells its usage; another harness's is a
+    // place to continue in.
+    let switchable = row.account.is_some() || row.agent != shown.agent;
     let (agent, account) = (row.agent, row.account.clone());
     let (view, busy) = (view.clone(), shown.busy);
     h_flex()
@@ -285,7 +239,7 @@ fn account_row(
             this.relative()
                 .child(remove_menu::cover(&row.id, current, &view))
         })
-        .when(!current && !busy, |this| {
+        .when(switchable && !current && !busy, |this| {
             this.cursor_pointer()
                 .hover(|style| style.bg(theme.accent))
                 .on_click(move |_, window, cx| {
@@ -295,7 +249,7 @@ fn account_row(
                     });
                 })
         })
-        .when(!current && busy, |this| {
+        .when(switchable && !current && busy, |this| {
             this.text_color(theme.muted_foreground)
                 .tooltip(|window, cx| {
                     Tooltip::new("Switch when the agent has finished").build(window, cx)
@@ -328,10 +282,7 @@ fn row_text(row: &Row, current: bool, cx: &App) -> impl IntoElement + use<> {
                         .child(row.detail.clone()),
                 ),
         )
-        // The usual sign-in's usage is the chat's own once in use.
-        .when(row.account.is_some(), |this| {
-            this.child(row_usage::render(&row.id, row.usage.as_ref(), cx))
-        })
+        .child(row_usage::render(&row.id, row.usage.as_ref(), cx))
 }
 
 fn add_control(shown: &Shown, view: &WeakEntity<ChatView>, cx: &App) -> gpui_kit::AnyElement {
@@ -390,9 +341,4 @@ fn message(id: &'static str, text: &str, color: Hsla) -> impl IntoElement + use<
         .text_caption()
         .text_color(color)
         .child(text.to_owned())
-}
-
-/// "Claude Max" → "Max".
-fn short_plan(plan: &str) -> &str {
-    plan.strip_prefix("Claude ").unwrap_or(plan)
 }

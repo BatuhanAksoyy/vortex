@@ -103,6 +103,51 @@ mod account_usage {
     }
 
     #[gpui_kit::test]
+    fn the_usual_sign_in_is_an_account_with_usage_of_its_own(cx: &mut TestAppContext) {
+        let harness = ready(cx);
+        harness.emit(
+            cx,
+            AgentEvent::Usage(Usage {
+                session: Some(UsageWindow {
+                    percent: 40,
+                    resets_at: None,
+                }),
+                ..Usage::default()
+            }),
+        );
+        click(&harness, cx, "chat-account");
+        add(&harness, cx, "second@example.com");
+        harness.with_window(cx, |window, _| {
+            let row = window.find("chat-account-usual-claude");
+            assert!(row.visible(), "listed beside the added account");
+            let said = window
+                .find("chat-account-usage-usual-claude")
+                .label()
+                .map_or_default(str::to_owned);
+            assert!(said.starts_with("Session 40%"), "{said}");
+            assert_eq!(
+                row.label(),
+                Some("dev@example.com"),
+                "named as it signed in"
+            );
+        });
+    }
+
+    #[gpui_kit::test]
+    fn the_usual_sign_in_of_the_chats_own_harness_only_tells_its_usage(cx: &mut TestAppContext) {
+        let harness = ready(cx);
+        click(&harness, cx, "chat-account");
+        let added = add(&harness, cx, "second@example.com");
+        harness.emit(cx, AgentEvent::TurnEnded(TurnOutcome::Completed));
+        click(&harness, cx, "chat-account-usual-claude");
+        harness.emit(cx, AgentEvent::TurnEnded(TurnOutcome::Completed));
+        let account = harness
+            .view
+            .read_with(cx, |chat, _| chat.account().map(str::to_owned));
+        assert_eq!(account, Some(added), "added accounts are used instead");
+    }
+
+    #[gpui_kit::test]
     fn a_refused_ask_says_so_and_is_not_repeated(cx: &mut TestAppContext) {
         let harness = ready(cx);
         click(&harness, cx, "chat-account");

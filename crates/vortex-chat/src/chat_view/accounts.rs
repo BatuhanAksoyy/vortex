@@ -5,7 +5,7 @@ use gpui_kit::{
     AppContext as _, Context, Subscription, Task, Window,
     component::{WindowExt as _, button::ButtonVariant},
 };
-use vortex_accounts::{Account, Accounts, KnownUsage};
+use vortex_accounts::{Account, Accounts, KnownUsage, UsualSignIn, usual_id};
 use vortex_agent::AgentEvent;
 
 use super::ChatView;
@@ -54,20 +54,45 @@ impl ChatView {
         cx.on_release(move |_, cx| usage_share::ledger(cx).forget(chat))
     }
 
-    /// Keeps the usage an added account just reported, for the other chats
-    /// and the next start. The usual sign-in is asked for its usage instead.
+    /// The id the chat's usage is kept under: its added account's, or its
+    /// harness's usual sign-in's.
+    fn usage_id(&self) -> String {
+        self.account
+            .clone()
+            .unwrap_or_else(|| usual_id(self.backend.name()))
+    }
+
+    /// Keeps the usage the chat's account just reported, for the other chats
+    /// and the next start; with the usual sign-in, also who it is.
     pub(super) fn remember_usage(&self, cx: &mut Context<Self>) {
-        let (Some(id), Some(reported_at)) = (&self.account, self.agent.usage_updated_at()) else {
-            return;
-        };
-        let known = KnownUsage {
+        let (id, agent) = (self.usage_id(), self.backend.name());
+        let known = (self.agent.usage_updated_at()).map(|reported_at| KnownUsage {
             usage: self.agent.usage(),
             reported_at,
-        };
+        });
+        let usual = self
+            .account
+            .is_none()
+            .then(|| self.agent.account())
+            .flatten();
+        let usual = usual.map(|account| UsualSignIn {
+            email: account.email.clone(),
+            plan: account.plan.clone(),
+        });
         let kept = self.accounts.update(cx, |accounts, cx| {
-            let kept = accounts.set_usage(id, known);
+            // The CLI names whichever account signed in last, which is an
+            // added one once the chat runs on the usual sign-in with
+            // accounts added: its numbers are not the usual sign-in's.
+            let added = usual
+                .as_ref()
+                .is_some_and(|who| accounts.find_email(agent, &who.email).is_some());
+            if added {
+                return Ok(());
+            }
+            let usage = known.map_or(Ok(()), |known| accounts.set_usage(&id, known));
+            let who = usual.map_or(Ok(()), |who| accounts.set_usual(agent, who));
             cx.notify();
-            kept
+            usage.and(who)
         });
         if let Err(error) = kept {
             log::warn!("cannot keep the account's usage: {error:#}");
@@ -76,10 +101,7 @@ impl ChatView {
 
     /// Shows the usage this chat's account last reported, in any chat.
     pub(crate) fn recall_usage(&mut self, cx: &Context<Self>) {
-        let known = self
-            .account
-            .as_ref()
-            .and_then(|id| self.accounts.read(cx).usage(id));
+        let known = self.accounts.read(cx).usage(&self.usage_id());
         if let Some(known) = known {
             self.agent
                 .recall_usage(known.usage, Some(known.reported_at));

@@ -253,6 +253,7 @@ impl ChatView {
     pub(super) fn start_timers(&mut self, event: &AgentEvent, cx: &mut Context<Self>) {
         self.count_share(event, cx);
         match event {
+            AgentEvent::Ready(_) => self.remember_usage(cx),
             AgentEvent::Usage(_) => {
                 self.remember_usage(cx);
                 self.sync_limit_timer(cx);

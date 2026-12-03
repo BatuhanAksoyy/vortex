@@ -26,6 +26,14 @@ pub(crate) fn load(path: &Path) -> HashMap<String, KnownUsage> {
         .unwrap_or_default()
 }
 
+/// Who each harness's usual sign-in is, from the file kept at `path`.
+pub(crate) fn load_usual(path: &Path) -> HashMap<String, crate::UsualSignIn> {
+    std::fs::read_to_string(path)
+        .ok()
+        .and_then(|text| serde_json::from_str(&text).ok())
+        .unwrap_or_default()
+}
+
 /// How long an ask is taken to be under way; one that never answers is
 /// tried again after it.
 pub(crate) const ASKING: Duration = Duration::from_secs(20);

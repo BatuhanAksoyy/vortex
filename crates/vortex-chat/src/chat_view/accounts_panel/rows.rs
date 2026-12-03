@@ -1,0 +1,92 @@
+//! The rows of the accounts panel: each harness's usual sign-in first, then
+//! the accounts added for it, each with the usage it last reported.
+
+use gpui_kit::App;
+use vortex_accounts::{UsualSignIn, usual_id};
+
+use super::row_usage;
+use crate::{backends::title, chat_view::ChatView};
+
+/// One account as the panel lists it.
+pub(super) struct Row {
+    pub(super) id: String,
+    /// `None` for a harness's usual sign-in.
+    pub(super) account: Option<String>,
+    pub(super) agent: &'static str,
+    pub(super) name: String,
+    pub(super) detail: String,
+    /// The plan usage it last reported.
+    pub(super) usage: Option<row_usage::RowUsage>,
+}
+
+/// One harness's accounts.
+pub(super) struct Group {
+    pub(super) agent: &'static str,
+    pub(super) rows: Vec<Row>,
+}
+
+/// Every harness the chat offers, with its rows.
+pub(super) fn groups(view: &ChatView, cx: &App) -> Vec<Group> {
+    let accounts = view.accounts.read(cx);
+    let known = |id: &str| {
+        accounts.usage(id).map(|known| row_usage::RowUsage {
+            usage: known.usage,
+            reported_at: Some(known.reported_at),
+        })
+    };
+    // The chat's own account reports live, ahead of what was kept.
+    let usage_of = |agent: &str, account: Option<&str>, id: &str| {
+        let in_use = agent == view.backend.name() && view.account.as_deref() == account;
+        if in_use {
+            Some(row_usage::RowUsage {
+                usage: view.agent.usage(),
+                reported_at: view.agent.usage_updated_at(),
+            })
+        } else {
+            known(id)
+        }
+    };
+    view.offered_agents(cx)
+        .into_iter()
+        .map(|agent| {
+            let usual = accounts.usual(agent);
+            let usual_row = Row {
+                id: usual_id(agent),
+                account: None,
+                agent,
+                name: usual.map_or_else(
+                    || format!("Usual {} sign-in", title(agent)),
+                    |usual| usual.email.clone(),
+                ),
+                detail: usual_detail(usual),
+                usage: usage_of(agent, None, &usual_id(agent)),
+            };
+            let added = accounts.added_for(agent).map(|account| Row {
+                id: account.id.clone(),
+                account: Some(account.id.clone()),
+                agent,
+                name: account.email.clone(),
+                detail: short_plan(&account.plan).to_owned(),
+                usage: usage_of(agent, Some(&account.id), &account.id),
+            });
+            Group {
+                agent,
+                rows: std::iter::once(usual_row).chain(added).collect(),
+            }
+        })
+        .collect()
+}
+
+/// What a usual sign-in's row says beside its name: that it is the usual
+/// one, and its plan once known.
+fn usual_detail(usual: Option<&UsualSignIn>) -> String {
+    match usual.map(|usual| short_plan(&usual.plan)) {
+        Some(plan) if !plan.is_empty() => format!("Usual sign-in, {plan}"),
+        _ => "Usual sign-in".to_owned(),
+    }
+}
+
+/// "Claude Max" → "Max".
+fn short_plan(plan: &str) -> &str {
+    plan.strip_prefix("Claude ").unwrap_or(plan)
+}
