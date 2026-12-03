@@ -174,3 +174,27 @@ fn a_refused_usage_ask_is_not_repeated_for_a_while() {
     ));
     assert_eq!(accounts.usage_refused_until("a", mins(11)), None);
 }
+
+#[test]
+fn a_removed_account_leaves_no_list_entry_usage_or_sign_in() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut accounts = Accounts::load(dir.path().to_owned()).unwrap();
+    let (id, _) = accounts.reserve("claude").unwrap();
+    accounts.add(account(&id, "a@example.com")).unwrap();
+    let (other, _) = accounts.reserve("claude").unwrap();
+    accounts.add(account(&other, "b@example.com")).unwrap();
+    let known = KnownUsage {
+        usage: vortex_agent::Usage::default(),
+        reported_at: UNIX_EPOCH,
+    };
+    accounts.set_usage(&id, known).unwrap();
+
+    assert!(accounts.remove(&id).unwrap());
+    assert!(!accounts.remove(&id).unwrap(), "already gone");
+
+    let again = Accounts::load(dir.path().to_owned()).unwrap();
+    assert_eq!(again.added(), [account(&other, "b@example.com")]);
+    assert_eq!(again.usage(&id), None);
+    assert!(!dir.path().join("accounts").join(&id).exists());
+    assert!(dir.path().join("accounts").join(&other).exists());
+}

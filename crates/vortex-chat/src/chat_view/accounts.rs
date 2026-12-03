@@ -227,6 +227,27 @@ impl ChatView {
         cx.notify();
     }
 
+    /// Forgets added account `id` and its sign-in. Not the account this chat
+    /// runs with, which would leave the running session without one.
+    pub(super) fn remove_account(&mut self, id: &str, cx: &mut Context<Self>) {
+        if self.account.as_deref() == Some(id) {
+            return;
+        }
+        let label = self.account_label(id, cx);
+        let removed = self.accounts.update(cx, |accounts, cx| {
+            let removed = accounts.remove(id);
+            cx.notify();
+            removed
+        });
+        match removed {
+            Ok(_) => self.accounts_panel.notice = Some(format!("Removed {label}.")),
+            Err(error) => {
+                self.accounts_panel.error = Some(format!("Cannot remove {label}: {error:#}"));
+            }
+        }
+        cx.notify();
+    }
+
     pub(super) fn cancel_sign_in(&mut self, cx: &mut Context<Self>) {
         if let Some(pending) = self.accounts_panel.signing_in.take() {
             self.accounts.read(cx).release(&pending.id);

@@ -19,6 +19,7 @@ use gpui_kit::{
     div, px,
 };
 
+mod remove_menu;
 mod row_usage;
 
 use super::ChatView;
@@ -279,34 +280,11 @@ fn account_row(
         // Marked by its background and name alone, so no row keeps room
         // for a mark.
         .when(current, |this| this.bg(theme.list_active))
-        .child(
-            v_flex()
-                .flex_1()
-                .min_w_0()
-                .child(
-                    h_flex()
-                        .gap_2()
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .truncate()
-                                .when(current, |name| name.font_weight(FontWeight::SEMIBOLD))
-                                .child(row.name.clone()),
-                        )
-                        .child(
-                            div()
-                                .flex_none()
-                                .text_caption()
-                                .text_color(theme.muted_foreground)
-                                .child(row.detail.clone()),
-                        ),
-                )
-                // The usual sign-in's usage is the chat's own once in use.
-                .when(row.account.is_some(), |this| {
-                    this.child(row_usage::render(&row.id, row.usage.as_ref(), cx))
-                }),
-        )
+        .child(row_text(row, current, cx))
+        .when(row.account.is_some(), |this| {
+            this.relative()
+                .child(remove_menu::cover(&row.id, current, &view))
+        })
         .when(!current && !busy, |this| {
             this.cursor_pointer()
                 .hover(|style| style.bg(theme.accent))
@@ -322,6 +300,37 @@ fn account_row(
                 .tooltip(|window, cx| {
                     Tooltip::new("Switch when the agent has finished").build(window, cx)
                 })
+        })
+}
+
+/// The row's name, detail and usage.
+fn row_text(row: &Row, current: bool, cx: &App) -> impl IntoElement + use<> {
+    let theme = cx.theme();
+    v_flex()
+        .flex_1()
+        .min_w_0()
+        .child(
+            h_flex()
+                .gap_2()
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .when(current, |name| name.font_weight(FontWeight::SEMIBOLD))
+                        .child(row.name.clone()),
+                )
+                .child(
+                    div()
+                        .flex_none()
+                        .text_caption()
+                        .text_color(theme.muted_foreground)
+                        .child(row.detail.clone()),
+                ),
+        )
+        // The usual sign-in's usage is the chat's own once in use.
+        .when(row.account.is_some(), |this| {
+            this.child(row_usage::render(&row.id, row.usage.as_ref(), cx))
         })
 }
 

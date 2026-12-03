@@ -189,6 +189,31 @@ impl Accounts {
         }
     }
 
+    /// Removes added account `id` and its sign-in store; `false` when no
+    /// such account is added. The usage it reported goes with it.
+    pub fn remove(&mut self, id: &str) -> anyhow::Result<bool> {
+        let Some(index) = self.added.iter().position(|account| account.id == id) else {
+            return Ok(false);
+        };
+        let account = self.added.remove(index);
+        self.not_before.remove(id);
+        self.refused.remove(id);
+        let had_usage = self.usage.remove(id).is_some();
+        self.save()?;
+        if had_usage {
+            let text = serde_json::to_string_pretty(&self.usage)?;
+            self.write(USAGE_FILE, &text)?;
+        }
+        // The list no longer names it, so a store that cannot be deleted is
+        // only left behind; the account is gone either way.
+        if let Err(error) = std::fs::remove_dir_all(self.credentials(&account.id))
+            && error.kind() != std::io::ErrorKind::NotFound
+        {
+            log::warn!("cannot delete the sign-in of {}: {error}", account.email);
+        }
+        Ok(true)
+    }
+
     /// The plan usage added account `id` last reported.
     #[must_use]
     pub fn usage(&self, id: &str) -> Option<KnownUsage> {

@@ -80,6 +80,26 @@ mod accounts {
     }
 
     #[gpui_kit::test]
+    fn a_right_click_removes_an_added_account_and_its_sign_in(cx: &mut TestAppContext) {
+        let harness = ready(cx);
+        click(&harness, cx, "chat-account");
+        add(&harness, cx, "first@example.com");
+        let id = add(&harness, cx, "second@example.com");
+        assert!(shown(&harness, cx, "first@example.com"));
+        harness.with_window(cx, move |window, cx| {
+            window.right_click(format!("chat-account-menu-{id}"), cx);
+        });
+        cx.run_until_parked();
+        harness.with_window(cx, |window, cx| {
+            window.render_frame(cx);
+            window.within("popup-menu").click(0usize, cx);
+        });
+        cx.run_until_parked();
+        assert!(shown(&harness, cx, "Removed second@example.com."));
+        assert!(!shown(&harness, cx, "second@example.com"));
+    }
+
+    #[gpui_kit::test]
     fn the_first_added_account_takes_over_with_the_session(cx: &mut TestAppContext) {
         let harness = ready(cx);
         harness.type_and_send(cx, "one");
