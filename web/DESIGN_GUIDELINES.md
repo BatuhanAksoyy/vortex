@@ -201,7 +201,7 @@ where motion is allowed) until Vortex's `controls` comes, so nothing moves when 
 that came a moment after the chat would move the whole chat up. Vortex answers `watch` at once, not after the
 pause that gathers streamed text.
 
-The **usage chip** sits in the app bar to the right of the session's title, where the desktop keeps its usage by the session's name, and names the two figures the desktop keeps in sight, the plan's current session and
+The **usage chip** has a place of its own at the end of the app bar, before the connection state, so the title and its caption keep the rest of the bar, and names the two figures the desktop keeps in sight, the plan's current session and
 how full the context is ("Plan 42% · Context 25%", or "Usage" when neither is known). It opens the usage sheet:
 each meter Vortex sent, in the desktop panels' own words (plan windows, context window, tokens spent, prompt
 cache, subagents), a 6 px bar for one that fills (`muted`, `accent` from 80%, `danger` when full) and its notes
