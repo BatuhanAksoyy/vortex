@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { MAX_ENTRIES, accountParts, mayWrite, dragCloses, elapsedWords, sheetSnap, turnClock, gather, homeState, linkNote, mayReconnect, pulled, mergeEntries, meterParts, parseFragment, readPairingInput } from '../public/state.js';
+import { MAX_ENTRIES, linkFacts, accountParts, mayWrite, dragCloses, elapsedWords, sheetSnap, turnClock, gather, homeState, linkNote, mayReconnect, pulled, mergeEntries, meterParts, parseFragment, readPairingInput } from '../public/state.js';
 
 /** @param {number} id @param {string} text @returns {import('../public/state.js').Entry} */
 const entry = (id, text) => ({ id, kind: 'agent', text });
@@ -162,4 +162,9 @@ test('a message is not sent while a usage limit stops it', () => {
   assert.equal(mayWrite({ ...ready, text: '  ' }), false);
   assert.equal(mayWrite({ ...ready, text: '', files: 1 }), true);
   assert.equal(mayWrite({ ...ready, sending: true }), false);
+});
+
+test('the settings tell whether the relay answers and whether Vortex is heard', () => {
+  assert.deepEqual(linkFacts({ now: 20000, lastPong: 17000, read: 12, unreadable: 1 }), { relay: 'Answered 3s ago', frames: '12 read, 1 unreadable' });
+  assert.equal(linkFacts({ now: 20000, lastPong: 0, read: 0, unreadable: 0 }).relay, 'Not heard yet');
 });

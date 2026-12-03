@@ -15,6 +15,7 @@ import {
   homeState,
   pulled,
   REFRESH_FOR,
+  linkFacts,
   linkNote,
   LINK_QUIET,
   mayReconnect,
@@ -159,6 +160,8 @@ const ui = {
   factConnection: find('fact-connection', HTMLElement),
   factVortex: find('fact-vortex', HTMLElement),
   factApp: find('fact-app', HTMLElement),
+  factRelay: find('fact-relay', HTMLElement),
+  factFrames: find('fact-frames', HTMLElement),
   update: find('update', HTMLButtonElement),
   unpair: find('unpair', HTMLButtonElement),
   notifyOn: find('notify-on', HTMLInputElement),
@@ -216,6 +219,8 @@ const state = {
   /** @type {ReturnType<typeof setTimeout> | undefined} */ heartbeatTimer: undefined,
   /** When the relay last answered this phone's heartbeat. */
   lastPong: 0,
+  /** What came from Vortex on this connection, for the settings: frames read, and frames that could not be. */
+  frames: { read: 0, unreadable: 0 },
   /** @type {Channel | null} */ channel: null,
   /** @type {{ room: string, key: string } | null} */ pairing: null,
   /** What goes with the next message. */
@@ -250,11 +255,20 @@ function drawLink() {
   const stable = Date.now() - linkSince >= LINK_QUIET;
   const good = note.phase === 'online' || note.phase === 'unpaired';
   ui.factConnection.textContent = note.text;
+  drawLinkFacts();
   ui.link.hidden = good || !stable;
   ui.linkText.textContent = note.text;
   ui.reconnect.hidden = !note.retry;
   if (stable) ui.status.textContent = good && note.phase === 'unpaired' ? '' : note.text;
 }
+
+/** The settings' two facts about the way to Vortex: whether the relay answers, and what came from Vortex. */
+function drawLinkFacts() {
+  const facts = linkFacts({ now: Date.now(), ...state.frames, lastPong: state.lastPong });
+  ui.factRelay.textContent = facts.relay;
+  ui.factFrames.textContent = facts.frames;
+}
+setInterval(drawLinkFacts, 5000);
 
 /** @param {string | null} id */
 function sessionOf(id) {
@@ -1215,6 +1229,7 @@ function connect() {
     if (state.socket !== socket) return;
     state.retry = RETRY_FIRST;
     state.heard = false;
+    state.frames = { read: 0, unreadable: 0 };
     state.openedAt = Date.now();
     state.lastPong = Date.now();
     clearTimeout(state.heartbeatTimer);
@@ -1238,10 +1253,12 @@ function connect() {
       const plain = await state.channel.open(new Uint8Array(event.data));
       const first = !state.heard;
       state.heard = true;
+      state.frames.read += 1;
       if (first) show();
       receive(JSON.parse(decoder.decode(plain)));
     } catch {
       // A frame that is not Vortex's is dropped; the connection stays.
+      state.frames.unreadable += 1;
     }
   });
   socket.addEventListener('close', () => {

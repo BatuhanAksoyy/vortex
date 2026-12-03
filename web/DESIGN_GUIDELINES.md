@@ -170,7 +170,7 @@ The app behaves like a phone app, not like a web page: it has screens, and movin
   Refresh control beside the heading does the same with one tap, and spins while it works. Home has four states:
   waiting for Vortex (rows in the shape of the ones to come), unreachable (what is wrong, and Retry), empty (said only
   once Vortex has said so: "No session is open in Vortex") and full.
-- **Settings**: appearance, notifications, the connection, unpairing, in groups a hairline apart; unpairing is the
+- **Settings**: appearance, notifications, the connection (its status, whether the relay answers and how many frames of Vortex's were read or could not be, which tells a network that stops them from a Vortex that sends none), unpairing, in groups a hairline apart; unpairing is the
   last, full width, with a line saying how to pair again. A screen of its own, not a sheet. The
   notifications switch says why it cannot be turned on (blocked, an iPhone that has not added the app to the Home
   Screen, a browser without push) and, when on, offers the two kinds: an agent waits, a turn ends.

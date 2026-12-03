@@ -195,6 +195,7 @@ impl Hub {
         ) {
             (None, ..) => Link::Unpaired,
             (Some(_), None, ..) => Link::NotStarted,
+            (Some(_), Some(_), true, _) if self.phone => Link::Phone,
             (Some(_), Some(_), true, _) => Link::Online,
             (Some(_), Some(_), false, true) => Link::Retrying,
             (Some(_), Some(_), false, false) => Link::Connecting,
@@ -345,11 +346,13 @@ impl Hub {
             // A second Vortex took the room's place; this one comes back by itself, as it does after any drop.
             Event::Replaced => {}
             Event::PhoneLeft => {
+                log::info!("remote: the relay says the phone has gone");
                 self.phone = false;
                 self.watching = None;
                 self.uploads.clear();
             }
             Event::PhoneJoined => {
+                log::info!("remote: the relay says a phone joined; greeting it");
                 self.phone = true;
                 self.greet(cx);
                 self.told = None;

@@ -427,3 +427,16 @@ export function accountParts(account) {
 export function mayWrite(now) {
   return !now.sending && !now.limit && (now.text.trim() !== '' || now.files > 0);
 }
+
+/**
+ * What the settings say of the way to Vortex when it does not answer: whether
+ * the relay does, and whether anything from Vortex arrived and could be read.
+ * @param {{ now: number, lastPong: number, read: number, unreadable: number }} facts
+ */
+export function linkFacts({ now, lastPong, read, unreadable }) {
+  const ago = Math.max(0, Math.round((now - lastPong) / 1000));
+  return {
+    relay: lastPong > 0 ? `Answered ${ago}s ago` : 'Not heard yet',
+    frames: `${read} read, ${unreadable} unreadable`,
+  };
+}

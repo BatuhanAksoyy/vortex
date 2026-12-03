@@ -12,7 +12,8 @@ impl Status {
             Self::Failed => Some("Remote: cannot connect"),
             Self::Connecting => Some("Remote: connecting…"),
             Self::Unreachable => Some("Remote: cannot reach the relay, retrying"),
-            Self::Online => Some("Remote: connected to the relay"),
+            Self::Online => Some("Remote: connected to the relay, no phone there"),
+            Self::Phone => Some("Remote: connected to the relay, phone there"),
         }
     }
 }
@@ -30,8 +31,18 @@ pub enum Status {
     Connecting,
     /// The relay did not answer, or the connection dropped; it retries.
     Unreachable,
-    /// Connected to the relay; whether a phone is there is not known.
+    /// Connected to the relay, which has not told Vortex of a phone.
     Online,
+    /// Connected, and the relay has told Vortex a phone is there.
+    Phone,
+}
+
+impl Status {
+    /// Whether the relay is reached.
+    #[must_use]
+    pub fn reached(self) -> bool {
+        matches!(self, Self::Online | Self::Phone)
+    }
 }
 
 impl Status {
@@ -44,6 +55,7 @@ impl Status {
             (true, true, Link::Connecting) => Self::Connecting,
             (true, true, Link::Retrying) => Self::Unreachable,
             (true, true, Link::Online) => Self::Online,
+            (true, true, Link::Phone) => Self::Phone,
         }
     }
 }
@@ -58,6 +70,7 @@ pub(super) enum Link {
     /// Was reached or tried, and is not now.
     Retrying,
     Online,
+    Phone,
 }
 
 #[cfg(test)]
@@ -74,5 +87,9 @@ mod tests {
         assert_eq!(of(true, true, Link::Connecting), Status::Connecting);
         assert_eq!(of(true, true, Link::Retrying), Status::Unreachable);
         assert_eq!(of(true, true, Link::Online), Status::Online);
+        assert_eq!(of(true, true, Link::Phone), Status::Phone);
+        assert!(
+            Status::Phone.reached() && Status::Online.reached() && !Status::Unreachable.reached()
+        );
     }
 }

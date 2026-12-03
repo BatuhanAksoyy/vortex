@@ -201,7 +201,7 @@ impl Workspace {
     ) -> impl IntoElement + use<> {
         let status = remote::hub(cx).read(cx).status();
         let tooltip = status.label().unwrap_or("Remote control");
-        let online = status == remote::Status::Online;
+        let online = status.reached();
         let dot = online.then(|| {
             div()
                 .id("activity-remote-dot")
