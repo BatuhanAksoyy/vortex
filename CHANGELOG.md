@@ -1,5 +1,38 @@
 # Changelog
 
+## 1.6.0 — 2026-12-04
+
+### Added
+
+- A long conversation that sits idle is compacted before its prompt cache
+  runs out, as Claude Code does in the terminal. It happens when the context
+  is at least 200k tokens and the cache lives an hour, once nine tenths of
+  that have passed. The line it leaves says it happened while idle.
+- Each harness's default sign-in is listed as an account, on the desktop and
+  on the phone, with its usage and the limits the phone is told about.
+- A session can be renamed, and the name stays over the last prompt. The
+  phone's home marks what each session is doing.
+- A command opens into a box of its own, and what a terminal tool printed is
+  shown.
+- The phone says which way to Vortex is silent when it gets nothing.
+- The phone's settings show what the push service answered to the last push.
+
+### Changed
+
+- The pinned prompt hands over to the message's own box as you scroll up,
+  has a hover state, and keeps off the title bar.
+- The default sign-in is called "Default sign-in", not "Usual sign-in".
+- The light theme's gray fills are lighter.
+
+### Fixed
+
+- Choosing the default sign-in works while an added account is in use: the
+  CLI restarts on the terminal's current account and its email is refreshed.
+- A phone whose page the system froze before it could say it had hidden no
+  longer counts as looking, so it gets its notifications.
+- A conversation keeps the name given to it before the listing has it.
+- A closed phone socket no longer stops frames to the newer one.
+
 ## 1.5.1 — 2026-12-03
 
 ### Fixed
