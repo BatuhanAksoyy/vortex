@@ -30,6 +30,7 @@ import {
   readPairingInput,
   readKinds,
   shown,
+  workingWords,
 } from './state.js';
 import * as notify from './notify.js';
 import { canScan, scan } from './scan.js';
@@ -107,6 +108,8 @@ const ui = {
   jump: find('jump', HTMLButtonElement),
   pinned: find('pinned', HTMLButtonElement),
   stop: find('stop', HTMLButtonElement),
+  working: find('working', HTMLElement),
+  workingText: find('working-text', HTMLElement),
   pictureSheet: find('picture-sheet', HTMLDialogElement),
   pictureView: find('picture-view', HTMLImageElement),
   scroll: find('scroll', HTMLElement),
@@ -585,7 +588,8 @@ ui.log.addEventListener('click', (event) => {
 function showDetail(entry) {
   ui.detailTitle.textContent = entry.text;
   const how = { pending: 'Running', ok: 'Done', error: 'Failed' }[entry.status ?? 'ok'];
-  ui.detailStatus.textContent = how ?? '';
+  // A thought has no outcome to report.
+  ui.detailStatus.textContent = entry.kind === 'thought' ? '' : (how ?? '');
   ui.detailBody.textContent = entry.detail || 'Nothing more to show.';
   openSheet(ui.detailSheet);
 }
@@ -600,7 +604,7 @@ function enter(/** @type {string} */ id) {
   // row of chips that comes a moment later moves the whole chat up.
   const known = state.knownControls.get(id);
   const running = sessionOf(id)?.status === 'running';
-  state.controls = known ? { ...known, running } : null;
+  state.controls = known ? { ...known, running, working: running ? known.working : '' } : null;
   state.awaitingControls = !known;
   state.meters = state.knownMeters.get(id) ?? [];
   state.chosen = {};
@@ -893,8 +897,17 @@ function skeletonChip(/** @type {string} */ width) {
   return element;
 }
 
+/** The working row: while this chat's turn runs, Vortex's own words for it, which the phone animates by itself. */
+function drawWorking() {
+  const here = state.view === 'chat' && state.controls?.session === state.watching;
+  const words = here ? workingWords(state.controls) : '';
+  ui.working.hidden = words === '';
+  if (words) ui.workingText.textContent = words;
+}
+
 function drawChips() {
   const controls = state.controls;
+  drawWorking();
   // Stop sits by Send: a control that has to be found in a row that scrolls sideways is not one.
   ui.stop.hidden = !(controls?.session === state.watching && controls?.running);
   if (!controls || controls.session !== state.watching) {

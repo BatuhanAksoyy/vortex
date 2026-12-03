@@ -265,6 +265,13 @@ async function controlsFlow(page, name) {
     fail('the usage sheet does not show the meters');
   }
   await page.click('[data-close="usage-sheet"]');
+  // A thought is a row; one with a summary opens it, one without is only a line.
+  await page.locator('.row.thought .tool-line').first().click({ timeout: 3000 }).catch(() => fail('a thought with a summary does not open'));
+  await page.waitForSelector('#detail-sheet[open]', { timeout: 3000 }).catch(() => fail('a thought does not open its summary'));
+  if (!(await text('#detail-body')).includes('Checking the watcher first.')) fail('a thought does not show its summary');
+  if ((await text('#detail-status')) !== '') fail('a thought is given an outcome');
+  await page.click('[data-close="detail-sheet"]');
+  if ((await page.locator('.row.thought').count()) !== 2) fail('the thoughts are not both listed');
   // A chip opens the settings at its own group: the account chip at the accounts, not the models.
   await page.locator('.chip', { hasText: 'me@example.com' }).click();
   await page.waitForSelector('#controls-sheet[open]');
@@ -286,6 +293,11 @@ async function controlsFlow(page, name) {
   await page.waitForSelector('#stop:not([hidden])', { timeout: 8000 });
   const stopBox = await page.locator('#stop').boundingBox();
   if (!stopBox || stopBox.width < 44 || stopBox.height < 44) fail('the Stop button is smaller than a finger');
+  // While the turn runs the timeline ends in Vortex's own words for it, and it is seen, not announced.
+  if ((await text('#working-text')) !== 'Crafting\u2026' || !(await page.locator('#working').isVisible())) fail('no working row while the turn runs');
+  if ((await page.locator('#working').getAttribute('aria-hidden')) !== 'true') fail('the working row would be announced every turn');
+  if (await page.locator('#log #working, #log .working').count()) fail('the working row is inside the live log');
+
   // New meters change the usage chip's words in place; the settings chips are not drawn again.
   await page.locator('#usage-chip').evaluate((element) => element.setAttribute('data-seen', ''));
   await page.waitForFunction(() => document.querySelector('#usage-chip[data-seen] .long')?.textContent === 'Plan 42% Context 26%', null, { timeout: 8000 })
@@ -298,6 +310,7 @@ async function controlsFlow(page, name) {
   await page.click('[data-close="controls-sheet"]');
   await page.click('#stop');
   await page.waitForFunction(() => document.getElementById('stop')?.hidden === true, null, { timeout: 5000 });
+  if (await page.locator('#working').isVisible()) fail('the working row stays after the turn was stopped');
   // The agent asks questions while no sheet is open: the sheet opens, and cannot be sent half answered.
   await page.waitForSelector('#questions-sheet[open]', { timeout: 10000 });
   if (!(await page.locator('#send-answers').isDisabled())) fail('questions can be sent unanswered');

@@ -2,13 +2,13 @@
 
 /**
  * @typedef {{ id: string, title: string, project: string, status: 'idle' | 'running' | 'asking', harness?: string, model?: string, account?: string }} Session
- * @typedef {{ id: number, kind: 'user' | 'agent' | 'tool' | 'subagent' | 'notice', text: string, detail?: string, status?: 'pending' | 'ok' | 'error', pictures?: { media_type: string, bytes: number }[] }} Entry
+ * @typedef {{ id: number, kind: 'user' | 'agent' | 'tool' | 'subagent' | 'thought' | 'notice', text: string, detail?: string, status?: 'pending' | 'ok' | 'error', pictures?: { media_type: string, bytes: number }[] }} Entry
  * @typedef {{ id: string, name: string, description?: string }} Choice
  * @typedef {{ id: string, name: string, description?: string, efforts?: Choice[] }} ModelChoice
  * @typedef {{ id: string, name: string, accounts?: Choice[] }} Harness
  * @typedef {{
  *   session: string, harness?: string, model?: string, models?: ModelChoice[], effort?: string,
- *   mode?: string, modes?: Choice[], account?: string, accounts?: Choice[], running?: boolean,
+ *   mode?: string, modes?: Choice[], account?: string, accounts?: Choice[], running?: boolean, working?: string,
  *   harnesses?: Harness[]
  * }} Controls
  * @typedef {{ name: string, value: string, percent?: number, notes?: string[] }} Meter
@@ -99,6 +99,17 @@ export function parseInvite(fragment) {
 
 /** How long the phone waits for Vortex to allow it, a little over an invitation's life. */
 export const INVITE_WAIT = 6 * 60 * 1000;
+
+/**
+ * What the working row says while a turn runs: the verb Vortex's own row
+ * shows for it, with an ellipsis, or a plain "Working" from a Vortex that
+ * does not say; nothing while nothing runs.
+ * @param {{ running?: boolean, working?: string } | null | undefined} controls
+ */
+export function workingWords(controls) {
+  if (!controls?.running) return '';
+  return `${controls.working || 'Working'}\u2026`;
+}
 
 /** The protocol this app speaks; Vortex says its own in `hello`. */
 export const PROTOCOL = 1;

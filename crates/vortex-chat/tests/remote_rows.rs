@@ -11,6 +11,8 @@ mod remote_rows {
     use serde_json::json;
     use vortex_agent::AgentEvent;
 
+    use vortex_chat::RowKind;
+
     use super::common::Harness;
 
     /// A picture a tool returned is listed in its row, and its bytes are what
@@ -208,5 +210,72 @@ mod remote_rows {
             "{:?}",
             cache.notes
         );
+    }
+
+    fn thought(text: &str) -> AgentEvent {
+        AgentEvent::ThinkingDelta {
+            block: vortex_agent::BlockKey {
+                message_id: "m-1".into(),
+                index: 0,
+            },
+            text: text.into(),
+        }
+    }
+
+    /// A thought is a row of its own with the desktop's line for it, which
+    /// counts tokens as they come and says how long it took once it is done,
+    /// and its summary to open.
+    #[gpui_kit::test]
+    fn a_thought_is_a_row_with_the_desktops_line_and_its_summary(cx: &mut TestAppContext) {
+        let harness = Harness::new(cx);
+        harness.type_and_send(cx, "why does it fail");
+        harness.emit(cx, thought("\nChecking the watcher first.\n"));
+        harness.emit(cx, AgentEvent::ThinkingTokens(214));
+        let rows =
+            |cx: &mut TestAppContext| harness.view.read_with(cx, |chat, _| chat.remote_rows());
+        let kinds = |rows: &[vortex_chat::Row]| rows.iter().map(|row| row.kind).collect::<Vec<_>>();
+        let live = rows(cx);
+        assert_eq!(
+            kinds(&live),
+            [RowKind::User, RowKind::Thought],
+            "after the user's own message, in order"
+        );
+        assert_eq!(live[1].text, "Thinking · ~214 tokens");
+        assert_eq!(live[1].detail, "Checking the watcher first.", "trimmed");
+        assert_eq!(live[1].status, None, "it has no outcome of its own");
+        harness.emit(
+            cx,
+            AgentEvent::ThinkingTime {
+                message_id: "m-1".into(),
+                duration: std::time::Duration::from_millis(4200),
+            },
+        );
+        assert_eq!(rows(cx)[1].text, "Thought for 4.2s · ~214 tokens");
+    }
+
+    /// The working row's words are the desktop's, for this turn, and nothing
+    /// is said while nothing runs.
+    #[gpui_kit::test]
+    fn the_phone_is_told_what_the_working_row_says_while_a_turn_runs(cx: &mut TestAppContext) {
+        let harness = Harness::new(cx);
+        let working = |cx: &mut TestAppContext| {
+            cx.update(|cx| harness.view.read(cx).remote_controls(cx).working)
+        };
+        assert_eq!(working(cx), "", "nothing runs");
+        harness.type_and_send(cx, "one");
+        let verb = working(cx);
+        assert!(
+            !verb.is_empty() && !verb.contains('…'),
+            "a verb, its ellipsis the phone's own: {verb:?}"
+        );
+        harness.emit(cx, AgentEvent::Compacting(true));
+        assert_eq!(working(cx), "Compacting the conversation");
+        harness.emit(cx, AgentEvent::Compacting(false));
+        assert_eq!(working(cx), verb, "back to the turn's own");
+        harness.emit(
+            cx,
+            AgentEvent::TurnEnded(vortex_agent::TurnOutcome::Completed),
+        );
+        assert_eq!(working(cx), "", "done");
     }
 }

@@ -20,6 +20,7 @@ fn entry_kind(kind: RowKind) -> EntryKind {
         RowKind::Tool => EntryKind::Tool,
         RowKind::Notice => EntryKind::Notice,
         RowKind::Subagent => EntryKind::Subagent,
+        RowKind::Thought => EntryKind::Thought,
     }
 }
 

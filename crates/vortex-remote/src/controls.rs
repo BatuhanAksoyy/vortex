@@ -50,6 +50,11 @@ pub struct Controls {
     /// Whether a turn is running, which Stop and an account switch depend on.
     #[serde(default)]
     pub running: bool,
+    /// What the desktop's working row says while the turn runs (a verb such
+    /// as "Crafting", or "Compacting the conversation"), without its
+    /// ellipsis. Empty when nothing runs, or from a Vortex that does not say.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub working: String,
     /// What new sessions may be started on: harness and its accounts.
     #[serde(default)]
     pub harnesses: Vec<Harness>,

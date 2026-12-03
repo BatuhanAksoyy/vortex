@@ -58,7 +58,7 @@ pub(super) fn render(
 }
 
 /// `Thought for 4.2s · ~310 tokens`; the tokens are the CLI's estimate.
-fn label(tokens: u64, took: Option<Duration>) -> String {
+pub(crate) fn label(tokens: u64, took: Option<Duration>) -> String {
     let time = took.map_or_else(
         || "Thinking".to_owned(),
         |took| format!("Thought for {}", clock::took(took)),

@@ -211,7 +211,7 @@ main { position: relative; min-block-size: 0; }
 .row.notice { text-align: center; font-size: 0.8125rem; color: var(--muted); }
 .row.notice[data-status="error"] { color: var(--danger); }
 
-.row.agent, .row.tool, .row.subagent {
+.row.agent, .row.tool, .row.subagent, .row.thought {
   --dot-y: calc(0.5lh - var(--dot) / 2);
   --step: var(--muted);
   position: relative; padding-inline-start: var(--indent);
@@ -219,12 +219,12 @@ main { position: relative; min-block-size: 0; }
 .row[data-status="ok"] { --step: var(--success); }
 .row[data-status="error"] { --step: var(--danger); }
 .row[data-status="pending"] { --step: var(--muted); }
-.row.agent::before, .row.tool::before, .row.subagent::before {
+.row.agent::before, .row.tool::before, .row.subagent::before, .row.thought::before {
   content: ""; position: absolute; inset-inline-start: 0; top: var(--dot-y);
   inline-size: var(--dot); block-size: var(--dot); border-radius: 50%; background: var(--step);
 }
 .row[data-status="pending"]::before { background: var(--bg); border: 1px solid var(--muted); }
-.row.agent::after, .row.tool::after, .row.subagent::after {
+.row.agent::after, .row.tool::after, .row.subagent::after, .row.thought::after {
   content: ""; position: absolute; inset-inline-start: calc(var(--dot) / 2 - 0.5px);
   inline-size: 1px; background: var(--border);
   top: calc(var(--dot-y) + var(--dot) / 2); bottom: calc(100% - var(--dot-y) - var(--dot) / 2);
@@ -241,6 +241,27 @@ main { position: relative; min-block-size: 0; }
 .tool-line .name { flex: none; font-weight: 600; }
 .tool-line .summary { flex: 1; min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 0.8125rem/1.4 ui-monospace, monospace; color: var(--muted); }
 .tool-line .icon { inline-size: 1rem; block-size: 1rem; color: var(--muted); }
+/* A thought is said quietly: the line, not a tool's name. */
+.row.thought { color: var(--muted); font-style: italic; }
+.row.thought .tool-line .name { flex: 0 1 auto; font-weight: 400; }
+
+/* The turn is running: a mark on the timeline and the verb Vortex's own row shows. It is only seen, so it needs no live region. */
+.working {
+  position: relative; margin: -0.5rem 0 0; padding: 0 0 0.5rem var(--indent); color: var(--muted);
+}
+.working .glyph {
+  position: absolute; inset-inline-start: calc(var(--dot) / 2 - 0.625em); inline-size: 1.25em; text-align: center; color: var(--accent);
+}
+/* The line from the step above runs on to the mark. */
+.log:has(> :is(.agent, .tool, .subagent, .thought):last-child) + .working::before {
+  content: ""; position: absolute; inset-inline-start: calc(var(--dot) / 2 - 0.5px); inline-size: 1px;
+  background: var(--border); top: 0; block-size: 0.5lh;
+}
+#chat:has(> .working:not([hidden])) .log > :is(.agent, .tool, .subagent, .thought):last-child::after { bottom: 0; }
+@media (prefers-reduced-motion: no-preference) {
+  .working .glyph { animation: breathe 1.2s ease-in-out infinite; }
+}
+@keyframes breathe { 50% { transform: scale(1.35); } }
 .meters { display: grid; gap: 1rem; padding-block: 0.25rem 0.5rem; }
 .meter { display: grid; gap: 0.25rem; }
 .meter-head { display: flex; justify-content: space-between; gap: 0.75rem; }

@@ -236,9 +236,26 @@ function fill(item, entry, showDetail, opened, onTile) {
     line.append(make('span', 'name', entry.text), make('span', 'summary', firstLine(entry.detail ?? '')), icon('chevron-right'));
     line.addEventListener('click', () => showDetail(entry));
     item.replaceChildren(line, ...tilesOf(entry, onTile));
+  } else if (entry.kind === 'thought') {
+    item.replaceChildren(thoughtLine(entry, showDetail));
   } else {
     item.textContent = entry.text;
   }
+}
+
+/**
+ * A thought: Vortex's line for it, which opens to its summary when there is
+ * one. The words are Vortex's; the phone adds none.
+ * @param {Entry} entry
+ * @param {(entry: Entry) => void} showDetail
+ */
+function thoughtLine(entry, showDetail) {
+  if (!entry.detail) return make('span', 'name', entry.text);
+  const line = button('tool-line', '');
+  line.setAttribute('aria-label', `${entry.text}: show what it thought`);
+  line.append(make('span', 'name', entry.text), icon('chevron-right'));
+  line.addEventListener('click', () => showDetail(entry));
+  return line;
 }
 
 /**
@@ -260,7 +277,7 @@ function tilesOf(entry, onTile) {
 }
 
 /** The kinds of row that sit on the timeline. */
-const STEPS = new Set(['agent', 'tool', 'subagent']);
+const STEPS = new Set(['agent', 'tool', 'subagent', 'thought']);
 
 /** The conversation's rows, kept in step with the entries they show. */
 export class Log {

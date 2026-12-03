@@ -75,6 +75,10 @@ pub enum EntryKind {
     /// A subagent, its steps and report in its detail. A phone that does not
     /// know it shows its text.
     Subagent,
+    /// A thought: its line as the desktop words it ("Thinking · ~214
+    /// tokens"), its summary in `detail`. A phone that does not know it
+    /// shows the line as plain text.
+    Thought,
 }
 
 /// A picture in a row: what it is and how big, so the phone can ask for it

@@ -21,6 +21,8 @@ pub enum RowKind {
     Notice,
     /// A subagent the main agent started, as one row.
     Subagent,
+    /// A thought: what the desktop's line says of it, and its summary.
+    Thought,
 }
 
 /// How a tool or a notice went.
@@ -79,7 +81,8 @@ pub struct Ask {
 
 impl ChatView {
     /// The rows a phone shows: what the user and the agent said, the tools
-    /// used, the subagents and the notices. Thoughts stay on the desktop.
+    /// used, the subagents, the thoughts and the notices. A thought is its
+    /// line as the desktop words it, with its summary to open.
     #[must_use]
     pub fn remote_rows(&self) -> Vec<Row> {
         (0..self.transcript.len())
@@ -112,7 +115,14 @@ impl ChatView {
                             super::remote_agents::row(agents.get(id)?, agents, &self.cwd);
                         (RowKind::Subagent, text, detail, Some(status))
                     }
-                    Entry::Thinking { .. } => return None,
+                    Entry::Thinking {
+                        text, tokens, took, ..
+                    } => (
+                        RowKind::Thought,
+                        crate::entry_view::thinking::label(*tokens, *took),
+                        text.trim().to_owned(),
+                        None,
+                    ),
                 };
                 Some(Row {
                     id,

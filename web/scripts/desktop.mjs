@@ -103,9 +103,11 @@ const entries = {
   c1: [
     { id: 1, kind: 'user', text: 'The watch test fails on CI. Can you look at why, and fix it without changing the timeout?' },
     { id: 2, kind: 'agent', text: "I'll start by reading the test.\n\n- It waits **five seconds** for an event\n- On this machine the event never comes\n\nThe assertion is:\n\n```rust\nassert!(receiver.recv_timeout(Duration::from_secs(5)).is_ok());\n```\n\nSee [the notify docs](https://docs.rs/notify) and `watch.rs`." },
+    { id: 12, kind: 'thought', text: 'Thought for 4.2s \u00b7 ~310 tokens', detail: 'Checking the watcher first.\nThe test waits five seconds for an event that never comes here.' },
     { id: 3, kind: 'tool', status: 'ok', text: 'Read', detail: 'crates/vortex-settings/src/watch.rs\n\nResult:\nuse std::time::Duration;\n…' },
     { id: 4, kind: 'tool', status: 'error', text: 'Bash', detail: 'cargo test -p vortex-settings\n\nError:\ntest watch::tests::reports_changes ... FAILED' },
     { id: 5, kind: 'agent', text: `Here is the fix:\n\n\`\`\`rust\nfn watch() {\n${long}\n}\n\`\`\`` },
+    { id: 13, kind: 'thought', text: 'Thinking \u00b7 ~214 tokens' },
     { id: 6, kind: 'tool', status: 'pending', text: 'Edit', detail: 'crates/vortex-settings/src/watch.rs' },
     { id: 7, kind: 'notice', text: 'Interrupted' },
     { id: 10, kind: 'subagent', status: 'ok', text: 'Agent: Find where the watcher starts', detail: 'Done · 3 tools · 12.4k tokens · 8.2s\nExplore · Haiku 5.5\n\nReport:\nIt starts in watch.rs.\n\nSteps:\n• Read watch.rs\n• Search notify::Watcher' },
@@ -212,6 +214,7 @@ socket.addEventListener('message', async (event) => {
   }
   if (message.type === 'stop') {
     controls.running = false;
+    controls.working = '';
     await send(controls);
     return;
   }
@@ -281,7 +284,7 @@ socket.addEventListener('message', async (event) => {
       await send(meters);
       await send(permission);
       // Later, a turn runs (Stop shows) and the agent asks questions.
-      setTimeout(() => { controls.running = true; send(controls); }, 3000);
+      setTimeout(() => { controls.running = true; controls.working = 'Crafting'; send(controls); }, 3000);
       setTimeout(() => send(questions), 6000);
       // The meters change with each request, apart from the settings.
       setTimeout(() => send({ ...meters, meters: meters.meters.map((one) => (one.name === 'Context window' ? { ...one, percent: 26 } : one)) }), 5000);

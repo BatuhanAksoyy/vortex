@@ -118,12 +118,20 @@ pub enum Doing {
     Compacting,
 }
 
+impl Doing {
+    /// What the row says, without its ellipsis.
+    #[must_use]
+    pub fn words(&self) -> &'static str {
+        match self {
+            Self::Turn(turn) => VERBS[turn % VERBS.len()],
+            Self::Compacting => "Compacting the conversation",
+        }
+    }
+}
+
 pub fn render(frame: usize, doing: &Doing, context: &EntryContext, cx: &App) -> AnyElement {
     let glyph = GLYPHS[frame % GLYPHS.len()];
-    let verb = match doing {
-        Doing::Turn(turn) => VERBS[turn % VERBS.len()],
-        Doing::Compacting => "Compacting the conversation",
-    };
+    let verb = doing.words();
     // The glyph replaces the dot, so the row is drawn with a transparent one.
     timeline_row(gpui_kit::transparent_black(), context, cx)
         .child(

@@ -58,6 +58,7 @@ pub(super) fn controls(session: String, own: RemoteControls) -> Controls {
         account: own.account,
         accounts: own.accounts.into_iter().map(choice).collect(),
         running: own.running,
+        working: own.working,
         harnesses: own
             .harnesses
             .into_iter()

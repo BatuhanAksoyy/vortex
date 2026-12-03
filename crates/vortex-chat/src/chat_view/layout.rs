@@ -26,6 +26,15 @@ use crate::{
 };
 
 impl ChatView {
+    /// What the working row says: the turn's verb, or what takes so long.
+    pub(super) fn doing(&self) -> spinner::Doing {
+        if self.transcript.compacting() {
+            spinner::Doing::Compacting
+        } else {
+            spinner::Doing::Turn(self.transcript.turns())
+        }
+    }
+
     fn render_transcript(&self, cx: &Context<Self>) -> AnyElement {
         if self.transcript.len() == 0 {
             if let Some(card) = self.render_install_card(cx) {
@@ -180,12 +189,7 @@ impl ChatView {
                 line_below: false,
                 found_text: None,
             };
-            let doing = if self.transcript.compacting() {
-                spinner::Doing::Compacting
-            } else {
-                spinner::Doing::Turn(self.transcript.turns())
-            };
-            return spinner::render(self.spinner_frame, &doing, &context, cx);
+            return spinner::render(self.spinner_frame, &self.doing(), &context, cx);
         };
         let context = EntryContext {
             id,

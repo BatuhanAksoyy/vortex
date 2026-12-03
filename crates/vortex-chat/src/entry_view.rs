@@ -3,7 +3,7 @@
 
 mod copy_menu;
 mod sent;
-mod thinking;
+pub(crate) mod thinking;
 
 use std::{collections::HashSet, path::Path};
 

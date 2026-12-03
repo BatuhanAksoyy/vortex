@@ -48,6 +48,9 @@ pub struct RemoteControls {
     pub account: String,
     pub accounts: Vec<RemoteChoice>,
     pub running: bool,
+    /// What the desktop's working row says while a turn runs, without its
+    /// ellipsis; empty when nothing runs.
+    pub working: String,
     pub harnesses: Vec<RemoteHarness>,
 }
 
@@ -57,6 +60,16 @@ pub struct RemoteQuestion {
     pub text: String,
     pub multi_select: bool,
     pub options: Vec<RemoteChoice>,
+}
+
+impl ChatView {
+    /// The words of the working row, as the desktop shows them for this turn.
+    fn working_words(&self) -> String {
+        if self.status() != Status::Running {
+            return String::new();
+        }
+        self.doing().words().to_owned()
+    }
 }
 
 /// An effort's id: the name the agent protocol gives it.
@@ -124,6 +137,7 @@ impl ChatView {
             account: self.account.clone().unwrap_or_default(),
             accounts: account_choices(accounts, own),
             running: self.status() == Status::Running,
+            working: self.working_words(),
             harnesses: self
                 .offered_agents(cx)
                 .into_iter()
