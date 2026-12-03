@@ -357,4 +357,39 @@ mod chat {
         assert!(copied.contains("word word"), "{copied:?}");
         assert!(copied.ends_with("last line"), "{copied:?}");
     }
+
+    #[gpui_kit::test]
+    fn a_commands_row_opens_to_the_whole_command(cx: &mut TestAppContext) {
+        let harness = Harness::new(cx);
+        harness.type_and_send(cx, "run it");
+        let input = json!({ "command": "cd /work\ncargo test\n  --quiet" });
+        let call = ToolCall {
+            id: "tool-1".into(),
+            parent: None,
+            name: "Bash".into(),
+            input,
+        };
+        harness.emit(cx, AgentEvent::ToolCall(call));
+        let result = AgentEvent::ToolResult {
+            id: "tool-1".into(),
+            output: "all passed".into(),
+            pictures: Vec::new(),
+            is_error: false,
+            patch: Vec::new(),
+        };
+        harness.emit(cx, result);
+        let copied = |cx: &mut TestAppContext| {
+            harness.with_window(cx, |window, cx| {
+                let bounds = window.find(("tool-output", 2_u64)).bounds();
+                let inset = gpui_kit::point(gpui_kit::px(8.), gpui_kit::px(4.));
+                window.drag(bounds.origin + inset, bounds.bottom_right() - inset, cx);
+                gpui_kit::base::TextSelection::selected_text(window, cx)
+            })
+        };
+        assert!(!copied(cx).contains("$ "), "shut, only what it printed");
+        harness.with_window(cx, |window, cx| window.click(("tool", 2_u64), cx));
+        let open = copied(cx);
+        let whole = "$ cd /work\n  cargo test\n    --quiet\nall passed";
+        assert_eq!(open, whole, "the whole command, then what it printed");
+    }
 }

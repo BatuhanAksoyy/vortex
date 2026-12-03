@@ -4,6 +4,7 @@
 mod copy_menu;
 mod sent;
 pub(crate) mod thinking;
+mod tool_body;
 
 use std::{collections::HashSet, path::Path};
 
@@ -23,12 +24,10 @@ use vortex_agent::{Message, ToolCall};
 
 use crate::{
     chat_view::ChatView,
-    code_block::{self, CodeLine, LineKind},
     literal::literal_markdown,
     pictures,
     scale::{ScaledIcon as _, ScaledText as _},
-    spinner, subagent_view,
-    tool_format::{self, EditDiff},
+    spinner, subagent_view, tool_format,
     transcript::{Entry, EntryId, Subagents, ToolResult},
 };
 
@@ -261,62 +260,9 @@ fn tool(
         });
     timeline_row(dot, context, cx)
         .child(header)
-        .children(tool_body(call, result, context, cx))
+        .children(tool_body::render(call, result, context, cx))
         .children(pictures)
         .into_any_element()
-}
-
-fn tool_body(
-    call: &ToolCall,
-    result: Option<&ToolResult>,
-    context: &EntryContext,
-    cx: &App,
-) -> Vec<AnyElement> {
-    if let Some(diff) = tool_format::edit_diff(&call.name, &call.input) {
-        let error = result.filter(|result| result.is_error);
-        let summary = error.map_or_else(|| diff.summary(), |result| result.output.clone());
-        // Once the tool ran, its patch shows where in the file the lines
-        // changed, around the lines left as they were.
-        let patch = result.map_or(&[][..], |result| result.patch.as_slice());
-        let (lines, numbered) = if patch.is_empty() {
-            (diff_lines(&diff), diff.whole_file)
-        } else {
-            (code_block::patch_lines(patch), false)
-        };
-        return vec![
-            sub_line(&summary, error.is_some(), cx),
-            code_block::render(context.id, &lines, numbered, cx),
-        ];
-    }
-    let Some(result) = result else {
-        return Vec::new();
-    };
-    let full = tool_format::shows_output(&call.name) != context.toggled;
-    if !full || result.output.trim().is_empty() {
-        return vec![sub_line(
-            &tool_format::summary(&call.name, &result.output),
-            result.is_error,
-            cx,
-        )];
-    }
-    let lines: Vec<CodeLine> = result
-        .output
-        .lines()
-        .map(|line| CodeLine::new(line, LineKind::Plain))
-        .collect();
-    vec![code_block::render(context.id, &lines, false, cx)]
-}
-
-fn diff_lines(diff: &EditDiff) -> Vec<CodeLine> {
-    let removed = diff
-        .removed
-        .iter()
-        .map(|line| CodeLine::new(line.as_str(), LineKind::Removed));
-    let added = diff
-        .added
-        .iter()
-        .map(|line| CodeLine::new(line.as_str(), LineKind::Added));
-    removed.chain(added).collect()
 }
 
 /// A file sent with a message, named for the agent to read.
