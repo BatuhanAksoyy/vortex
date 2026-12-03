@@ -159,8 +159,7 @@ The app behaves like a phone app, not like a web page: it has screens, and movin
 
 - **Home** (the first screen): the sessions, grouped by project, as rows a hairline apart and not as cards (a
   list is for scanning). A project is a heading with a folder icon, its name as written in `text` and semibold, and a control to
-  start a session in it; it stays at the top of the list while its sessions scroll. Its sessions are set in under the name
-  (their text starts where the name does), a hairline apart from there on; projects are told apart by space, not by lines. A row
+  start a session in it; it stays at the top of the list while its sessions scroll. Its sessions follow it at the page's own edge, a hairline apart; projects are told apart by space, not by lines. The add control's mark and the rows' chevrons share one vertical line. A row
   is the title, what the session runs on under it (the harness, model and account as separate words with room
   between them), the word for what it is doing at the end (`accent` and semibold for "Waiting for you", `muted` for
   "Working") and a chevron. A session that waits for the person is the first of its group. Pulling the list down from its top refreshes it, as a browser's page does (the shell never scrolls the
