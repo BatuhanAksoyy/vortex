@@ -1159,15 +1159,27 @@ function reconnect() {
   connect();
 }
 
-/** A phone drops its sockets in the background and gets its network back unannounced. */
-function reconnectIfDown() {
-  if (mayReconnect(state.socket?.readyState)) reconnect();
+/**
+ * A phone drops its sockets in the background and gets its network back
+ * unannounced, and a socket that lost its network is not always seen to be
+ * closed: it stays open, hearing nothing and sending into the void. A network
+ * that returns, or an app that was away for a while, gets a new one.
+ */
+function reconnectIfStale(/** @type {boolean} */ netBack) {
+  if (netBack || mayReconnect(state.socket?.readyState)) reconnect();
 }
+/** When the app was last hidden. */
+let hiddenAt = 0;
+const AWAY_FOR = 20000;
 ui.reconnect.addEventListener('click', reconnect);
 ui.usageChip.addEventListener('click', openUsage);
-window.addEventListener('online', reconnectIfDown);
+window.addEventListener('online', () => reconnectIfStale(true));
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible') reconnectIfDown();
+  if (document.visibilityState === 'hidden') {
+    hiddenAt = Date.now();
+    return;
+  }
+  reconnectIfStale(hiddenAt > 0 && Date.now() - hiddenAt >= AWAY_FOR);
 });
 
 /** A subscription can change under the app (a key, a rotated address): the relay is told again. */

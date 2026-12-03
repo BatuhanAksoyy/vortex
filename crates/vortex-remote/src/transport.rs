@@ -3,7 +3,7 @@
 
 use std::{
     io::{Read, Write},
-    net::{TcpStream, ToSocketAddrs as _},
+    net::TcpStream,
     sync::{
         Arc,
         atomic::{AtomicBool, Ordering},
@@ -27,8 +27,11 @@ const POLL: Duration = Duration::from_millis(100);
 /// Frames sent per poll, so a long transcript goes out under the relay's
 /// limit of 100 a second (ten polls make a second) and stays queued meanwhile.
 const BURST: usize = 5;
-const HANDSHAKE: Duration = Duration::from_secs(10);
 const KEEPALIVE: Duration = Duration::from_secs(25);
+/// A connection that has heard nothing, not even an answer to a ping, for this
+/// long is taken to be dead. A network that goes away takes no socket down: the
+/// connection stays open on this end, and nothing here would ever notice.
+const DEAD_AFTER: Duration = Duration::from_secs(60);
 const FIRST_RETRY: Duration = Duration::from_secs(1);
 const LAST_RETRY: Duration = Duration::from_secs(30);
 /// The relay's note that the phone connected, the cue to send it the state.
@@ -57,6 +60,22 @@ impl Wake {
 
 /// The close code the relay uses when another socket took this one's place.
 const CLOSE_REPLACED: u16 = 4000;
+
+/// How often a connection pings the relay, and how long it may hear nothing.
+#[derive(Clone, Copy)]
+struct Timing {
+    keepalive: Duration,
+    dead_after: Duration,
+}
+
+impl Default for Timing {
+    fn default() -> Self {
+        Self {
+            keepalive: KEEPALIVE,
+            dead_after: DEAD_AFTER,
+        }
+    }
+}
 
 /// What is queued for the relay.
 enum Outgoing<O> {
@@ -93,7 +112,7 @@ impl Remote {
     pub fn start(pairing: &Pairing, relay: &str) -> anyhow::Result<(Self, Receiver<Event>)> {
         let url = pairing.socket_url(relay)?;
         let channel = Channel::new(pairing, Side::Desktop)?;
-        Self::spawn(url, channel, false)
+        Self::spawn(url, channel, false, Timing::default())
     }
 
     /// Asks the relay to wake a phone that has closed the app. Dropped while
@@ -114,7 +133,7 @@ impl Remote<Grant> {
     ) -> anyhow::Result<(Self, Receiver<Event<Claim>>)> {
         let url = invite.socket_url(relay)?;
         let channel = Channel::for_invite(invite, Side::Desktop)?;
-        Self::spawn(url, channel, true)
+        Self::spawn(url, channel, true, Timing::default())
     }
 }
 
@@ -123,6 +142,7 @@ impl<O: Serialize + Send + 'static> Remote<O> {
         url: String,
         channel: Channel,
         yields_when_replaced: bool,
+        timing: Timing,
     ) -> anyhow::Result<(Self, Receiver<Event<M>>)> {
         let (outgoing, to_send) = async_channel::unbounded();
         let (events, received) = async_channel::unbounded();
@@ -135,6 +155,8 @@ impl<O: Serialize + Send + 'static> Remote<O> {
             stop: stop.clone(),
             yields_when_replaced,
             replaced: false,
+            timing,
+            heard: Instant::now(),
         };
         std::thread::Builder::new()
             .name("vortex-remote".to_owned())
@@ -165,6 +187,9 @@ struct Connection<O, M> {
     /// Whether to stay away once another socket has taken the room's place.
     yields_when_replaced: bool,
     replaced: bool,
+    timing: Timing,
+    /// When anything last came from the relay.
+    heard: Instant,
 }
 
 impl<O: Serialize, M: DeserializeOwned + Send + Sync + 'static> Connection<O, M> {
@@ -228,6 +253,7 @@ impl<O: Serialize, M: DeserializeOwned + Send + Sync + 'static> Connection<O, M>
         timeout.set_read_timeout(Some(POLL))?;
         self.events.try_send(Event::Connected)?;
         let mut pinged = Instant::now();
+        self.heard = pinged;
         loop {
             if self.stopped() {
                 let _ = socket.close(None);
@@ -236,23 +262,25 @@ impl<O: Serialize, M: DeserializeOwned + Send + Sync + 'static> Connection<O, M>
             if !self.read_one(&mut socket)? || !self.send_waiting(&mut socket)? {
                 return Ok(());
             }
-            if pinged.elapsed() > KEEPALIVE {
+            if pinged.elapsed() > self.timing.keepalive {
                 socket.send(Message::Ping(Vec::new().into()))?;
                 pinged = Instant::now();
+            }
+            if self.heard.elapsed() > self.timing.dead_after {
+                return Err(anyhow!("the relay has gone quiet"));
             }
         }
     }
 
     /// Waits a moment for one message; false once the relay closed.
     fn read_one<S: Read + Write>(&mut self, socket: &mut WebSocket<S>) -> anyhow::Result<bool> {
-        match socket.read() {
+        let read = socket.read();
+        if read.is_ok() {
+            self.heard = Instant::now();
+        }
+        match read {
             Ok(Message::Binary(frame)) => self.received(&frame)?,
-            Ok(Message::Text(note)) if note.as_str() == PHONE_JOINED => {
-                self.events.try_send(Event::PhoneJoined)?;
-            }
-            Ok(Message::Text(note)) if note.as_str() == PHONE_LEFT => {
-                self.events.try_send(Event::PhoneLeft)?;
-            }
+            Ok(Message::Text(note)) => self.noted(note.as_str())?,
             Ok(Message::Close(frame)) => {
                 self.closed_by_relay(frame.map(|frame| u16::from(frame.code)))?;
                 return Ok(false);
@@ -262,6 +290,16 @@ impl<O: Serialize, M: DeserializeOwned + Send + Sync + 'static> Connection<O, M>
             Err(error) => return Err(error.into()),
         }
         Ok(true)
+    }
+
+    /// The relay's own notes, which are text: a phone came or went.
+    fn noted(&self, note: &str) -> anyhow::Result<()> {
+        match note {
+            PHONE_JOINED => self.events.try_send(Event::PhoneJoined)?,
+            PHONE_LEFT => self.events.try_send(Event::PhoneLeft)?,
+            _ => {}
+        }
+        Ok(())
     }
 
     /// The relay closed the connection with `code`; being replaced is told, and
@@ -307,73 +345,10 @@ impl<O: Serialize, M: DeserializeOwned + Send + Sync + 'static> Connection<O, M>
     }
 }
 
-fn is_timeout(error: &std::io::Error) -> bool {
-    matches!(
-        error.kind(),
-        std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
-    )
-}
-
-/// The host, port and whether TLS is used, of a `ws://` or `wss://` address.
-fn address(url: &str) -> anyhow::Result<(String, u16, bool)> {
-    let (secure, rest) = match url.strip_prefix("wss://") {
-        Some(rest) => (true, rest),
-        None => (
-            false,
-            url.strip_prefix("ws://")
-                .context("not a WebSocket address")?,
-        ),
-    };
-    let authority = rest.split(['/', '?']).next().unwrap_or(rest);
-    let default = if secure { 443 } else { 80 };
-    match authority.rsplit_once(':') {
-        Some((host, port)) => Ok((host.to_owned(), port.parse().context("bad port")?, secure)),
-        None => Ok((authority.to_owned(), default, secure)),
-    }
-}
-
-/// Gives up on a host that does not answer, so dropping [`Remote`] does not
-/// wait on it.
-fn connect(host: &str, port: u16) -> anyhow::Result<TcpStream> {
-    let addresses = (host, port)
-        .to_socket_addrs()
-        .context("cannot find the relay")?;
-    let mut last = None;
-    for address in addresses {
-        match TcpStream::connect_timeout(&address, HANDSHAKE) {
-            Ok(tcp) => return Ok(tcp),
-            Err(error) => last = Some(error),
-        }
-    }
-    Err(anyhow!(
-        "cannot reach the relay: {}",
-        last.map_or_else(|| "no address".to_owned(), |e| e.to_string())
-    ))
-}
-
-/// The system's roots, with `ring` named outright so another crypto provider
-/// turned on elsewhere in the build cannot make the choice ambiguous.
-fn tls_config() -> anyhow::Result<rustls::ClientConfig> {
-    let mut roots = rustls::RootCertStore::empty();
-    let found = rustls_native_certs::load_native_certs();
-    roots.add_parsable_certificates(found.certs);
-    let provider = Arc::new(rustls::crypto::ring::default_provider());
-    Ok(rustls::ClientConfig::builder_with_provider(provider)
-        .with_safe_default_protocol_versions()?
-        .with_root_certificates(roots)
-        .with_no_client_auth())
-}
-
-fn tls_stream(
-    host: &str,
-    tcp: TcpStream,
-) -> anyhow::Result<rustls::StreamOwned<rustls::ClientConnection, TcpStream>> {
-    let config = tls_config()?;
-    let name = rustls::pki_types::ServerName::try_from(host.to_owned())
-        .map_err(|_| anyhow!("bad relay host"))?;
-    let connection = rustls::ClientConnection::new(Arc::new(config), name)?;
-    Ok(rustls::StreamOwned::new(connection, tcp))
-}
+mod net;
+#[cfg(test)]
+use net::tls_config;
+use net::{HANDSHAKE, address, connect, is_timeout, tls_stream};
 
 #[cfg(test)]
 mod tests;

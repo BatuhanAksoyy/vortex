@@ -227,3 +227,62 @@ fn an_invitation_hears_one_request_answers_it_and_does_not_come_back_once_replac
         granted
     );
 }
+
+/// A network that goes away leaves the socket open on this end. The connection
+/// must notice that nothing, not even an answer to a ping, comes back, and
+/// make a new one.
+#[test]
+fn a_relay_that_goes_quiet_is_given_up_on_and_tried_again() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let pairing = Pairing::generate().unwrap();
+    let relay = std::thread::spawn(move || {
+        // Accepts, and then says and hears nothing, as a dead network does.
+        let (stream, _) = listener.accept().unwrap();
+        let socket = tungstenite::accept(stream).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(2500));
+        drop(socket);
+        listener.accept().is_ok()
+    });
+    let relay_url = format!("http://127.0.0.1:{port}");
+    let timing = Timing {
+        keepalive: std::time::Duration::from_millis(150),
+        dead_after: std::time::Duration::from_millis(600),
+    };
+    let url = pairing.socket_url(&relay_url).unwrap();
+    let channel = Channel::new(&pairing, Side::Desktop).unwrap();
+    let (_remote, events) =
+        Remote::<ToPhone>::spawn::<FromPhone>(url, channel, false, timing).unwrap();
+    assert_eq!(events.recv_blocking().unwrap(), Event::Connected);
+    let started = std::time::Instant::now();
+    assert_eq!(events.recv_blocking().unwrap(), Event::Disconnected);
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(2),
+        "given up on while the socket was still open"
+    );
+    assert!(relay.join().unwrap(), "and a new connection is made");
+}
+
+/// The relay answers pings, which is what keeps a quiet connection from being
+/// taken for a dead one.
+#[test]
+#[ignore = "needs a relay: `cd web && npm run dev`, or VORTEX_TEST_RELAY"]
+fn a_quiet_connection_to_the_real_relay_is_not_taken_for_dead() {
+    let origin =
+        std::env::var("VORTEX_TEST_RELAY").unwrap_or_else(|_| "http://localhost:8787".to_owned());
+    let pairing = Pairing::generate().unwrap();
+    let timing = Timing {
+        keepalive: std::time::Duration::from_millis(300),
+        dead_after: std::time::Duration::from_millis(1500),
+    };
+    let url = pairing.socket_url(&origin).unwrap();
+    let channel = Channel::new(&pairing, Side::Desktop).unwrap();
+    let (_remote, events) =
+        Remote::<ToPhone>::spawn::<FromPhone>(url, channel, false, timing).unwrap();
+    assert_eq!(events.recv_blocking().unwrap(), Event::Connected);
+    std::thread::sleep(std::time::Duration::from_secs(6));
+    assert!(
+        events.try_recv().is_err(),
+        "nothing happened in six quiet seconds"
+    );
+}
