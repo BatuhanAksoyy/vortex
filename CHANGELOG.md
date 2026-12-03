@@ -1,5 +1,47 @@
 # Changelog
 
+## 1.5.0 — 2026-12-03
+
+### Added
+
+- Pair a phone with a single-use invitation. The QR code or link works once
+  and for five minutes; Vortex shows the name the phone gives itself and a
+  six-digit code that must match on both screens, and you choose Allow.
+  Phones paired before keep working.
+- In the phone app, scan the QR code or enter the link by hand (iPhone
+  Safari included). Vortex can copy the link.
+- While a turn runs, the phone's timeline ends in Vortex's own word for it
+  ("Crafting…") and a running clock. Thoughts are rows with their tokens
+  counting on, and open to their summary.
+- On the phone, pull the sessions list down to refresh it, retry a lost
+  connection at once, and see when Vortex is not answering. Usage sits beside
+  the session's title, sessions are grouped clearly under their project, and
+  the home and settings screens are redone.
+- Phone sheets can be pulled down by their grip. A tool's or subagent's
+  detail opens at the middle of the screen and goes to the top when you pull
+  it up or scroll it.
+- Remove an added account from its row's context menu. Vortex asks first;
+  chats using it carry on with another account, or your usual sign-in, and
+  its sign-in is deleted from the Keychain.
+- After an update, a notice at the window's lower right says so, with View
+  Release Notes, instead of a dialog over your work.
+
+### Changed
+
+- Open a command's row to see the whole command, on the desktop and on the
+  phone. Opening it no longer folds the output away.
+
+### Fixed
+
+- macOS asked for your workspace folders again after every update. Updates
+  from this one on keep the permissions you gave; this update asks one last
+  time.
+- The phone gives up on a relay connection that has gone quiet and renews
+  it, instead of saying Vortex is not answering for good after the network
+  was lost.
+- The phone's app colours follow the system text size and match its manifest,
+  and a chat no longer keeps empty room under its last row.
+
 ## 1.4.0 — 2026-12-02
 
 ### Added
