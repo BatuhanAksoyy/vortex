@@ -28,8 +28,10 @@ pub(super) fn cover(
             menu.item(
                 PopupMenuItem::new("Remove Account")
                     .disabled(in_use)
-                    .on_click(move |_, _, cx| {
-                        let _ = view.update(cx, |view, cx| view.remove_account(&id, cx));
+                    .on_click(move |_, window, cx| {
+                        let _ = view.update(cx, |view, cx| {
+                            view.confirm_remove_account(&id, window, cx);
+                        });
                     }),
             )
         })

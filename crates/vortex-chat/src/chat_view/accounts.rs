@@ -1,7 +1,10 @@
 //! Which account the chat runs with: moving the conversation to another
 //! account, and adding one by signing in through the browser.
 
-use gpui_kit::{AppContext as _, Context, Subscription, Task, Window};
+use gpui_kit::{
+    AppContext as _, Context, Subscription, Task, Window,
+    component::{WindowExt as _, button::ButtonVariant},
+};
 use vortex_accounts::{Account, Accounts, KnownUsage};
 use vortex_agent::AgentEvent;
 
@@ -225,6 +228,31 @@ impl ChatView {
             }
         }
         cx.notify();
+    }
+
+    /// Asks before removing account `id`: its sign-in is deleted and cannot
+    /// be brought back, only signed in again.
+    pub(super) fn confirm_remove_account(
+        &mut self,
+        id: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let (view, id) = (cx.entity().downgrade(), id.to_owned());
+        let label = self.account_label(&id, cx);
+        window.open_alert_dialog(cx, move |alert, _, _| {
+            let (view, id) = (view.clone(), id.clone());
+            alert
+                .title(format!("Remove {label}?"))
+                .description("Its sign-in is deleted from Vortex. You can add the account again by signing in.")
+                .confirm()
+                .ok_text("Remove Account")
+                .ok_variant(ButtonVariant::Danger)
+                .on_ok(move |_, _, cx| {
+                    let _ = view.update(cx, |view, cx| view.remove_account(&id, cx));
+                    true
+                })
+        });
     }
 
     /// Forgets added account `id` and its sign-in. Not the account this chat

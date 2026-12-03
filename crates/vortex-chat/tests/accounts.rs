@@ -95,7 +95,15 @@ mod accounts {
             window.within("popup-menu").click(0usize, cx);
         });
         cx.run_until_parked();
-        assert!(shown(&harness, cx, "Removed second@example.com."));
+        harness.with_window(cx, |window, cx| {
+            window.render_frame(cx);
+            assert!(window.try_find("ok").is_some(), "asked first");
+            window.click("ok", cx);
+        });
+        cx.run_until_parked();
+        // The dialog closed the panel; reopen it to see who is left.
+        click(&harness, cx, "chat-account");
+        assert!(shown(&harness, cx, "first@example.com"));
         assert!(!shown(&harness, cx, "second@example.com"));
     }
 
