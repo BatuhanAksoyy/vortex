@@ -51,6 +51,9 @@ pub struct RemoteControls {
     /// What the desktop's working row says while a turn runs, without its
     /// ellipsis; empty when nothing runs.
     pub working: String,
+    /// When the running turn began, in milliseconds since the Unix epoch;
+    /// 0 when nothing runs. The phone counts the turn's time from it.
+    pub started_at: u64,
     pub harnesses: Vec<RemoteHarness>,
 }
 
@@ -69,6 +72,14 @@ impl ChatView {
             return String::new();
         }
         self.doing().words().to_owned()
+    }
+
+    /// When the running turn began, in milliseconds since the epoch.
+    fn started_at(&self) -> u64 {
+        self.transcript
+            .running_since()
+            .and_then(|began| began.duration_since(std::time::UNIX_EPOCH).ok())
+            .map_or(0, |since| u64::try_from(since.as_millis()).unwrap_or(0))
     }
 }
 
@@ -138,6 +149,7 @@ impl ChatView {
             accounts: account_choices(accounts, own),
             running: self.status() == Status::Running,
             working: self.working_words(),
+            started_at: self.started_at(),
             harnesses: self
                 .offered_agents(cx)
                 .into_iter()

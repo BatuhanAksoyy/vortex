@@ -5,6 +5,7 @@ use std::collections::HashMap;
 
 mod conversation;
 mod entry;
+mod running;
 mod subagent;
 mod thinking;
 mod turn_end;
@@ -57,6 +58,8 @@ pub struct Transcript {
     unclaimed_thinking: u64,
     /// The agent is compacting the conversation.
     compacting: bool,
+    /// When the running turn began.
+    running_since: Option<std::time::SystemTime>,
 }
 
 impl Transcript {
@@ -165,7 +168,7 @@ impl Transcript {
             self.withdrawn = false;
             self.answered = false;
         }
-        self.status = Status::Running;
+        self.start_running();
         let mut message = message;
         message
             .sent_at
@@ -217,7 +220,7 @@ impl Transcript {
             // after the turn that started it ended. Only the main
             // conversation's requests are reported.
             AgentEvent::PromptTokens(_) if self.status == Status::Idle => {
-                self.status = Status::Running;
+                self.start_running();
                 Change::default()
             }
             AgentEvent::TurnTook { .. } | AgentEvent::Recap(_) => self.sum_up(event),

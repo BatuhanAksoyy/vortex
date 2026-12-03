@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { MAX_ENTRIES, dragCloses, sheetSnap, gather, homeState, linkNote, mayReconnect, pulled, mergeEntries, meterParts, parseFragment, readPairingInput } from '../public/state.js';
+import { MAX_ENTRIES, dragCloses, elapsedWords, sheetSnap, turnClock, gather, homeState, linkNote, mayReconnect, pulled, mergeEntries, meterParts, parseFragment, readPairingInput } from '../public/state.js';
 
 /** @param {number} id @param {string} text @returns {import('../public/state.js').Entry} */
 const entry = (id, text) => ({ id, kind: 'agent', text });
@@ -103,6 +103,20 @@ test('a sheet with two heights goes to the one the finger let go nearer to, and 
   assert.equal(sheetSnap('top', 250, 2, 300, 700), 'mid', 'from the top a flick never closes by itself');
   assert.equal(sheetSnap('top', 150, 0, 300, 700), 'close', 'pulled well below the middle');
   assert.equal(sheetSnap('mid', 600, 0, 300, 300), 'mid', 'content that fits has no top');
+});
+
+test('a running turn is timed in whole seconds, and only as far as it can be believed', () => {
+  assert.equal(elapsedWords(0), '0s');
+  assert.equal(elapsedWords(4999), '4s', 'whole seconds, not 4.9s');
+  assert.equal(elapsedWords(65_000), '1m 5s');
+  assert.equal(elapsedWords(3_725_000), '1h 2m');
+  assert.equal(elapsedWords(-3000), '0s', 'a negative time is none');
+  const running = { running: true, started_at: 1_000_000 };
+  assert.equal(turnClock(running, 1_072_000), '1m 12s');
+  assert.equal(turnClock(running, 990_000), '0s', 'a phone clock behind Vortex\'s');
+  assert.equal(turnClock(running, 1_000_000 + 25 * 3600 * 1000), '', 'a turn that old is a clock that disagrees');
+  assert.equal(turnClock({ running: true }, 5), '', 'from a Vortex that does not say');
+  assert.equal(turnClock({ running: false, started_at: 1 }, 5), '', 'nothing runs');
 });
 
 test('home is waiting, silent, unreachable, empty or full by what has been heard', () => {

@@ -30,6 +30,7 @@ import {
   readPairingInput,
   readKinds,
   shown,
+  turnClock,
   workingWords,
 } from './state.js';
 import * as notify from './notify.js';
@@ -110,6 +111,7 @@ const ui = {
   stop: find('stop', HTMLButtonElement),
   working: find('working', HTMLElement),
   workingText: find('working-text', HTMLElement),
+  workingClock: find('working-clock', HTMLElement),
   pictureSheet: find('picture-sheet', HTMLDialogElement),
   pictureView: find('picture-view', HTMLImageElement),
   scroll: find('scroll', HTMLElement),
@@ -609,7 +611,7 @@ function enter(/** @type {string} */ id) {
   // row of chips that comes a moment later moves the whole chat up.
   const known = state.knownControls.get(id);
   const running = sessionOf(id)?.status === 'running';
-  state.controls = known ? { ...known, running, working: running ? known.working : '' } : null;
+  state.controls = known ? { ...known, running, working: running ? known.working : '', started_at: running ? known.started_at : undefined } : null;
   state.awaitingControls = !known;
   state.meters = state.knownMeters.get(id) ?? [];
   state.chosen = {};
@@ -902,12 +904,31 @@ function skeletonChip(/** @type {string} */ width) {
   return element;
 }
 
-/** The working row: while this chat's turn runs, Vortex's own words for it, which the phone animates by itself. */
+/** @type {ReturnType<typeof setInterval> | null} */
+let workingTick = null;
+
+/**
+ * The working row: while this chat's turn runs, Vortex's own words for it and
+ * the turn's time, which the phone counts by itself from when the turn began:
+ * the clock and the glyph move without a frame a second from Vortex.
+ */
 function drawWorking() {
   const here = state.view === 'chat' && state.controls?.session === state.watching;
   const words = here ? workingWords(state.controls) : '';
   ui.working.hidden = words === '';
   if (words) ui.workingText.textContent = words;
+  drawClock();
+  if (!words && workingTick !== null) {
+    clearInterval(workingTick);
+    workingTick = null;
+  } else if (words && workingTick === null) {
+    workingTick = setInterval(drawClock, 1000);
+  }
+}
+
+function drawClock() {
+  const here = state.view === 'chat' && state.controls?.session === state.watching;
+  ui.workingClock.textContent = here ? turnClock(state.controls, Date.now()) : '';
 }
 
 function drawChips() {

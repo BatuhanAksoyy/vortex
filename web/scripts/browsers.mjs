@@ -297,6 +297,13 @@ async function controlsFlow(page, name) {
   if ((await text('#working-text')) !== 'Crafting\u2026' || !(await page.locator('#working').isVisible())) fail('no working row while the turn runs');
   if ((await page.locator('#working').getAttribute('aria-hidden')) !== 'true') fail('the working row would be announced every turn');
   if (await page.locator('#log #working, #log .working').count()) fail('the working row is inside the live log');
+  // The turn's time runs on the phone's own clock, from when Vortex says it began, and the thought under way counts on.
+  const clockAt = await text('#working-clock');
+  if (!/^1m \d+s$/.test(clockAt)) fail(`the working row does not count the turn's time (${clockAt})`);
+  await page.waitForFunction((before) => document.getElementById('working-clock')?.textContent !== before, clockAt, { timeout: 3000 })
+    .catch(() => fail('the working row\'s clock does not tick'));
+  await page.locator('.row.thought', { hasText: '~380 tokens' }).waitFor({ timeout: 4000 })
+    .catch(() => fail('a thought under way does not count its tokens on the phone'));
 
   // New meters change the usage chip's words in place; the settings chips are not drawn again.
   await page.locator('#usage-chip').evaluate((element) => element.setAttribute('data-seen', ''));
@@ -311,6 +318,7 @@ async function controlsFlow(page, name) {
   await page.click('#stop');
   await page.waitForFunction(() => document.getElementById('stop')?.hidden === true, null, { timeout: 5000 });
   if (await page.locator('#working').isVisible()) fail('the working row stays after the turn was stopped');
+  if (await text('#working-clock')) fail('the clock keeps counting after the turn was stopped');
   // The agent asks questions while no sheet is open: the sheet opens, and cannot be sent half answered.
   await page.waitForSelector('#questions-sheet[open]', { timeout: 10000 });
   if (!(await page.locator('#send-answers').isDisabled())) fail('questions can be sent unanswered');

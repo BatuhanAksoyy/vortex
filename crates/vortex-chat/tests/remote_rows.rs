@@ -261,8 +261,17 @@ mod remote_rows {
         let working = |cx: &mut TestAppContext| {
             cx.update(|cx| harness.view.read(cx).remote_controls(cx).working)
         };
+        let started = |cx: &mut TestAppContext| {
+            cx.update(|cx| harness.view.read(cx).remote_controls(cx).started_at)
+        };
         assert_eq!(working(cx), "", "nothing runs");
+        assert_eq!(started(cx), 0, "no turn, no time it began");
         harness.type_and_send(cx, "one");
+        let began = started(cx);
+        assert!(
+            began > 1_700_000_000_000,
+            "the turn's start, in ms: {began}"
+        );
         let verb = working(cx);
         assert!(
             !verb.is_empty() && !verb.contains('…'),
@@ -272,10 +281,12 @@ mod remote_rows {
         assert_eq!(working(cx), "Compacting the conversation");
         harness.emit(cx, AgentEvent::Compacting(false));
         assert_eq!(working(cx), verb, "back to the turn's own");
+        assert_eq!(started(cx), began, "compacting does not restart the clock");
         harness.emit(
             cx,
             AgentEvent::TurnEnded(vortex_agent::TurnOutcome::Completed),
         );
         assert_eq!(working(cx), "", "done");
+        assert_eq!(started(cx), 0, "done, no clock");
     }
 }

@@ -215,6 +215,7 @@ socket.addEventListener('message', async (event) => {
   if (message.type === 'stop') {
     controls.running = false;
     controls.working = '';
+    delete controls.started_at;
     await send(controls);
     return;
   }
@@ -284,7 +285,10 @@ socket.addEventListener('message', async (event) => {
       await send(meters);
       await send(permission);
       // Later, a turn runs (Stop shows) and the agent asks questions.
-      setTimeout(() => { controls.running = true; controls.working = 'Crafting'; send(controls); }, 3000);
+      // The turn began a minute and five seconds before it says so: the phone counts on from there.
+      setTimeout(() => { controls.running = true; controls.working = 'Crafting'; controls.started_at = Date.now() - 65000; send(controls); }, 3000);
+      // The thought under way counts its tokens on.
+      setTimeout(() => send({ type: 'entries', session: 'c1', replace: false, entries: [{ id: 13, kind: 'thought', text: 'Thinking \u00b7 ~380 tokens' }] }), 4000);
       setTimeout(() => send(questions), 6000);
       // The meters change with each request, apart from the settings.
       setTimeout(() => send({ ...meters, meters: meters.meters.map((one) => (one.name === 'Context window' ? { ...one, percent: 26 } : one)) }), 5000);

@@ -253,6 +253,7 @@ main { position: relative; min-block-size: 0; }
   position: absolute; inset-inline-start: calc(var(--dot) / 2 - 0.625em); inline-size: 1.25em; text-align: center; color: var(--accent);
 }
 /* The line from the step above runs on to the mark. */
+.working .clock { margin-inline-start: 0.75rem; font-variant-numeric: tabular-nums; }
 .log:has(> :is(.agent, .tool, .subagent, .thought):last-child) + .working::before {
   content: ""; position: absolute; inset-inline-start: calc(var(--dot) / 2 - 0.5px); inline-size: 1px;
   background: var(--border); top: 0; block-size: 0.5lh;

@@ -55,6 +55,11 @@ pub struct Controls {
     /// ellipsis. Empty when nothing runs, or from a Vortex that does not say.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub working: String,
+    /// When the running turn began, in milliseconds since the Unix epoch, so
+    /// the phone can count its time without a frame a second. 0 when nothing
+    /// runs or from a Vortex that does not say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub started_at: Option<u64>,
     /// What new sessions may be started on: harness and its accounts.
     #[serde(default)]
     pub harnesses: Vec<Harness>,

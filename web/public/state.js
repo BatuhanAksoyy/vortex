@@ -8,7 +8,7 @@
  * @typedef {{ id: string, name: string, accounts?: Choice[] }} Harness
  * @typedef {{
  *   session: string, harness?: string, model?: string, models?: ModelChoice[], effort?: string,
- *   mode?: string, modes?: Choice[], account?: string, accounts?: Choice[], running?: boolean, working?: string,
+ *   mode?: string, modes?: Choice[], account?: string, accounts?: Choice[], running?: boolean, working?: string, started_at?: number,
  *   harnesses?: Harness[]
  * }} Controls
  * @typedef {{ name: string, value: string, percent?: number, notes?: string[] }} Meter
@@ -109,6 +109,34 @@ export const INVITE_WAIT = 6 * 60 * 1000;
 export function workingWords(controls) {
   if (!controls?.running) return '';
   return `${controls.working || 'Working'}\u2026`;
+}
+
+/**
+ * A running turn's time, as the desktop words a finished one (`12s`, `1m 12s`,
+ * `1h 2m`) but in whole seconds, since a clock that ticks says "4.0s, 5.0s".
+ * @param {number} ms
+ */
+export function elapsedWords(ms) {
+  const seconds = Math.max(0, Math.floor(ms / 1000));
+  if (seconds < 60) return `${seconds}s`;
+  if (seconds < 3600) return `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
+  return `${Math.floor(seconds / 3600)}h ${Math.floor(seconds / 60) % 60}m`;
+}
+
+/** A turn older than this is not believed: the clocks of the two devices disagree. */
+const LONGEST_TURN = 24 * 3600 * 1000;
+
+/**
+ * How long the turn has run, from when Vortex says it began: nothing while no
+ * turn runs or from a Vortex that does not say. A phone clock behind Vortex's
+ * reads 0s rather than a negative time.
+ * @param {{ running?: boolean, started_at?: number } | null | undefined} controls
+ * @param {number} now Milliseconds since the epoch.
+ */
+export function turnClock(controls, now) {
+  if (!controls?.running || !controls.started_at) return '';
+  const ran = now - controls.started_at;
+  return ran > LONGEST_TURN ? '' : elapsedWords(ran);
 }
 
 /** The protocol this app speaks; Vortex says its own in `hello`. */
