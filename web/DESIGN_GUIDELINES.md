@@ -288,6 +288,12 @@ Escape, the Android back gesture and focus return to what opened it.
 - The grip says the sheet can be pulled, so it can: a finger on the grip or the title row (not on a control)
   pulls the sheet down with it. Let go past a third of its height, or on a quick flick, and it closes; less, and it
   springs back. The grip's place is as wide as the sheet, so the 32 px line is only its mark.
+- A sheet for content that can be long (a tool's or subagent's detail, `data-detents`) has two heights, as sheets
+  of other apps do. It opens at the **middle** (its content's height, at most 55% of the screen) and goes to the
+  **top** (the screen less the safe area and 48 px of backdrop) when the grip is pulled up or the content is
+  scrolled; it stays at the height it is let go at. Pulled down, the top goes to the middle (a flick down never
+  closes it) and the middle closes as above. A sheet whose content fits has no top. It opens at the middle every
+  time. The sheet itself is the only scroller: its content has no box of its own to scroll.
 - The dialog itself takes focus when it opens (`autofocus`, `tabindex="-1"`), so no control shows a focus ring until the user moves to it.
 - Dimmed backdrop; tapping it closes the sheet (`closedby="any"`, with a script fallback).
 - Opening slides up in 200 ms (`ease-out`); closing is the same reversed. With `prefers-reduced-motion` it just

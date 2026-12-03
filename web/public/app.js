@@ -34,7 +34,7 @@ import {
 } from './state.js';
 import * as notify from './notify.js';
 import { canScan, scan } from './scan.js';
-import { dragToClose } from './sheet-drag.js';
+import { dragToClose, resetDetent } from './sheet-drag.js';
 import { applyVars, keepVars, readScheme, setScheme, SCHEME_KEY, themeVars } from './theme.js';
 import { Pictures, MAX_PICTURE, keyOf } from './pictures.js';
 import { piecesOf, prepare, refusal, uploadId } from './uploads.js';
@@ -264,7 +264,12 @@ function openSheetId() {
 /** @param {HTMLDialogElement} sheet */
 function openSheet(sheet) {
   for (const other of SHEETS) if (other !== sheet && other.open) other.close();
-  if (!sheet.open) sheet.showModal();
+  if (!sheet.open) {
+    resetDetent(sheet);
+    sheet.showModal();
+    // Content left scrolled by the last opening would be clamped by the next one, and read as a scroll.
+    sheet.scrollTop = 0;
+  }
 }
 
 function askSheet() {

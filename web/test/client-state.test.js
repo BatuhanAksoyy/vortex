@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { MAX_ENTRIES, dragCloses, gather, homeState, linkNote, mayReconnect, pulled, mergeEntries, meterParts, parseFragment, readPairingInput } from '../public/state.js';
+import { MAX_ENTRIES, dragCloses, sheetSnap, gather, homeState, linkNote, mayReconnect, pulled, mergeEntries, meterParts, parseFragment, readPairingInput } from '../public/state.js';
 
 /** @param {number} id @param {string} text @returns {import('../public/state.js').Entry} */
 const entry = (id, text) => ({ id, kind: 'agent', text });
@@ -88,6 +88,21 @@ test('a sheet pulled down closes past a third of its height, or on a quick flick
   assert.equal(dragCloses(101, 300, 0), true, 'past a third');
   assert.equal(dragCloses(40, 300, 0.8), true, 'a quick flick');
   assert.equal(dragCloses(10, 300, 2), false, 'too short to mean it');
+});
+
+test('a sheet with two heights goes to the one the finger let go nearer to, and a flick counts', () => {
+  assert.equal(sheetSnap('mid', 300, 0, 300, 700), 'mid', 'not moved');
+  assert.equal(sheetSnap('mid', 600, 0, 300, 700), 'top', 'pulled up past the half way');
+  assert.equal(sheetSnap('mid', 400, 0, 300, 700), 'mid', 'pulled up a little');
+  assert.equal(sheetSnap('mid', 400, -1, 300, 700), 'top', 'a quick flick up');
+  assert.equal(sheetSnap('mid', 190, 0, 300, 700), 'close', 'pulled down past a third of the middle');
+  assert.equal(sheetSnap('mid', 280, 0, 300, 700), 'mid', 'a small pull down springs back');
+  assert.equal(sheetSnap('top', 650, 0.9, 300, 700), 'mid', 'a flick down from the top lands on the middle');
+  assert.equal(sheetSnap('top', 650, 0, 300, 700), 'top', 'a short slow pull stays at the top');
+  assert.equal(sheetSnap('top', 450, 0, 300, 700), 'mid', 'let go nearer the middle');
+  assert.equal(sheetSnap('top', 250, 2, 300, 700), 'mid', 'from the top a flick never closes by itself');
+  assert.equal(sheetSnap('top', 150, 0, 300, 700), 'close', 'pulled well below the middle');
+  assert.equal(sheetSnap('mid', 600, 0, 300, 300), 'mid', 'content that fits has no top');
 });
 
 test('home is waiting, silent, unreachable, empty or full by what has been heard', () => {

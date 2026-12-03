@@ -319,6 +319,67 @@ async function controlsFlow(page, name) {
   await page.locator('#questions-sheet label.option', { hasText: 'Lint' }).click();
   if (await page.locator('#send-answers').isDisabled()) fail('answered questions cannot be sent');
   await page.click('#send-answers');
+  await page.waitForFunction(() => !document.getElementById('questions-sheet')?.open, null, { timeout: 5000 });
+  // A sheet with two heights opens at the middle, goes up to the top and stays there, comes back, and closes from the middle.
+  const sheetHeight = () => page.evaluate(() => document.getElementById('detail-sheet')?.getBoundingClientRect().height ?? 0);
+  const viewport = await page.evaluate(() => window.innerHeight);
+  /** Holds the grip and moves it `by` px (up is negative) in steps, as a finger does. */
+  const dragGrip = async (/** @type {number} */ by) => {
+    const grip = await page.locator('#detail-sheet .grip').boundingBox();
+    if (!grip) return fail('the sheet has no grip');
+    const x = grip.x + grip.width / 2;
+    const y = grip.y + grip.height / 2;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    for (let step = 1; step <= 12; step += 1) {
+      await page.mouse.move(x, y + (by * step) / 12);
+      await page.waitForTimeout(20);
+    }
+    await page.waitForTimeout(150);
+    await page.mouse.up();
+    await page.waitForTimeout(450);
+  };
+  const openBash = async () => {
+    await page.locator('.row .tool-line', { hasText: 'Bash' }).first().click({ timeout: 3000 }).catch(() => fail('the Bash row does not open'));
+    await page.waitForSelector('#detail-sheet[open]', { timeout: 3000 });
+    await page.waitForTimeout(450);
+  };
+  await openBash();
+  const middle = await sheetHeight();
+  if (middle < viewport * 0.4 || middle > viewport * 0.62) fail(`a sheet with two heights does not open at the middle (${middle} of ${viewport})`);
+  await dragGrip(-320);
+  const top = await sheetHeight();
+  if (top < viewport * 0.85 || top > viewport) fail(`pulled up, the sheet does not stay near the top (${top} of ${viewport})`);
+  await page.waitForTimeout(400);
+  if (Math.abs((await sheetHeight()) - top) > 1) fail('the sheet at the top does not stay there');
+  await dragGrip(240);
+  if (Math.abs((await sheetHeight()) - middle) > 2) fail(`pulled down from the top, the sheet does not come back to the middle (${await sheetHeight()} of ${middle})`);
+  await dragGrip(280);
+  if (await page.locator('#detail-sheet[open]').count()) fail('pulled down from the middle, the sheet does not close');
+  await openBash();
+  if (Math.abs((await sheetHeight()) - middle) > 2) fail('a sheet opened again does not start at the middle');
+  await page.evaluate(() => { const sheet = document.getElementById('detail-sheet'); if (sheet) sheet.scrollTop = 60; });
+  await page.waitForTimeout(600);
+  if ((await sheetHeight()) < viewport * 0.85) fail('scrolling the content does not take the sheet up');
+  // Brought down to the middle with the content scrolled, the sheet stays there when it scrolls on.
+  await page.evaluate(() => { const sheet = document.getElementById('detail-sheet'); if (sheet) sheet.scrollTop = 300; });
+  await page.waitForTimeout(300);
+  await dragGrip(240);
+  if (Math.abs((await sheetHeight()) - middle) > 2) fail('a scrolled sheet pulled down does not come to the middle');
+  await page.evaluate(() => { const sheet = document.getElementById('detail-sheet'); if (sheet) sheet.scrollTop += 40; });
+  await page.waitForTimeout(600);
+  if (Math.abs((await sheetHeight()) - middle) > 2) fail('a sheet at the middle goes back up when its scrolled content scrolls on');
+  // Closed at the top and scrolled, the next opening is at the middle and at the start of its content.
+  await page.evaluate(() => { const sheet = document.getElementById('detail-sheet'); if (sheet) sheet.scrollTop = 300; });
+  await page.waitForTimeout(600);
+  await page.click('[data-close="detail-sheet"]');
+  await page.waitForFunction(() => !document.getElementById('detail-sheet')?.open, null, { timeout: 3000 });
+  await page.waitForTimeout(400);
+  await openBash();
+  await page.waitForTimeout(500);
+  const reopened = await page.evaluate(() => ({ top: document.getElementById('detail-sheet')?.scrollTop ?? -1, height: document.getElementById('detail-sheet')?.getBoundingClientRect().height ?? 0 }));
+  if (reopened.top !== 0 || Math.abs(reopened.height - middle) > 2) fail(`a sheet opened again keeps the last opening's place (${reopened.top}, ${reopened.height} of ${middle})`);
+  await page.click('[data-close="detail-sheet"]');
   // A new session is asked for from a sheet over a sheet, and followed once it appears.
   await page.click('#back');
   await page.waitForSelector('#home:not([hidden])');

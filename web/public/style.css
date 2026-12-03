@@ -369,6 +369,14 @@ dialog.sheet {
   translate: 0 0;
   transition: translate 0.2s ease-out, display 0.2s allow-discrete, overlay 0.2s allow-discrete;
 }
+/* A sheet with two heights opens at its middle; the top leaves the safe area and a strip of backdrop above it. The dialog is
+   the only scroller, so the content's own box does not cap its height. */
+dialog.sheet[data-detents] {
+  max-block-size: min(55dvh, 40rem);
+  transition: translate 0.2s ease-out, block-size 0.2s ease-out, display 0.2s allow-discrete, overlay 0.2s allow-discrete;
+}
+dialog.sheet[data-detents][data-detent="top"] { block-size: calc(100dvh - max(3rem, env(safe-area-inset-top) + 1rem)); max-block-size: none; }
+dialog.sheet[data-detents] .detail { max-block-size: none; overflow: visible; }
 dialog.sheet:not([open]) { translate: 0 100%; }
 @starting-style { dialog.sheet[open] { translate: 0 100%; } }
 dialog.sheet::backdrop {

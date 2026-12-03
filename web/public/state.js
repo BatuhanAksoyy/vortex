@@ -308,6 +308,25 @@ export function dragCloses(offset, height, speed) {
   return offset > height / 3 || (speed > 0.5 && offset > 24);
 }
 
+/**
+ * Where a sheet with a middle and a top height goes when let go at `height`.
+ * Below the middle it is a pull towards closing, as for any sheet; from the
+ * top a flick down lands on the middle, not on closing.
+ * @param {'mid' | 'top'} from The height the drag began at.
+ * @param {number} height Where the sheet's top is, as a height in px.
+ * @param {number} speed The finger's last speed, px per ms, down being positive.
+ * @param {number} mid
+ * @param {number} top The middle itself when the content has no more to show.
+ * @returns {'close' | 'mid' | 'top'}
+ */
+export function sheetSnap(from, height, speed, mid, top) {
+  if (height < mid) return dragCloses(mid - height, mid, from === 'top' ? 0 : speed) ? 'close' : 'mid';
+  if (top <= mid) return 'mid';
+  // A flick decides by its direction; a slower pull by where the sheet would be a moment on.
+  if (Math.abs(speed) > 0.5) return speed < 0 ? 'top' : 'mid';
+  return height - speed * 120 > (mid + top) / 2 ? 'top' : 'mid';
+}
+
 /** How long the relay may be reached with nothing from Vortex before home says Vortex is not answering. */
 export const SILENT_AFTER = 4000;
 
