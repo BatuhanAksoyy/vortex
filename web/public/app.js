@@ -1221,8 +1221,15 @@ async function pairWith(/** @type {string} */ text) {
   if ('error' in read) {
     ui.pairError.textContent = read.error;
     ui.pairError.hidden = false;
+    // A field with something wrong in it says so and points at why; focus goes back to it to be fixed.
+    if (!ui.manual.hidden) {
+      ui.manualLink.setAttribute('aria-invalid', 'true');
+      ui.manualLink.setAttribute('aria-describedby', 'pair-error');
+      ui.manualLink.focus();
+    }
     return;
   }
+  clearLinkError();
   ui.pairError.hidden = true;
   ui.manualLink.value = '';
   ui.manual.hidden = true;
@@ -1338,6 +1345,15 @@ async function adopt(/** @type {{ room: string, key: string }} */ pairing) {
 ui.inviteGo.addEventListener('click', claimInvite);
 ui.inviteCancel.addEventListener('click', endInvite);
 
+/** The field is valid again once it is edited. */
+function clearLinkError() {
+  ui.manualLink.removeAttribute('aria-invalid');
+  ui.manualLink.removeAttribute('aria-describedby');
+}
+ui.manualLink.addEventListener('input', () => {
+  clearLinkError();
+  ui.pairError.hidden = true;
+});
 ui.enter.addEventListener('click', () => {
   ui.manual.hidden = !ui.manual.hidden;
   ui.pairError.hidden = true;

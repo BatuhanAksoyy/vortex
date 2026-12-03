@@ -129,7 +129,7 @@ export function groupByProject(sessions) {
     groups.set(session.project, group);
   }
   const waiting = (/** @type {Session} */ session) => (session.status === 'asking' ? 0 : 1);
-  return [...groups].map(([project, list]) => ({ project, sessions: [...list].sort((a, b) => waiting(a) - waiting(b)) }));
+  return [...groups].map(([project, list]) => ({ project, sessions: list.toSorted((a, b) => waiting(a) - waiting(b)) }));
 }
 
 /** @typedef {{ model?: string, effort?: string, mode?: string, account?: string }} Chosen */
