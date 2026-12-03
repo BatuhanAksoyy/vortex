@@ -412,11 +412,11 @@ export function pulled(travel) {
 
 /**
  * What an account's row says about itself, as words side by side: that it is
- * the usual sign-in, then its plan.
+ * the default sign-in, then its plan.
  * @param {AccountUsage} account
  */
 export function accountParts(account) {
-  return [account.usual ? 'Usual sign-in' : '', account.detail ?? ''].filter((part) => part !== '');
+  return [account.usual ? 'Default sign-in' : '', account.detail ?? ''].filter((part) => part !== '');
 }
 
 /**

@@ -36,7 +36,11 @@ pub(super) fn groups(view: &ChatView, cx: &App) -> Vec<Group> {
     };
     // The chat's own account reports live, ahead of what was kept.
     let usage_of = |agent: &str, account: Option<&str>, id: &str| {
-        let in_use = agent == view.backend.name() && view.account.as_deref() == account;
+        // The usual sign-in asked in a process of its own is not told by the
+        // session, which may report an added account's numbers.
+        let in_use = agent == view.backend.name()
+            && view.account.as_deref() == account
+            && !accounts.usual_is_asked_apart(id);
         if in_use {
             Some(row_usage::RowUsage {
                 usage: view.agent.usage(),
@@ -55,7 +59,7 @@ pub(super) fn groups(view: &ChatView, cx: &App) -> Vec<Group> {
                 account: None,
                 agent,
                 name: usual.map_or_else(
-                    || format!("Usual {} sign-in", title(agent)),
+                    || format!("Default {} sign-in", title(agent)),
                     |usual| usual.email.clone(),
                 ),
                 detail: usual_detail(usual),
@@ -81,8 +85,8 @@ pub(super) fn groups(view: &ChatView, cx: &App) -> Vec<Group> {
 /// one, and its plan once known.
 fn usual_detail(usual: Option<&UsualSignIn>) -> String {
     match usual.map(|usual| short_plan(&usual.plan)) {
-        Some(plan) if !plan.is_empty() => format!("Usual sign-in, {plan}"),
-        _ => "Usual sign-in".to_owned(),
+        Some(plan) if !plan.is_empty() => format!("Default sign-in, {plan}"),
+        _ => "Default sign-in".to_owned(),
     }
 }
 

@@ -56,7 +56,7 @@ impl ChatView {
 
     /// The id the chat's usage is kept under: its added account's, or its
     /// harness's usual sign-in's.
-    fn usage_id(&self) -> String {
+    pub(super) fn usage_id(&self) -> String {
         self.account
             .clone()
             .unwrap_or_else(|| usual_id(self.backend.name()))
@@ -147,6 +147,16 @@ impl ChatView {
         self.move_to_account(Some(id), notice, window, cx);
     }
 
+    /// Switches the chat back to the CLI's default sign-in.
+    pub(super) fn switch_to_default(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.move_to_account(
+            None,
+            "Switched to the default sign-in".to_owned(),
+            window,
+            cx,
+        );
+    }
+
     /// Leaves an account another chat removed, between turns: for the first
     /// account still added, else the usual sign-in, which is what runs
     /// while none is added.
@@ -164,7 +174,7 @@ impl ChatView {
                 "Its account was removed; continuing with {}",
                 self.account_label(next, cx)
             ),
-            None => "Its account was removed; continuing with your usual sign-in".to_owned(),
+            None => "Its account was removed; continuing with your default sign-in".to_owned(),
         };
         self.move_to_account(next.as_deref(), notice, window, cx);
     }
@@ -303,7 +313,7 @@ impl ChatView {
                 .title(format!("Remove {label}?"))
                 .description(
                     "Its sign-in is deleted from Vortex and the Keychain. Chats using it \
-                     carry on with another account, or your usual sign-in. You can add \
+                     carry on with another account, or your default sign-in. You can add \
                      the account again by signing in.",
                 )
                 .confirm()

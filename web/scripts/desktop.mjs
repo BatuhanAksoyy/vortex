@@ -172,7 +172,7 @@ const accounts = {
         ] },
       ],
     },
-    { id: 'codex', name: 'Codex', accounts: [{ id: '', name: 'Usual Codex sign-in', usual: true }] },
+    { id: 'codex', name: 'Codex', accounts: [{ id: '', name: 'Default Codex sign-in', usual: true }] },
   ],
 };
 const questions = {

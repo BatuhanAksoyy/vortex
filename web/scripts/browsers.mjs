@@ -439,7 +439,7 @@ async function controlsFlow(page, name) {
   const offered = await page.locator('#controls-sheet legend', { hasText: 'Continue in Codex' }).count();
   if (!offered) fail('a Claude chat is not offered Codex to continue in');
   page.once('dialog', (dialog) => dialog.accept());
-  await page.locator('#controls-sheet label.option', { hasText: 'Usual sign-in' }).first().click().catch(() => fail('Codex cannot be picked from a Claude chat'));
+  await page.locator('#controls-sheet label.option', { hasText: 'Default sign-in' }).first().click().catch(() => fail('Codex cannot be picked from a Claude chat'));
   await page.waitForFunction(() => !document.getElementById('controls-sheet')?.open, null, { timeout: 3000 }).catch(() => fail('the sheet stays open after continuing in another harness'));
   await page.locator('.chip', { hasText: 'Default account' }).first().click({ timeout: 4000 }).catch(() => fail('the chat does not keep its chips after continuing elsewhere'));
   if (!(await page.locator('#controls-sheet legend', { hasText: 'Continue in Claude Code' }).count())) fail('after continuing in Codex the way back to Claude Code is not offered');

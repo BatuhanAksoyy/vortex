@@ -1111,7 +1111,7 @@ function drawControls() {
     ...group('Permission mode', controls.modes, 'mode'),
     ...group('Account', controls.accounts, 'account'),
     ...otherHarnesses(controls).map((harness) =>
-      choiceGroup(`Continue in ${harness.name}`, [{ id: '', name: 'Usual sign-in' }, ...(harness.accounts ?? [])], {
+      choiceGroup(`Continue in ${harness.name}`, [{ id: '', name: 'Default sign-in' }, ...(harness.accounts ?? [])], {
         name: `harness-${harness.id}`,
         selected: new Set(),
         pick: (id, on) => on && continueIn(harness, id),

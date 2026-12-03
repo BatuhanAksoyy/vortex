@@ -97,6 +97,7 @@ impl ChatView {
     ) {
         match id {
             Some(id) if agent == self.backend.name() => self.switch_account(&id, window, cx),
+            None if agent == self.backend.name() => self.switch_to_default(window, cx),
             id => self.hand_off(agent, id, window, cx),
         }
     }

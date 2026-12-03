@@ -5,7 +5,7 @@
 use std::time::{Duration, SystemTime};
 
 use gpui_kit::{AsyncApp, Context, Task, WeakEntity};
-use vortex_accounts::UsageAsk;
+use vortex_accounts::{UsageAsk, usual_id};
 use vortex_agent::{AgentEvent, SessionCommand};
 
 use super::ChatView;
@@ -51,12 +51,10 @@ impl ChatView {
     }
 
     fn ask_usage(&mut self, fresh_for: Duration, cx: &mut Context<Self>) {
-        let ask = match &self.account {
-            None => UsageAsk::Session,
-            Some(id) => (self.accounts).update(cx, |accounts, _| {
-                accounts.ask_usage(id, SystemTime::now(), fresh_for)
-            }),
-        };
+        let id = self.usage_id();
+        let ask = (self.accounts).update(cx, |accounts, _| {
+            accounts.ask_usage(&id, SystemTime::now(), fresh_for)
+        });
         match ask {
             UsageAsk::Session => {
                 self.send_command(SessionCommand::RefreshUsage);
@@ -69,13 +67,19 @@ impl ChatView {
     fn ask_usage_apart(&mut self, env: Vec<(String, String)>, cx: &mut Context<Self>) {
         let asked = self.backend.ask_usage(env);
         let account = self.account.clone();
+        let id = self.usage_id();
         self.usage_asks.apart = Some(cx.spawn(async move |this, cx| {
             let usage = asked.await;
             let _ = this.update(cx, |this, cx| match usage {
                 // The chat may have moved to another account meanwhile.
-                Ok(usage) if this.account == account => this.show_usage(usage, cx),
-                Ok(_) => {}
-                Err(error) => this.usage_refused(account.as_deref(), &error, cx),
+                Ok(usage) if this.account == account => {
+                    // The session's own reports may name another account, so
+                    // the usual sign-in's usage is kept from this answer.
+                    this.keep_usage(&id, usage, cx);
+                    this.show_usage(usage, cx);
+                }
+                Ok(usage) => this.keep_usage(&id, usage, cx),
+                Err(error) => this.usage_refused(&id, &error, cx),
             });
         }));
     }
@@ -99,9 +103,13 @@ impl ChatView {
             }
         };
         let now = SystemTime::now();
-        let ids: Vec<String> = (self.accounts.read(cx).added_for("claude"))
+        let in_use = self.backend.name() == "claude";
+        let accounts = self.accounts.read(cx);
+        let usual = usual_id("claude");
+        let ids: Vec<String> = (accounts.added_for("claude"))
             .map(|account| account.id.clone())
-            .filter(|id| self.account.as_ref() != Some(id))
+            .chain([usual.clone()])
+            .filter(|id| !(in_use && *id == self.usage_id()))
             .collect();
         let asks = ids.into_iter().filter_map(|id| {
             let ask = (self.accounts).update(cx, |accounts, _| {
@@ -121,10 +129,14 @@ impl ChatView {
         usage: anyhow::Result<vortex_agent::Usage>,
         cx: &mut Context<Self>,
     ) {
-        let usage = match usage {
-            Ok(usage) => usage,
-            Err(error) => return self.usage_refused(Some(id), &error, cx),
-        };
+        match usage {
+            Ok(usage) => self.keep_usage(id, usage, cx),
+            Err(error) => self.usage_refused(id, &error, cx),
+        }
+    }
+
+    /// Keeps the usage just asked for account `id`.
+    fn keep_usage(&self, id: &str, usage: vortex_agent::Usage, cx: &mut Context<Self>) {
         let known = vortex_accounts::KnownUsage {
             usage,
             reported_at: SystemTime::now(),
@@ -139,23 +151,20 @@ impl ChatView {
         cx.notify();
     }
 
-    fn usage_refused(&self, account: Option<&str>, error: &anyhow::Error, cx: &mut Context<Self>) {
+    fn usage_refused(&self, id: &str, error: &anyhow::Error, cx: &mut Context<Self>) {
         log::warn!("cannot read the account's usage: {error:#}");
-        if let Some(id) = account {
-            (self.accounts).update(cx, |accounts, cx| {
-                accounts.usage_refused(id, SystemTime::now());
-                cx.notify();
-            });
-        }
+        (self.accounts).update(cx, |accounts, cx| {
+            accounts.usage_refused(id, SystemTime::now());
+            cx.notify();
+        });
         cx.notify();
     }
 
     /// Until when the chat's account's usage asks are refused.
     pub(super) fn usage_refused_until(&self, cx: &gpui_kit::App) -> Option<SystemTime> {
-        let id = self.account.as_deref()?;
         self.accounts
             .read(cx)
-            .usage_refused_until(id, SystemTime::now())
+            .usage_refused_until(&self.usage_id(), SystemTime::now())
     }
 
     fn show_usage(&mut self, usage: vortex_agent::Usage, cx: &mut Context<Self>) {

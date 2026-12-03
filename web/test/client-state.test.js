@@ -149,9 +149,9 @@ test('a pull moves the page half as far as the finger, to a limit, and refreshes
 });
 
 test('an account says it is the usual sign-in before its plan', () => {
-  assert.deepEqual(accountParts({ id: '', name: 'me@example.com', usual: true, detail: 'Max' }), ['Usual sign-in', 'Max']);
+  assert.deepEqual(accountParts({ id: '', name: 'me@example.com', usual: true, detail: 'Max' }), ['Default sign-in', 'Max']);
   assert.deepEqual(accountParts({ id: 'a1', name: 'you@example.com', detail: 'Pro' }), ['Pro']);
-  assert.deepEqual(accountParts({ id: '', name: 'Usual Codex sign-in', usual: true }), ['Usual sign-in']);
+  assert.deepEqual(accountParts({ id: '', name: 'Default Codex sign-in', usual: true }), ['Default sign-in']);
 });
 
 test('a message is not sent while a usage limit stops it', () => {

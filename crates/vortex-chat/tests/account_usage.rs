@@ -82,8 +82,8 @@ mod account_usage {
         click(&harness, cx, "chat-account");
         assert_eq!(
             harness.script.borrow().usage_asks.len(),
-            asked + 1,
-            "the other account, asked apart"
+            asked + 2,
+            "the other account and the usual sign-in, asked apart"
         );
         harness.with_window(cx, move |window, _| {
             let found = window.find(lane.clone());
@@ -130,6 +130,42 @@ mod account_usage {
                 Some("dev@example.com"),
                 "named as it signed in"
             );
+        });
+    }
+
+    #[gpui_kit::test]
+    fn the_usual_sign_in_is_asked_apart_beside_an_added_account(cx: &mut TestAppContext) {
+        let harness = ready(cx);
+        harness.script.borrow_mut().usage = Some(Usage {
+            session: Some(UsageWindow {
+                percent: 55,
+                resets_at: None,
+            }),
+            ..Usage::default()
+        });
+        click(&harness, cx, "chat-account");
+        let added = add(&harness, cx, "second@example.com");
+        click(&harness, cx, format!("chat-account-{added}"));
+        harness.emit(cx, AgentEvent::Ready(SessionInfo::default()));
+        let before = harness.script.borrow().usage_asks.len();
+        // Closed and opened again.
+        click(&harness, cx, "chat-account");
+        click(&harness, cx, "chat-account");
+        let asks = harness.script.borrow().usage_asks.clone();
+        let usual: Vec<_> = asks[before..]
+            .iter()
+            .filter(|env| {
+                env.iter()
+                    .all(|(var, _)| var != "CLAUDE_SECURESTORAGE_CONFIG_DIR")
+            })
+            .collect();
+        assert_eq!(usual.len(), 1, "the usual sign-in, asked apart: {asks:?}");
+        harness.with_window(cx, |window, _| {
+            let said = window
+                .find("chat-account-usage-usual-claude")
+                .label()
+                .map_or_default(str::to_owned);
+            assert!(said.starts_with("Session 55%"), "{said}");
         });
     }
 

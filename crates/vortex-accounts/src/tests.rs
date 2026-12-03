@@ -155,6 +155,36 @@ fn an_added_claude_account_is_asked_for_usage_apart_and_once_at_a_time() {
 }
 
 #[test]
+fn the_usual_claude_sign_in_is_asked_apart_only_once_an_account_is_added() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut accounts = Accounts::load(dir.path().to_owned()).unwrap();
+    let now = SystemTime::now();
+    let id = usual_id("claude");
+    assert_eq!(
+        accounts.ask_usage(&id, now, FRESH),
+        UsageAsk::Session,
+        "the shared configuration is its own while no account is added"
+    );
+    accounts.add(account("a", "a@example.com")).unwrap();
+    let UsageAsk::Apart(env) = accounts.ask_usage(&id, now, FRESH) else {
+        panic!("asked apart beside an added account");
+    };
+    let names: Vec<_> = env.iter().map(|(name, _)| name.as_str()).collect();
+    assert_eq!(
+        names,
+        ["CLAUDE_CONFIG_DIR"],
+        "its sign-in stays where the CLI looks by default"
+    );
+    assert!(env[0].1.starts_with(dir.path().to_str().unwrap()));
+    assert_eq!(accounts.ask_usage(&id, now, FRESH), UsageAsk::Fresh);
+    assert_eq!(
+        accounts.ask_usage(&usual_id("codex"), now, FRESH),
+        UsageAsk::Session,
+        "Codex answers in its sessions"
+    );
+}
+
+#[test]
 fn a_refused_usage_ask_is_not_repeated_for_a_while() {
     let dir = tempfile::tempdir().unwrap();
     let mut accounts = Accounts::load(dir.path().to_owned()).unwrap();

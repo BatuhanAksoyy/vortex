@@ -149,7 +149,7 @@ fn panel(shown: &Shown, view: &WeakEntity<ChatView>, cx: &App) -> impl IntoEleme
             this.child(message(
                 "chat-account-usual",
                 &format!(
-                    "Using your usual {} sign-in. Accounts you add here are used instead.",
+                    "Using your default {} sign-in. Accounts you add here are used instead.",
                     title(shown.agent)
                 ),
                 muted,
@@ -216,10 +216,9 @@ fn account_row(
 ) -> impl IntoElement + use<> {
     let theme = cx.theme();
     let current = row.agent == shown.agent && shown.current == row.account;
-    // Added accounts are used instead of the chat's own harness's usual
-    // sign-in, so that row only tells its usage; another harness's is a
-    // place to continue in.
-    let switchable = row.account.is_some() || row.agent != shown.agent;
+    // The default row can switch a chat away from an added account; another
+    // harness's rows can also start a handoff.
+    let switchable = !current;
     let (agent, account) = (row.agent, row.account.clone());
     let (view, busy) = (view.clone(), shown.busy);
     h_flex()

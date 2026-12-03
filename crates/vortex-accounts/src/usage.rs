@@ -27,7 +27,7 @@ pub(crate) fn load(path: &Path) -> HashMap<String, KnownUsage> {
 }
 
 /// Who each harness's usual sign-in is, from the file kept at `path`.
-pub(crate) fn load_usual(path: &Path) -> HashMap<String, crate::UsualSignIn> {
+pub(crate) fn load_usual(path: &Path) -> HashMap<String, crate::usual::UsualSignIn> {
     std::fs::read_to_string(path)
         .ok()
         .and_then(|text| serde_json::from_str(&text).ok())

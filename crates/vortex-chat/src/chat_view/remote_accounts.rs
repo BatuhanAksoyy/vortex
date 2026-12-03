@@ -90,7 +90,7 @@ impl ChatView {
                 let usual_row = account(
                     &vortex_accounts::usual_id(agent),
                     usual.map_or_else(
-                        || format!("Usual {} sign-in", crate::agent_title(agent)),
+                        || format!("Default {} sign-in", crate::agent_title(agent)),
                         |usual| usual.email.clone(),
                     ),
                     usual.map_or_else(String::new, |usual| short_plan(&usual.plan)),

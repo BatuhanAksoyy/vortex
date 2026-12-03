@@ -10,6 +10,7 @@
 mod codex_home;
 mod keychain;
 mod usage;
+mod usual;
 
 use std::{
     collections::HashMap,
@@ -21,6 +22,8 @@ use anyhow::Context as _;
 pub use codex_home::shared_home as codex_home;
 use serde::{Deserialize, Serialize};
 pub use usage::KnownUsage;
+use usual::is_usual;
+pub use usual::{UsualSignIn, usual_id};
 
 /// How a chat asks for an added account's usage.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -59,22 +62,6 @@ pub struct Account {
     /// kept before Codex came are Claude's.
     #[serde(default = "claude")]
     pub agent: String,
-}
-
-/// Who a harness's usual sign-in last turned out to be, which only a
-/// session running with it can tell.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct UsualSignIn {
-    pub email: String,
-    #[serde(default)]
-    pub plan: String,
-}
-
-/// The id a harness's usual sign-in is listed and its usage kept under;
-/// no added account has one like it.
-#[must_use]
-pub fn usual_id(agent: &str) -> String {
-    format!("usual-{agent}")
 }
 
 fn claude() -> String {
@@ -275,6 +262,10 @@ impl Accounts {
     /// keeps that account's snapshot; such an ask counts until its answer
     /// is in. Codex keeps each account's sign-in apart and answers with it.
     pub fn ask_usage(&mut self, id: &str, now: SystemTime, fresh_for: Duration) -> UsageAsk {
+        let usual = is_usual(id);
+        if usual && !self.usual_is_asked_apart(id) {
+            return UsageAsk::Session;
+        }
         let within = |at: Option<SystemTime>, gap| {
             at.and_then(|at| now.duration_since(at).ok())
                 .is_some_and(|age| age < gap)
@@ -284,13 +275,21 @@ impl Accounts {
         if within(reported, fresh_for) || waiting {
             return UsageAsk::Fresh;
         }
-        match self.find(id) {
-            Some(account) if account.agent == CLAUDE => {
-                self.not_before.insert(id.to_owned(), now + usage::ASKING);
-                UsageAsk::Apart(self.usage_env(id))
-            }
-            _ => UsageAsk::Session,
+        let apart = usual || self.find(id).is_some_and(|account| account.agent == CLAUDE);
+        if !apart {
+            return UsageAsk::Session;
         }
+        self.not_before.insert(id.to_owned(), now + usage::ASKING);
+        UsageAsk::Apart(self.usage_env(id))
+    }
+
+    /// Whether the usual sign-in `id` is asked in a process of its own: only
+    /// Claude Code's, and only once an account is added, since the
+    /// last-signed-in account's usage is what the shared configuration
+    /// answers with, and that is then an added account's more often than not.
+    #[must_use]
+    pub fn usual_is_asked_apart(&self, id: &str) -> bool {
+        id == usual_id(CLAUDE) && self.added_for(CLAUDE).next().is_some()
     }
 
     /// Account `id`'s usage ask at `now` was refused or failed. The usage
@@ -315,6 +314,13 @@ impl Accounts {
     /// The environment of a Claude Code process that asks for account
     /// `id`'s usage: its sign-in, and a configuration of its own.
     fn usage_env(&self, id: &str) -> Vec<(String, String)> {
+        // The usual sign-in keeps its credentials where the CLI looks by
+        // default, and a configuration directory of its own does not move
+        // them, so only the snapshot is kept apart.
+        if is_usual(id) {
+            let config = self.dir.join(format!("{id}-{USAGE_CONFIG_DIR}"));
+            return vec![(CONFIG_VAR.to_owned(), config.to_string_lossy().into_owned())];
+        }
         let config = self.credentials(id).join(USAGE_CONFIG_DIR);
         let mut env = self.env_for(CLAUDE, id);
         env.push((CONFIG_VAR.to_owned(), config.to_string_lossy().into_owned()));
@@ -324,8 +330,7 @@ impl Accounts {
     /// Keeps the usage account `id` reported, across restarts; an account
     /// that is neither added nor a usual sign-in keeps none.
     pub fn set_usage(&mut self, id: &str, known: KnownUsage) -> anyhow::Result<()> {
-        let usual = [CLAUDE, CODEX].iter().any(|agent| usual_id(agent) == id);
-        if !(usual || self.find(id).is_some()) || self.usage(id) == Some(known) {
+        if !(is_usual(id) || self.find(id).is_some()) || self.usage(id) == Some(known) {
             return Ok(());
         }
         self.usage.insert(id.to_owned(), known);

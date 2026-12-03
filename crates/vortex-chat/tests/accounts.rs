@@ -146,6 +146,22 @@ mod accounts {
     }
 
     #[gpui_kit::test]
+    fn the_default_sign_in_can_be_picked_after_an_added_account(cx: &mut TestAppContext) {
+        let harness = ready(cx);
+        click(&harness, cx, "chat-account");
+        add(&harness, cx, "first@example.com");
+        click(&harness, cx, "chat-account-usual-claude");
+
+        assert_eq!(last_env(&harness), Vec::<(String, String)>::new());
+        assert_eq!(
+            cx.update(|cx| harness.view.read(cx).account().map(str::to_owned)),
+            None,
+            "the chat is back on the CLI's default sign-in"
+        );
+        assert!(shown(&harness, cx, "Switched to the default sign-in"));
+    }
+
+    #[gpui_kit::test]
     fn at_the_limit_the_chat_continues_with_another_account(cx: &mut TestAppContext) {
         let harness = ready(cx);
         click(&harness, cx, "chat-account");
