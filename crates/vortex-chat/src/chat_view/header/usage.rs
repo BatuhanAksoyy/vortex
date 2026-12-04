@@ -67,14 +67,29 @@ pub(super) fn usage_meter(
         Some((label, percent)) => (label, level_color(percent, cx)),
         None => ("Usage".to_owned(), cx.theme().muted_foreground),
     };
-    // An icon names each window, so the words are left to the name given
-    // to assistive tools.
-    let readings = meter_parts(&label).into_iter().map(|(icon, percent)| {
-        h_flex()
-            .gap_1()
-            .child(Icon::new(icon).in_row())
-            .children((!percent.is_empty()).then(|| div().child(percent.to_owned())))
-    });
+    // The window's length names it, as the short tags `5h` and `7d` do,
+    // so the words are left to the name given to assistive tools.
+    let days = usage.long_window_days.unwrap_or(7);
+    let mut readings: Vec<_> = meter_parts(&label, days)
+        .into_iter()
+        .map(|(tag, percent)| {
+            h_flex()
+                .items_center()
+                .gap_1()
+                .child(
+                    div()
+                        .line_height(relative(1.))
+                        .text_caption()
+                        .opacity(0.7)
+                        .child(tag),
+                )
+                .child(div().line_height(relative(1.)).child(percent.to_owned()))
+                .into_any_element()
+        })
+        .collect();
+    if readings.is_empty() {
+        readings.push(Icon::new(Lucide::Gauge).in_row().into_any_element());
+    }
     let trigger = Button::new("chat-usage")
         .ghost()
         .control()
@@ -93,27 +108,22 @@ pub(super) fn usage_meter(
         .content(move |_, _, cx| usage_panel(usage, times, cx))
 }
 
-/// The meter's label as an icon and a percent for each window: a timer for
-/// the session, a calendar for the longer one. A label without a percent,
-/// as before any numbers came, is the gauge alone.
-fn meter_parts(label: &str) -> Vec<(Lucide, &str)> {
-    let parts: Vec<_> = label
+/// The meter's label as a tag and a percent for each window: `5h` for the
+/// session, and the long window's length in days, `7d` for a week. A label
+/// without a percent, as before any numbers came, gives none.
+fn meter_parts(label: &str, long_days: u16) -> Vec<(String, &str)> {
+    label
         .split(" · ")
         .filter_map(|part| {
             let (name, percent) = part.rsplit_once(' ')?;
-            let icon = if name == "Session" {
-                Lucide::Timer
+            let tag = if name == "Session" {
+                "5h".to_owned()
             } else {
-                Lucide::Calendar
+                format!("{long_days}d")
             };
-            percent.ends_with('%').then_some((icon, percent))
+            percent.ends_with('%').then_some((tag, percent))
         })
-        .collect();
-    if parts.is_empty() {
-        vec![(Lucide::Gauge, "")]
-    } else {
-        parts
-    }
+        .collect()
 }
 
 /// The window nearer its limit, which is the one that stops the user

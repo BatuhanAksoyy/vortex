@@ -54,6 +54,7 @@ gpui_kit::assets::icon_assets!(
         Puzzle,
         RefreshCw,
         Smartphone,
+        Sparkles,
         SquareCode,
         Terminal,
         Usb,

@@ -25,7 +25,7 @@ use vortex_services::ProcessInfo;
 
 use crate::{
     ChatView,
-    scale::{ScaledIcon as _, ScaledText as _},
+    scale::{ScaledIcon as _, ScaledText as _, icon_text},
 };
 pub use dialog::{ProcessesDialog, ProcessesDialogEvent};
 use rows::{cpu, memory};
@@ -228,10 +228,7 @@ impl Render for ProcessMeter {
                 h_flex()
                     .gap_2()
                     .children(parts.into_iter().map(|(icon, text)| {
-                        h_flex()
-                            .gap_1()
-                            .child(Icon::new(icon).in_row())
-                            .child(div().text_caption().child(text))
+                        icon_text(Icon::new(icon).in_row(), div().text_caption().child(text))
                     })),
             )
             .text_color(theme.muted_foreground)

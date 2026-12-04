@@ -7,9 +7,9 @@
 
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    Pixels, Rems, SharedString, Styled,
+    Div, IntoElement, Pixels, Rems, SharedString, Styled,
     component::{Icon, Sizable as _, button::Button, h_flex},
-    px, rems,
+    div, px, relative, rems,
 };
 
 /// An icon in a bar or the composer strip: 16 px at the default text size.
@@ -96,7 +96,7 @@ impl ScaledButton for Button {
         if value.is_empty() {
             button.child(icon)
         } else {
-            button.child(h_flex().gap_1().min_w_0().child(icon).child(value))
+            button.child(icon_text(icon, value))
         }
     }
 
@@ -114,7 +114,18 @@ impl ScaledButton for Button {
 fn labelled(button: Button, icon: Icon, label: SharedString) -> Button {
     button
         .accessibility_label(label.clone())
-        .child(h_flex().gap_1().min_w_0().child(icon).child(label))
+        .child(icon_text(icon, label))
+}
+
+/// An icon and a short text, centered on each other. The text's line is as
+/// tall as its size: a taller one puts its digits above the icon's middle.
+pub fn icon_text(icon: Icon, text: impl IntoElement) -> Div {
+    h_flex()
+        .items_center()
+        .gap_1()
+        .min_w_0()
+        .child(icon)
+        .child(div().line_height(relative(1.)).child(text))
 }
 
 pub trait ScaledIcon: Sized {

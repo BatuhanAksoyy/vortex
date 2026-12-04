@@ -148,7 +148,7 @@ impl ChatView {
             Button::new("chat-model")
                 .ghost()
                 .control_fitted(
-                    Icon::new(gpui_kit::assets::IconName::Cpu),
+                    Icon::new(gpui_kit::assets::IconName::Sparkles),
                     label.clone(),
                     self.fit.is_compact(),
                 )
