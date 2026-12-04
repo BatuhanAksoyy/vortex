@@ -7,7 +7,7 @@ use std::time::SystemTime;
 use gpui_kit::prelude::*;
 use gpui_kit::{
     AnyElement, Context, FontWeight, Pixels, SharedString, TestSupportExt,
-    component::{ActiveTheme, h_flex, v_flex},
+    component::{ActiveTheme, h_flex, tooltip::Tooltip, v_flex},
     div, px,
 };
 use vortex_chat::scale::ScaledText as _;
@@ -145,6 +145,7 @@ impl GitPage {
         let picked = self.picked_commit.as_ref() == Some(&commit.id);
         let id = commit.id.clone();
         let hover = theme.list_hover;
+        let tip = SharedString::from(commit_tip(commit, shared.now));
         // Not an `h_flex`, which centers: the graph stretches to the row's height, so
         // its lines meet those of the rows above and below.
         div()
@@ -160,6 +161,7 @@ impl GitPage {
             .border_color(gpui_kit::transparent_black())
             .cursor_pointer()
             .hover(move |style| style.bg(hover))
+            .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
             .when(picked, |row| {
                 row.bg(theme.list_active).border_color(theme.primary)
             })
@@ -216,6 +218,21 @@ impl GitPage {
     }
 }
 
+/// What hovering a commit tells: its whole message, then who made it and when.
+fn commit_tip(commit: &Commit, now: SystemTime) -> String {
+    let message = if commit.body.is_empty() {
+        commit.subject.clone()
+    } else {
+        format!("{}\n\n{}", commit.subject, commit.body)
+    };
+    format!(
+        "{message}\n\n{} · {} · {}",
+        commit.short_id(),
+        commit.author,
+        ago(commit.time, now)
+    )
+}
+
 /// The commit's branches and subject over who made it and when.
 fn commit_text(
     commit: &Commit,
@@ -268,4 +285,33 @@ fn ref_badge(name: &str, cx: &Context<GitPage>) -> impl IntoElement + use<> {
         .text_color(theme.muted_foreground)
         .truncate()
         .child(name.to_owned())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn commit(body: &str) -> Commit {
+        Commit {
+            id: "abcdef1234".to_owned(),
+            parents: Vec::new(),
+            refs: Vec::new(),
+            subject: "Fix it".to_owned(),
+            body: body.to_owned(),
+            author: "Ada".to_owned(),
+            time: SystemTime::UNIX_EPOCH,
+        }
+    }
+
+    #[test]
+    fn hovering_a_commit_tells_its_message_and_who_made_it() {
+        let now = SystemTime::UNIX_EPOCH;
+        let tip = commit_tip(&commit("Because."), now);
+        assert!(
+            tip.starts_with("Fix it\n\nBecause.\n\nabcdef1 · Ada · "),
+            "{tip}"
+        );
+        let short = commit_tip(&commit(""), now);
+        assert!(short.starts_with("Fix it\n\nabcdef1 · Ada"), "{short}");
+    }
 }

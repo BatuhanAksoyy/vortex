@@ -116,6 +116,7 @@ mod tests {
             parents: parents.iter().map(|&parent| parent.to_owned()).collect(),
             refs: Vec::new(),
             subject: String::new(),
+            body: String::new(),
             author: String::new(),
             time: SystemTime::UNIX_EPOCH,
         }

@@ -19,6 +19,8 @@ pub struct Commit {
     /// The branches and tags pointing at it.
     pub refs: Vec<String>,
     pub subject: String,
+    /// The rest of the message, without the blank line after the subject.
+    pub body: String,
     pub author: String,
     pub time: SystemTime,
 }
@@ -38,7 +40,8 @@ impl Commit {
 /// When `git` cannot run or `root` is not in a repository.
 pub fn log(root: &Path, most: usize) -> anyhow::Result<Vec<Commit>> {
     let count = format!("--max-count={most}");
-    let format = format!("--format=%H{FIELD}%P{FIELD}%an{FIELD}%at{FIELD}%D{FIELD}%s{RECORD}");
+    let format =
+        format!("--format=%H{FIELD}%P{FIELD}%an{FIELD}%at{FIELD}%D{FIELD}%s{FIELD}%b{RECORD}");
     let args = [
         "log",
         "--no-color",
@@ -98,12 +101,14 @@ fn parse(text: &str) -> Vec<Commit> {
             let seconds = fields.next()?.parse().ok()?;
             let refs = refs(fields.next()?);
             let subject = fields.next()?.to_owned();
+            let body = fields.next()?.trim().to_owned();
             let time = SystemTime::UNIX_EPOCH + Duration::from_secs(seconds);
             Some(Commit {
                 id,
                 parents: parents.collect(),
                 refs,
                 subject,
+                body,
                 author,
                 time,
             })
@@ -130,18 +135,20 @@ mod tests {
     #[test]
     fn records_are_read_field_by_field() {
         let text = "abcdef123\u{1f}p1 p2\u{1f}Ada\u{1f}60\u{1f}HEAD -> main, tag: v1\u{1f}Fix \
-                    it\u{1e}\nfff\u{1f}\u{1f}Bo\u{1f}0\u{1f}\u{1f}a\u{1f}b\u{1e}\n";
+                    it\u{1f}Because.\n\u{1e}\nfff\u{1f}\u{1f}Bo\u{1f}0\u{1f}\u{1f}a\u{1f}b\u{1f}\u{1e}\n";
         let commits = parse(text);
         assert_eq!(commits.len(), 2);
         assert_eq!(commits[0].short_id(), "abcdef1");
         assert_eq!(commits[0].parents, ["p1", "p2"]);
         assert_eq!(commits[0].refs, ["main", "v1"]);
         assert_eq!(commits[0].subject, "Fix it");
+        assert_eq!(commits[0].body, "Because.");
         assert!(commits[1].parents.is_empty() && commits[1].refs.is_empty());
         assert_eq!(
             commits[0].time,
             SystemTime::UNIX_EPOCH + Duration::from_secs(60)
         );
         assert_eq!(commits[1].subject, "a");
+        assert_eq!(commits[1].body, "b");
     }
 }
