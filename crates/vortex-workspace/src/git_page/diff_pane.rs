@@ -44,6 +44,7 @@ impl GitPage {
                     .map(|change| self.toolbar(change, cx)),
             )
             .children(self.commit_bar(cx))
+            .children(self.commit_files(cx))
             .child(div().flex_1().min_h_0().child(body))
     }
 
