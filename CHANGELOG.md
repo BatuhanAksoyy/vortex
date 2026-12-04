@@ -1,5 +1,40 @@
 # Changelog
 
+## 1.7.0 — 2026-12-04
+
+### Added
+
+- The browser has tabs, and the agent can list, open, close and switch them
+  with the `browser_tabs` tool.
+- The pinned prompt has "Show more" and "Show less", on the desktop and on
+  the phone, to read the whole message.
+- Hovering a commit in the Git history shows a card: the message, the
+  author and email, the date, the hash, the branches and tags at the commit
+  and how many files and lines it changed. A commit has a right-click menu
+  that copies its hash or message.
+- Opening a file's diff from the Git page shows the diff panel if it was
+  closed, and the history can be dragged down to its heading.
+
+### Changed
+
+- An update installs the newest release, not the one first found: the
+  newest is asked for again before it is downloaded.
+- Closing a terminal that runs a program asks first.
+- A narrow chat shows its project, account, mode, model and effort buttons
+  as icons, and its composer strip wraps instead of running under the send
+  button.
+- Meters and the status bar use icons where they used words: the usage
+  windows are tagged `5h` and `7d`, tokens, cache, context and agents carry
+  an icon, the processes show a chip, and the browser tools' console,
+  network and storage actions are icons.
+- The remote line is gone from the status bar. The phone icon is yellow
+  while Vortex reaches the relay and green once a phone is there.
+- The Git graph gives each commit row the width its own lanes need.
+
+### Removed
+
+- The list of files over a picked commit's diff.
+
 ## 1.6.0 — 2026-12-04
 
 ### Added
