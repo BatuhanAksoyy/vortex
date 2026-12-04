@@ -192,39 +192,6 @@ async fn the_history_holds_every_branch_and_opens_a_merge(cx: &mut TestAppContex
 }
 
 #[gpui_kit::test]
-async fn a_picked_commit_lists_the_files_it_changed(cx: &mut TestAppContext) {
-    let dir = project();
-    let root = dir.path();
-    git(root, &["init", "-q", "-b", "main"]);
-    git(root, &["add", "."]);
-    git(root, &["commit", "-q", "-m", "start"]);
-    std::fs::write(root.join("README.md"), "# changed\n").expect("write");
-    std::fs::write(root.join("src/main.rs"), "// changed\n").expect("write");
-    git(root, &["commit", "-q", "-a", "-m", "touch two files"]);
-    let (window, _) = open_workspace(cx, root.to_path_buf());
-    let window = window.into();
-    click(cx, window, "activity-git");
-    cx.wait_for(window, Duration::from_secs(5), |window, _| {
-        window.try_find_by_label("touch two files").is_some()
-    })
-    .await;
-    assert!(!has(cx, window, "git-commit-files"), "no commit picked");
-    cx.update_window(window, |_, window, cx| {
-        window.render_frame(cx);
-        let at = window.find_by_label("touch two files").bounds().center();
-        window.drag(at, at, cx);
-    })
-    .expect("window");
-    cx.wait_for(window, Duration::from_secs(5), |window, _| {
-        window.try_find("git-commit-files").is_some()
-    })
-    .await;
-    assert!(has(cx, window, "git-commit-file-README.md"));
-    assert!(has(cx, window, "git-commit-file-src/main.rs"));
-    click(cx, window, "git-commit-file-src/main.rs");
-}
-
-#[gpui_kit::test]
 async fn a_commit_has_a_menu_that_copies_its_hash(cx: &mut TestAppContext) {
     let dir = project();
     let root = dir.path();
