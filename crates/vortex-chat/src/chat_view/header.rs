@@ -30,12 +30,18 @@ use crate::{
 };
 
 const USAGE_PANEL_WIDTH: f32 = 260.;
+/// The conversation's title keeps this much of the header; the buttons wrap
+/// under it before it gets less.
+const TITLE_LEAST: f32 = 96.;
 
 impl ChatView {
     pub(super) fn render_header(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme();
         let title = self.title().unwrap_or("New conversation").to_owned();
         h_flex()
+            // In a narrow chat the buttons move under the title, rather than
+            // squeeze it to nothing or run out of the window.
+            .flex_wrap()
             .gap_1()
             // So the project's icon starts where the transcript does.
             .pl_5()
@@ -45,7 +51,7 @@ impl ChatView {
             .border_color(theme.border)
             .child(self.project_button(cx))
             .child(
-                div().flex_1().min_w_0().child(
+                div().flex_1().min_w(px(TITLE_LEAST)).child(
                     h_flex()
                         .id("chat-title")
                         .test_support()
