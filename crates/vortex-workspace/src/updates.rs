@@ -181,27 +181,37 @@ impl Updates {
 
     /// Puts the release on offer in place of the running app; one that does
     /// not run from an app bundle, or a release without one for this
-    /// machine, gets its page opened instead.
+    /// machine, gets its page opened instead. GitHub is asked again first:
+    /// the offer may be hours old, and a release published since is the one
+    /// to install, not one more update on the way to it.
     pub fn install(&mut self, cx: &mut Context<Self>) {
-        let UpdateState::Available(release) = self.state.clone() else {
+        let UpdateState::Available(offered) = self.state.clone() else {
             return;
         };
         let bundle = vortex_update::running_bundle();
-        let (Some(bundle), Some(url)) = (bundle, release.download.clone()) else {
-            cx.open_url(&release.page);
+        let (Some(bundle), Some(_)) = (bundle, offered.download.clone()) else {
+            cx.open_url(&offered.page);
             return;
         };
-        self.state = UpdateState::Installing(release.clone());
+        self.state = UpdateState::Installing(offered.clone());
         cx.notify();
+        let latest = self.latest;
         let installing = cx.background_spawn({
             let bundle = bundle.clone();
-            async move { vortex_update::install(&url, &bundle) }
+            async move {
+                let release = vortex_update::newest(offered, latest());
+                let installed = match &release.download {
+                    Some(url) => vortex_update::install(url, &bundle),
+                    None => Err(anyhow::anyhow!("the release has no download")),
+                };
+                installed.map(|()| release)
+            }
         });
         self.checking = cx.spawn(async move |this, cx| {
             let installed = installing.await;
             let _ = this.update(cx, |this, cx| {
                 this.state = match installed {
-                    Ok(()) => UpdateState::Ready(release, bundle),
+                    Ok(release) => UpdateState::Ready(release, bundle),
                     Err(error) => UpdateState::Failed(format!("{error:#}")),
                 };
                 cx.notify();

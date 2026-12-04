@@ -89,6 +89,18 @@ pub fn latest() -> anyhow::Result<Release> {
     parse_release(&fetch(&url)?, &asset_name)
 }
 
+/// The release to install: what GitHub says is newest just now, when that
+/// is not older than the `offered` one and has an archive for this machine.
+/// An offer found hours ago may have been passed by a newer release since,
+/// and one that cannot be asked again is still worth installing.
+#[must_use]
+pub fn newest(offered: Release, fresh: anyhow::Result<Release>) -> Release {
+    match fresh {
+        Ok(fresh) if fresh.version >= offered.version && fresh.download.is_some() => fresh,
+        _ => offered,
+    }
+}
+
 /// The release GitHub describes in `json`, with the archive `name_for`
 /// names for its version.
 fn parse_release(json: &str, name_for: &dyn Fn(Version) -> String) -> anyhow::Result<Release> {
@@ -142,7 +154,7 @@ fn fetch(url: &str) -> anyhow::Result<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Version, parse_release};
+    use super::{Release, Version, newest, parse_release};
 
     #[test]
     fn versions_compare_by_their_numbers() {
@@ -175,5 +187,30 @@ mod tests {
         assert_eq!(parse_release(PUBLISHED, &other).unwrap().download, None);
         let draft = PUBLISHED.replace(r#""draft": false"#, r#""draft": true"#);
         assert!(parse_release(&draft, &name).is_err());
+    }
+
+    fn release(version: &str, download: Option<&str>) -> Release {
+        Release {
+            version: Version::parse(version).unwrap(),
+            notes: String::new(),
+            page: String::new(),
+            download: download.map(str::to_owned),
+        }
+    }
+
+    #[test]
+    fn a_newer_release_than_the_offered_one_is_what_gets_installed() {
+        let offered = release("1.5.1", Some("https://x/1.5.1.zip"));
+        let fresh = release("1.6.0", Some("https://x/1.6.0.zip"));
+        assert_eq!(newest(offered.clone(), Ok(fresh.clone())), fresh);
+        assert_eq!(newest(offered.clone(), Ok(offered.clone())), offered);
+        let older = release("1.5.0", Some("https://x/1.5.0.zip"));
+        assert_eq!(newest(offered.clone(), Ok(older)), offered);
+        let unpacked = release("1.6.0", None);
+        assert_eq!(newest(offered.clone(), Ok(unpacked)), offered);
+        assert_eq!(
+            newest(offered.clone(), Err(anyhow::anyhow!("offline"))),
+            offered
+        );
     }
 }
