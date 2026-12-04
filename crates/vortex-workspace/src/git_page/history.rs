@@ -6,11 +6,12 @@ use std::time::SystemTime;
 
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyElement, Context, FontWeight, Pixels, SharedString, TestSupportExt,
+    AnyElement, ClipboardItem, Context, FontWeight, Pixels, SharedString, TestSupportExt,
     component::{
         ActiveTheme,
         diff::{DiffFile, DiffFileStatus, DiffLinePosition, DiffSide},
         h_flex,
+        menu::{ContextMenuExt as _, PopupMenuItem},
         tooltip::Tooltip,
         v_flex,
     },
@@ -152,6 +153,7 @@ impl GitPage {
         let id = commit.id.clone();
         let hover = theme.list_hover;
         let tip = SharedString::from(commit_tip(commit, shared.now));
+        let (hash, message) = (commit.id.clone(), commit_message(commit));
         // Not an `h_flex`, which centers: the graph stretches to the row's height, so
         // its lines meet those of the rows above and below.
         div()
@@ -182,6 +184,10 @@ impl GitPage {
                 shared.palette,
             ))
             .child(commit_text(commit, shared.now, cx))
+            .context_menu(move |menu, _, _| {
+                menu.item(copy_item("Copy Hash", &hash))
+                    .item(copy_item("Copy Message", &message))
+            })
             .into_any_element()
     }
 
@@ -295,13 +301,27 @@ fn file_row(file: &DiffFile, cx: &Context<GitPage>) -> AnyElement {
         .into_any_element()
 }
 
-/// What hovering a commit tells: its whole message, then who made it and when.
-fn commit_tip(commit: &Commit, now: SystemTime) -> String {
-    let message = if commit.body.is_empty() {
+/// An item that puts `text` on the clipboard.
+fn copy_item(label: &'static str, text: &str) -> PopupMenuItem {
+    let text = text.to_owned();
+    PopupMenuItem::new(label).on_click(move |_, _, cx| {
+        cx.write_to_clipboard(ClipboardItem::new_string(text.clone()));
+    })
+}
+
+/// The commit's message as it was written: the subject, a blank line, the
+/// rest.
+fn commit_message(commit: &Commit) -> String {
+    if commit.body.is_empty() {
         commit.subject.clone()
     } else {
         format!("{}\n\n{}", commit.subject, commit.body)
-    };
+    }
+}
+
+/// What hovering a commit tells: its whole message, then who made it and when.
+fn commit_tip(commit: &Commit, now: SystemTime) -> String {
+    let message = commit_message(commit);
     format!(
         "{message}\n\n{} · {} · {}",
         commit.short_id(),

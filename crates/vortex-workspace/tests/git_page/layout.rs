@@ -223,3 +223,42 @@ async fn a_picked_commit_lists_the_files_it_changed(cx: &mut TestAppContext) {
     assert!(has(cx, window, "git-commit-file-src/main.rs"));
     click(cx, window, "git-commit-file-src/main.rs");
 }
+
+#[gpui_kit::test]
+async fn a_commit_has_a_menu_that_copies_its_hash(cx: &mut TestAppContext) {
+    let dir = project();
+    let root = dir.path();
+    git(root, &["init", "-q", "-b", "main"]);
+    git(root, &["add", "."]);
+    git(root, &["commit", "-q", "-m", "start"]);
+    let head = std::process::Command::new("git")
+        .args(["rev-parse", "HEAD"])
+        .current_dir(root)
+        .output()
+        .expect("run git");
+    let hash = String::from_utf8_lossy(&head.stdout).trim().to_owned();
+    let (window, _) = open_workspace(cx, root.to_path_buf());
+    let window = window.into();
+    click(cx, window, "activity-git");
+    cx.wait_for(window, Duration::from_secs(5), |window, _| {
+        window.try_find_by_label("start").is_some()
+    })
+    .await;
+    let row = ElementId::Name(format!("git-commit-{hash}").into());
+    cx.update_window(window, |_, window, cx| {
+        window.render_frame(cx);
+        window.right_click(row, cx);
+    })
+    .expect("window");
+    cx.run_until_parked();
+    cx.update_window(window, |_, window, cx| {
+        window.render_frame(cx);
+        assert!(window.try_find("popup-menu").is_some(), "the menu opened");
+        // Copy Hash, Copy Message.
+        window.within("popup-menu").click(0usize, cx);
+    })
+    .expect("window");
+    cx.run_until_parked();
+    let copied = cx.read_from_clipboard().and_then(|item| item.text());
+    assert_eq!(copied.as_deref(), Some(hash.as_str()));
+}
