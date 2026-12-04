@@ -9,12 +9,14 @@ mod bridge;
 mod mcp;
 mod relay;
 mod settings_tools;
+mod tab_tools;
 mod terminal_tools;
 mod tools;
 
 pub use bridge::{Bridge, Call};
 pub use relay::relay;
 pub use settings_tools::{SettingsCall, SettingsScope};
+pub use tab_tools::{TabAction, Tabs};
 pub use terminal_tools::TerminalCall;
 pub use tools::{Answer, Browse, Content, Question, Reply, Request};
 

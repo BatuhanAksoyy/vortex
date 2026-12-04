@@ -192,18 +192,29 @@ impl Browser {
 
 /// The verb to name the element with, and what the call does without it.
 fn describe(request: &Browse) -> (&'static str, String) {
-    let simple = |text: &str| ("", text.to_owned());
     match request {
         Browse::Navigate { url } => ("", format!("Opening {}", short(url))),
-        Browse::Snapshot => simple("Reading the page"),
         Browse::Click { .. } => ("Clicking", "Clicking".to_owned()),
         Browse::Type { .. } => ("Typing in", "Typing".to_owned()),
         Browse::PressKey { key } => ("", format!("Pressing {key}")),
-        Browse::Screenshot => simple("Taking a screenshot"),
-        Browse::Console => simple("Reading the console"),
-        Browse::Evaluate { .. } => simple("Running a script"),
-        Browse::Questions => simple("Reading what the page asks"),
-        Browse::Answer(_) => simple("Answering the page"),
+        other => ("", reading(other).to_owned()),
+    }
+}
+
+/// What a call that names no element does, in a line.
+fn reading(request: &Browse) -> &'static str {
+    match request {
+        Browse::Screenshot => "Taking a screenshot",
+        Browse::Console => "Reading the console",
+        Browse::Evaluate { .. } => "Running a script",
+        Browse::Questions => "Reading what the page asks",
+        Browse::Answer(_) => "Answering the page",
+        Browse::Tabs(_) => "Managing the tabs",
+        Browse::Snapshot
+        | Browse::Navigate { .. }
+        | Browse::Click { .. }
+        | Browse::Type { .. }
+        | Browse::PressKey { .. } => "Reading the page",
     }
 }
 

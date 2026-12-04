@@ -20,7 +20,7 @@ use super::{Workspace, chats};
 use vortex_settings::BrowserPlace;
 
 use crate::{
-    browser::{Browser, BrowserEvent},
+    browser::{BrowserEvent, BrowserTabs},
     chat_panel::ChatPanel,
     config,
     side_panel::Aside,
@@ -28,7 +28,7 @@ use crate::{
 
 impl Workspace {
     /// The active session's browser, once it was shown.
-    pub(super) fn browser(&self) -> Option<&Entity<Browser>> {
+    pub(super) fn browser(&self) -> Option<&Entity<BrowserTabs>> {
         let chat = self.active_chat.as_ref()?.entity_id();
         let mut browsers = self.browsers.iter();
         browsers.find_map(|(id, browser)| (*id == chat).then_some(browser))
@@ -51,7 +51,7 @@ impl Workspace {
         let shown = self.browser().filter(|_| open).map(Entity::entity_id);
         for (_, browser) in &self.browsers {
             let show = Some(browser.entity_id()) == shown;
-            browser.update(cx, |browser, cx| browser.set_shown(show, window, cx));
+            browser.update(cx, |tabs, cx| tabs.set_shown(show, window, cx));
         }
         cx.notify();
     }
@@ -61,9 +61,9 @@ impl Workspace {
         chat: &Entity<ChatPanel>,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Entity<Browser> {
+    ) -> Entity<BrowserTabs> {
         let profile = self.data_dir.as_ref().map(|dir| dir.join("browser"));
-        let browser = cx.new(|cx| Browser::new(profile, window, cx));
+        let browser = cx.new(|cx| BrowserTabs::new(profile, window, cx));
         let chat = chat.downgrade();
         let events = cx.subscribe_in(
             &browser,
@@ -104,7 +104,7 @@ impl Workspace {
 
     fn focus_browser(&self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(browser) = self.browser().cloned() {
-            browser.update(cx, |browser, cx| browser.focus_content(window, cx));
+            browser.update(cx, |tabs, cx| tabs.focus_content(window, cx));
         }
     }
 

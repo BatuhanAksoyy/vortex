@@ -10,7 +10,7 @@ use vortex_bridge::{Bridge, Call, Reply, Request};
 
 use super::Workspace;
 use crate::{
-    browser::Browser, chat_panel::ChatPanel, commit_review::CommitCall, side_panel::Aside,
+    browser::BrowserTabs, chat_panel::ChatPanel, commit_review::CommitCall, side_panel::Aside,
 };
 
 pub(super) struct AgentTools {
@@ -110,11 +110,11 @@ impl Workspace {
                 let _ = call.reply.try_send(reply);
             }
             Request::Browse(request) => {
-                let browser = self.agent_browser(&panel, window, cx);
+                let tabs = self.agent_browser(&panel, window, cx);
                 let agent = panel.read(cx).chat().read(cx).agent_name();
-                browser.update(cx, |browser, cx| {
-                    browser.set_agent(vortex_chat::agent_title(agent));
-                    browser.serve(request, call.reply, window, cx);
+                tabs.update(cx, |tabs, cx| {
+                    tabs.set_agent(vortex_chat::agent_title(agent));
+                    tabs.serve(request, call.reply, window, cx);
                 });
             }
             Request::Terminal(request) => {
@@ -141,7 +141,7 @@ impl Workspace {
         panel: &Entity<ChatPanel>,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Entity<Browser> {
+    ) -> Entity<BrowserTabs> {
         let id = panel.entity_id();
         let kept = self.browsers.iter().find(|(chat, _)| *chat == id);
         let browser = if let Some((_, browser)) = kept {

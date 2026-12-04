@@ -4,6 +4,7 @@ use serde_json::{Value, json};
 
 use crate::{
     settings_tools::{self, SettingsCall},
+    tab_tools::{self, Tabs},
     terminal_tools::{self, TerminalCall},
 };
 
@@ -51,6 +52,7 @@ pub enum Browse {
     /// What the page waits on the user for.
     Questions,
     Answer(Answer),
+    Tabs(Tabs),
 }
 
 /// The agent's answer to a question the page asks.
@@ -99,7 +101,7 @@ impl Reply {
     }
 }
 
-const SITES: &str = "Pages on this machine (localhost) open freely; for any other \
+pub(crate) const SITES: &str = "Pages on this machine (localhost) open freely; for any other \
     site Vortex asks the user first, and the call waits for the answer.";
 
 pub(crate) fn list() -> Value {
@@ -157,6 +159,7 @@ pub(crate) fn list() -> Value {
         ),
     ];
     tools.extend(question_tools());
+    tools.push(tab_tools::tool());
     tools.push(commit_tool());
     tools.extend(settings_tools::list());
     tools.extend(terminal_tools::list());
@@ -261,6 +264,7 @@ fn question_call(name: &str, arguments: &Value) -> Result<Browse, String> {
     match name {
         "browser_questions" => Ok(Browse::Questions),
         "browser_answer" => answer(arguments).map(Browse::Answer),
+        "browser_tabs" => tab_tools::parse(arguments).map(Browse::Tabs),
         _ => Err(format!("There is no tool named {name}")),
     }
 }
@@ -316,7 +320,7 @@ mod tests {
         let arguments = json!({
             "url": "x", "ref": 1, "text": "x", "key": "x", "expression": "x",
             "question": "device", "accept": true, "message": "x", "value": 1,
-            "command": "x", "terminal": 1,
+            "command": "x", "terminal": 1, "action": "list",
         });
         let tools = list();
         for tool in tools.as_array().unwrap() {

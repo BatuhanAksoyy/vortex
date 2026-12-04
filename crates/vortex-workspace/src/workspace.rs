@@ -21,7 +21,7 @@ use vortex_agent::AgentBackend;
 use vortex_chat::{Backends, ProcessMeter, ProcessMeterEvent, Processes, ProcessesDialog};
 
 use crate::{
-    browser::Browser,
+    browser::BrowserTabs,
     chat_panel::ChatPanel,
     cli_version::{CliVersion, CliVersionEvent},
     config,
@@ -87,7 +87,7 @@ pub struct Workspace {
     cli_versions: Vec<cli_update::ShownVersion>,
     side_panel: SidePanel,
     /// The sessions' browsers, by chat.
-    browsers: Vec<(EntityId, Entity<Browser>)>,
+    browsers: Vec<(EntityId, Entity<BrowserTabs>)>,
     /// The sessions' terminals, by chat.
     terminals: Vec<(EntityId, Entity<TerminalTabs>)>,
     /// Where Vortex keeps its data: the browsers' profile, and what chats keep

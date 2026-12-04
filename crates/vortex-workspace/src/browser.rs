@@ -22,11 +22,14 @@ mod requests;
 mod site_permissions;
 mod site_question;
 mod storage_panel;
+mod tabs;
 mod toolbar;
 mod tools_panel;
 mod usage_panel;
 
-use std::{path::PathBuf, sync::Arc};
+pub use tabs::BrowserTabs;
+
+use std::{cell::RefCell, collections::HashSet, path::PathBuf, rc::Rc, sync::Arc};
 
 use gpui_kit::prelude::*;
 use gpui_kit::{
@@ -55,6 +58,7 @@ enum Device {
     Phone,
 }
 
+#[derive(Clone)]
 pub enum BrowserEvent {
     Close,
     /// To go with the next message.
@@ -122,7 +126,12 @@ impl Focusable for Browser {
 }
 
 impl Browser {
-    pub fn new(profile: Option<PathBuf>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn new(
+        profile: Option<PathBuf>,
+        approved: Rc<RefCell<HashSet<String>>>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let address = cx.new(|cx| InputState::new(window, cx).placeholder("Enter an address"));
         let enter = cx.subscribe_in(&address, window, |this, _, event, window, cx| match event {
             InputEvent::PressEnter { .. } => this.go_to_address(window, cx),
@@ -164,7 +173,7 @@ impl Browser {
             storage: storage_panel::Storage::default(),
             usage: usage_panel::Usage::default(),
             picking: picking::Picking::default(),
-            agent: agent::AgentUse::default(),
+            agent: agent::AgentUse::sharing(approved),
             activity: activity::Activity::default(),
             marked: 0,
             follow: Task::ready(()),
@@ -173,6 +182,20 @@ impl Browser {
             showing: Task::ready(()),
             close_later: Task::ready(()),
             _address: enter,
+        }
+    }
+
+    /// The page's address as a tab names it, without the scheme.
+    pub fn label(&self) -> String {
+        let address = self
+            .url
+            .split_once("://")
+            .map_or(&*self.url, |(_, rest)| rest);
+        let address = address.trim_end_matches('/');
+        if address.is_empty() {
+            "New Tab".to_owned()
+        } else {
+            address.to_owned()
         }
     }
 
