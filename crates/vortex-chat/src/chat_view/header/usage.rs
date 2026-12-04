@@ -67,6 +67,7 @@ pub(super) fn usage_meter(
         Some((label, percent)) => (label, level_color(percent, cx)),
         None => ("Usage".to_owned(), cx.theme().muted_foreground),
     };
+    // The tag has the percent's own size, which keeps their lines level.
     // The window's length names it, as the short tags `5h` and `7d` do,
     // so the words are left to the name given to assistive tools.
     let days = usage.long_window_days.unwrap_or(7);
@@ -76,13 +77,7 @@ pub(super) fn usage_meter(
             h_flex()
                 .items_center()
                 .gap_1()
-                .child(
-                    div()
-                        .line_height(relative(1.))
-                        .text_caption()
-                        .opacity(0.7)
-                        .child(tag),
-                )
+                .child(div().line_height(relative(1.)).opacity(0.7).child(tag))
                 .child(div().line_height(relative(1.)).child(percent.to_owned()))
                 .into_any_element()
         })
