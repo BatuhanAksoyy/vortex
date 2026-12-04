@@ -247,3 +247,60 @@ mod mouse {
         assert_eq!(terminal.text(4), "E[<0;3;2M");
     }
 }
+
+#[test]
+fn another_process_group_in_front_means_a_job_runs() {
+    // Direct shell 10; login 20 with the shell 21 as its child.
+    let idle = "10 1 10 10\n20 1 20 21\n21 20 21 21\n";
+    assert!(!runs_a_job(idle, 10, false));
+    assert!(
+        !runs_a_job(idle, 20, true),
+        "login's own group is not in front"
+    );
+    let working = "10 1 10 30\n20 1 20 30\n21 20 21 21\n30 21 30 30\n";
+    assert!(runs_a_job(working, 10, false));
+    assert!(runs_a_job(
+        "20 1 20 30\n21 20 21 30\n30 21 30 30\n",
+        20,
+        true
+    ));
+    assert!(!runs_a_job("10 1 10 0\n", 10, false), "no terminal to ask");
+    assert!(!runs_a_job("", 10, false));
+    assert!(!runs_a_job("gone", 10, false));
+}
+
+#[test]
+fn a_shell_is_busy_while_a_command_runs_in_front() {
+    // The second case mirrors macOS's `login`: a parent that stays and
+    // runs the interactive shell as its child.
+    for (program, wrapped) in [("/bin/sh", false), ("/bin/sh", true)] {
+        let args = if wrapped {
+            vec!["-c".to_owned(), "/bin/sh -i; exit".to_owned()]
+        } else {
+            Vec::new()
+        };
+        let folder = tempfile::tempdir().unwrap();
+        let shell = tty::Shell::new(program.to_owned(), args);
+        let (mut terminal, _events) =
+            Terminal::spawn_shell(Some(shell), folder.path(), SIZE).unwrap();
+        terminal.wrapped = wrapped;
+        let becomes = |busy: bool| {
+            let deadline = Instant::now() + Duration::from_secs(10);
+            while terminal.is_busy() != busy && Instant::now() < deadline {
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            terminal.is_busy() == busy
+        };
+        assert!(becomes(false), "a prompt is not a job (wrapped: {wrapped})");
+        terminal.write(b"sleep 30\r".to_vec());
+        assert!(
+            becomes(true),
+            "sleep holds the terminal (wrapped: {wrapped})"
+        );
+        terminal.write(vec![0x03]);
+        assert!(
+            becomes(false),
+            "the prompt is back after ctrl+c (wrapped: {wrapped})"
+        );
+    }
+}

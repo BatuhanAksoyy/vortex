@@ -10,6 +10,7 @@ use std::{
     borrow::Cow,
     collections::HashMap,
     path::Path,
+    process::{Command, Stdio},
     sync::{
         Arc, OnceLock,
         atomic::{AtomicU64, Ordering},
@@ -132,6 +133,12 @@ pub struct Terminal {
     pty: EventLoopSender,
     size: Size,
     output: Arc<AtomicU64>,
+    /// The process id the pty started, to tell whether a shell runs
+    /// something.
+    shell: u32,
+    /// Whether that process is macOS's `login`, which starts the shell as
+    /// its child and leaves it in a group of its own.
+    wrapped: bool,
 }
 
 impl Terminal {
@@ -163,6 +170,8 @@ impl Terminal {
             ..tty::Options::default()
         };
         let pty = tty::new(&options, size.window(), 0)?;
+        let shell = pty.child().id();
+        let wrapped = cfg!(target_os = "macos") && options.shell.is_none();
         let event_loop = EventLoop::new(term.clone(), listener, pty, false, false)?;
         let pty = event_loop.channel();
         let _ = slot.set(pty.clone());
@@ -174,6 +183,8 @@ impl Terminal {
                 pty,
                 size,
                 output,
+                shell,
+                wrapped,
             },
             received,
         ))
@@ -283,6 +294,21 @@ impl Terminal {
         screen::text(&self.term.lock(), lines)
     }
 
+    /// Whether a program other than the shell runs in the foreground, so
+    /// that closing the terminal would end it. A shell that cannot be asked
+    /// counts as idle: the user is not to be held back by a failed lookup.
+    #[must_use]
+    pub fn is_busy(&self) -> bool {
+        let asked = Command::new("ps")
+            .args(["-axo", "pid=,ppid=,pgid=,tpgid="])
+            .stdin(Stdio::null())
+            .output();
+        asked.is_ok_and(|output| {
+            let rows = String::from_utf8_lossy(&output.stdout);
+            runs_a_job(&rows, self.shell, self.wrapped)
+        })
+    }
+
     /// How many times output arrived; it stops changing when the program
     /// goes quiet.
     #[must_use]
@@ -307,6 +333,36 @@ fn environment() -> HashMap<String, String> {
     .into_iter()
     .map(|(key, value)| (key.to_owned(), value.to_owned()))
     .collect()
+}
+
+/// Whether another process group than the shell's has the terminal, from
+/// `ps` rows of `pid ppid pgid tpgid`. The shell is the process `spawned`,
+/// or its only child when `wrapped`; it leads its own group, so the
+/// terminal's foreground group is that group while it waits at its prompt.
+fn runs_a_job(ps: &str, spawned: u32, wrapped: bool) -> bool {
+    let mut rows = ps.lines().filter_map(|line| {
+        let mut numbers = line.split_whitespace().map(str::parse::<u32>);
+        match (
+            numbers.next(),
+            numbers.next(),
+            numbers.next(),
+            numbers.next(),
+        ) {
+            (Some(Ok(pid)), Some(Ok(parent)), Some(Ok(group)), Some(Ok(front))) => {
+                Some((pid, parent, group, front))
+            }
+            _ => None,
+        }
+    });
+    let is_shell = |&(pid, parent, ..): &(u32, u32, u32, u32)| {
+        if wrapped {
+            parent == spawned
+        } else {
+            pid == spawned
+        }
+    };
+    rows.find(is_shell)
+        .is_some_and(|(_, _, group, front)| front != 0 && front != group)
 }
 
 fn pasted(text: &str, bracketed: bool) -> Vec<u8> {

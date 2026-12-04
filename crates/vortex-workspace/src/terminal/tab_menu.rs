@@ -26,7 +26,7 @@ pub(super) fn cover(
             let (panel, tabs) = (panel.clone(), tabs.clone());
             move |_, window, cx| {
                 cx.stop_propagation();
-                let _ = tabs.update(cx, |tabs, cx| tabs.remove(&panel, window, cx));
+                let _ = tabs.update(cx, |tabs, cx| tabs.close(&panel, window, cx));
             }
         })
         .context_menu(move |menu, _, cx| items(menu, &panel, &tabs, cx))
@@ -52,6 +52,6 @@ fn items(
         tabs.new_tab(window, cx);
     }))
     .separator()
-    .item(item("Close", TerminalTabs::remove))
+    .item(item("Close", TerminalTabs::close))
     .item(item("Close Others", TerminalTabs::remove_others).disabled(alone))
 }

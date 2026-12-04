@@ -158,3 +158,15 @@ fn the_agent_types_only_in_its_own_tabs(cx: &mut TestAppContext) {
     assert_eq!(text(&closed), "Closed terminal 2.");
     assert!(!has(cx, window, ("terminal-close-tab", 2)));
 }
+
+#[gpui_kit::test]
+fn a_terminal_running_nothing_closes_without_a_question(cx: &mut TestAppContext) {
+    let (window, tabs) = tabs(cx);
+    cx.update_window(window, |_, window, cx| {
+        let panel = tabs.read(cx).tabs()[0].clone();
+        tabs.update(cx, |tabs, cx| tabs.close(&panel, window, cx));
+    })
+    .expect("window");
+    cx.run_until_parked();
+    assert_eq!(cx.read_entity(&tabs, |tabs, _| tabs.count()), 0);
+}

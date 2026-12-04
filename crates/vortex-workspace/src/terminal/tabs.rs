@@ -8,8 +8,9 @@ use gpui_kit::{
     Context, Entity, EventEmitter, SharedString, Subscription, TestSupportExt, Window,
     assets::IconName as Lucide,
     component::{
-        ActiveTheme, Icon, IconName, Sizable as _,
+        ActiveTheme, Icon, IconName, Sizable as _, WindowExt as _,
         button::{Button, ButtonVariants as _},
+        dialog::DialogFooter,
         h_flex,
         tab::{Tab, TabBar},
         tooltip::Tooltip,
@@ -158,6 +159,18 @@ impl TerminalTabs {
         cx.notify();
     }
 
+    /// Closes the tab the user asked to, asking first when a program still
+    /// runs in it. The shell ending on its own and the agent closing a tab
+    /// go through [`Self::remove`] and are not asked.
+    pub(super) fn close(
+        &mut self,
+        panel: &Entity<TerminalPanel>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.close_all(vec![panel.clone()], window, cx);
+    }
+
     /// Closes every tab but `keep`, which stays, so the panel does not close.
     pub(super) fn remove_others(
         &mut self,
@@ -165,14 +178,31 @@ impl TerminalTabs {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let others: Vec<_> = self
-            .tabs
-            .iter()
-            .filter(|tab| *tab != keep)
-            .cloned()
-            .collect();
-        for other in others {
-            self.remove(&other, window, cx);
+        let others = self.tabs.iter().filter(|tab| *tab != keep).cloned();
+        self.close_all(others.collect(), window, cx);
+    }
+
+    fn close_all(
+        &mut self,
+        panels: Vec<Entity<TerminalPanel>>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if panels.iter().any(|panel| panel.read(cx).is_busy()) {
+            ask_to_end(panels, window, cx);
+            return;
+        }
+        self.remove_all(&panels, window, cx);
+    }
+
+    fn remove_all(
+        &mut self,
+        panels: &[Entity<TerminalPanel>],
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        for panel in panels {
+            self.remove(panel, window, cx);
         }
     }
 
@@ -239,6 +269,47 @@ impl TerminalTabs {
     }
 }
 
+fn ask_to_end(
+    panels: Vec<Entity<TerminalPanel>>,
+    window: &mut Window,
+    cx: &mut Context<TerminalTabs>,
+) {
+    let tabs = cx.entity().downgrade();
+    let (title, description) = if let [panel] = panels.as_slice() {
+        (
+            format!("Close terminal {}?", panel.read(cx).number()),
+            "A program is still running in it. Closing the terminal ends it.",
+        )
+    } else {
+        (
+            format!("Close {} terminals?", panels.len()),
+            "A program is still running in one of them. Closing the terminals ends it.",
+        )
+    };
+    window.open_alert_dialog(cx, move |alert, _, _| {
+        let (tabs, panels) = (tabs.clone(), panels.clone());
+        let footer = DialogFooter::new()
+            .child(
+                Button::new("keep-terminals")
+                    .label("Cancel")
+                    .on_click(|_, window, cx| window.close_dialog(cx)),
+            )
+            .child(
+                Button::new("end-terminals")
+                    .danger()
+                    .label("Close Terminal")
+                    .on_click(move |_, window, cx| {
+                        window.close_dialog(cx);
+                        let _ = tabs.update(cx, |tabs, cx| tabs.remove_all(&panels, window, cx));
+                    }),
+            );
+        alert
+            .title(title.clone())
+            .description(description)
+            .footer(footer)
+    });
+}
+
 /// A tab; the agent's carry its mark and run its command as their label.
 fn tab(panel: &Entity<TerminalPanel>, cx: &Context<TerminalTabs>) -> Tab {
     let read = panel.read(cx);
@@ -261,7 +332,7 @@ fn tab(panel: &Entity<TerminalPanel>, cx: &Context<TerminalTabs>) -> Tab {
                 .tooltip("Close Terminal")
                 .on_click(cx.listener(move |this, _, window, cx| {
                     cx.stop_propagation();
-                    this.remove(&closed, window, cx);
+                    this.close(&closed, window, cx);
                 })),
         )
 }

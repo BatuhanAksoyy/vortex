@@ -152,6 +152,11 @@ impl TerminalPanel {
         self.terminal().is_some()
     }
 
+    /// Whether a program runs in it besides the shell, which closing ends.
+    pub fn is_busy(&self) -> bool {
+        self.terminal().is_some_and(Terminal::is_busy)
+    }
+
     pub fn focus_content(&self, window: &mut Window, cx: &mut Context<Self>) {
         self.focus.focus(window, cx);
     }
