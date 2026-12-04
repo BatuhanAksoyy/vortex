@@ -14,20 +14,23 @@ use std::{collections::HashSet, path::PathBuf};
 
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    Context, Entity, EventEmitter, FocusHandle, KeyDownEvent, ScrollHandle, SharedString,
+    Context, Entity, EventEmitter, FocusHandle, KeyDownEvent, Pixels, ScrollHandle, SharedString,
     Subscription, Task, TestSupportExt, Window,
     component::{
         diff::{DiffFile, DiffState},
         input::TextareaState,
         resizable::{ResizableState, h_resizable, resizable_panel, v_resizable},
     },
-    div,
+    div, px,
 };
 use vortex_git::{Area, Branch, Change, Commit};
 
 use crate::repo_status::{RepoStatus, StatusRead};
 
 const LIST_WIDTH_REMS: f32 = 17.0;
+/// The history can be dragged down to little more than its heading, which
+/// leaves the changes the room.
+const HISTORY_LEAST: f32 = 32.;
 
 pub enum GitPageEvent {
     /// Show the file at this path in the editor.
@@ -265,7 +268,11 @@ impl Render for GitPage {
             v_resizable("git-sides")
                 .with_state(&self.splits[1])
                 .child(resizable_panel().child(self.render_changes(cx)))
-                .child(resizable_panel().child(self.render_history(cx)))
+                .child(
+                    resizable_panel()
+                        .size_range(px(HISTORY_LEAST)..Pixels::MAX)
+                        .child(self.render_history(cx)),
+                )
         });
         let page = div().id("git-page").test_support().size_full();
         if self.diff_hidden {

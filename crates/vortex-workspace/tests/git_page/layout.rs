@@ -98,6 +98,36 @@ async fn picking_a_change_shows_the_diff_that_was_put_away(cx: &mut TestAppConte
 }
 
 #[gpui_kit::test]
+async fn the_history_can_be_dragged_down_to_its_heading(cx: &mut TestAppContext) {
+    let dir = changed_project();
+    let (window, _) = open_workspace(cx, dir.path().to_path_buf());
+    let window = window.into();
+    click(cx, window, "activity-git");
+    cx.wait_for(window, Duration::from_secs(5), |window, _| {
+        window.try_find("git-history").is_some()
+    })
+    .await;
+    let history = |cx: &mut TestAppContext| {
+        cx.update_window(window, |_, window, cx| {
+            window.render_frame(cx);
+            window.find("git-history").bounds()
+        })
+        .expect("window")
+    };
+    let before = history(cx);
+    let grip = gpui_kit::point(before.center().x, before.top());
+    let down = gpui_kit::point(grip.x, before.bottom() - px(8.));
+    cx.update_window(window, |_, window, cx| window.drag(grip, down, cx))
+        .expect("window");
+    let after = history(cx);
+    assert!(
+        after.size.height < px(100.),
+        "{:?} is shorter than the default least of 100",
+        after.size.height
+    );
+}
+
+#[gpui_kit::test]
 async fn what_is_put_away_stays_away_in_the_next_window(cx: &mut TestAppContext) {
     let dir = changed_project();
     let data = tempfile::tempdir().expect("data dir");
