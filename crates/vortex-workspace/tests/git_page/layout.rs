@@ -229,3 +229,39 @@ async fn a_commit_has_a_menu_that_copies_its_hash(cx: &mut TestAppContext) {
     let copied = cx.read_from_clipboard().and_then(|item| item.text());
     assert_eq!(copied.as_deref(), Some(hash.as_str()));
 }
+
+#[gpui_kit::test]
+async fn hovering_a_commit_tells_who_made_it_and_how_much_it_changed(cx: &mut TestAppContext) {
+    let dir = project();
+    let root = dir.path();
+    git(root, &["init", "-q", "-b", "main"]);
+    git(root, &["add", "."]);
+    git(root, &["commit", "-q", "-m", "start"]);
+    std::fs::write(root.join("README.md"), "# changed\n").expect("write");
+    git(root, &["commit", "-q", "-a", "-m", "touch one file"]);
+    let head = std::process::Command::new("git")
+        .args(["rev-parse", "HEAD"])
+        .current_dir(root)
+        .output()
+        .expect("run git");
+    let row = format!(
+        "git-commit-{}",
+        String::from_utf8_lossy(&head.stdout).trim()
+    );
+    let (window, _) = open_workspace(cx, root.to_path_buf());
+    let window = window.into();
+    click(cx, window, "activity-git");
+    cx.wait_for(window, Duration::from_secs(5), |window, _| {
+        window.try_find_by_label("touch one file").is_some()
+    })
+    .await;
+    cx.update_window(window, |_, window, cx| {
+        window.render_frame(cx);
+        window.hover(row.clone(), cx);
+    })
+    .expect("window");
+    cx.wait_for(window, Duration::from_secs(5), |window, _| {
+        window.try_find_by_label("1 file changed, +1 −1").is_some()
+    })
+    .await;
+}

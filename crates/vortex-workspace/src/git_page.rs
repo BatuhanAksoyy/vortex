@@ -4,6 +4,7 @@
 
 mod branching;
 mod changes;
+mod commit_card;
 mod committing;
 mod diff_pane;
 mod graph_lanes;

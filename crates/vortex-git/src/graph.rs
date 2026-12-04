@@ -118,7 +118,9 @@ mod tests {
             subject: String::new(),
             body: String::new(),
             author: String::new(),
+            email: String::new(),
             time: SystemTime::UNIX_EPOCH,
+            date: String::new(),
         }
     }
 

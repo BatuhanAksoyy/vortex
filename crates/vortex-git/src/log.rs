@@ -22,7 +22,10 @@ pub struct Commit {
     /// The rest of the message, without the blank line after the subject.
     pub body: String,
     pub author: String,
+    pub email: String,
     pub time: SystemTime,
+    /// When it was made, in the reader's time zone, ready to show.
+    pub date: String,
 }
 
 impl Commit {
@@ -40,11 +43,13 @@ impl Commit {
 /// When `git` cannot run or `root` is not in a repository.
 pub fn log(root: &Path, most: usize) -> anyhow::Result<Vec<Commit>> {
     let count = format!("--max-count={most}");
-    let format =
-        format!("--format=%H{FIELD}%P{FIELD}%an{FIELD}%at{FIELD}%D{FIELD}%s{FIELD}%b{RECORD}");
+    let format = format!(
+        "--format=%H{FIELD}%P{FIELD}%an{FIELD}%ae{FIELD}%at{FIELD}%ad{FIELD}%D{FIELD}%s{FIELD}%b{RECORD}"
+    );
     let args = [
         "log",
         "--no-color",
+        "--date=format-local:%b %-d, %Y, %H:%M",
         // Children before parents, which the graph's lanes need.
         "--date-order",
         "--decorate-refs=refs/heads",
@@ -91,6 +96,48 @@ pub fn show(root: &Path, id: &str) -> anyhow::Result<String> {
     Ok(String::from_utf8_lossy(&output.stdout).into_owned())
 }
 
+/// How much a commit changed, against its first parent.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Stat {
+    pub files: usize,
+    pub added: usize,
+    pub removed: usize,
+}
+
+/// The files and lines commit `id` changed. A file git takes for binary has
+/// no lines to count but is one of the files.
+///
+/// # Errors
+/// When `git` cannot run or there is no such commit.
+pub fn stat(root: &Path, id: &str) -> anyhow::Result<Stat> {
+    let args = [
+        "show",
+        "--numstat",
+        "--format=",
+        "--no-ext-diff",
+        "--find-renames",
+        "--diff-merges=first-parent",
+        id,
+        "--",
+    ];
+    let output = git(root, &args, &[0])?;
+    Ok(parse_stat(&String::from_utf8_lossy(&output.stdout)))
+}
+
+fn parse_stat(text: &str) -> Stat {
+    text.lines().fold(Stat::default(), |stat, line| {
+        let mut columns = line.split('\t');
+        let (Some(added), Some(removed)) = (columns.next(), columns.next()) else {
+            return stat;
+        };
+        Stat {
+            files: stat.files + 1,
+            added: stat.added + added.parse().unwrap_or(0),
+            removed: stat.removed + removed.parse().unwrap_or(0),
+        }
+    })
+}
+
 fn parse(text: &str) -> Vec<Commit> {
     text.split(RECORD)
         .filter_map(|record| {
@@ -98,7 +145,9 @@ fn parse(text: &str) -> Vec<Commit> {
             let id = fields.next().filter(|id| !id.is_empty())?.to_owned();
             let parents = fields.next()?.split_whitespace().map(str::to_owned);
             let author = fields.next()?.to_owned();
+            let email = fields.next()?.to_owned();
             let seconds = fields.next()?.parse().ok()?;
+            let date = fields.next()?.to_owned();
             let refs = refs(fields.next()?);
             let subject = fields.next()?.to_owned();
             let body = fields.next()?.trim().to_owned();
@@ -110,7 +159,9 @@ fn parse(text: &str) -> Vec<Commit> {
                 subject,
                 body,
                 author,
+                email,
                 time,
+                date,
             })
         })
         .collect()
@@ -134,8 +185,8 @@ mod tests {
 
     #[test]
     fn records_are_read_field_by_field() {
-        let text = "abcdef123\u{1f}p1 p2\u{1f}Ada\u{1f}60\u{1f}HEAD -> main, tag: v1\u{1f}Fix \
-                    it\u{1f}Because.\n\u{1e}\nfff\u{1f}\u{1f}Bo\u{1f}0\u{1f}\u{1f}a\u{1f}b\u{1f}\u{1e}\n";
+        let text = "abcdef123\u{1f}p1 p2\u{1f}Ada\u{1f}ada@example.com\u{1f}60\u{1f}Jan 1, 1970, 00:01\u{1f}HEAD -> main, tag: v1\u{1f}Fix \
+                    it\u{1f}Because.\n\u{1e}\nfff\u{1f}\u{1f}Bo\u{1f}\u{1f}0\u{1f}\u{1f}\u{1f}a\u{1f}b\u{1f}\u{1e}\n";
         let commits = parse(text);
         assert_eq!(commits.len(), 2);
         assert_eq!(commits[0].short_id(), "abcdef1");
@@ -143,6 +194,8 @@ mod tests {
         assert_eq!(commits[0].refs, ["main", "v1"]);
         assert_eq!(commits[0].subject, "Fix it");
         assert_eq!(commits[0].body, "Because.");
+        assert_eq!(commits[0].email, "ada@example.com");
+        assert_eq!(commits[0].date, "Jan 1, 1970, 00:01");
         assert!(commits[1].parents.is_empty() && commits[1].refs.is_empty());
         assert_eq!(
             commits[0].time,
@@ -150,5 +203,19 @@ mod tests {
         );
         assert_eq!(commits[1].subject, "a");
         assert_eq!(commits[1].body, "b");
+    }
+
+    #[test]
+    fn a_stat_sums_the_lines_and_counts_binary_files() {
+        let stat = parse_stat("3\t1\tsrc/a.rs\n-\t-\timg.png\n0\t4\told.txt\n");
+        assert_eq!(
+            stat,
+            Stat {
+                files: 3,
+                added: 3,
+                removed: 5
+            }
+        );
+        assert_eq!(parse_stat(""), Stat::default());
     }
 }

@@ -26,7 +26,7 @@ pub use counts::Counts;
 pub use fingerprint::Fingerprint;
 pub use graph::{Edge, GraphRow, graph};
 pub use lines::{LineChange, LineKind, base_text, line_changes, patch};
-pub use log::{Commit, log, show};
+pub use log::{Commit, Stat, log, show, stat};
 pub use message::MessageRules;
 pub use status::{Area, Change, Kind, Status};
 pub use worktree::{
@@ -122,5 +122,7 @@ fn git(folder: &Path, args: &[&str], ok: &[i32]) -> anyhow::Result<Output> {
     bail!("{}", message.trim())
 }
 
+#[cfg(test)]
+mod log_tests;
 #[cfg(test)]
 mod tests;
