@@ -5,7 +5,7 @@ use gpui_kit::prelude::*;
 use gpui_kit::{
     AnyElement, Context, FontWeight, SharedString, Task, TestSupportExt,
     component::{
-        ActiveTheme, IconName, Sizable as _, Theme,
+        ActiveTheme, IconName, Theme,
         button::{Button, ButtonVariants as _},
         h_flex, v_flex,
     },
@@ -121,15 +121,16 @@ impl Browser {
             .child(
                 Button::new("browser-storage-refresh")
                     .ghost()
-                    .small()
-                    .label("Refresh")
+                    .row_icon(gpui_kit::assets::IconName::RefreshCw)
+                    .accessibility_label("Refresh")
+                    .tooltip("Read the site's storage again")
                     .on_click(cx.listener(|this, _, _, cx| this.read_storage(cx))),
             )
             .child(
                 Button::new("browser-storage-clear")
                     .ghost()
-                    .small()
-                    .label("Clear Site Data")
+                    .row_icon(gpui_kit::assets::IconName::Trash)
+                    .accessibility_label("Clear Site Data")
                     .tooltip("Remove the site's cookies, storage, databases and caches")
                     .on_click(cx.listener(|this, _, _, cx| this.clear_site(cx))),
             )

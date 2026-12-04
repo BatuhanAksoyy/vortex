@@ -6,7 +6,7 @@ use gpui_kit::prelude::*;
 use gpui_kit::{
     AnyElement, Context, FontWeight, SharedString, Task, TestSupportExt, UniformListScrollHandle,
     component::{
-        ActiveTheme, IconName, Sizable as _, Theme,
+        ActiveTheme, IconName, Theme,
         button::{Button, ButtonVariants as _},
         h_flex, v_flex,
     },
@@ -93,8 +93,9 @@ impl Browser {
             .child(
                 Button::new("browser-network-clear")
                     .ghost()
-                    .small()
-                    .label("Clear")
+                    .row_icon(gpui_kit::assets::IconName::Trash)
+                    .accessibility_label("Clear")
+                    .tooltip("Clear the requests")
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.clear_network();
                         cx.notify();

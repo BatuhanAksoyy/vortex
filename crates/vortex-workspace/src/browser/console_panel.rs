@@ -5,16 +5,17 @@ use std::collections::VecDeque;
 use gpui_kit::prelude::*;
 use gpui_kit::{
     AnyElement, Context, ScrollHandle, TestSupportExt,
+    assets::IconName as Lucide,
     base::Selectable as _,
     component::{
-        ActiveTheme, Disableable as _, Sizable as _,
+        ActiveTheme, Disableable as _,
         button::{Button, ButtonVariants as _},
         h_flex, v_flex,
     },
     div,
 };
 use vortex_browser::{ConsoleEntry, Level};
-use vortex_chat::scale::ScaledText as _;
+use vortex_chat::scale::{ScaledButton as _, ScaledText as _};
 
 use super::Browser;
 
@@ -89,8 +90,9 @@ impl Browser {
             .child(
                 Button::new("browser-console-errors")
                     .ghost()
-                    .small()
-                    .label("Errors Only")
+                    .row_icon(Lucide::CircleAlert)
+                    .accessibility_label("Errors Only")
+                    .tooltip("Show errors only")
                     .selected(self.console.errors_only)
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.console.errors_only = !this.console.errors_only;
@@ -100,8 +102,8 @@ impl Browser {
             .child(
                 Button::new("browser-console-attach")
                     .ghost()
-                    .small()
-                    .label("Attach Errors")
+                    .row_icon(Lucide::Paperclip)
+                    .accessibility_label("Attach Errors")
                     .tooltip("Attach the errors to the message")
                     .disabled(no_errors)
                     .on_click(cx.listener(|this, _, _, cx| this.attach_errors(cx))),
@@ -109,8 +111,9 @@ impl Browser {
             .child(
                 Button::new("browser-console-clear")
                     .ghost()
-                    .small()
-                    .label("Clear")
+                    .row_icon(Lucide::Trash)
+                    .accessibility_label("Clear")
+                    .tooltip("Clear the console")
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.console.clear();
                         cx.notify();
