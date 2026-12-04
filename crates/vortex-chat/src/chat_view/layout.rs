@@ -214,6 +214,7 @@ impl Render for ChatView {
             .relative()
             .size_full()
             .bg(cx.theme().background)
+            .child(self.fit.probe())
             .child(self.render_header(cx))
             .children(self.render_look_bar(cx))
             .children(self.render_find(cx))

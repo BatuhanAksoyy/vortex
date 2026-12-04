@@ -13,15 +13,20 @@ pub use rows::{cpu as format_cpu, memory as format_memory};
 use gpui_kit::prelude::*;
 use gpui_kit::{
     App, Context, Entity, EventEmitter, Global, SharedString, Subscription, WeakEntity, Window,
+    assets::IconName as Lucide,
     component::{
-        ActiveTheme, Sizable as _,
+        ActiveTheme, Icon, Sizable as _,
         button::{Button, ButtonVariants as _},
+        h_flex,
     },
     div,
 };
 use vortex_services::ProcessInfo;
 
-use crate::{ChatView, scale::ScaledText as _};
+use crate::{
+    ChatView,
+    scale::{ScaledIcon as _, ScaledText as _},
+};
 pub use dialog::{ProcessesDialog, ProcessesDialogEvent};
 use rows::{cpu, memory};
 
@@ -179,6 +184,12 @@ impl Render for ProcessMeter {
         let rows = rows::rows(&agents, "", rows::Order::default());
         let (cpu_total, memory_total) = rows::totals(&rows);
         let usage = format!("{} CPU · {}", cpu(cpu_total), memory(memory_total));
+        let compact = match &self.scope {
+            Scope::Chat(chat) => chat
+                .upgrade()
+                .is_some_and(|chat| chat.read(cx).is_compact()),
+            Scope::All => false,
+        };
         let (id, label, tooltip) = if all {
             let own = own_usage(self.processes.read(cx).own.as_ref())
                 .map_or_else(String::new, |own| format!("Vortex · {own}  ·  "));
@@ -190,12 +201,22 @@ impl Render for ProcessMeter {
         } else {
             ("chat-processes", usage, "This chat's processes")
         };
+        let shown = if compact {
+            format!("{} · {}", cpu(cpu_total), memory(memory_total))
+        } else {
+            label.clone()
+        };
         Button::new(id)
             .ghost()
             .small()
             .px_1p5()
             .accessibility_label(label.clone())
-            .child(div().text_caption().child(label))
+            .child(
+                h_flex()
+                    .gap_1()
+                    .child(Icon::new(Lucide::Cpu).in_row())
+                    .child(div().text_caption().child(shown)),
+            )
             .text_color(cx.theme().muted_foreground)
             .tooltip(tooltip)
             .on_click(cx.listener(|_, _, _, cx| cx.emit(ProcessMeterEvent::Open)))

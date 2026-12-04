@@ -55,9 +55,11 @@ impl ChatView {
             .is_some_and(|until| until <= now);
         let trigger = Button::new("chat-cache")
             .ghost()
-            .control()
-            .px_1p5()
-            .label(button_label(shown.as_ref(), now))
+            .control_valued(
+                gpui_kit::assets::IconName::Database,
+                button_value(shown.as_ref(), now),
+                button_label(shown.as_ref(), now),
+            )
             .text_color(if expired {
                 cx.theme().warning
             } else {
@@ -107,6 +109,19 @@ fn button_label(shown: Option<&CacheShown>, now: SystemTime) -> String {
         Some(Ok(left)) if !left.is_zero() => format!("Cache {}", time_left(left)),
         Some(_) => "Cache expired".to_owned(),
         None => "Cache".to_owned(),
+    }
+}
+
+/// What the button reads beside its icon: the time left, or nothing before
+/// anything was cached.
+fn button_value(shown: Option<&CacheShown>, now: SystemTime) -> String {
+    match shown
+        .and_then(|shown| shown.warm_until)
+        .map(|until| until.duration_since(now))
+    {
+        Some(Ok(left)) if !left.is_zero() => time_left(left),
+        Some(_) => "expired".to_owned(),
+        None => String::new(),
     }
 }
 

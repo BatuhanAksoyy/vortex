@@ -103,9 +103,10 @@ impl ChatView {
         let view = view.clone();
         Button::new("chat-mode")
             .ghost()
-            .control_labelled(
+            .control_fitted(
                 Icon::new(gpui_kit::assets::IconName::Pencil),
                 agent_state::mode_label(current),
+                self.fit.is_compact(),
             )
             .tooltip("Change mode (Shift+Tab)")
             .dropdown_menu_with_anchor(Anchor::BottomLeft, move |menu, _, _| {
@@ -126,9 +127,11 @@ impl ChatView {
         Some(
             Button::new("chat-model")
                 .ghost()
-                .control()
-                .px_1p5()
-                .label(label)
+                .control_fitted(
+                    Icon::new(gpui_kit::assets::IconName::Cpu),
+                    label,
+                    self.fit.is_compact(),
+                )
                 .tooltip("Change model")
                 .dropdown_menu_with_anchor(Anchor::BottomLeft, move |menu, _, _| {
                     let menu = menu.min_w(px(MENU_WIDTH)).max_h(px(420.)).scrollable(true);
@@ -151,9 +154,10 @@ impl ChatView {
         Some(
             Button::new("chat-effort")
                 .ghost()
-                .control_labelled(
+                .control_fitted(
                     Icon::new(gpui_kit::assets::IconName::Gauge),
                     agent_state::effort_label(current),
+                    self.fit.is_compact(),
                 )
                 .tooltip("Change effort")
                 .dropdown_menu_with_anchor(Anchor::BottomLeft, move |menu, _, _| {

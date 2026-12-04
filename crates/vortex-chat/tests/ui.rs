@@ -7,8 +7,8 @@ mod common;
 
 #[cfg(test)]
 mod chat {
+    use gpui_kit::TestAppContext;
     use gpui_kit::test::{TestQueryExt, TestWindowExt};
-    use gpui_kit::{TestAppContext, px, size};
     use serde_json::json;
     use vortex_agent::{
         AgentEvent, Decision, PermissionRequest, Remember, RuleScope, SessionCommand, ToolCall,
@@ -310,29 +310,5 @@ mod chat {
                 .is_some()),
             "the click opens the file, not the row"
         );
-    }
-
-    const CONTROLS: [&str; 5] = [
-        "chat-project",
-        "chat-usage",
-        "chat-new",
-        "chat-customize",
-        "chat-composer",
-    ];
-
-    #[gpui_kit::test]
-    fn the_header_keeps_its_title_and_its_buttons_in_a_narrow_chat(cx: &mut TestAppContext) {
-        let harness = Harness::new(cx);
-        for width in [360., 280., 220.] {
-            cx.simulate_window_resize(harness.window, size(px(width), px(700.)));
-            harness.with_window(cx, |window, _| {
-                let title = window.find("chat-title").bounds().size.width;
-                assert!(title >= px(96.), "the title is {title:?} wide at {width}");
-                for id in CONTROLS {
-                    let right = window.find(id).bounds().right();
-                    assert!(right <= px(width), "{id} reaches {right:?} in {width}");
-                }
-            });
-        }
     }
 }

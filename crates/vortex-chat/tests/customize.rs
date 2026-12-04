@@ -9,9 +9,12 @@ mod common;
 mod customize {
     use std::{cell::RefCell, rc::Rc};
 
-    use gpui_kit::TestAppContext;
     use gpui_kit::test::{TestQueryExt, TestWindowExt};
-    use vortex_agent::{AgentEvent, Usage, UsageWindow};
+    use gpui_kit::{TestAppContext, px, size};
+    use vortex_agent::{
+        AgentEvent, ContextUsage, Effort, ModelOption, PermissionMode, SessionInfo, SpentTokens,
+        Usage, UsageWindow,
+    };
     use vortex_chat::{ChatEvent, ChatItem, ChatLook, UsageShown};
 
     use super::common::Harness;
@@ -147,5 +150,160 @@ mod customize {
         harness.type_and_send(cx, "hello");
         assert_eq!(harness.status(cx), vortex_chat::Status::Running);
         assert_ne!(harness.commands(), [] as [vortex_agent::SessionCommand; 0]);
+    }
+
+    const CONTROLS: [&str; 5] = [
+        "chat-project",
+        "chat-usage",
+        "chat-new",
+        "chat-customize",
+        "chat-composer",
+    ];
+
+    #[gpui_kit::test]
+    fn the_header_keeps_its_title_and_its_buttons_in_a_narrow_chat(cx: &mut TestAppContext) {
+        let harness = Harness::new(cx);
+        for width in [360., 280., 220.] {
+            cx.simulate_window_resize(harness.window, size(px(width), px(700.)));
+            harness.with_window(cx, |window, _| {
+                let title = window.find("chat-title").bounds().size.width;
+                assert!(title >= px(96.), "the title is {title:?} wide at {width}");
+                for id in CONTROLS {
+                    let right = window.find(id).bounds().right();
+                    assert!(right <= px(width), "{id} reaches {right:?} in {width}");
+                }
+            });
+        }
+    }
+
+    /// A chat with everything the title bar and the composer's strip can
+    /// show, so a narrow chat has the most to fit.
+    fn crowded(cx: &mut TestAppContext) -> Harness {
+        let harness = Harness::new(cx);
+        let model = ModelOption {
+            id: "default".into(),
+            resolved: "claude-opus-5-5".into(),
+            name: "Default (recommended)".into(),
+            description: String::new(),
+            efforts: vec![Effort::Low, Effort::High],
+        };
+        harness.emit(
+            cx,
+            AgentEvent::Ready(SessionInfo {
+                models: vec![model],
+                mode: PermissionMode::AskBeforeEdits,
+                account: None,
+                commands: Vec::new(),
+            }),
+        );
+        harness.emit(cx, AgentEvent::EffortChanged(Some(Effort::High)));
+        let window = |percent| {
+            Some(UsageWindow {
+                percent,
+                resets_at: None,
+            })
+        };
+        harness.emit(
+            cx,
+            AgentEvent::Usage(Usage {
+                session: window(40),
+                weekly: window(12),
+                ..Usage::default()
+            }),
+        );
+        harness.emit(
+            cx,
+            AgentEvent::ContextUsage(ContextUsage {
+                used_tokens: 14_000,
+                max_tokens: 200_000,
+                percent: Some(7),
+                categories: Vec::new(),
+            }),
+        );
+        harness.emit(
+            cx,
+            AgentEvent::SpentTokens(SpentTokens {
+                input: 1_200,
+                cached: 30_000,
+                written: 4_000,
+                output: 2_500,
+            }),
+        );
+        harness
+    }
+
+    const PARTS: [&str; 14] = [
+        "chat-project",
+        "chat-title",
+        "chat-usage",
+        "chat-new",
+        "chat-customize",
+        "chat-composer",
+        "chat-attach",
+        "chat-skills",
+        "chat-mode",
+        "chat-model",
+        "chat-effort",
+        "chat-tokens",
+        "chat-context",
+        "chat-send",
+    ];
+
+    /// The narrowest a pane of the workspace is.
+    const NARROWEST: f32 = 280.;
+
+    #[gpui_kit::test]
+    fn nothing_in_a_narrow_chat_overlaps_or_leaves_it(cx: &mut TestAppContext) {
+        let harness = crowded(cx);
+        for width in [900., 700., 520., 420., 360., 300., NARROWEST] {
+            cx.simulate_window_resize(harness.window, size(px(width), px(700.)));
+            harness.with_window(cx, |window, _| {
+                let found: Vec<_> = PARTS
+                    .iter()
+                    .filter_map(|id| Some((*id, window.try_find(*id)?.bounds())))
+                    .collect();
+                assert_eq!(found.len(), PARTS.len(), "every part is shown at {width}");
+                for (id, bounds) in &found {
+                    assert!(
+                        bounds.right() <= px(width),
+                        "{id} reaches {:?} at {width}",
+                        bounds.right()
+                    );
+                }
+                for (at, (a, one)) in found.iter().enumerate() {
+                    for (b, other) in &found[at + 1..] {
+                        assert!(
+                            !one.intersects(other),
+                            "{a} {one:?} overlaps {b} {other:?} at {width}"
+                        );
+                    }
+                }
+            });
+        }
+    }
+
+    #[gpui_kit::test]
+    fn a_narrow_chat_drops_the_words_its_buttons_have_icons_for(cx: &mut TestAppContext) {
+        let harness = crowded(cx);
+        let width_of = |harness: &Harness, cx: &mut TestAppContext, id: &str| {
+            harness.with_window(cx, |window, _| {
+                window.find(id.to_owned()).bounds().size.width
+            })
+        };
+        cx.simulate_window_resize(harness.window, size(px(900.), px(700.)));
+        let (wide_mode, wide_usage) = (
+            width_of(&harness, cx, "chat-mode"),
+            width_of(&harness, cx, "chat-usage"),
+        );
+        cx.simulate_window_resize(harness.window, size(px(400.), px(700.)));
+        let (narrow_mode, narrow_usage) = (
+            width_of(&harness, cx, "chat-mode"),
+            width_of(&harness, cx, "chat-usage"),
+        );
+        assert!(narrow_mode < wide_mode, "{narrow_mode:?} < {wide_mode:?}");
+        assert!(
+            narrow_usage < wide_usage,
+            "{narrow_usage:?} < {wide_usage:?}"
+        );
     }
 }

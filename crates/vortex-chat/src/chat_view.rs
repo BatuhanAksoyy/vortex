@@ -15,6 +15,7 @@ mod composer;
 mod composer_box;
 mod context_panel;
 mod find;
+mod fit;
 mod handoff;
 mod header;
 mod history;
@@ -130,6 +131,8 @@ pub struct ChatView {
     transcript_width: Rc<Cell<(Option<Pixels>, u32)>>,
     /// Where the transcript's rows last painted sat; see `pinned`.
     geometry: RowGeometry,
+    /// Whether the chat is narrow; see `fit`.
+    fit: fit::Fit,
     composer: Entity<TextareaState>,
     /// The message the agent predicts the user sends next, offered in the
     /// empty composer.
@@ -171,6 +174,13 @@ pub struct ChatView {
 }
 
 impl ChatView {
+    /// Whether the chat is narrow, and its buttons show icons and values
+    /// without the words that go with them.
+    #[must_use]
+    pub fn is_compact(&self) -> bool {
+        self.fit.is_compact()
+    }
+
     pub fn new(
         backend: Rc<dyn AgentBackend>,
         accounts: Entity<Accounts>,
@@ -183,14 +193,12 @@ impl ChatView {
         let [accounts_changed, closed] = Self::follow_accounts(&accounts, window, cx);
         let activation = cx.observe_window_activation(window, Self::watch_for_recap);
         let (process_meter, meter_opened) = Self::new_meter(window, cx);
-        let account = accounts::first_added(accounts.read(cx), backend.name());
-        let agent = agent_switch::fresh_agent(backend.name(), cx);
         let mut view = Self {
-            backend,
+            account: accounts::first_added(accounts.read(cx), backend.name()),
+            agent: agent_switch::fresh_agent(backend.name(), cx),
             backends: None,
             handoff: None,
             accounts,
-            account,
             accounts_panel: AccountsPanel::default(),
             cwd,
             transcript: Transcript::default(),
@@ -200,10 +208,10 @@ impl ChatView {
             processes_page: None,
             conversation: None,
             history_load: None,
-            agent,
             scroller: cx.new(|cx| MessageScrollerState::new(1, cx)),
             transcript_width: Rc::default(),
             geometry: RowGeometry::default(),
+            fit: fit::Fit::default(),
             composer,
             suggestion: None,
             recap: recap::RecapWatch::default(),
@@ -230,6 +238,7 @@ impl ChatView {
             cache_timer: None,
             usage_asks: usage_ask::UsageAsks::new(cx),
             busy: while_running::Busy::default(),
+            backend,
             _subscriptions: [subscription, accounts_changed, closed, activation]
                 .into_iter()
                 .chain(meter_opened)

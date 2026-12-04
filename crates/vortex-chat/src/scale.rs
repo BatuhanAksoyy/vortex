@@ -31,6 +31,24 @@ pub trait ScaledButton: Sized {
     fn control_icon(self, icon: impl Into<Icon>) -> Self;
     #[must_use]
     fn control_labelled(self, icon: impl Into<Icon>, label: impl Into<SharedString>) -> Self;
+    /// The icon with `label`, or the icon alone when `compact`, `label`
+    /// still naming the button to those who cannot see it.
+    #[must_use]
+    fn control_fitted(
+        self,
+        icon: impl Into<Icon>,
+        label: impl Into<SharedString>,
+        compact: bool,
+    ) -> Self;
+    /// The icon and `value`, a short reading; `said` names the button to
+    /// those who cannot see the icon. No value shows the icon alone.
+    #[must_use]
+    fn control_valued(
+        self,
+        icon: impl Into<Icon>,
+        value: impl Into<SharedString>,
+        said: impl Into<SharedString>,
+    ) -> Self;
     /// A button in a row or a panel's own heading.
     #[must_use]
     fn row_icon(self, icon: impl Into<Icon>) -> Self;
@@ -51,6 +69,35 @@ impl ScaledButton for Button {
     fn control_labelled(self, icon: impl Into<Icon>, label: impl Into<SharedString>) -> Self {
         let icon = icon.into().size(CONTROL_ICON);
         labelled(self.small().h_7().px_1p5(), icon, label.into())
+    }
+
+    fn control_fitted(
+        self,
+        icon: impl Into<Icon>,
+        label: impl Into<SharedString>,
+        compact: bool,
+    ) -> Self {
+        if compact {
+            let label = label.into();
+            self.control_icon(icon).accessibility_label(label)
+        } else {
+            self.control_labelled(icon, label)
+        }
+    }
+
+    fn control_valued(
+        self,
+        icon: impl Into<Icon>,
+        value: impl Into<SharedString>,
+        said: impl Into<SharedString>,
+    ) -> Self {
+        let (icon, value) = (icon.into().size(CONTROL_ICON), value.into());
+        let button = self.small().h_7().px_1p5().accessibility_label(said);
+        if value.is_empty() {
+            button.child(icon)
+        } else {
+            button.child(h_flex().gap_1().min_w_0().child(icon).child(value))
+        }
     }
 
     fn row_icon(self, icon: impl Into<Icon>) -> Self {

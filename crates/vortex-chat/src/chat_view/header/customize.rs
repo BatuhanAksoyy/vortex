@@ -68,11 +68,12 @@ impl ChatView {
             .id(SharedString::from(format!("chat-spot-{}", spot.name())))
             .test_support()
             .gap_1()
-            // The strip's start takes its room and wraps in a narrow chat,
-            // so the send button stays in view.
-            .when(spot == Spot::BottomStart, |row| {
-                row.flex_1().min_w_0().flex_wrap()
-            })
+            // A row wraps in a narrow chat. The strip's end keeps its width
+            // instead, and the start gives way to it, so the send button
+            // stays in view.
+            .when(spot == Spot::BottomEnd, Styled::flex_none)
+            .when(spot != Spot::BottomEnd, |row| row.flex_wrap().min_w_0())
+            .when(spot == Spot::BottomStart, Styled::flex_1)
             .when(look.editing, |row| row.child(caption(spot, cx)))
             .children(items);
         if !look.editing {

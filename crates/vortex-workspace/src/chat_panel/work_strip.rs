@@ -50,9 +50,11 @@ impl ChatPanel {
             return None;
         }
         let theme = cx.theme();
-        let files: SharedString = match touched {
-            1 => "1 file changed".into(),
-            count => format!("{count} files changed").into(),
+        let compact = self.chat.read(cx).is_compact();
+        let files: SharedString = match (touched, compact) {
+            (1, false) => "1 file changed".into(),
+            (count, false) => format!("{count} files changed").into(),
+            (count, true) => count.to_string().into(),
         };
         let auto = match settings.git.commit.trigger {
             CommitTrigger::TaskDone => "Commits when the work is done",
@@ -74,9 +76,11 @@ impl ChatPanel {
             .border_color(theme.border)
             .text_caption()
             .text_color(theme.muted_foreground)
-            .child(Icon::new(Lucide::GitCommitHorizontal).in_row())
+            .child(Icon::new(Lucide::FileDiff).in_row())
             .child(div().text_color(theme.foreground).child(files))
-            .child(div().min_w_0().truncate().child(auto))
+            .when(!compact, |strip| {
+                strip.child(div().min_w_0().truncate().child(auto))
+            })
             .child(div().flex_1())
             .child(
                 Button::new("chat-work-settings")
@@ -89,8 +93,7 @@ impl ChatPanel {
             )
             .child(
                 Button::new("chat-work-commit")
-                    .control()
-                    .label(label)
+                    .control_fitted(Lucide::GitCommitHorizontal, label, compact)
                     .tooltip("Commit what this chat changed, with a message Vortex writes")
                     .loading(self.is_writing())
                     .disabled(self.review.is_some())

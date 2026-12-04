@@ -32,9 +32,11 @@ impl ChatView {
         let view = cx.entity().downgrade();
         let trigger = Button::new("chat-tokens")
             .ghost()
-            .control()
-            .px_1p5()
-            .label(format!("{} tokens", tokens(spent.total())))
+            .control_valued(
+                gpui_kit::assets::IconName::Coins,
+                tokens(spent.total()),
+                format!("{} tokens", tokens(spent.total())),
+            )
             .text_color(cx.theme().muted_foreground)
             .tooltip("Tokens spent in this conversation");
         Some(

@@ -8,7 +8,6 @@ use gpui_kit::{
     component::{
         ActiveTheme, Disableable as _,
         button::{Button, ButtonVariants},
-        h_flex,
     },
     div,
 };
@@ -28,24 +27,16 @@ impl ChatView {
         let agents = self.transcript.subagents();
         let (total, running) = (agents.len(), agents.running());
         let theme = cx.theme();
-        let dot = if running > 0 {
+        let color = if running > 0 {
             theme.success
         } else {
-            theme.muted_foreground.opacity(0.5)
+            theme.muted_foreground
         };
         let label = format!("Agents {running}");
         Button::new("chat-agents")
             .ghost()
-            .control()
-            .px_1p5()
-            .accessibility_label(label.clone())
-            .child(
-                h_flex()
-                    .gap_1p5()
-                    .child(div().flex_none().size_2().rounded_full().bg(dot))
-                    .child(label),
-            )
-            .text_color(theme.muted_foreground)
+            .control_valued(gpui_kit::assets::IconName::Bot, running.to_string(), label)
+            .text_color(color)
             .tooltip(tooltip(running, total))
             .disabled(total == 0)
             .on_click(cx.listener(|this, _, window, cx| this.open_agents(None, window, cx)))

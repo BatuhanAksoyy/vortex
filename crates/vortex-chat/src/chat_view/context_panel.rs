@@ -33,9 +33,11 @@ impl ChatView {
         let view = cx.entity().downgrade();
         let trigger = Button::new("chat-context")
             .ghost()
-            .control()
-            .px_1p5()
-            .label(format!("{percent}%"))
+            .control_valued(
+                gpui_kit::assets::IconName::ChartPie,
+                format!("{percent}%"),
+                format!("Context {percent}%"),
+            )
             .text_color(color)
             .tooltip("Context usage");
         Some(

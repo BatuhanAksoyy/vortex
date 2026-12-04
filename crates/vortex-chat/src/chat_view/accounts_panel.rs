@@ -56,10 +56,12 @@ impl ChatView {
         let shown = self.shown_accounts(cx);
         let trigger = Button::new("chat-account")
             .ghost()
-            .control()
-            .px_1p5()
+            .control_fitted(
+                gpui_kit::assets::IconName::User,
+                self.current_account_label(cx),
+                self.fit.is_compact(),
+            )
             .max_w(px(TRIGGER_MAX_WIDTH))
-            .label(self.current_account_label(cx))
             .tooltip("Accounts");
         let view = cx.entity().downgrade();
         let opener = view.clone();
