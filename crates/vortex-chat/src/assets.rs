@@ -13,7 +13,9 @@ gpui_kit::assets::icon_assets!(
         Bluetooth,
         BookOpen,
         Cable,
+        AppWindow,
         Bot,
+        Brain,
         Camera,
         ChartPie,
         Circle,
@@ -55,6 +57,7 @@ gpui_kit::assets::icon_assets!(
         SquareCode,
         Terminal,
         Usb,
+        Timer,
         Trash
     ]
 );

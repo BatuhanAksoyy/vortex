@@ -175,7 +175,7 @@ impl ChatView {
             Button::new("chat-effort")
                 .ghost()
                 .control_fitted(
-                    Icon::new(gpui_kit::assets::IconName::Gauge),
+                    Icon::new(gpui_kit::assets::IconName::Brain),
                     agent_state::effort_label(current),
                     self.fit.is_compact(),
                 )

@@ -5,8 +5,9 @@ use std::time::SystemTime;
 use gpui_kit::prelude::*;
 use gpui_kit::{
     Anchor, Hsla, TestSupportExt, WeakEntity,
+    assets::IconName as Lucide,
     component::{
-        ActiveTheme,
+        ActiveTheme, Icon,
         button::{Button, ButtonVariants},
         h_flex,
         popover::Popover,
@@ -23,7 +24,7 @@ use crate::{
     agent_state::tokens,
     clock,
     look::{ChatLook, UsageShown},
-    scale::{ScaledButton as _, ScaledText as _},
+    scale::{ScaledButton as _, ScaledIcon as _, ScaledText as _},
 };
 
 /// The usage button and its panel: the fuller window's percent, and on a
@@ -43,8 +44,6 @@ pub(super) struct UsageTimes {
 #[derive(Clone, Copy)]
 pub(super) struct Shown {
     pub(super) open: bool,
-    /// Without the name of the window its percent is of.
-    pub(super) compact: bool,
 }
 
 /// What this chat did: about how much of the session window it used, and
@@ -68,14 +67,20 @@ pub(super) fn usage_meter(
         Some((label, percent)) => (label, level_color(percent, cx)),
         None => ("Usage".to_owned(), cx.theme().muted_foreground),
     };
-    let value = if shown.compact {
-        shortened(&label)
-    } else {
-        label.clone()
-    };
+    // An icon names each window, so the words are left to the name given
+    // to assistive tools.
+    let readings = meter_parts(&label).into_iter().map(|(icon, percent)| {
+        h_flex()
+            .gap_1()
+            .child(Icon::new(icon).in_row())
+            .children((!percent.is_empty()).then(|| div().child(percent.to_owned())))
+    });
     let trigger = Button::new("chat-usage")
         .ghost()
-        .control_valued(gpui_kit::assets::IconName::Gauge, value, label)
+        .control()
+        .px_1p5()
+        .accessibility_label(label.clone())
+        .child(h_flex().gap_2().children(readings))
         .text_color(color)
         .tooltip("Plan usage");
     Popover::new("chat-usage-popover")
@@ -88,14 +93,27 @@ pub(super) fn usage_meter(
         .content(move |_, _, cx| usage_panel(usage, times, cx))
 }
 
-/// A reading without the name of the window it is of: `Session 40%` as
-/// `40%`, `Session 40% · Weekly 12%` as `40% · 12%`.
-pub(super) fn shortened(label: &str) -> String {
-    label
+/// The meter's label as an icon and a percent for each window: a timer for
+/// the session, a calendar for the longer one. A label without a percent,
+/// as before any numbers came, is the gauge alone.
+fn meter_parts(label: &str) -> Vec<(Lucide, &str)> {
+    let parts: Vec<_> = label
         .split(" · ")
-        .map(|part| part.rsplit(' ').next().unwrap_or(part))
-        .collect::<Vec<_>>()
-        .join(" · ")
+        .filter_map(|part| {
+            let (name, percent) = part.rsplit_once(' ')?;
+            let icon = if name == "Session" {
+                Lucide::Timer
+            } else {
+                Lucide::Calendar
+            };
+            percent.ends_with('%').then_some((icon, percent))
+        })
+        .collect();
+    if parts.is_empty() {
+        vec![(Lucide::Gauge, "")]
+    } else {
+        parts
+    }
 }
 
 /// The window nearer its limit, which is the one that stops the user

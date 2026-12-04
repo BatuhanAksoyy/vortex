@@ -89,7 +89,6 @@ impl ChatView {
             },
             Shown {
                 open: self.is_open(StripPanel::Usage),
-                compact: self.fit.is_compact(),
             },
             cx.entity().downgrade(),
             cx,

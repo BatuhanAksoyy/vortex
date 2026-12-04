@@ -10,7 +10,7 @@ use gpui_kit::{
 };
 
 use super::{Workspace, browsers::Slot};
-use crate::{config, remote};
+use crate::config;
 
 impl Workspace {
     /// The activity bar on its side of the panels and chats, and the
@@ -58,9 +58,6 @@ impl Workspace {
             .right(active_file.unwrap_or_default())
             .when_some(self.shown_cli_version(cx), |bar, version| {
                 bar.right(version)
-            })
-            .when_some(remote::hub(cx).read(cx).status().label(), |bar, label| {
-                bar.right(label)
             })
             .when_some(last, StatusBar::right)
     }

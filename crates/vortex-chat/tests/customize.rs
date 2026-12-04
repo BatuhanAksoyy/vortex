@@ -318,20 +318,10 @@ mod customize {
             })
         };
         cx.simulate_window_resize(harness.window, size(px(900.), px(700.)));
-        let (wide_mode, wide_usage) = (
-            width_of(&harness, cx, "chat-mode"),
-            width_of(&harness, cx, "chat-usage"),
-        );
+        let wide_mode = width_of(&harness, cx, "chat-mode");
         cx.simulate_window_resize(harness.window, size(px(400.), px(700.)));
-        let (narrow_mode, narrow_usage) = (
-            width_of(&harness, cx, "chat-mode"),
-            width_of(&harness, cx, "chat-usage"),
-        );
+        let narrow_mode = width_of(&harness, cx, "chat-mode");
         assert!(narrow_mode < wide_mode, "{narrow_mode:?} < {wide_mode:?}");
-        assert!(
-            narrow_usage < wide_usage,
-            "{narrow_usage:?} < {wide_usage:?}"
-        );
     }
 
     #[gpui_kit::test]

@@ -192,42 +192,34 @@ impl Workspace {
         Some(bar)
     }
 
-    /// The way into setting up remote control, with a dot while Vortex is
-    /// connected to the relay (not necessarily to a phone).
+    /// The way into setting up remote control. Its icon is yellow while Vortex
+    /// is connected to the relay alone, and green once a phone is there too.
     fn render_remote_button(
         button: Pixels,
         icon: Pixels,
         cx: &Context<Self>,
     ) -> impl IntoElement + use<> {
         let status = remote::hub(cx).read(cx).status();
-        let tooltip = status.label().unwrap_or("Remote control");
-        let online = status.reached();
-        let dot = online.then(|| {
-            div()
-                .id("activity-remote-dot")
-                .test_support()
-                .absolute()
-                .top(button * 0.18)
-                .right(button * 0.18)
-                .size(px(7.))
-                .rounded_full()
-                .bg(cx.theme().success)
-        });
+        let theme = cx.theme();
+        let color = match status {
+            remote::Status::Online => Some(theme.warning),
+            remote::Status::Phone => Some(theme.success),
+            _ => None,
+        };
+        let phone = Icon::new(Lucide::Smartphone).with_size(Size::Size(icon));
         div().flex().justify_center().child(
-            div()
-                .relative()
-                .child(
-                    Button::new("activity-remote")
-                        .ghost()
-                        .size(button)
-                        .p_0()
-                        .child(Icon::new(Lucide::Smartphone).with_size(Size::Size(icon)))
-                        .tooltip(tooltip)
-                        .on_click(cx.listener(|_, _, window, cx| {
-                            Self::open_remote_setup(window, cx);
-                        })),
-                )
-                .children(dot),
+            Button::new("activity-remote")
+                .ghost()
+                .size(button)
+                .p_0()
+                .child(match color {
+                    Some(color) => phone.text_color(color),
+                    None => phone,
+                })
+                .tooltip("Remote control")
+                .on_click(cx.listener(|_, _, window, cx| {
+                    Self::open_remote_setup(window, cx);
+                })),
         )
     }
 

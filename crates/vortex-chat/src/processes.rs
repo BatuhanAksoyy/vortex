@@ -95,6 +95,11 @@ fn own_usage(own: Option<&ProcessInfo>) -> Option<String> {
     own.map(|own| format!("{} CPU · {}", cpu(own.cpu), memory(own.memory)))
 }
 
+/// A CPU share and a size in memory, as shown side by side.
+fn reading(cpu_share: f32, bytes: u64) -> String {
+    format!("{} · {}", cpu(cpu_share), memory(bytes))
+}
+
 /// Whether `new` would show as `shown` does, numbers as they are rounded.
 fn looks_alike(shown: &[AgentProcesses], new: &[AgentProcesses]) -> bool {
     shown.len() == new.len()
@@ -183,41 +188,53 @@ impl Render for ProcessMeter {
         }
         let rows = rows::rows(&agents, "", rows::Order::default());
         let (cpu_total, memory_total) = rows::totals(&rows);
-        let usage = format!("{} CPU · {}", cpu(cpu_total), memory(memory_total));
-        let compact = match &self.scope {
-            Scope::Chat(chat) => chat
-                .upgrade()
-                .is_some_and(|chat| chat.read(cx).is_compact()),
-            Scope::All => false,
-        };
-        let (id, label, tooltip) = if all {
-            let own = own_usage(self.processes.read(cx).own.as_ref())
-                .map_or_else(String::new, |own| format!("Vortex · {own}  ·  "));
+        let usage = reading(cpu_total, memory_total);
+        // An icon stands for what each reading is of, so no word is spent
+        // on it; the tooltip and the name for assistive tools say it.
+        let (id, said, tooltip, parts) = if all {
+            let own =
+                (self.processes.read(cx).own.as_ref()).map(|own| reading(own.cpu, own.memory));
+            let mut parts = Vec::new();
+            if let Some(own) = &own {
+                parts.push((Lucide::AppWindow, own.clone()));
+            }
+            parts.push((Lucide::Bot, usage.clone()));
+            let said = format!(
+                "{}Agents · {usage}",
+                own.map_or_else(String::new, |own| format!("Vortex · {own} · "))
+            );
             (
                 "all-processes",
-                format!("{own}Agents · {usage}"),
-                "Vortex itself, and every agent's processes",
+                said,
+                "CPU and memory of Vortex itself, and of every agent's processes",
+                parts,
             )
         } else {
-            ("chat-processes", usage, "This chat's processes")
+            let parts = vec![(Lucide::Cpu, usage.clone())];
+            (
+                "chat-processes",
+                usage,
+                "CPU and memory of this chat's processes",
+                parts,
+            )
         };
-        let shown = if compact {
-            format!("{} · {}", cpu(cpu_total), memory(memory_total))
-        } else {
-            label.clone()
-        };
+        let theme = cx.theme();
         Button::new(id)
             .ghost()
             .small()
             .px_1p5()
-            .accessibility_label(label.clone())
+            .accessibility_label(said)
             .child(
                 h_flex()
-                    .gap_1()
-                    .child(Icon::new(Lucide::Cpu).in_row())
-                    .child(div().text_caption().child(shown)),
+                    .gap_2()
+                    .children(parts.into_iter().map(|(icon, text)| {
+                        h_flex()
+                            .gap_1()
+                            .child(Icon::new(icon).in_row())
+                            .child(div().text_caption().child(text))
+                    })),
             )
-            .text_color(cx.theme().muted_foreground)
+            .text_color(theme.muted_foreground)
             .tooltip(tooltip)
             .on_click(cx.listener(|_, _, _, cx| cx.emit(ProcessMeterEvent::Open)))
             .into_any_element()
