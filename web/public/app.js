@@ -30,6 +30,7 @@ import {
   INVITE_WAIT,
   parseFragment,
   parseInvite,
+  pinnedHidesText,
   readPairingInput,
   readKinds,
   shown,
@@ -117,7 +118,9 @@ const ui = {
   bannerText: find('ask-banner-text', HTMLElement),
   log: find('log', HTMLElement),
   jump: find('jump', HTMLButtonElement),
+  pinnedBox: find('pinned-box', HTMLElement),
   pinned: find('pinned', HTMLButtonElement),
+  pinnedMore: find('pinned-more', HTMLButtonElement),
   stop: find('stop', HTMLButtonElement),
   working: find('working', HTMLElement),
   workingText: find('working-text', HTMLElement),
@@ -350,7 +353,7 @@ function show() {
   ui.banner.hidden = !(chatting && waiting);
   if (!chatting) {
     ui.jump.hidden = true;
-    ui.pinned.hidden = true;
+    ui.pinnedBox.hidden = true;
   }
   ui.bannerText.textContent =
     state.asking?.session === state.watching ? 'Waiting for your answer' : 'Another session waits for you';
@@ -447,6 +450,8 @@ function moveTo(/** @type {number} */ top) {
 let mark = null;
 /** The message the user sent last above the view, which `#pinned` shows. @type {Element | null} */
 let pinnedRow = null;
+/** Whether `#pinned` shows its message in full. */
+let pinnedOpen = false;
 
 /** @param {string} text */
 const firstLine = (text) => text.split('\n').find((line) => line.trim() !== '')?.trim() ?? '';
@@ -466,13 +471,42 @@ function lookAtTop() {
       if (row.classList.contains('user')) pinnedRow = row;
     }
   }
-  const line = pinnedRow ? firstLine(pinnedRow.querySelector('.box')?.textContent ?? '') : '';
-  ui.pinned.hidden = line === '';
-  if (ui.pinned.textContent !== line) {
-    ui.pinned.textContent = line;
-    ui.pinned.setAttribute('aria-label', `Your message: ${line}. Go to it`);
+  const text = pinnedRow?.querySelector('.box')?.textContent?.trim() ?? '';
+  const line = firstLine(text);
+  ui.pinnedBox.hidden = line === '';
+  if (pinnedText !== text) {
+    pinnedText = text;
+    pinnedOpen = false;
+    showPinned();
   }
 }
+
+/** The message `#pinned` was last drawn for. */
+let pinnedText = '';
+
+/** Draws `#pinned` as one line, or in full when opened, with the control for the other. */
+function showPinned() {
+  const line = firstLine(pinnedText);
+  ui.pinned.textContent = pinnedOpen ? pinnedText : line;
+  ui.pinned.setAttribute('aria-label', `Your message: ${line}. Go to it`);
+  ui.pinnedBox.classList.toggle('open', pinnedOpen);
+  // The control is measured against the line alone, so it does not take the width its own absence would leave.
+  ui.pinnedMore.hidden = true;
+  const clipped = !pinnedOpen && ui.pinned.scrollWidth > ui.pinned.clientWidth;
+  ui.pinnedMore.hidden = !(pinnedOpen || pinnedHidesText(pinnedText, clipped));
+  ui.pinnedMore.textContent = pinnedOpen ? 'Show less' : 'Show more';
+  ui.pinnedMore.setAttribute('aria-expanded', String(pinnedOpen));
+}
+
+// A tap is not the pinned message's own: it opens or closes it, and the way back to the message stays on the text.
+ui.pinnedMore.addEventListener('click', () => {
+  pinnedOpen = !pinnedOpen;
+  showPinned();
+});
+// A turned phone changes what the width cuts off.
+new ResizeObserver(() => {
+  if (!ui.pinnedBox.hidden && !pinnedOpen) showPinned();
+}).observe(ui.pinnedBox);
 
 /** Moves the log back by as much as the row at the top of the view moved. */
 function keepPlace() {
@@ -544,7 +578,7 @@ ui.pinned.addEventListener('click', () => {
   if (!pinnedRow?.isConnected) return;
   const view = ui.scroll.getBoundingClientRect().top;
   // Under the pinned message, which by then pins the one before it.
-  const gap = ui.pinned.offsetHeight + 16;
+  const gap = ui.pinnedBox.offsetHeight + 16;
   following = false;
   moveTo(ui.scroll.scrollTop + pinnedRow.getBoundingClientRect().top - view - gap);
   following = distanceFromEnd() < NEAR_END;

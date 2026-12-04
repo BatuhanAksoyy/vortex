@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { MAX_ENTRIES, linkFacts, accountParts, mayWrite, dragCloses, elapsedWords, sheetSnap, turnClock, gather, homeState, linkNote, mayReconnect, pulled, mergeEntries, meterParts, parseFragment, readPairingInput } from '../public/state.js';
+import { MAX_ENTRIES, pinnedHidesText, linkFacts, accountParts, mayWrite, dragCloses, elapsedWords, sheetSnap, turnClock, gather, homeState, linkNote, mayReconnect, pulled, mergeEntries, meterParts, parseFragment, readPairingInput } from '../public/state.js';
 
 /** @param {number} id @param {string} text @returns {import('../public/state.js').Entry} */
 const entry = (id, text) => ({ id, kind: 'agent', text });
@@ -167,4 +167,11 @@ test('a message is not sent while a usage limit stops it', () => {
 test('the settings tell whether the relay answers and whether Vortex is heard', () => {
   assert.deepEqual(linkFacts({ now: 20000, lastPong: 17000, read: 12, unreadable: 1 }), { relay: 'Answered 3s ago', frames: '12 read, 1 unreadable' });
   assert.equal(linkFacts({ now: 20000, lastPong: 0, read: 0, unreadable: 0 }).relay, 'Not heard yet');
+});
+
+test('the pinned message offers more only when its line leaves something out', () => {
+  assert.equal(pinnedHidesText('Fix the build', false), false);
+  assert.equal(pinnedHidesText('Fix the build\n\n  \n', false), false, 'blank lines hide nothing');
+  assert.equal(pinnedHidesText('Fix the build\nand the tests', false), true);
+  assert.equal(pinnedHidesText('A line the width cut off', true), true);
 });

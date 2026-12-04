@@ -144,7 +144,10 @@
       <p id="working" class="working" aria-hidden="true" hidden><span class="glyph">&#x273b;</span><span id="working-text"></span><span id="working-clock" class="clock"></span></p>
     </section>
     </div>
-    <button id="pinned" type="button" class="pinned" aria-label="Your last message" hidden></button>
+    <div id="pinned-box" class="pinned" hidden>
+      <button id="pinned" type="button" class="pinned-go" aria-label="Your last message"></button>
+      <button id="pinned-more" type="button" class="pinned-more" aria-expanded="false" hidden>Show more</button>
+    </div>
     <button id="jump" type="button" class="jump" aria-label="Jump to latest" hidden>
       <svg class="icon" aria-hidden="true"><use href="/icons.svg#arrow-down"/></svg>
     </button>

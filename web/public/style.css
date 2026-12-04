@@ -298,11 +298,22 @@ main { position: relative; min-block-size: 0; }
 /* The last message the user sent above the view, as on the desktop; a tap goes back to it. */
 .pinned {
   position: absolute; inset-inline: 0.75rem; top: 0.5rem; z-index: 2;
-  display: block; min-block-size: 2.75rem; padding: 0 0.75rem; text-align: start;
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-  background: var(--surface); border-color: var(--border); border-radius: var(--radius-box);
+  display: flex; align-items: center;
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-box);
   box-shadow: var(--float-shadow);
 }
+.pinned-go {
+  flex: 1; min-inline-size: 0; padding: 0 0.75rem; text-align: start; border: 0; background: none;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.pinned-more { flex: none; padding: 0 0.75rem; border: 0; background: none; color: var(--muted); font-size: 0.75rem; }
+/* In full, the text takes the height it needs, up to a share of the view, and the control sits under it at the end. */
+.pinned.open { flex-direction: column; align-items: stretch; }
+.pinned.open .pinned-go {
+  flex: none; padding-block: 0.75rem 0.25rem; max-block-size: 40dvh; overflow-y: auto;
+  white-space: pre-wrap; overflow-wrap: anywhere; text-overflow: clip;
+}
+.pinned.open .pinned-more { align-self: flex-end; }
 
 /* The composer rides up with the keyboard: the viewport resizes its content. */
 .dock { z-index: 2; background: var(--surface); border-block-start: 1px solid var(--border); padding-block-end: env(safe-area-inset-bottom); }

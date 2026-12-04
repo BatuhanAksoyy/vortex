@@ -440,3 +440,13 @@ export function linkFacts({ now, lastPong, read, unreadable }) {
     frames: `${read} read, ${unreadable} unreadable`,
   };
 }
+
+/**
+ * Whether the pinned message holds more than the line it shows: more lines,
+ * or a first line the width cut off.
+ * @param {string} text
+ * @param {boolean} clipped
+ */
+export function pinnedHidesText(text, clipped) {
+  return clipped || text.split('\n').filter((line) => line.trim() !== '').length > 1;
+}
