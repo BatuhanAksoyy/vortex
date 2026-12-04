@@ -8,7 +8,7 @@ use std::{cell::RefCell, collections::HashMap, rc::Rc};
 
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyElement, Bounds, Context, Pixels, SharedString, TestSupportExt, canvas,
+    AnyElement, Bounds, Context, Pixels, SharedString, TestSupportExt, Window, canvas,
     component::{ActiveTheme, h_flex, tooltip::Tooltip, v_flex},
     div, px,
 };
@@ -32,9 +32,6 @@ const HEADER_GUESS: f32 = 34.;
 /// How tall the header grows when its message is shown in full; a longer
 /// message scrolls inside it rather than cover the transcript.
 const EXPANDED_MAX_HEIGHT: f32 = 240.;
-/// The first line is cut by the header's width, which is not known here, so
-/// one longer than this is taken to be cut.
-const LONG_LINE: usize = 100;
 
 #[derive(Clone, Copy)]
 struct Row {
@@ -49,6 +46,9 @@ struct Row {
 struct Inner {
     rows: HashMap<EntryId, Row>,
     header: Option<Pixels>,
+    /// Whether the first line of the message pinned is wider than the room
+    /// the header gives it, as last painted.
+    clipped: bool,
     /// The message whose pinned header shows it in full, if one does.
     expanded: Option<EntryId>,
 }
@@ -85,6 +85,15 @@ impl RowGeometry {
         }
     }
 
+    fn is_clipped(&self) -> bool {
+        self.0.borrow().clipped
+    }
+
+    /// Notes whether the line is cut; true when that changed.
+    fn set_clipped(&self, clipped: bool) -> bool {
+        std::mem::replace(&mut self.0.borrow_mut().clipped, clipped) != clipped
+    }
+
     fn is_expanded(&self, id: EntryId) -> bool {
         self.0.borrow().expanded == Some(id)
     }
@@ -119,20 +128,23 @@ impl RowGeometry {
     /// Reports the size of the row it is the first child of.
     pub fn row_probe(&self, id: EntryId) -> impl IntoElement + use<> {
         let geometry = self.clone();
-        probe(move |bounds| geometry.measure_row(id, bounds))
+        probe(move |bounds, _| geometry.measure_row(id, bounds))
     }
 
     /// Reports where a message's box sits in its row.
     pub fn box_probe(&self, id: EntryId) -> impl IntoElement + use<> {
         let geometry = self.clone();
-        probe(move |bounds| geometry.measure_box(id, bounds))
+        probe(move |bounds, _| geometry.measure_box(id, bounds))
     }
 }
 
-fn probe(measure: impl Fn(Bounds<Pixels>) + 'static) -> impl IntoElement {
-    canvas(move |bounds, _, _| measure(bounds), |_, (), _, _| {})
-        .absolute()
-        .size_full()
+fn probe(measure: impl Fn(Bounds<Pixels>, &mut Window) + 'static) -> impl IntoElement {
+    canvas(
+        move |bounds, window, _| measure(bounds, window),
+        |_, (), _, _| {},
+    )
+    .absolute()
+    .size_full()
 }
 
 /// The message to pin and how far its header sits from the transcript's top
@@ -164,12 +176,12 @@ impl ChatView {
             .filter(|it| !it.trim().is_empty())
             .count()
             > 1
-            || line.chars().count() > LONG_LINE;
+            || self.geometry.is_clipped();
         let expanded = hidden_text && self.geometry.is_expanded(id);
         let more = hidden_text.then(|| more_toggle(id, expanded, cx));
         let scroller = self.scroller.clone();
         let geometry = self.geometry.clone();
-        let measure = probe(move |bounds| geometry.set_header_height(bounds.size.height));
+        let measure = probe(move |bounds, _| geometry.set_header_height(bounds.size.height));
         // The box is tinted, so what scrolls under the header needs an opaque
         // layer below it to be hidden.
         let pinned = div()
@@ -191,7 +203,7 @@ impl ChatView {
                     .group_hover("chat-pinned-prompt", move |style| {
                         style.border_color(accent.opacity(0.6))
                     })
-                    .child(body(message.text.trim(), line, expanded, more)),
+                    .child(body(&message.text, line, expanded, more, &self.geometry)),
             )
             .tooltip(|window, cx| Tooltip::new("Scroll to this message").build(window, cx))
             .on_click(move |_, _, cx| {
@@ -218,13 +230,19 @@ impl ChatView {
 
 /// The message's one line, with the control at its right end; in full, the
 /// text with the control below it at the right.
-fn body(text: &str, line: &str, expanded: bool, more: Option<impl IntoElement>) -> AnyElement {
+fn body(
+    text: &str,
+    line: &str,
+    expanded: bool,
+    more: Option<impl IntoElement>,
+    geometry: &RowGeometry,
+) -> AnyElement {
     if expanded {
         let full = div()
             .id("chat-pinned-text")
             .max_h(px(EXPANDED_MAX_HEIGHT))
             .overflow_y_scroll()
-            .child(text.to_owned());
+            .child(text.trim().to_owned());
         return v_flex()
             .gap_1()
             .child(full)
@@ -235,8 +253,30 @@ fn body(text: &str, line: &str, expanded: bool, more: Option<impl IntoElement>) 
         .items_center()
         .gap_2()
         .child(div().min_w_0().flex_1().truncate().child(line.to_owned()))
+        .child(clip_probe(geometry, line))
         .children(more)
         .into_any_element()
+}
+
+/// Notes whether `line`, drawn with the text style it sits in, is wider than
+/// the whole row it is a child of, the control's room included: the control
+/// is offered by what the line needs, not by the room it leaves itself. It
+/// redraws when that changes, so the control appears without waiting for
+/// the next scroll.
+fn clip_probe(geometry: &RowGeometry, line: &str) -> impl IntoElement + use<> {
+    let (geometry, line) = (geometry.clone(), SharedString::from(line.to_owned()));
+    probe(move |bounds, window| {
+        let style = window.text_style();
+        let size = style.font_size.to_pixels(window.rem_size());
+        let run = style.to_run(line.len());
+        let wide = window
+            .text_system()
+            .shape_line(line.clone(), size, &[run], None)
+            .width;
+        if geometry.set_clipped(wide > bounds.size.width + px(0.5)) {
+            window.refresh();
+        }
+    })
 }
 
 /// "Show more" or "Show less" for the message pinned as row `id`. The

@@ -294,4 +294,26 @@ mod pinned {
         }
         assert_eq!(control(&harness, cx).as_deref(), Some("Show more"));
     }
+
+    #[gpui_kit::test]
+    fn a_line_cut_by_the_width_offers_more_and_one_that_fits_does_not(cx: &mut TestAppContext) {
+        let harness = Harness::new(cx);
+        let line = "Please look at the failing build and tell me what changed since Monday";
+        long_turn(&harness, cx, line);
+        harness.with_window(cx, gpui_kit::test::TestWindowExt::render_frame);
+        harness.with_window(cx, gpui_kit::test::TestWindowExt::render_frame);
+        assert!(pinned(&harness, cx));
+        assert_eq!(control(&harness, cx), None, "the line fits a wide window");
+        let wide = harness.with_window(cx, |window, _| window.viewport_size());
+        cx.simulate_window_resize(harness.window, gpui_kit::size(px(260.), wide.height));
+        for _ in 0..3 {
+            harness.with_window(cx, gpui_kit::test::TestWindowExt::render_frame);
+        }
+        assert_eq!(control(&harness, cx).as_deref(), Some("Show more"));
+        cx.simulate_window_resize(harness.window, wide);
+        for _ in 0..3 {
+            harness.with_window(cx, gpui_kit::test::TestWindowExt::render_frame);
+        }
+        assert_eq!(control(&harness, cx), None, "wide again, nothing is cut");
+    }
 }
