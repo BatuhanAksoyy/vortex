@@ -62,7 +62,7 @@ impl ChatView {
                 self.fit.is_compact(),
             )
             .max_w(px(TRIGGER_MAX_WIDTH))
-            .tooltip("Accounts");
+            .tooltip(self.said_when_compact(&self.current_account_label(cx), "Accounts"));
         let view = cx.entity().downgrade();
         let opener = view.clone();
         Popover::new("chat-account-popover")

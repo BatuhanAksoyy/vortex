@@ -5,7 +5,7 @@ use gpui_kit::prelude::*;
 use gpui_kit::{
     AnyElement, Context, FontWeight, SharedString, Task, TestSupportExt,
     component::{
-        ActiveTheme, IconName, Theme,
+        ActiveTheme, IconName, Sizable as _, Theme,
         button::{Button, ButtonVariants as _},
         h_flex, v_flex,
     },
@@ -129,8 +129,8 @@ impl Browser {
             .child(
                 Button::new("browser-storage-clear")
                     .ghost()
-                    .row_icon(gpui_kit::assets::IconName::Trash)
-                    .accessibility_label("Clear Site Data")
+                    .small()
+                    .label("Clear Site Data")
                     .tooltip("Remove the site's cookies, storage, databases and caches")
                     .on_click(cx.listener(|this, _, _, cx| this.clear_site(cx))),
             )

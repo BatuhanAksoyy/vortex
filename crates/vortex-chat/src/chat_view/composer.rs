@@ -78,7 +78,10 @@ impl ChatView {
 
     fn strip(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let choices = self.render_spot(Spot::BottomStart, cx);
+        // Wraps, so in a narrow chat the end's buttons and the send button
+        // move to a line of their own instead of covering the start's.
         h_flex()
+            .flex_wrap()
             .items_end()
             .gap_1()
             .pl_2()
@@ -87,8 +90,14 @@ impl ChatView {
             .border_t_1()
             .border_color(cx.theme().border)
             .child(choices)
-            .child(self.render_spot(Spot::BottomEnd, cx))
-            .child(self.action_button(cx))
+            .child(
+                h_flex()
+                    .ml_auto()
+                    .items_end()
+                    .gap_1()
+                    .child(self.render_spot(Spot::BottomEnd, cx))
+                    .child(self.action_button(cx)),
+            )
     }
 
     /// Shift+Tab cycles the mode, as in the CLI. The text box binds it to
@@ -96,6 +105,15 @@ impl ChatView {
     fn on_outdent(&mut self, _: &OutdentInline, _: &mut Window, cx: &mut Context<Self>) {
         self.cycle_mode(cx);
         cx.stop_propagation();
+    }
+
+    /// A tooltip that names the value too when the button shows no words.
+    pub(super) fn said_when_compact(&self, value: &str, what: &str) -> String {
+        if self.fit.is_compact() {
+            format!("{value} · {what}")
+        } else {
+            what.to_owned()
+        }
     }
 
     pub(super) fn mode_menu(&self, view: &WeakEntity<Self>) -> impl IntoElement {
@@ -108,7 +126,9 @@ impl ChatView {
                 agent_state::mode_label(current),
                 self.fit.is_compact(),
             )
-            .tooltip("Change mode (Shift+Tab)")
+            .tooltip(
+                self.said_when_compact(agent_state::mode_label(current), "Change mode (Shift+Tab)"),
+            )
             .dropdown_menu_with_anchor(Anchor::BottomLeft, move |menu, _, _| {
                 MENU_MODES
                     .into_iter()
@@ -129,10 +149,10 @@ impl ChatView {
                 .ghost()
                 .control_fitted(
                     Icon::new(gpui_kit::assets::IconName::Cpu),
-                    label,
+                    label.clone(),
                     self.fit.is_compact(),
                 )
-                .tooltip("Change model")
+                .tooltip(self.said_when_compact(&label, "Change model"))
                 .dropdown_menu_with_anchor(Anchor::BottomLeft, move |menu, _, _| {
                     let menu = menu.min_w(px(MENU_WIDTH)).max_h(px(420.)).scrollable(true);
                     options.iter().fold(menu, |menu, option| {
@@ -159,7 +179,9 @@ impl ChatView {
                     agent_state::effort_label(current),
                     self.fit.is_compact(),
                 )
-                .tooltip("Change effort")
+                .tooltip(
+                    self.said_when_compact(agent_state::effort_label(current), "Change effort"),
+                )
                 .dropdown_menu_with_anchor(Anchor::BottomLeft, move |menu, _, _| {
                     efforts
                         .iter()

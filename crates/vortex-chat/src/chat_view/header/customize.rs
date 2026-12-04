@@ -31,6 +31,9 @@ use crate::{
 };
 
 /// The colors offered for a harness, beside its own.
+/// The least the strip's start keeps: a button and the gap after it.
+const START_LEAST: f32 = 36.;
+
 const COLORS: [(u32, &str); 8] = [
     (0xe5_48_4d, "Red"),
     (0xf7_6b_15, "Orange"),
@@ -68,12 +71,15 @@ impl ChatView {
             .id(SharedString::from(format!("chat-spot-{}", spot.name())))
             .test_support()
             .gap_1()
-            // A row wraps in a narrow chat. The strip's end keeps its width
-            // instead, and the start gives way to it, so the send button
-            // stays in view.
+            // A row wraps in a narrow chat. The strip's end keeps its width;
+            // the start takes what is left of its line, but never less than
+            // a button, or its buttons would run under the end's.
             .when(spot == Spot::BottomEnd, Styled::flex_none)
-            .when(spot != Spot::BottomEnd, |row| row.flex_wrap().min_w_0())
-            .when(spot == Spot::BottomStart, Styled::flex_1)
+            .when(spot != Spot::BottomEnd, Styled::flex_wrap)
+            .when(spot == Spot::Top, Styled::min_w_0)
+            .when(spot == Spot::BottomStart, |row| {
+                row.flex_1().min_w(px(START_LEAST))
+            })
             .when(look.editing, |row| row.child(caption(spot, cx)))
             .children(items);
         if !look.editing {

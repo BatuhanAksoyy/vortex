@@ -11,9 +11,10 @@ mod customize {
 
     use gpui_kit::test::{TestQueryExt, TestWindowExt};
     use gpui_kit::{TestAppContext, px, size};
+    use serde_json::json;
     use vortex_agent::{
-        AgentEvent, ContextUsage, Effort, ModelOption, PermissionMode, SessionInfo, SpentTokens,
-        Usage, UsageWindow,
+        Account, AgentEvent, ContextUsage, Effort, ModelOption, PermissionMode, PermissionRequest,
+        SessionInfo, SpentTokens, ToolCall, Usage, UsageWindow,
     };
     use vortex_chat::{ChatEvent, ChatItem, ChatLook, UsageShown};
 
@@ -176,10 +177,9 @@ mod customize {
         }
     }
 
-    /// A chat with everything the title bar and the composer's strip can
-    /// show, so a narrow chat has the most to fit.
-    fn crowded(cx: &mut TestAppContext) -> Harness {
-        let harness = Harness::new(cx);
+    /// What the agent reports as it starts: a model that takes an effort and
+    /// an account with a long address.
+    fn ready() -> AgentEvent {
         let model = ModelOption {
             id: "default".into(),
             resolved: "claude-opus-5-5".into(),
@@ -187,53 +187,76 @@ mod customize {
             description: String::new(),
             efforts: vec![Effort::Low, Effort::High],
         };
-        harness.emit(
-            cx,
-            AgentEvent::Ready(SessionInfo {
-                models: vec![model],
-                mode: PermissionMode::AskBeforeEdits,
-                account: None,
-                commands: Vec::new(),
+        AgentEvent::Ready(SessionInfo {
+            models: vec![model],
+            mode: PermissionMode::AskBeforeEdits,
+            account: Some(Account {
+                email: "someone.with.a.long.address@example-company.org".into(),
+                organization: String::new(),
+                plan: "Claude Max".into(),
             }),
-        );
-        harness.emit(cx, AgentEvent::EffortChanged(Some(Effort::High)));
+            commands: Vec::new(),
+        })
+    }
+
+    /// The readings the meters show.
+    fn readings() -> [AgentEvent; 4] {
         let window = |percent| {
             Some(UsageWindow {
                 percent,
                 resets_at: None,
             })
         };
-        harness.emit(
-            cx,
+        [
+            AgentEvent::EffortChanged(Some(Effort::High)),
             AgentEvent::Usage(Usage {
                 session: window(40),
                 weekly: window(12),
                 ..Usage::default()
             }),
-        );
-        harness.emit(
-            cx,
             AgentEvent::ContextUsage(ContextUsage {
                 used_tokens: 14_000,
                 max_tokens: 200_000,
                 percent: Some(7),
                 categories: Vec::new(),
             }),
-        );
-        harness.emit(
-            cx,
             AgentEvent::SpentTokens(SpentTokens {
                 input: 1_200,
                 cached: 30_000,
                 written: 4_000,
                 output: 2_500,
             }),
+        ]
+    }
+
+    /// A chat with everything the title bar and the composer's strip can
+    /// show, and a tool at work on a long path, so a narrow chat has the
+    /// most to fit.
+    fn crowded(cx: &mut TestAppContext) -> Harness {
+        let harness = Harness::new(cx);
+        harness.emit(cx, ready());
+        for reading in readings() {
+            harness.emit(cx, reading);
+        }
+        harness.type_and_send(
+            cx,
+            "Please read the long file named below and tell me what it does",
         );
+        let path = "/work/some/deeply/nested/folder/with/a/very/long/path/name.rs";
+        let call = ToolCall {
+            id: "tool-1".into(),
+            parent: None,
+            name: "Read".into(),
+            input: json!({ "file_path": path }),
+        };
+        harness.emit(cx, AgentEvent::ToolCall(call));
         harness
     }
 
-    const PARTS: [&str; 14] = [
+    const PARTS: [&str; 16] = [
         "chat-project",
+        "chat-account",
+        "chat-agents",
         "chat-title",
         "chat-usage",
         "chat-new",
@@ -246,7 +269,7 @@ mod customize {
         "chat-effort",
         "chat-tokens",
         "chat-context",
-        "chat-send",
+        "chat-stop",
     ];
 
     /// The narrowest a pane of the workspace is.
@@ -262,7 +285,11 @@ mod customize {
                     .iter()
                     .filter_map(|id| Some((*id, window.try_find(*id)?.bounds())))
                     .collect();
-                assert_eq!(found.len(), PARTS.len(), "every part is shown at {width}");
+                let missing: Vec<_> = PARTS
+                    .iter()
+                    .filter(|id| found.iter().all(|(shown, _)| shown != *id))
+                    .collect();
+                assert!(missing.is_empty(), "{missing:?} not shown at {width}");
                 for (id, bounds) in &found {
                     assert!(
                         bounds.right() <= px(width),
@@ -305,5 +332,41 @@ mod customize {
             narrow_usage < wide_usage,
             "{narrow_usage:?} < {wide_usage:?}"
         );
+    }
+
+    #[gpui_kit::test]
+    fn a_permission_prompt_fits_a_narrow_chat(cx: &mut TestAppContext) {
+        let harness = crowded(cx);
+        harness.emit(
+            cx,
+            AgentEvent::PermissionRequest(PermissionRequest {
+                subagent: None,
+                id: "req-1".into(),
+                tool: "Bash".into(),
+                input: json!({ "command": "cargo build --release --workspace --all-targets" }),
+                description: None,
+                remember: None,
+                questions: Vec::new(),
+            }),
+        );
+        let buttons = ["permission-yes", "permission-no", "permission-feedback"];
+        for width in [900., 520., 360., NARROWEST] {
+            cx.simulate_window_resize(harness.window, size(px(width), px(700.)));
+            harness.with_window(cx, |window, _| {
+                let found: Vec<_> = buttons
+                    .iter()
+                    .filter_map(|id| Some((*id, window.try_find(*id)?.bounds())))
+                    .collect();
+                assert!(!found.is_empty(), "the prompt shows at {width}");
+                for (id, bounds) in &found {
+                    assert!(bounds.right() <= px(width), "{id} leaves at {width}");
+                }
+                for (at, (a, one)) in found.iter().enumerate() {
+                    for (b, other) in &found[at + 1..] {
+                        assert!(!one.intersects(other), "{a} overlaps {b} at {width}");
+                    }
+                }
+            });
+        }
     }
 }
