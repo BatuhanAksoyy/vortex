@@ -120,6 +120,7 @@ const ui = {
   jump: find('jump', HTMLButtonElement),
   pinnedBox: find('pinned-box', HTMLElement),
   pinned: find('pinned', HTMLButtonElement),
+  pinnedFull: find('pinned-full', HTMLElement),
   pinnedMore: find('pinned-more', HTMLButtonElement),
   stop: find('stop', HTMLButtonElement),
   working: find('working', HTMLElement),
@@ -487,8 +488,12 @@ let pinnedText = '';
 /** Draws `#pinned` as one line, or in full when opened, with the control for the other. */
 function showPinned() {
   const line = firstLine(pinnedText);
-  ui.pinned.textContent = pinnedOpen ? pinnedText : line;
+  ui.pinned.textContent = line;
   ui.pinned.setAttribute('aria-label', `Your message: ${line}. Go to it`);
+  // In full, the text is a box of its own that scrolls, not the button, which a touch scrolls unreliably.
+  ui.pinned.hidden = pinnedOpen;
+  ui.pinnedFull.hidden = !pinnedOpen;
+  ui.pinnedFull.textContent = pinnedOpen ? pinnedText : '';
   ui.pinnedBox.classList.toggle('open', pinnedOpen);
   // The control is measured against the line alone, so it does not take the width its own absence would leave.
   ui.pinnedMore.hidden = true;
@@ -576,6 +581,11 @@ ui.scroll.addEventListener('scroll', () => {
 
 ui.pinned.addEventListener('click', () => {
   if (!pinnedRow?.isConnected) return;
+  // Closed first, so the gap below is the one line's, not the open message's.
+  if (pinnedOpen) {
+    pinnedOpen = false;
+    showPinned();
+  }
   const view = ui.scroll.getBoundingClientRect().top;
   // Under the pinned message, which by then pins the one before it.
   const gap = ui.pinnedBox.offsetHeight + 16;

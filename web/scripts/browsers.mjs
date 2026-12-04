@@ -132,6 +132,7 @@ async function exercise(page, name) {
   if (!jumpBox || jumpBox.width < 44 || jumpBox.height < 44) fail('the jump button is smaller than a finger');
   // The message the user sent is pinned over the view, and a tap goes back to it.
   if ((await page.locator('#pinned').innerText().catch(() => '')) !== 'Make it look like Vortex.') fail('the message sent is not pinned above the view');
+  if (!(await page.locator('#pinned-more').isHidden())) fail('a one-line message offers more to show');
   await page.click('#pinned');
   await page.waitForTimeout(150);
   const sent = await page.evaluate(() => {
