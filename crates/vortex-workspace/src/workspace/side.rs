@@ -143,7 +143,7 @@ impl Workspace {
         }));
     }
 
-    fn toggle_diff(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn toggle_diff(&mut self, cx: &mut Context<Self>) {
         self.side_panel.put_away.toggle_git_diff();
         self.save_side_panel(cx);
         self.lay_out_pages(cx);

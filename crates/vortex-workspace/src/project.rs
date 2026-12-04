@@ -37,6 +37,8 @@ pub enum ProjectEvent {
     OpenFile(PathBuf),
     /// The Git page asked for the commit settings.
     CommitSettings,
+    /// The Git page's diff is put away and the user picked something to see.
+    ShowGitDiff,
 }
 
 pub struct Project {
@@ -91,6 +93,7 @@ impl Project {
             cx.subscribe(&git_page, |_, _, event, cx| match event {
                 GitPageEvent::OpenFile(path) => cx.emit(ProjectEvent::OpenFile(path.clone())),
                 GitPageEvent::CommitSettings => cx.emit(ProjectEvent::CommitSettings),
+                GitPageEvent::ShowDiff => cx.emit(ProjectEvent::ShowGitDiff),
             }),
         ];
         Self {

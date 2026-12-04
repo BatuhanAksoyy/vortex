@@ -166,6 +166,7 @@ impl GitPage {
             .on_click(cx.listener(move |this, _, window, cx| {
                 this.focus(window, cx);
                 this.pick_commit(id.clone(), cx);
+                this.reveal_diff(cx);
             }))
             .child(graph_lanes::render(
                 row.clone(),

@@ -73,6 +73,11 @@ impl Workspace {
                 self.sync_titles(project, cx);
             }
             ProjectEvent::OpenFile(path) => self.open_absolute(path.clone(), window, cx),
+            ProjectEvent::ShowGitDiff => {
+                if self.side_panel.put_away.git().1 {
+                    self.toggle_diff(cx);
+                }
+            }
             ProjectEvent::CommitSettings => {
                 self.commit_settings(vortex_settings::Scope::Project, window, cx);
             }

@@ -241,6 +241,7 @@ impl GitPage {
             .on_click(cx.listener(move |this, _, window, cx| {
                 this.focus(window, cx);
                 this.select(Some(picked.clone()), cx);
+                this.reveal_diff(cx);
             }))
             .child(letter(change, color, theme))
             .child(file_icon::file(name, cx))

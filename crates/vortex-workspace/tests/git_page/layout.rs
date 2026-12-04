@@ -78,6 +78,26 @@ async fn the_diff_closes_leaving_the_list_the_whole_page(cx: &mut TestAppContext
 }
 
 #[gpui_kit::test]
+async fn picking_a_change_shows_the_diff_that_was_put_away(cx: &mut TestAppContext) {
+    let dir = changed_project();
+    let (window, _) = open_workspace(cx, dir.path().to_path_buf());
+    let window = window.into();
+    click(cx, window, "activity-git");
+    cx.wait_for(window, Duration::from_secs(5), |window, _| {
+        window.try_find("git-diff").is_some()
+    })
+    .await;
+    click(cx, window, "side-toggle-diff");
+    assert!(!has(cx, window, "git-diff"), "put away");
+    click(cx, window, "git-change-unstaged-README.md");
+    cx.wait_for(window, Duration::from_secs(5), |window, _| {
+        window.try_find("git-diff").is_some()
+    })
+    .await;
+    assert!(has(cx, window, "git-diff"), "shown for what was picked");
+}
+
+#[gpui_kit::test]
 async fn what_is_put_away_stays_away_in_the_next_window(cx: &mut TestAppContext) {
     let dir = changed_project();
     let data = tempfile::tempdir().expect("data dir");

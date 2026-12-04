@@ -34,6 +34,8 @@ pub enum GitPageEvent {
     OpenFile(PathBuf),
     /// The commit settings, on the project's tab.
     CommitSettings,
+    /// The user picked something to see in the diff, which is put away.
+    ShowDiff,
 }
 
 pub struct GitPage {
@@ -131,6 +133,14 @@ impl GitPage {
         self.select(next, cx);
     }
 
+    /// Asks for the diff to be shown again when the user put it away and
+    /// picks something to look at; not for the page picking by itself.
+    fn reveal_diff(&self, cx: &mut Context<Self>) {
+        if self.diff_hidden {
+            cx.emit(GitPageEvent::ShowDiff);
+        }
+    }
+
     /// Every change, section by section as listed.
     fn ordered(&self, cx: &Context<Self>) -> Vec<Change> {
         let status = self.repo.read(cx).status();
@@ -199,6 +209,7 @@ impl GitPage {
         if let Some(change) = changes.get(next) {
             self.scroll_to(change, cx);
             self.select(Some(change.clone()), cx);
+            self.reveal_diff(cx);
         }
     }
 
