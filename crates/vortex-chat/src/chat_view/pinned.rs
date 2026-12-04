@@ -284,14 +284,24 @@ fn clip_probe(geometry: &RowGeometry, line: &str) -> impl IntoElement + use<> {
 fn more_toggle(id: EntryId, expanded: bool, cx: &Context<ChatView>) -> impl IntoElement + use<> {
     let label = if expanded { "Show less" } else { "Show more" };
     let view = cx.entity().downgrade();
+    let theme = cx.theme();
+    let (hover, hover_text) = (theme.list_hover, theme.foreground);
+    // The box around it lights up on hover too, so the control needs a
+    // look of its own to tell where it ends and the message's click begins.
     div()
         .id("chat-pinned-more")
         .test_support()
         .aria_label(label)
         .flex_none()
+        .px_2()
+        .py_0p5()
+        .rounded(theme.radius)
         .text_caption()
-        .text_color(cx.theme().muted_foreground)
+        .text_color(theme.muted_foreground)
         .cursor_pointer()
+        .hover(move |style| style.bg(hover).text_color(hover_text))
+        .active(move |style| style.bg(hover.opacity(0.6)))
+        .tooltip(move |window, cx| Tooltip::new(label).build(window, cx))
         .child(label)
         .on_click(move |_, _, cx| {
             cx.stop_propagation();
