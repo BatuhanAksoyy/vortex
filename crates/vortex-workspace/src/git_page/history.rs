@@ -6,7 +6,7 @@ use std::time::SystemTime;
 
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyElement, ClipboardItem, Context, FontWeight, Pixels, SharedString, TestSupportExt,
+    AnyElement, ClipboardItem, Context, FontWeight, SharedString, TestSupportExt,
     component::{
         ActiveTheme,
         diff::{DiffFile, DiffFileStatus, DiffLinePosition, DiffSide},
@@ -34,8 +34,6 @@ const REF_MAX_WIDTH: f32 = 96.;
 /// What every commit's row is drawn with.
 #[derive(Clone, Copy)]
 struct Shared {
-    /// The graph's, beside each row.
-    width: Pixels,
     palette: Palette,
     now: SystemTime,
 }
@@ -96,7 +94,6 @@ impl GitPage {
     pub(super) fn render_history(&self, cx: &Context<Self>) -> impl IntoElement {
         let theme = cx.theme();
         let shared = Shared {
-            width: graph_lanes::width(&self.graph),
             palette: Palette::of(cx),
             now: SystemTime::now(),
         };
@@ -180,7 +177,7 @@ impl GitPage {
             }))
             .child(graph_lanes::render(
                 row.clone(),
-                shared.width,
+                graph_lanes::width(row),
                 shared.palette,
             ))
             .child(commit_text(commit, shared.now, cx))

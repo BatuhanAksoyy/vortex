@@ -36,11 +36,12 @@ impl Palette {
     }
 }
 
-/// How wide the graph is beside every row: as wide as its widest row, up
-/// to `MOST_LANES`, so the subjects line up.
-pub(super) fn width(rows: &[GraphRow]) -> Pixels {
-    let lanes = rows.iter().map(GraphRow::width).max().unwrap_or(1);
-    px(offset(lanes.min(MOST_LANES)))
+/// How wide the graph is beside a row: as wide as the row's own lanes, up to
+/// `MOST_LANES`. Each row takes only what it needs, as in VS Code, so a few
+/// rows with many branches do not leave every other row with an empty
+/// stretch before its subject.
+pub(super) fn width(row: &GraphRow) -> Pixels {
+    px(offset(row.width().min(MOST_LANES)))
 }
 
 /// The row's part of the graph, as tall as the row.
@@ -92,4 +93,37 @@ fn line(from: Point<Pixels>, to: Point<Pixels>, color: Hsla, window: &mut Window
 /// Where lane `lane` starts from the graph's left edge.
 fn offset(lane: usize) -> f32 {
     f32::from(u16::try_from(lane).unwrap_or(u16::MAX)) * LANE
+}
+
+#[cfg(test)]
+mod tests {
+    use vortex_git::{Edge, GraphRow};
+
+    use super::*;
+
+    #[test]
+    fn a_row_takes_the_width_of_its_own_lanes() {
+        let straight = GraphRow {
+            lane: 0,
+            above: vec![Edge { from: 0, to: 0 }],
+            below: vec![Edge { from: 0, to: 0 }],
+        };
+        let branching = GraphRow {
+            lane: 0,
+            above: Vec::new(),
+            below: vec![Edge { from: 0, to: 0 }, Edge { from: 0, to: 2 }],
+        };
+        assert_eq!(width(&straight), px(LANE));
+        assert_eq!(width(&branching), px(3. * LANE));
+    }
+
+    #[test]
+    fn a_row_with_very_many_lanes_is_cut_at_the_most() {
+        let wide = GraphRow {
+            lane: 0,
+            above: Vec::new(),
+            below: vec![Edge { from: 0, to: 40 }],
+        };
+        assert_eq!(width(&wide), px(offset(MOST_LANES)));
+    }
 }
