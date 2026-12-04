@@ -237,4 +237,61 @@ mod pinned {
             "the header gave way with the box at {top}"
         );
     }
+
+    fn control(harness: &Harness, cx: &mut TestAppContext) -> Option<String> {
+        harness.with_window(cx, |window, _| {
+            Some(window.try_find("chat-pinned-more")?.label()?.to_string())
+        })
+    }
+
+    fn header_height(harness: &Harness, cx: &mut TestAppContext) -> f32 {
+        let (_, top, bottom) = header(harness, cx).expect("pinned");
+        bottom - top
+    }
+
+    fn press_more(harness: &Harness, cx: &mut TestAppContext) {
+        harness.with_window(cx, |window, cx| {
+            window.click("chat-pinned-more", cx);
+            window.render_frame(cx);
+        });
+    }
+
+    #[gpui_kit::test]
+    fn a_long_message_is_shown_in_full_from_the_pinned_header(cx: &mut TestAppContext) {
+        let harness = Harness::new(cx);
+        long_turn(&harness, cx, "Fix the build\nand the tests\nthen the docs");
+        harness.with_window(cx, gpui_kit::test::TestWindowExt::render_frame);
+        assert_eq!(control(&harness, cx).as_deref(), Some("Show more"));
+        let one_line = header_height(&harness, cx);
+        press_more(&harness, cx);
+        assert!(pinned(&harness, cx), "the control does not scroll back");
+        assert_eq!(control(&harness, cx).as_deref(), Some("Show less"));
+        assert!(header_height(&harness, cx) > one_line + 10.);
+        press_more(&harness, cx);
+        assert_eq!(control(&harness, cx).as_deref(), Some("Show more"));
+        assert!((header_height(&harness, cx) - one_line).abs() < 0.5);
+    }
+
+    #[gpui_kit::test]
+    fn a_short_message_has_nothing_more_to_show(cx: &mut TestAppContext) {
+        let harness = Harness::new(cx);
+        long_turn(&harness, cx, "Fix the build");
+        harness.with_window(cx, gpui_kit::test::TestWindowExt::render_frame);
+        assert!(pinned(&harness, cx));
+        assert_eq!(control(&harness, cx), None);
+    }
+
+    #[gpui_kit::test]
+    fn another_message_is_pinned_in_one_line(cx: &mut TestAppContext) {
+        let harness = Harness::new(cx);
+        long_turn(&harness, cx, "First\nmessage");
+        long_turn(&harness, cx, "Second\nmessage");
+        harness.with_window(cx, gpui_kit::test::TestWindowExt::render_frame);
+        press_more(&harness, cx);
+        assert_eq!(control(&harness, cx).as_deref(), Some("Show less"));
+        while !shows(&harness, cx, "First") {
+            scroll_up(&harness, cx, 20.);
+        }
+        assert_eq!(control(&harness, cx).as_deref(), Some("Show more"));
+    }
 }

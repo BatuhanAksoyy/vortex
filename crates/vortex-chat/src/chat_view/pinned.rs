@@ -9,13 +9,15 @@ use std::{cell::RefCell, collections::HashMap, rc::Rc};
 use gpui_kit::prelude::*;
 use gpui_kit::{
     AnyElement, Bounds, Context, Pixels, SharedString, TestSupportExt, canvas,
-    component::{ActiveTheme, tooltip::Tooltip},
+    component::{ActiveTheme, h_flex, tooltip::Tooltip, v_flex},
     div, px,
 };
 
 use super::ChatView;
 use crate::{
-    entry_view, spinner,
+    entry_view,
+    scale::ScaledText as _,
+    spinner,
     transcript::{Entry, EntryId, Transcript},
 };
 
@@ -27,6 +29,12 @@ pub(super) const FIRST_ROW_INSET: f32 = 8.;
 pub(super) const TOP_GAP: f32 = 8.;
 /// What the header is taken to measure until it has been painted once.
 const HEADER_GUESS: f32 = 34.;
+/// How tall the header grows when its message is shown in full; a longer
+/// message scrolls inside it rather than cover the transcript.
+const EXPANDED_MAX_HEIGHT: f32 = 240.;
+/// The first line is cut by the header's width, which is not known here, so
+/// one longer than this is taken to be cut.
+const LONG_LINE: usize = 100;
 
 #[derive(Clone, Copy)]
 struct Row {
@@ -41,6 +49,8 @@ struct Row {
 struct Inner {
     rows: HashMap<EntryId, Row>,
     header: Option<Pixels>,
+    /// The message whose pinned header shows it in full, if one does.
+    expanded: Option<EntryId>,
 }
 
 /// Where the rows last painted sat. Row sizes do not depend on the scroll
@@ -73,6 +83,17 @@ impl RowGeometry {
         if let Some(row) = self.0.borrow_mut().rows.get_mut(&id) {
             row.box_offset = bounds.origin.y - row.top;
         }
+    }
+
+    fn is_expanded(&self, id: EntryId) -> bool {
+        self.0.borrow().expanded == Some(id)
+    }
+
+    /// Shows message `id` in full, or in one line again. Another message's
+    /// header starts as one line, so it is asked of the message pinned.
+    pub(super) fn toggle_expanded(&self, id: EntryId) {
+        let mut inner = self.0.borrow_mut();
+        inner.expanded = (inner.expanded != Some(id)).then_some(id);
     }
 
     fn height(&self, id: EntryId) -> Option<Pixels> {
@@ -127,7 +148,7 @@ impl ChatView {
     /// as scrolling redraws the window anyway.
     pub(super) fn render_pinned_prompt(&self, cx: &Context<Self>) -> Option<AnyElement> {
         let Placement { row, offset } = self.pinned_placement(cx)?;
-        let Some((_, Entry::User(message))) = self.transcript.entry(row) else {
+        let Some((id, Entry::User(message))) = self.transcript.entry(row) else {
             return None;
         };
         let line = message
@@ -137,6 +158,15 @@ impl ChatView {
             .find(|line| !line.is_empty())?;
         let theme = cx.theme();
         let accent = spinner::accent(cx);
+        let hidden_text = message
+            .text
+            .lines()
+            .filter(|it| !it.trim().is_empty())
+            .count()
+            > 1
+            || line.chars().count() > LONG_LINE;
+        let expanded = hidden_text && self.geometry.is_expanded(id);
+        let more = hidden_text.then(|| more_toggle(id, expanded, cx));
         let scroller = self.scroller.clone();
         let geometry = self.geometry.clone();
         let measure = probe(move |bounds| geometry.set_header_height(bounds.size.height));
@@ -161,8 +191,7 @@ impl ChatView {
                     .group_hover("chat-pinned-prompt", move |style| {
                         style.border_color(accent.opacity(0.6))
                     })
-                    .truncate()
-                    .child(line.to_owned()),
+                    .child(body(message.text.trim(), line, expanded, more)),
             )
             .tooltip(|window, cx| Tooltip::new("Scroll to this message").build(window, cx))
             .on_click(move |_, _, cx| {
@@ -185,6 +214,49 @@ impl ChatView {
         let height = self.geometry.header_height();
         (offset > -height).then_some(Placement { row, offset })
     }
+}
+
+/// The message's one line, with the control at its right end; in full, the
+/// text with the control below it at the right.
+fn body(text: &str, line: &str, expanded: bool, more: Option<impl IntoElement>) -> AnyElement {
+    if expanded {
+        let full = div()
+            .id("chat-pinned-text")
+            .max_h(px(EXPANDED_MAX_HEIGHT))
+            .overflow_y_scroll()
+            .child(text.to_owned());
+        return v_flex()
+            .gap_1()
+            .child(full)
+            .child(h_flex().justify_end().children(more))
+            .into_any_element();
+    }
+    h_flex()
+        .items_center()
+        .gap_2()
+        .child(div().min_w_0().flex_1().truncate().child(line.to_owned()))
+        .children(more)
+        .into_any_element()
+}
+
+/// "Show more" or "Show less" for the message pinned as row `id`. The
+/// header's own click goes back to the message, so this one stops there.
+fn more_toggle(id: EntryId, expanded: bool, cx: &Context<ChatView>) -> impl IntoElement + use<> {
+    let label = if expanded { "Show less" } else { "Show more" };
+    let view = cx.entity().downgrade();
+    div()
+        .id("chat-pinned-more")
+        .test_support()
+        .aria_label(label)
+        .flex_none()
+        .text_caption()
+        .text_color(cx.theme().muted_foreground)
+        .cursor_pointer()
+        .child(label)
+        .on_click(move |_, _, cx| {
+            cx.stop_propagation();
+            let _ = view.update(cx, |view, cx| view.toggle_pinned_text(id, cx));
+        })
 }
 
 fn user_row(transcript: &Transcript, row: usize) -> bool {

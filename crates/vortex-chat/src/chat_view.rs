@@ -292,6 +292,12 @@ impl ChatView {
         cx.notify();
     }
 
+    /// Shows the pinned message in full, or in one line again.
+    fn toggle_pinned_text(&mut self, id: u64, cx: &mut Context<Self>) {
+        self.geometry.toggle_expanded(id);
+        cx.notify();
+    }
+
     pub fn toggle_expanded(&mut self, id: u64, cx: &mut Context<Self>) {
         if !self.toggled.remove(&id) {
             self.toggled.insert(id);
