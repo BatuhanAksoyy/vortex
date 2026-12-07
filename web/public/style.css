@@ -333,12 +333,12 @@ main { position: relative; min-block-size: 0; overflow: clip; }
 .dock { z-index: 2; background: var(--surface); border-block-start: 1px solid var(--border); padding-block-end: env(safe-area-inset-bottom); }
 .chip-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem 0.5rem; padding: 0.25rem 0.75rem 0; }
 .chip-row[hidden] { display: none; }
-/* As the desktop's strip in a narrow chat: the settings keep their width, and the end goes under them, at the end, when both do not fit; settings wider than the row scroll sideways. */
+/* As the desktop's strip in a narrow chat: the settings keep their width, and the session's state goes under them, from the start, when both do not fit; settings wider than the row scroll sideways. */
 .chips {
   flex: 1 0 auto; max-inline-size: 100%; display: flex; gap: 0.5rem; overflow-x: auto; overscroll-behavior: contain;
   scrollbar-width: none;
 }
-.chips-end { flex: none; display: flex; gap: 0.35rem; margin-inline-start: auto; }
+.chips-end { flex: none; display: flex; gap: 0.35rem; }
 .chips-end .chip { padding-inline: 0.5rem; font-variant-numeric: tabular-nums; }
 .chips-end .chip > span { max-inline-size: 5rem; }
 .chips::-webkit-scrollbar { display: none; }
