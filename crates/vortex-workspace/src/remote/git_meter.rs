@@ -16,10 +16,7 @@ pub(super) fn meter(status: &Status, commits: &[Commit]) -> Meter {
     if let Some(upstream) = &status.upstream
         && (status.ahead > 0 || status.behind > 0)
     {
-        notes.push(format!(
-            "{} ahead, {} behind {upstream}",
-            status.ahead, status.behind
-        ));
+        notes.push(format!("↑{} ↓{} {upstream}", status.ahead, status.behind));
     }
     notes.extend(
         status
@@ -32,7 +29,6 @@ pub(super) fn meter(status: &Status, commits: &[Commit]) -> Meter {
         notes.push(format!("and {} more", status.changes.len() - FILES));
     }
     if !commits.is_empty() {
-        notes.push("Recent commits".to_owned());
         notes.extend(commits.iter().map(commit_line));
     }
     Meter {
@@ -46,21 +42,14 @@ pub(super) fn meter(status: &Status, commits: &[Commit]) -> Meter {
     }
 }
 
-/// `a1b2c3d Subject (Author, Dec 7, 2026, 10:15)`, with the branches and
-/// tags at it first.
+/// `a1b2c3d [main] Subject`: short, as a phone shows one line of it.
 fn commit_line(commit: &Commit) -> String {
     let refs = if commit.refs.is_empty() {
         String::new()
     } else {
         format!("[{}] ", commit.refs.join(", "))
     };
-    format!(
-        "{} {refs}{} ({}, {})",
-        commit.short_id(),
-        commit.subject,
-        commit.author,
-        commit.date
-    )
+    format!("{} {refs}{}", commit.short_id(), commit.subject)
 }
 
 #[cfg(test)]
@@ -103,11 +92,7 @@ mod tests {
             date: "Dec 7, 2026, 10:15".into(),
         };
         let meter = meter(&Status::default(), &[commit]);
-        assert_eq!(meter.notes[1], "Recent commits");
-        assert_eq!(
-            meter.notes[2],
-            "a1b2c3d [main] Fix it (Ada, Dec 7, 2026, 10:15)"
-        );
+        assert_eq!(meter.notes[1], "a1b2c3d [main] Fix it");
     }
 
     #[test]
@@ -121,7 +106,7 @@ mod tests {
         let meter = meter(&status, &[]);
         assert_eq!(meter.value, "No branch");
         assert_eq!(meter.notes[0], "12 changed files");
-        assert_eq!(meter.notes[1], "2 ahead, 1 behind origin/main");
+        assert_eq!(meter.notes[1], "↑2 ↓1 origin/main");
         assert_eq!(meter.notes[2], "M src/f0.rs");
         assert_eq!(meter.notes.last().map(String::as_str), Some("and 2 more"));
         assert_eq!(meter.notes.len(), 2 + FILES + 1);

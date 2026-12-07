@@ -54,8 +54,7 @@ fn line(process: &ProcessInfo) -> String {
     };
     let branch = if process.depth > 0 { "↳ " } else { "" };
     format!(
-        "{branch}{command}{cut} (pid {}) — {} CPU, {}",
-        process.pid,
+        "{branch}{command}{cut}  {} {}",
         cpu(step_cpu(process.cpu)),
         memory(step_memory(process.memory))
     )
@@ -124,7 +123,7 @@ mod tests {
     fn each_process_is_listed_under_its_parent_and_the_rest_counted() {
         assert_eq!(
             line(&process(1, "cargo test")),
-            "↳ cargo test (pid 42) — 10% CPU, 350.0 MB"
+            "↳ cargo test  10% 350.0 MB"
         );
         assert!(line(&process(0, &"x".repeat(200))).contains("…"));
         let listed = vec!["a".to_owned()];
