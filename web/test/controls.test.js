@@ -71,11 +71,11 @@ test('both kinds are wanted until the person says otherwise', () => {
   assert.deepEqual(readKinds('not json'), { ask: true, done: true });
 });
 
-test('the usage chip names the session and the context, the two kept in sight', () => {
+test('the usage chip names the session and the long window, the two kept in sight', () => {
   assert.deepEqual(meterParts(undefined), ['Usage']);
   assert.deepEqual(meterParts([{ name: 'Tokens spent', value: '6.3k' }]), ['Usage']);
-  assert.deepEqual(meterParts([{ name: 'Context window', value: '50k of 200k', percent: 25 }]), ['Context 25%']);
-  const both = [{ name: 'Current session', value: '0% used', percent: 0 }, { name: 'Context window', value: '', percent: 25 }];
-  assert.deepEqual(meterParts(both), ['Session 0%', 'Context 25%']);
-  assert.equal(meterSummary(both), 'Session 0%, Context 25%');
+  assert.deepEqual(meterParts([{ name: 'Context window', value: '50k of 200k', percent: 25 }]), ['Usage'], 'the context has its own chip');
+  const both = [{ name: 'Current session', value: '0% used', percent: 0 }, { name: 'Weekly', value: '', percent: 12 }];
+  assert.deepEqual(meterParts(both), ['Session 0%', 'Weekly 12%']);
+  assert.equal(meterSummary(both), 'Session 0%, Weekly 12%');
 });

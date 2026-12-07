@@ -28,6 +28,7 @@ import {
   draftOwner,
   forgetDrafts,
   detailMeters,
+  contextPercent,
   meterParts,
   meterSummary,
   usageMeters,
@@ -119,6 +120,7 @@ const ui = {
   scanVideo: find('scan-video', HTMLVideoElement),
   usageChip: find('usage-chip', HTMLButtonElement),
   detailsChip: find('details-chip', HTMLButtonElement),
+  contextChip: find('context-chip', HTMLButtonElement),
   empty: find('empty', HTMLElement),
   loading: find('loading', HTMLElement),
   pull: find('pull', HTMLElement),
@@ -1254,9 +1256,9 @@ function drawChips() {
   placeDetailsChip();
 }
 
-/** The details chip leads the row of chips, where a long model name cannot push it out of sight; the row's rebuilding takes it away, and the row is shown when it holds a chip. */
+/** The context and details chips lead the row of chips, where a long model name cannot push them out of sight; the row's rebuilding takes them away, and the row is shown when it holds a chip. */
 function placeDetailsChip() {
-  if (ui.chips.firstElementChild !== ui.detailsChip) ui.chips.prepend(ui.detailsChip);
+  if (ui.chips.firstElementChild !== ui.contextChip || ui.contextChip.nextElementSibling !== ui.detailsChip) ui.chips.prepend(ui.contextChip, ui.detailsChip);
   ui.chips.hidden = ui.chips.querySelector('.chip:not([hidden])') === null;
 }
 
@@ -1281,6 +1283,13 @@ function drawUsageChip() {
   const details = detailMeters(state.meters);
   ui.detailsChip.hidden = !chatting || details.length === 0;
   ui.detailsChip.setAttribute('aria-label', `Details: ${details.map((meter) => meter.name).join(', ')}`);
+  const context = contextPercent(state.meters);
+  ui.contextChip.hidden = !chatting || context === undefined;
+  if (context !== undefined) {
+    ui.contextChip.setAttribute('aria-label', `Context window ${context}%`);
+    const label = ui.contextChip.querySelector('span');
+    if (label) label.textContent = `${context}%`;
+  }
   placeDetailsChip();
 }
 
@@ -1559,6 +1568,7 @@ const AWAY_FOR = 20000;
 ui.reconnect.addEventListener('click', reconnect);
 ui.usageChip.addEventListener('click', openUsage);
 ui.detailsChip.addEventListener('click', openDetails);
+ui.contextChip.addEventListener('click', openUsage);
 window.addEventListener('online', () => reconnectIfStale(true));
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'hidden') {

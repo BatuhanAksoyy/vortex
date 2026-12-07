@@ -290,9 +290,17 @@ export function readKinds(saved) {
   }
 }
 
+/** What the desktop calls the plan's long window, by how long it is. */
+const LONG_WINDOWS = ['Weekly', 'Monthly', 'Long'];
+
+/** The context window's fill, which the strip below keeps in sight; `undefined` while it is not known. */
+export function contextPercent(/** @type {Meter[] | undefined} */ meters) {
+  return meters?.find((meter) => meter.name === 'Context window')?.percent;
+}
+
 /**
  * What the usage chip says, as separate words: the session window's share and how full
- * the context is, the two the desktop keeps in sight, or only "Usage".
+ * the long window is, the two the desktop keeps in sight, or only "Usage".
  * `short` leaves the names out for a narrow bar.
  * @param {Meter[] | undefined} meters
  * @returns {string[]}
@@ -301,7 +309,8 @@ export function meterParts(meters, short = false) {
   const percent = (/** @type {string} */ name) => meters?.find((meter) => meter.name === name)?.percent;
   const named = (/** @type {string} */ name, /** @type {number | undefined} */ value) =>
     value === undefined ? '' : short ? `${value}%` : `${name} ${value}%`;
-  const parts = [named('Session', percent('Current session')), named('Context', percent('Context window'))].filter(Boolean);
+  const long = LONG_WINDOWS.find((name) => percent(name) !== undefined);
+  const parts = [named('Session', percent('Current session')), long ? named(long, percent(long)) : ''].filter(Boolean);
   return parts.length ? parts : ['Usage'];
 }
 

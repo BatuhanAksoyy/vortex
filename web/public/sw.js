@@ -2,7 +2,7 @@
 // sockets are never cached, and a new version waits until the page asks for it.
 
 const worker = /** @type {ServiceWorkerGlobalScope} */ (/** @type {unknown} */ (self));
-const CACHE = 'vortex-remote-v38';
+const CACHE = 'vortex-remote-v39';
 const FILES = [
   '/',
   '/style.css',

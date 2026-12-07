@@ -344,6 +344,7 @@ main { position: relative; min-block-size: 0; overflow: clip; }
 .chip:has(> .icon) { display: inline-flex; align-items: center; gap: 0.35rem; }
 .chip > span { overflow: hidden; text-overflow: ellipsis; }
 .chip.icon-chip { padding-inline: 0.5rem; }
+.chip.icon-chip > span { font-variant-numeric: tabular-nums; }
 /* A small chip, a big target. */
 .chip::before { content: ""; position: absolute; inset: -0.5rem -0.15rem; }
 .chip.stop { color: var(--danger); border-color: var(--danger); background: none; }

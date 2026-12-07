@@ -150,6 +150,7 @@ const meters = {
   type: 'meters', session: 'c1',
   meters: [
     { name: 'Current session', value: '42% used', percent: 42, notes: ['About 10% in this chat, 32% elsewhere', 'Resets 4:00 PM'] },
+    { name: 'Weekly', value: '12% used', percent: 12 },
     { name: 'Context window', value: '50k of 200k', percent: 25 },
     { name: 'Tokens spent', value: '6.3k', notes: ['1.3k new, not from the cache', '5k read from cache'] },
     { name: 'Prompt cache', value: '58m left', notes: ['83% read from cache'] },
@@ -312,7 +313,7 @@ socket.addEventListener('message', async (event) => {
       setTimeout(() => send({ type: 'entries', session: 'c1', replace: false, entries: [{ id: 13, kind: 'thought', text: 'Thinking \u00b7 ~380 tokens' }] }), 4000);
       setTimeout(() => send(questions), 6000);
       // The meters change with each request, apart from the settings.
-      setTimeout(() => send({ ...meters, meters: meters.meters.map((one) => (one.name === 'Context window' ? { ...one, percent: 26 } : one)) }), 5000);
+      setTimeout(() => send({ ...meters, meters: meters.meters.map((one) => (one.name === 'Weekly' ? { ...one, percent: 13 } : one)) }), 5000);
       // The running tool finishes a little later, to see a row change in place.
       setTimeout(() => send({ type: 'entries', session: 'c1', replace: false, entries: [{ id: 6, kind: 'tool', status: 'ok', text: 'Edit', detail: 'crates/vortex-settings/src/watch.rs\n\nResult:\nThe file was updated.' }] }), 4000);
     }

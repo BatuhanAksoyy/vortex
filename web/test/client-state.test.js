@@ -51,10 +51,10 @@ test('reconnecting is offered when the socket is closed, not while it is open or
 test('the usage words name their figures, or only gives them for a narrow bar', () => {
   const meters = [
     { name: 'Current session', value: '42%', percent: 42 },
-    { name: 'Context window', value: '25%', percent: 25 },
+    { name: 'Weekly', value: '12%', percent: 12 },
   ];
-  assert.deepEqual(meterParts(meters), ['Session 42%', 'Context 25%']);
-  assert.deepEqual(meterParts(meters, true), ['42%', '25%']);
+  assert.deepEqual(meterParts(meters), ['Session 42%', 'Weekly 12%']);
+  assert.deepEqual(meterParts(meters, true), ['42%', '12%']);
   assert.deepEqual(meterParts([]), ['Usage']);
 });
 
