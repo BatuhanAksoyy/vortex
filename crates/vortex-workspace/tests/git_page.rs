@@ -50,6 +50,32 @@ mod git_page {
         .await;
     }
 
+    /// A change made behind the app's back, by an agent or in a terminal,
+    /// shows without anyone pressing Refresh.
+    #[gpui_kit::test]
+    async fn the_git_page_shows_a_change_made_behind_its_back(cx: &mut TestAppContext) {
+        let dir = project();
+        let root = dir.path();
+        git(root, &["init", "-q", "-b", "main"]);
+        git(root, &["add", "."]);
+        git(root, &["commit", "-q", "-m", "start"]);
+        let (window, _) = open_workspace(cx, root.to_path_buf());
+        let window = window.into();
+        click(cx, window, "activity-git");
+        cx.wait_for(window, Duration::from_secs(5), |window, _| {
+            window.try_find_by_label("main").is_some()
+        })
+        .await;
+        assert!(!has(cx, window, "git-change-untracked-later.txt"));
+
+        std::fs::write(root.join("later.txt"), "new\n").expect("write");
+        cx.executor().advance_clock(Duration::from_secs(4));
+        cx.wait_for(window, Duration::from_secs(10), |window, _| {
+            window.try_find("git-change-untracked-later.txt").is_some()
+        })
+        .await;
+    }
+
     #[gpui_kit::test]
     async fn the_git_page_is_walked_by_keyboard_into_a_file(cx: &mut TestAppContext) {
         let dir = changed_project();

@@ -34,25 +34,40 @@ impl RepoStatus {
     }
 
     pub fn refresh(&mut self, cx: &mut Context<Self>) {
+        self.read(false, cx);
+    }
+
+    /// Reads again as `refresh` does, but tells nobody when nothing is
+    /// different: for reading on a timer, which must not reload the diff and
+    /// the history every time.
+    pub fn poll(&mut self, cx: &mut Context<Self>) {
+        self.read(true, cx);
+    }
+
+    fn read(&mut self, only_changes: bool, cx: &mut Context<Self>) {
         let project = self.project.clone();
         let read = cx.background_spawn(async move {
             vortex_git::status(&project).map(|status| (status.marks(), status))
         });
         self.load = Some(cx.spawn(async move |this, cx| {
             let reading = read.await;
-            let _ = this.update(cx, |this, cx| this.show(reading, cx));
+            let _ = this.update(cx, |this, cx| this.show(reading, only_changes, cx));
         }));
     }
 
     fn show(
         &mut self,
         reading: anyhow::Result<(HashMap<PathBuf, Kind>, Status)>,
+        only_changes: bool,
         cx: &mut Context<Self>,
     ) {
         let (marks, reading) = match reading {
             Ok((marks, status)) => (marks, Ok(status)),
             Err(error) => (HashMap::new(), Err(format!("{error:#}"))),
         };
+        if only_changes && self.reading.as_ref() == Some(&reading) {
+            return;
+        }
         self.marks = marks;
         self.reading = Some(reading);
         cx.emit(StatusRead);

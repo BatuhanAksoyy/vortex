@@ -114,7 +114,12 @@ impl GitPage {
                     .ghost()
                     .control_icon(Lucide::ExternalLink)
                     .tooltip("Open in Files (Enter)")
-                    .disabled(self.openable(cx).is_none())
+                    .disabled(
+                        self.selected
+                            .as_ref()
+                            .and_then(|change| self.openable(change, cx))
+                            .is_none(),
+                    )
                     .on_click(cx.listener(|this, _, _, cx| this.open_selected(cx))),
             )
     }

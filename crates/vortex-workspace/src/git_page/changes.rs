@@ -3,12 +3,13 @@
 
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyElement, App, Context, FontWeight, SharedString, TestSupportExt,
+    AnyElement, App, ClickEvent, Context, FontWeight, SharedString, TestSupportExt,
     assets::IconName as Lucide,
     component::{
         ActiveTheme, Icon, Theme,
         button::{Button, ButtonVariants as _},
         h_flex,
+        menu::ContextMenuExt as _,
         tooltip::Tooltip,
         v_flex,
     },
@@ -238,11 +239,17 @@ impl GitPage {
                 this.bg(theme.list_active).border_color(theme.primary)
             })
             .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
-            .on_click(cx.listener(move |this, _, window, cx| {
+            .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
                 this.focus(window, cx);
                 this.select(Some(picked.clone()), cx);
-                this.reveal_diff(cx);
+                // The second click of a double click goes to the file.
+                if event.click_count() >= 2 {
+                    this.open_change(&picked, cx);
+                } else {
+                    this.reveal_diff(cx);
+                }
             }))
+            .context_menu(self.change_menu(change, cx))
             .child(letter(change, color, theme))
             .child(file_icon::file(name, cx))
             .child(

@@ -3,6 +3,7 @@
 //! committing by hand.
 
 mod branching;
+mod change_menu;
 mod changes;
 mod commit_card;
 mod committing;
@@ -239,15 +240,20 @@ impl GitPage {
     }
 
     fn open_selected(&self, cx: &mut Context<Self>) {
-        let path = self.openable(cx);
-        if let Some(path) = path {
+        if let Some(change) = self.selected.clone() {
+            self.open_change(&change, cx);
+        }
+    }
+
+    /// Opens `change`'s file in the editor, unless it is gone.
+    fn open_change(&self, change: &Change, cx: &mut Context<Self>) {
+        if let Some(path) = self.openable(change, cx) {
             cx.emit(GitPageEvent::OpenFile(path));
         }
     }
 
-    /// The picked change's file, unless it is gone.
-    fn openable(&self, cx: &Context<Self>) -> Option<PathBuf> {
-        let change = self.selected.as_ref()?;
+    /// The change's file, unless it is gone.
+    fn openable(&self, change: &Change, cx: &Context<Self>) -> Option<PathBuf> {
         let root = &self.repo.read(cx).status()?.root;
         (change.kind != vortex_git::Kind::Deleted).then(|| root.join(&change.path))
     }
