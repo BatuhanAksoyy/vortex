@@ -1,6 +1,7 @@
 //! The activity bar on the window's edge, which switches what the panel
 //! beside the chats shows and holds the gear at its foot. It can be hidden,
-//! moved to the right and made wider, and its buttons grow with it; its
+//! moved to the right and made wider, and its buttons grow with it up to a
+//! size; its
 //! pages are dragged to reorder them.
 
 use gpui_kit::prelude::*;
@@ -29,6 +30,9 @@ use crate::{
 
 /// The root text size the widths are meant at.
 const DEFAULT_REM: f32 = 14.;
+/// The bar's width up to which its buttons grow with it. Wider, the bar only
+/// gains room: an icon as big as the bar is wide stops being an icon.
+const GROWS_UNTIL: f32 = 56.;
 /// The button's and icon's shares of the bar's width.
 const BUTTON_SHARE: f32 = 0.7;
 const ICON_SHARE: f32 = 0.38;
@@ -142,10 +146,11 @@ impl Workspace {
         let theme = cx.theme();
         let zoom = window.rem_size() / px(DEFAULT_REM);
         let width = px(self.side_panel.bar_width() * zoom);
+        let grown = width.min(px(GROWS_UNTIL * zoom));
         let buttons: Vec<AnyElement> = layout
             .activity_pages()
             .into_iter()
-            .map(|page| self.render_page_button(page, width, right, cx))
+            .map(|page| self.render_page_button(page, grown, right, cx))
             .collect();
         let bar = v_flex()
             .id("activity-bar")
@@ -178,13 +183,13 @@ impl Workspace {
             .children(buttons)
             .child(div().flex_1())
             .child(Self::render_remote_button(
-                width * BUTTON_SHARE,
-                width * ICON_SHARE,
+                grown * BUTTON_SHARE,
+                grown * ICON_SHARE,
                 cx,
             ))
             .child(div().flex().justify_center().child(Self::render_gear(
-                width * BUTTON_SHARE,
-                width * ICON_SHARE,
+                grown * BUTTON_SHARE,
+                grown * ICON_SHARE,
                 right,
                 cx,
             )))
