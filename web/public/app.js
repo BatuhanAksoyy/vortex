@@ -49,7 +49,7 @@ import {
 import * as notify from './notify.js';
 import { canScan, scan } from './scan.js';
 import { dragToClose, resetDetent } from './sheet-drag.js';
-import { applyVars, keepVars, readScheme, setScheme, SCHEME_KEY, themeVars } from './theme.js';
+import { applyVars, CHOICE_KEY, keepVars, readChoice, readScheme, setScheme, SCHEME_KEY, themeVars, wornVars } from './theme.js';
 import { Pictures, MAX_PICTURE, keyOf } from './pictures.js';
 import { piecesOf, prepare, refusal, uploadId } from './uploads.js';
 import { Log, button, choiceGroup, chip, fillMeta, icon, make, meterView, sessionCard } from './views.js';
@@ -174,6 +174,9 @@ const ui = {
   newBody: find('new-body', HTMLElement),
   startSession: find('start-session', HTMLButtonElement),
   themeNote: find('theme-note', HTMLElement),
+  themesSetting: find('themes-setting', HTMLElement),
+  themesLight: find('themes-light', HTMLElement),
+  themesDark: find('themes-dark', HTMLElement),
   factConnection: find('fact-connection', HTMLElement),
   factVortex: find('fact-vortex', HTMLElement),
   factApp: find('fact-app', HTMLElement),
@@ -864,6 +867,9 @@ function receive(message) {
     case 'theme':
       takeTheme(message);
       break;
+    case 'themes':
+      takeThemes(message);
+      break;
     case 'sessions':
       state.sessions = message.sessions;
       state.sessionsKnown = true;
@@ -1006,13 +1012,66 @@ function toast(text) {
   }, Math.min(9000, 3000 * Math.ceil(text.length / 40)));
 }
 
+/** Vortex's own theme, and the ones it offers; what the phone wears is these and what its person picked. */
+const look = {
+  /** @type {Record<string, string> | null} */ vortex: null,
+  /** @type {{ name: string, look: string, palette: unknown }[]} */ themes: [],
+  choice: readChoice(localStorage.getItem(CHOICE_KEY)),
+};
+
+/** Puts on Vortex's theme with the picked ones over it, and keeps it for the next start. */
+function wear() {
+  const vars = wornVars(look.vortex, look.choice, look.themes);
+  if (Object.keys(vars).length === 0) return;
+  applyVars(document.documentElement.style, vars);
+  keepVars(vars);
+}
+
 /** @param {Extract<import('./state.js').ToPhone, { type: 'theme' }>} message */
 function takeTheme(message) {
   const vars = themeVars(message);
   if (!vars) return;
-  applyVars(document.documentElement.style, vars);
-  keepVars(vars);
+  look.vortex = vars;
+  wear();
   ui.themeNote.textContent = 'Colors from your Vortex theme.';
+}
+
+/** @param {Extract<import('./state.js').ToPhone, { type: 'themes' }>} message */
+function takeThemes(message) {
+  look.themes = message.themes;
+  drawThemes();
+  wear();
+}
+
+/** One list of radios for a look: Vortex's own choice first, then each theme made for it. */
+function drawThemes() {
+  ui.themesSetting.hidden = look.themes.length === 0;
+  for (const [which, box] of /** @type {const} */ ([['light', ui.themesLight], ['dark', ui.themesDark]])) {
+    const rows = [{ name: '', label: 'Same as Vortex' }, ...look.themes.filter((theme) => theme.look === which).map((theme) => ({ name: theme.name, label: theme.name }))];
+    box.replaceChildren(
+      ...rows.map((row) => {
+        const label = make('label', 'option');
+        const radio = document.createElement('input');
+        radio.type = 'radio';
+        radio.name = `theme-${which}`;
+        radio.value = row.name;
+        radio.checked = look.choice[which] === row.name;
+        radio.addEventListener('change', () => {
+          look.choice[which] = row.name;
+          try {
+            localStorage.setItem(CHOICE_KEY, JSON.stringify(look.choice));
+          } catch {
+            // The pick holds until the page closes.
+          }
+          wear();
+        });
+        label.append(radio, make('span', 'text', row.label));
+        return label;
+      }),
+    );
+    // A pick that Vortex no longer offers shows as the default it falls back to.
+    if (!rows.some((row) => row.name === look.choice[which])) box.querySelector('input')?.setAttribute('checked', '');
+  }
 }
 
 /** Answered on the desktop, or by another phone: the question is gone. */

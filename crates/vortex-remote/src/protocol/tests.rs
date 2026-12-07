@@ -145,3 +145,31 @@ fn accounts_and_a_limit_have_the_shape_the_phone_reads() {
             .contains(r#""limit":"Usage limit reached""#)
     );
 }
+
+#[test]
+fn the_themes_a_phone_may_wear_round_trip() {
+    let palette = |color: &str| Palette {
+        background: color.into(),
+        surface: color.into(),
+        text: color.into(),
+        muted: color.into(),
+        border: color.into(),
+        accent: color.into(),
+        on_accent: color.into(),
+        danger: color.into(),
+        success: color.into(),
+        fill: color.into(),
+        field: color.into(),
+    };
+    let themes = ToPhone::Themes {
+        themes: vec![ThemeChoice {
+            name: "Dracula".into(),
+            look: Look::Dark,
+            palette: palette("#282a36"),
+        }],
+    };
+    let json = serde_json::to_value(&themes).unwrap();
+    assert_eq!(json["type"], "themes");
+    assert_eq!(json["themes"][0]["look"], "dark");
+    assert_eq!(serde_json::from_value::<ToPhone>(json).unwrap(), themes);
+}

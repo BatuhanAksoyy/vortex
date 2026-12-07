@@ -105,6 +105,7 @@ impl Hub {
             vortex: vortex_remote::deploy::VERSION.to_owned(),
         });
         connection.remote.send(theme::current(cx));
+        connection.remote.send(theme::all(cx));
     }
 
     /// Tells the phone the theme again, as the user changed it.

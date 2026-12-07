@@ -208,6 +208,13 @@ async function exercise(page, name) {
   await page.click('#tab-settings');
   await page.waitForSelector('#settings:not([hidden])');
   if ((await measure(page)).pageScrolls) fail('the settings screen scrolls the page');
+  // A theme picked for a look is worn at once and kept.
+  await page.locator('#themes-dark label', { hasText: 'Dracula' }).click();
+  await page.waitForFunction(() => document.documentElement.style.getPropertyValue('--bg-dark') === '#282a36', null, { timeout: 3000 })
+    .catch(() => fail('the theme picked is not worn'));
+  await page.locator('#themes-dark label', { hasText: 'Same as Vortex' }).click();
+  await page.waitForFunction(() => document.documentElement.style.getPropertyValue('--bg-dark') !== '#282a36', null, { timeout: 3000 })
+    .catch(() => fail('going back to Vortex\'s theme does not take the picked one off'));
   await page.waitForFunction(() => (document.getElementById('notify-note')?.textContent ?? '').length > 20, null, { timeout: 5000 }).catch(() => fail('the notifications switch says nothing'));
   problems.push(...(await relayPush(page, name)));
   await page.click('#tab-home');

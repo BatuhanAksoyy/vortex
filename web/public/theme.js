@@ -37,17 +37,66 @@ export function themeVars(message) {
   /** @type {Record<string, string>} */
   const vars = {};
   for (const look of LOOKS) {
-    const palette = message[look];
-    if (!palette || typeof palette !== 'object') return null;
-    for (const [token, name] of Object.entries(TOKENS)) {
-      const value = palette[token];
-      if (typeof value !== 'string' || !HEX.test(value)) return null;
-      vars[`--${name}-${look}`] = value.toLowerCase();
-    }
-    for (const [token, name] of Object.entries(OPTIONAL)) {
-      const value = palette[token];
-      if (typeof value === 'string' && HEX.test(value)) vars[`--${name}-${look}`] = value.toLowerCase();
-    }
+    const own = lookVars(look, message[look]);
+    if (!own) return null;
+    Object.assign(vars, own);
+  }
+  return vars;
+}
+
+/**
+ * The style variables of one look's palette, or null if a color is not plain hex.
+ * @param {'light' | 'dark'} look
+ * @param {unknown} palette
+ * @returns {Record<string, string> | null}
+ */
+export function lookVars(look, palette) {
+  if (!palette || typeof palette !== 'object') return null;
+  const colors = /** @type {Record<string, unknown>} */ (palette);
+  /** @type {Record<string, string>} */
+  const vars = {};
+  for (const [token, name] of Object.entries(TOKENS)) {
+    const value = colors[token];
+    if (typeof value !== 'string' || !HEX.test(value)) return null;
+    vars[`--${name}-${look}`] = value.toLowerCase();
+  }
+  for (const [token, name] of Object.entries(OPTIONAL)) {
+    const value = colors[token];
+    if (typeof value === 'string' && HEX.test(value)) vars[`--${name}-${look}`] = value.toLowerCase();
+  }
+  return vars;
+}
+
+export const CHOICE_KEY = 'vortex-remote-theme-choice';
+
+/**
+ * The theme the person picked for each look, by name; empty is Vortex's own.
+ * @param {string | null} saved
+ * @returns {{ light: string, dark: string }}
+ */
+export function readChoice(saved) {
+  try {
+    const kept = JSON.parse(saved ?? 'null');
+    return { light: typeof kept?.light === 'string' ? kept.light : '', dark: typeof kept?.dark === 'string' ? kept.dark : '' };
+  } catch {
+    return { light: '', dark: '' };
+  }
+}
+
+/**
+ * What the app wears: Vortex's theme, and over it the theme picked for a look
+ * (one no longer offered is not worn).
+ * @param {Record<string, string> | null} vortex
+ * @param {{ light: string, dark: string }} choice
+ * @param {{ name: string, look: string, palette: unknown }[]} themes
+ * @returns {Record<string, string>}
+ */
+export function wornVars(vortex, choice, themes) {
+  const vars = { ...vortex };
+  for (const look of LOOKS) {
+    const theme = choice[look] ? themes.find((one) => one.look === look && one.name === choice[look]) : undefined;
+    const own = theme ? lookVars(look, theme.palette) : null;
+    if (own) Object.assign(vars, own);
   }
   return vars;
 }

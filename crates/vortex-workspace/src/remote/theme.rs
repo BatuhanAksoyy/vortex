@@ -4,7 +4,7 @@ use gpui_kit::{
     App, Hsla, Rgba,
     component::{ActiveTheme as _, Theme, ThemeColor},
 };
-use vortex_remote::{Palette, ToPhone};
+use vortex_remote::{Look, Palette, ThemeChoice, ToPhone};
 
 /// `color` as `#rrggbb`, which is all the phone accepts.
 fn hex(color: Hsla) -> String {
@@ -30,6 +30,28 @@ fn palette(colors: &ThemeColor) -> Palette {
         fill: hex(colors.muted),
         field: hex(colors.input),
     }
+}
+
+/// Every theme Vortex has, for the phone to pick its own from.
+pub(super) fn all(cx: &App) -> ToPhone {
+    let themes = gpui_kit::component::ThemeRegistry::global(cx).sorted_themes();
+    let themes = themes
+        .into_iter()
+        .map(|config| {
+            let mut theme: Theme = Theme::global(cx).clone();
+            theme.apply_config(config);
+            ThemeChoice {
+                name: config.name.to_string(),
+                look: if config.mode.is_dark() {
+                    Look::Dark
+                } else {
+                    Look::Light
+                },
+                palette: palette(&theme.colors),
+            }
+        })
+        .collect();
+    ToPhone::Themes { themes }
 }
 
 /// The theme the user chose for each look, whichever one is shown now.
@@ -101,5 +123,42 @@ mod tests {
         let text = hex(gpui_kit::hsla(0., 0., 1., 1.));
         assert_eq!(text, "#ffffff");
         assert!(text.starts_with('#') && text.len() == 7);
+    }
+
+    #[gpui_kit::test]
+    fn every_theme_vortex_has_is_offered_as_one_look_of_hex_colors(
+        cx: &mut gpui_kit::TestAppContext,
+    ) {
+        cx.update(|cx| {
+            gpui_kit::init(cx);
+            crate::appearance::register_themes(cx);
+        });
+        let message = cx.update(|cx| all(cx));
+        let ToPhone::Themes { themes } = message else {
+            panic!("not the themes");
+        };
+        let look = |name: &str| {
+            themes
+                .iter()
+                .find(|theme| theme.name == name)
+                .map(|t| t.look)
+        };
+        assert_eq!(look("Dracula"), Some(Look::Dark));
+        assert_eq!(look("One Light"), Some(Look::Light));
+        for theme in &themes {
+            let json = serde_json::to_value(&theme.palette).unwrap();
+            for (name, value) in json.as_object().expect("a palette") {
+                let hex = value
+                    .as_str()
+                    .unwrap_or_default()
+                    .strip_prefix('#')
+                    .unwrap_or_default();
+                assert!(
+                    hex.len() == 6 && hex.chars().all(|c| c.is_ascii_hexdigit()),
+                    "{}.{name} = {value}",
+                    theme.name
+                );
+            }
+        }
     }
 }

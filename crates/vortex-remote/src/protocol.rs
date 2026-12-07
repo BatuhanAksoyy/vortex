@@ -36,6 +36,22 @@ pub struct Session {
     pub account: String,
 }
 
+/// Which look a theme is made for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Look {
+    Light,
+    Dark,
+}
+
+/// A theme a phone may wear, as the one look it is made for.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ThemeChoice {
+    pub name: String,
+    pub look: Look,
+    pub palette: Palette,
+}
+
 /// The colors of one look of Vortex's theme, as `#rrggbb`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Palette {
@@ -124,6 +140,9 @@ pub enum ToPhone {
         light: Box<Palette>,
         dark: Box<Palette>,
     },
+    /// Every theme Vortex has, for a phone that lets its user pick the one it
+    /// wears apart from Vortex's own choice.
+    Themes { themes: Vec<ThemeChoice> },
     Sessions {
         sessions: Vec<Session>,
         /// What a new session may be started on, which does not depend on

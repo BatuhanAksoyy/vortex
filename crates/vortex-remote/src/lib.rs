@@ -19,8 +19,8 @@ pub use outbox::{MAX_TEXT, Sent, earlier};
 pub use pairing::{Invite, Pairing, relay_address};
 pub use protocol::{
     AccountUsage, Choice, Controls, Entry, EntryKind, EntryStatus, FromPhone, Harness,
-    HarnessAccounts, Meter, ModelChoice, PROTOCOL, Palette, PictureInfo, Question, Session,
-    SessionStatus, ToPhone,
+    HarnessAccounts, Look, Meter, ModelChoice, PROTOCOL, Palette, PictureInfo, Question, Session,
+    SessionStatus, ThemeChoice, ToPhone,
 };
 pub use store::{DEFAULT_RELAY, Saved};
 pub use transport::{Event, Remote, Wake};

@@ -25,6 +25,7 @@
  *   | ({ type: 'controls' } & Controls)
  *   | { type: 'meters', session: string, meters: Meter[] }
  *   | { type: 'accounts', harnesses: HarnessAccounts[] }
+ *   | { type: 'themes', themes: { name: string, look: 'light' | 'dark', palette: Record<string, string> }[] }
  *   | { type: 'earlier', session: string, entries: Entry[], done: boolean }
  *   | { type: 'refused', text: string }
  *   | ({ type: 'picture' } & import('./pictures.js').Piece)

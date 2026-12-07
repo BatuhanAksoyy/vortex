@@ -198,6 +198,7 @@ socket.addEventListener('message', async (event) => {
   if (event.data === 'phone-joined') {
     await send({ type: 'hello', protocol: 1, vortex: '1.4.0' });
     await send({ type: 'theme', name: 'Vortex Dark', light, dark });
+    await send({ type: 'themes', themes: [{ name: 'Vortex Dark', look: 'dark', palette: dark }, { name: 'Dracula', look: 'dark', palette: { ...dark, background: '#282a36' } }, { name: 'One Light', look: 'light', palette: { ...light, background: '#fafafa' } }] });
     await send({ type: 'sessions', sessions, harnesses: controls.harnesses });
     await send(accounts);
     return;

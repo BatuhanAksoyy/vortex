@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { themeVars } from '../public/theme.js';
+import { readChoice, themeVars, wornVars } from '../public/theme.js';
 
 const look = {
   background: '#1f1f1f', surface: '#181818', text: '#CCCCCC', muted: '#9d9d9d', border: '#3c3c3c',
@@ -34,4 +34,22 @@ test('the colors a newer app knows are used when sent and left to a fallback whe
   const odd = themeVars({ light: { ...look, fill: 'url(x)' }, dark: look });
   assert.ok(odd, 'an odd optional color does not refuse the theme');
   assert.equal(odd['--fill-light'], undefined);
+});
+
+test('a theme picked for a look is worn over Vortex\'s, and one that is gone is not', () => {
+  const dark = { ...look, background: '#282a36' };
+  const vortex = themeVars({ light: look, dark: look });
+  const themes = [{ name: 'Dracula', look: 'dark', palette: dark }, { name: 'One Light', look: 'light', palette: look }];
+  const worn = wornVars(vortex, { light: '', dark: 'Dracula' }, themes);
+  assert.equal(worn['--bg-dark'], '#282a36');
+  assert.equal(worn['--bg-light'], '#1f1f1f', 'the look not picked stays Vortex\'s');
+  assert.deepEqual(wornVars(vortex, { light: '', dark: 'Gone' }, themes), vortex);
+  assert.deepEqual(wornVars(vortex, { light: 'Dracula', dark: '' }, themes), vortex, 'a theme made for the other look is not worn');
+  assert.deepEqual(wornVars(vortex, { light: '', dark: 'Dracula' }, [{ name: 'Dracula', look: 'dark', palette: { ...dark, accent: 'red' } }]), vortex, 'a bad color is not worn');
+});
+
+test('the saved pick is read, and damage reads as no pick', () => {
+  assert.deepEqual(readChoice('{"light":"One Light","dark":5}'), { light: 'One Light', dark: '' });
+  assert.deepEqual(readChoice('{nope'), { light: '', dark: '' });
+  assert.deepEqual(readChoice(null), { light: '', dark: '' });
 });
