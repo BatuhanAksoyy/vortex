@@ -24,8 +24,10 @@ import {
   mayWrite,
   draftOwner,
   forgetDrafts,
+  detailMeters,
   meterParts,
   meterSummary,
+  usageMeters,
   NOTIFY_NOTES,
   newSessionIn,
   notifyStatus,
@@ -113,6 +115,7 @@ const ui = {
   scanSheet: find('scan-sheet', HTMLDialogElement),
   scanVideo: find('scan-video', HTMLVideoElement),
   usageChip: find('usage-chip', HTMLButtonElement),
+  detailsChip: find('details-chip', HTMLButtonElement),
   empty: find('empty', HTMLElement),
   loading: find('loading', HTMLElement),
   pull: find('pull', HTMLElement),
@@ -161,6 +164,8 @@ const ui = {
   controlsBody: find('controls-body', HTMLElement),
   usageSheet: find('usage-sheet', HTMLDialogElement),
   usageBody: find('usage-body', HTMLElement),
+  detailsSheet: find('details-sheet', HTMLDialogElement),
+  detailsBody: find('details-body', HTMLElement),
   newSheet: find('new-sheet', HTMLDialogElement),
   newBody: find('new-body', HTMLElement),
   startSession: find('start-session', HTMLButtonElement),
@@ -291,6 +296,7 @@ const SHEETS = [
   ui.questionsSheet,
   ui.controlsSheet,
   ui.usageSheet,
+  ui.detailsSheet,
   ui.newSheet,
   ui.scanSheet,
 ];
@@ -893,6 +899,7 @@ function settled() {
   drawChips();
   if (ui.controlsSheet.open) drawControls();
   if (ui.usageSheet.open) drawUsage();
+  if (ui.detailsSheet.open) drawDetails();
   show();
 }
 
@@ -1102,21 +1109,34 @@ function stopTurn() {
 
 /** The usage beside the title, as the desktop shows it beside the session's name; it changes with every request. */
 function drawUsageChip() {
-  const chatting = state.view === 'chat' && sessionOf(state.watching) !== undefined && state.meters.length > 0;
-  ui.usageChip.hidden = !chatting;
-  if (!chatting) return;
-  ui.usageChip.setAttribute('aria-label', `Usage: ${meterSummary(state.meters)}`);
+  const chatting = state.view === 'chat' && sessionOf(state.watching) !== undefined;
+  const usage = usageMeters(state.meters);
+  ui.usageChip.hidden = !chatting || usage.length === 0;
+  if (!ui.usageChip.hidden) {
+    ui.usageChip.setAttribute('aria-label', `Usage: ${meterSummary(usage)}`);
+    const long = make('span', 'long');
+    const short = make('span', 'short');
+    fillMeta(long, meterParts(usage));
+    fillMeta(short, meterParts(usage, true));
+    ui.usageChip.replaceChildren(long, short);
+  }
+  // The subagents, processes and repository have a chip of their own: behind "Usage" nobody looks for them.
+  const details = detailMeters(state.meters);
+  ui.detailsChip.hidden = !chatting || details.length === 0;
+  if (ui.detailsChip.hidden) return;
+  const names = details.map((meter) => meter.name);
+  ui.detailsChip.setAttribute('aria-label', `Details: ${names.join(', ')}`);
   const long = make('span', 'long');
-  const short = make('span', 'short');
-  fillMeta(long, meterParts(state.meters));
-  fillMeta(short, meterParts(state.meters, true));
-  ui.usageChip.replaceChildren(long, short);
+  fillMeta(long, names);
+  const short = make('span', 'short', 'Details');
+  ui.detailsChip.replaceChildren(long, short);
 }
 
-/** New meters change the chip's words, and the sheet if it is open; nothing else moves. */
+/** New meters change the chips' words, and the sheets if they are open; nothing else moves. */
 function drawMeters() {
   drawUsageChip();
   if (ui.usageSheet.open) drawUsage();
+  if (ui.detailsSheet.open) drawDetails();
 }
 
 function openUsage() {
@@ -1124,9 +1144,19 @@ function openUsage() {
   openSheet(ui.usageSheet);
 }
 
+function openDetails() {
+  drawDetails();
+  openSheet(ui.detailsSheet);
+}
+
 /** The session's meters, as the desktop's strip and usage panel show them. */
 function drawUsage() {
-  ui.usageBody.replaceChildren(...state.meters.map(meterView));
+  ui.usageBody.replaceChildren(...usageMeters(state.meters).map(meterView));
+}
+
+/** What the desktop's subagent, process and Git pages say of the session, in their words. */
+function drawDetails() {
+  ui.detailsBody.replaceChildren(...detailMeters(state.meters).map(meterView));
 }
 
 /**
@@ -1373,6 +1403,7 @@ let hiddenAt = 0;
 const AWAY_FOR = 20000;
 ui.reconnect.addEventListener('click', reconnect);
 ui.usageChip.addEventListener('click', openUsage);
+ui.detailsChip.addEventListener('click', openDetails);
 window.addEventListener('online', () => reconnectIfStale(true));
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'hidden') {

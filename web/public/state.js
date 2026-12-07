@@ -280,6 +280,22 @@ export function meterParts(meters, short = false) {
   return parts.length ? parts : ['Usage'];
 }
 
+/**
+ * The meters that are not the plan's: Vortex sends them in the same list,
+ * and an older phone, which knows no better, shows them with the usage.
+ */
+const DETAIL_METERS = ['Subagents', 'Resources', 'Git'];
+
+/** The meters of the usage sheet: what the plan, the context and the cache say. */
+export function usageMeters(/** @type {Meter[] | undefined} */ meters) {
+  return (meters ?? []).filter((meter) => !DETAIL_METERS.includes(meter.name));
+}
+
+/** The meters of the details sheet: the subagents, the processes and the repository. */
+export function detailMeters(/** @type {Meter[] | undefined} */ meters) {
+  return (meters ?? []).filter((meter) => DETAIL_METERS.includes(meter.name));
+}
+
 /** The usage chip's words for a screen reader. */
 export function meterSummary(/** @type {Meter[] | undefined} */ meters) {
   return meterParts(meters).join(', ');

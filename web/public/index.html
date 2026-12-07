@@ -29,6 +29,7 @@
         <h1 id="title">Vortex</h1>
         <p id="subtitle" class="caption" hidden></p>
       </div>
+      <button id="details-chip" type="button" class="chip" aria-label="Details" hidden></button>
       <button id="usage-chip" type="button" class="chip" aria-label="Usage" hidden></button>
     </header>
     <!-- Said aloud when the connection changes and stays changed; seen only while it is not good. -->
@@ -266,6 +267,17 @@
       </button>
     </header>
     <div id="usage-body" class="meters"></div>
+  </dialog>
+
+  <dialog id="details-sheet" class="sheet" closedby="any" autofocus tabindex="-1" aria-labelledby="details-sheet-title">
+    <div class="grip" aria-hidden="true"></div>
+    <header class="sheet-head">
+      <h2 id="details-sheet-title">Details</h2>
+      <button type="button" class="icon-button" data-close="details-sheet" aria-label="Close">
+        <svg class="icon" aria-hidden="true"><use href="/icons.svg#x"/></svg>
+      </button>
+    </header>
+    <div id="details-body" class="meters"></div>
   </dialog>
 
   <dialog id="scan-sheet" class="sheet" closedby="any" autofocus tabindex="-1" aria-labelledby="scan-sheet-title">

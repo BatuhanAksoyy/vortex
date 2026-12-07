@@ -8,7 +8,10 @@ use gpui_kit::{App, EntityId};
 use vortex_agent::UsageWindow;
 
 use super::{ChatView, header};
-use crate::{agent_state::tokens, clock};
+use crate::{agent_state::tokens, clock, subagent_view};
+
+/// How many subagents a phone is told of one by one.
+const SUBAGENT_NOTES: usize = 8;
 
 /// One meter: a name, its figure, how full it is when it fills, and lines
 /// that say more.
@@ -90,11 +93,26 @@ impl ChatView {
     fn phone_agents(&self) -> Option<RemoteMeter> {
         let agents = self.transcript.subagents();
         let total = agents.len();
+        // The latest first: what a person asks after is what just started.
+        // The cap keeps a long run of them from making every resend large.
+        let notes = agents
+            .iter()
+            .rev()
+            .take(SUBAGENT_NOTES)
+            .map(|agent| {
+                let status = subagent_view::status(agent);
+                if agent.description.is_empty() {
+                    status
+                } else {
+                    format!("{} — {status}", agent.description)
+                }
+            })
+            .collect();
         (total > 0).then(|| RemoteMeter {
             name: "Subagents".to_owned(),
             value: format!("{} running of {total}", agents.running()),
             percent: None,
-            notes: Vec::new(),
+            notes,
         })
     }
 }

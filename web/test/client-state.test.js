@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { DRAFT_LIFE, draftOwner, forgetDrafts, readDraft, writeDraft, MAX_ENTRIES, pinnedHidesText, linkFacts, accountParts, mayWrite, dragCloses, elapsedWords, sheetSnap, turnClock, gather, homeState, linkNote, mayReconnect, pulled, mergeEntries, meterParts, parseFragment, readPairingInput } from '../public/state.js';
+import { detailMeters, usageMeters, DRAFT_LIFE, draftOwner, forgetDrafts, readDraft, writeDraft, MAX_ENTRIES, pinnedHidesText, linkFacts, accountParts, mayWrite, dragCloses, elapsedWords, sheetSnap, turnClock, gather, homeState, linkNote, mayReconnect, pulled, mergeEntries, meterParts, parseFragment, readPairingInput } from '../public/state.js';
 
 /** @param {number} id @param {string} text @returns {import('../public/state.js').Entry} */
 const entry = (id, text) => ({ id, kind: 'agent', text });
@@ -228,4 +228,12 @@ test('after Vortex restarts, a draft is not given to a different chat that got t
   assert.equal(readDraft(store, 'c7', draftOwner(before)), 'rm -rf it');
   assert.equal(readDraft(store, 'c7', draftOwner({ ...before, title: 'Write the docs' })), '');
   assert.equal(readDraft(store, 'c7', draftOwner({ ...before, project: 'other' })), '');
+});
+
+test('the subagents, processes and repository are told apart from the usage', () => {
+  const named = (/** @type {string} */ name) => ({ name, value: '' });
+  const meters = ['Current session', 'Subagents', 'Context window', 'Git', 'Resources'].map(named);
+  assert.deepEqual(usageMeters(meters).map((meter) => meter.name), ['Current session', 'Context window']);
+  assert.deepEqual(detailMeters(meters).map((meter) => meter.name), ['Subagents', 'Git', 'Resources']);
+  assert.deepEqual(detailMeters(undefined), []);
 });

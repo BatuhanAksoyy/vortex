@@ -148,12 +148,23 @@ mod remote_rows {
             "{}",
             done.detail
         );
-        let agents = meters(&harness, cx);
+        assert_finished_subagent_told(&harness, cx);
+    }
+
+    /// The subagents meter says none runs, and notes the one that finished.
+    fn assert_finished_subagent_told(harness: &Harness, cx: &mut TestAppContext) {
+        let agents = meters(harness, cx);
         let agents = agents
             .iter()
             .find(|meter| meter.name == "Subagents")
             .expect("a subagents meter");
         assert_eq!(agents.value, "0 running of 1");
+        assert_eq!(agents.notes.len(), 1);
+        assert!(
+            agents.notes[0].starts_with("Find the heron — Done"),
+            "{:?}",
+            agents.notes
+        );
     }
 
     /// The figures of the desktop's strip, in its words: context, tokens and
