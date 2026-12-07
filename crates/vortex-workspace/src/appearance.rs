@@ -6,13 +6,20 @@ use gpui_kit::{
 use vortex_chat::Brand;
 use vortex_settings::{Settings, ThemeMode as ModeSetting};
 
-const VORTEX_THEMES: &str = include_str!("../../../assets/themes/vortex.json");
+/// Vortex's own look, and a few of the looks people love in other editors,
+/// four dark and four light, to choose from in the settings.
+const BUNDLED_THEMES: [&str; 2] = [
+    include_str!("../../../assets/themes/vortex.json"),
+    include_str!("../../../assets/themes/popular.json"),
+];
 const FALLBACK_LIGHT: &str = "Vortex Light";
 const FALLBACK_DARK: &str = "Vortex Dark";
 
 pub fn register_themes(cx: &mut App) {
-    if let Err(error) = ThemeRegistry::global_mut(cx).load_themes_from_str(VORTEX_THEMES) {
-        log::error!("bundled Vortex themes failed to load: {error:#}");
+    for themes in BUNDLED_THEMES {
+        if let Err(error) = ThemeRegistry::global_mut(cx).load_themes_from_str(themes) {
+            log::error!("bundled themes failed to load: {error:#}");
+        }
     }
 }
 
@@ -112,5 +119,48 @@ fn font_or_default(setting: &str, default: &SharedString) -> SharedString {
         default.clone()
     } else {
         SharedString::from(setting.to_owned())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[gpui_kit::test]
+    fn four_dark_and_four_light_themes_come_with_vortex_and_load(
+        cx: &mut gpui_kit::TestAppContext,
+    ) {
+        cx.update(|cx| {
+            gpui_kit::init(cx);
+            register_themes(cx);
+            let themes = ThemeRegistry::global(cx).sorted_themes();
+            let named = |mode| -> Vec<String> {
+                themes
+                    .iter()
+                    .filter(|theme| theme.mode == mode)
+                    .map(|theme| theme.name.to_string())
+                    .collect()
+            };
+            let dark = named(ThemeMode::Dark);
+            let light = named(ThemeMode::Light);
+            for name in [
+                "Vortex Dark",
+                "Dracula",
+                "One Dark",
+                "Tokyo Night",
+                "Catppuccin Mocha",
+            ] {
+                assert!(dark.iter().any(|have| have == name), "{name} in {dark:?}");
+            }
+            for name in [
+                "Vortex Light",
+                "GitHub Light",
+                "Solarized Light",
+                "Catppuccin Latte",
+                "One Light",
+            ] {
+                assert!(light.iter().any(|have| have == name), "{name} in {light:?}");
+            }
+        });
     }
 }

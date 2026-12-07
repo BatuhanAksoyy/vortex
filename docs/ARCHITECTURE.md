@@ -61,6 +61,7 @@ Aşağıdakiler 2026-11-19'da Linux üzerinde (Claude Code 2.1.325, Codex CLI 0.
 ```
 vortex/
 ├── assets/themes/vortex.json  Vortex Dark / Vortex Light (gpui-kit tema formatı)
+├── assets/themes/popular.json Dracula, One Dark, Tokyo Night, Catppuccin Mocha / GitHub Light, Solarized Light, Catppuccin Latte, One Light
 ├── crates/
 │   ├── vortex/               bin: uygulama kabuğu, alt komutlar (`vortex mcp`)
 │   ├── vortex-core/          domain tipleri: id'ler, Project, Account, AgentEvent
@@ -351,7 +352,7 @@ Codex'in düşünceleri (`reasoning` öğeleri) çoğunlukla tek satırlık kal�
     - Satır ve panel içi düğmeler (`row*`): 21 px yükseklik, 14 px ikon; metin yanındaki ikon da 14 px (`in_row`).
     - İkincil bilgi `text_caption` (11,5 px); `text_xs` ve `xsmall` kullanılmaz.
     - Panellerin üst çubukları dock'un sekme çubuğuyla aynı hizada biter (`BAR_HEIGHT`). Dock'un kendi düğmeleri kütüphanenin boyutundadır. Aktivite çubuğu kendi ölçeğindedir.
-  - İki tema: **Vortex Dark**, **Vortex Light**, bir de `system` seçeneği.
+  - Varsayılan iki tema: **Vortex Dark**, **Vortex Light**, bir de `system` seçeneği. `popular.json` dört koyu (Dracula, One Dark, Tokyo Night, Catppuccin Mocha) ve dört açık (GitHub Light, Solarized Light, Catppuccin Latte, One Light) tema ekler; Ayarlar'daki "Light theme" / "Dark theme" listeleri kayıtlı temaları kipine göre kendiliğinden sıralar. Renkler ilgili projelerin yayımlanmış paletlerinden alınmıştır.
 
 ## 15. Ajan bağlamı paneli
 
