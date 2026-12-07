@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { detailMeters, usageMeters, DRAFT_LIFE, draftOwner, forgetDrafts, readDraft, writeDraft, MAX_ENTRIES, pinnedHidesText, linkFacts, accountParts, mayWrite, dragCloses, elapsedWords, sheetSnap, turnClock, gather, homeState, linkNote, mayReconnect, pulled, mergeEntries, meterParts, parseFragment, readPairingInput } from '../public/state.js';
+import { prependEarlier, wantsEarlier, detailMeters, usageMeters, DRAFT_LIFE, draftOwner, forgetDrafts, readDraft, writeDraft, MAX_ENTRIES, pinnedHidesText, linkFacts, accountParts, mayWrite, dragCloses, elapsedWords, sheetSnap, turnClock, gather, homeState, linkNote, mayReconnect, pulled, mergeEntries, meterParts, parseFragment, readPairingInput } from '../public/state.js';
 
 /** @param {number} id @param {string} text @returns {import('../public/state.js').Entry} */
 const entry = (id, text) => ({ id, kind: 'agent', text });
@@ -236,4 +236,23 @@ test('the subagents, processes and repository are told apart from the usage', ()
   assert.deepEqual(usageMeters(meters).map((meter) => meter.name), ['Current session', 'Context window']);
   assert.deepEqual(detailMeters(meters).map((meter) => meter.name), ['Subagents', 'Git', 'Resources']);
   assert.deepEqual(detailMeters(undefined), []);
+});
+
+test('rows older than the kept ones go in front, and none is added twice', () => {
+  const have = [entry(10, 'j'), entry(11, 'k')];
+  const joined = prependEarlier(have, [entry(8, 'h'), entry(9, 'i'), entry(10, 'again')]);
+  assert.deepEqual(joined.map((e) => e.id), [8, 9, 10, 11]);
+  assert.equal(joined[2].text, 'j', 'the row kept stays as it was');
+  const many = Array.from({ length: MAX_ENTRIES + 5 }, (_, i) => entry(i, String(i)));
+  assert.equal(mergeEntries([], many, true, MAX_ENTRIES + 200).length, MAX_ENTRIES + 5, 'earlier rows loaded are not dropped');
+});
+
+test('earlier rows are asked for at the top of a full view, once, until the first row is in hand', () => {
+  const top = { scrollTop: 0, kept: 500, keep: 500, exhausted: false, asking: false };
+  assert.equal(wantsEarlier(top), true);
+  assert.equal(wantsEarlier({ ...top, kept: 120 }), false, 'a short chat has nothing older');
+  assert.equal(wantsEarlier({ ...top, scrollTop: 900 }), false);
+  assert.equal(wantsEarlier({ ...top, asking: true }), false);
+  assert.equal(wantsEarlier({ ...top, exhausted: true }), false);
+  assert.equal(wantsEarlier({ ...top, kept: 700, keep: 700 }), true, 'after a page it may ask for the next');
 });

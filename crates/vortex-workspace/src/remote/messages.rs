@@ -76,7 +76,22 @@ impl Hub {
                 entry,
                 index,
             } => self.send_picture(&session, entry, index, cx),
+            FromPhone::Earlier { session, before } => self.send_earlier(&session, before, cx),
             other => self.on_control(other, cx),
+        }
+    }
+
+    /// The rows before `before`, for a phone that scrolled to the top of the
+    /// latest ones it keeps.
+    fn send_earlier(&self, session: &str, before: u64, cx: &mut Context<Self>) {
+        let Some((chat, _)) = self.chat_of(session, cx) else {
+            return;
+        };
+        let rows = super::sessions::entries_of(chat.read(cx));
+        if let Some(connection) = &self.remote {
+            for message in vortex_remote::earlier(session, &rows, before) {
+                connection.remote.send(message);
+            }
         }
     }
 

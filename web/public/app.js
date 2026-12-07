@@ -6,12 +6,15 @@ import { Channel, fromBase64Url } from './channel.js';
 import { claimText, deviceName, newNonce, openGrant, pairCode } from './invite.js';
 import {
   PROTOCOL,
+  MAX_ENTRIES,
   answerOf,
   describeParts,
   groupByProject,
   mayInterrupt,
   gather,
   mergeEntries,
+  prependEarlier,
+  wantsEarlier,
   homeState,
   pulled,
   REFRESH_FOR,
@@ -127,6 +130,7 @@ const ui = {
   jump: find('jump', HTMLButtonElement),
   pinnedBox: find('pinned-box', HTMLElement),
   pinned: find('pinned', HTMLButtonElement),
+  earlier: find('earlier', HTMLElement),
   pinnedFull: find('pinned-full', HTMLElement),
   pinnedMore: find('pinned-more', HTMLButtonElement),
   stop: find('stop', HTMLButtonElement),
@@ -556,6 +560,60 @@ function keepPlace() {
   if (Math.abs(moved) >= 1) moveTo(ui.scroll.scrollTop + moved);
 }
 
+/** How many of a session's latest rows are kept: more than usual once it asked for earlier ones. @type {Map<string, number>} */
+const keeps = new Map();
+/** The sessions whose first row is known to be in hand. @type {Set<string>} */
+const reachedStart = new Set();
+/** The session an answer to a request for earlier rows is awaited for, and when to stop waiting. @type {{ session: string, timer: number } | null} */
+let askingEarlier = null;
+const keepFor = (/** @type {string} */ session) => keeps.get(session) ?? MAX_ENTRIES;
+
+function forgetEarlier(/** @type {string} */ session) {
+  keeps.delete(session);
+  reachedStart.delete(session);
+}
+
+/** Asks Vortex for the rows before the oldest kept, when the reader has reached it. */
+function askEarlier() {
+  const session = state.watching;
+  if (state.view !== 'chat' || !session) return;
+  const entries = state.entries.get(session) ?? [];
+  const wanted = wantsEarlier({
+    scrollTop: ui.scroll.scrollTop,
+    kept: entries.length,
+    keep: keepFor(session),
+    exhausted: reachedStart.has(session),
+    asking: askingEarlier !== null,
+  });
+  if (!wanted) return;
+  // An older Vortex does not know the question: the wait ends, and a later scroll asks again.
+  const timer = window.setTimeout(stopAskingEarlier, 8000);
+  askingEarlier = { session, timer };
+  ui.earlier.hidden = false;
+  send({ type: 'earlier', session, before: entries[0].id });
+}
+
+function stopAskingEarlier() {
+  if (askingEarlier) clearTimeout(askingEarlier.timer);
+  askingEarlier = null;
+  ui.earlier.hidden = true;
+}
+
+/** Older rows arrive in front of the ones kept; the reader stays on the row they were reading. */
+function takeEarlier(/** @type {Extract<import('./state.js').ToPhone, { type: 'earlier' }>} */ message) {
+  const current = state.entries.get(message.session) ?? [];
+  const joined = prependEarlier(current, message.entries);
+  state.entries.set(message.session, joined);
+  keeps.set(message.session, Math.max(keepFor(message.session), joined.length));
+  if (message.done) reachedStart.add(message.session);
+  // Pieces of one page follow each other; asking again waits until they have.
+  if (askingEarlier) {
+    clearTimeout(askingEarlier.timer);
+    askingEarlier.timer = window.setTimeout(stopAskingEarlier, 400);
+  }
+  if (message.session === state.watching) drawLog();
+}
+
 function drawLog() {
   if (state.drawn !== state.watching) {
     log.clear();
@@ -571,6 +629,7 @@ function drawLog() {
   keepPlace();
   lookAtTop();
   if (log.rows.size > before) ui.jump.hidden = false;
+  askEarlier();
 }
 
 /**
@@ -613,6 +672,7 @@ ui.scroll.addEventListener('scroll', () => {
   // Away from the end there is always a way back to it.
   ui.jump.hidden = following || state.view !== 'chat';
   lookAtTop();
+  askEarlier();
 }, { passive: true });
 
 ui.pinned.addEventListener('click', () => {
@@ -755,6 +815,7 @@ function leave() {
   growComposer();
   drawAttachments();
   pictures.clear();
+  stopAskingEarlier();
   log.clear();
   state.drawn = null;
   if (state.watching) send({ type: 'watch', session: '' });
@@ -815,7 +876,9 @@ function receive(message) {
       const now = gather(state.incoming, message);
       if (!now) break;
       const current = state.entries.get(message.session) ?? [];
-      state.entries.set(message.session, mergeEntries(current, now.entries, now.replace));
+      // The whole transcript starts the latest rows over; what was asked for before is asked for again.
+      if (now.replace) forgetEarlier(message.session);
+      state.entries.set(message.session, mergeEntries(current, now.entries, now.replace, keepFor(message.session)));
       if (message.session !== state.watching) break;
       // Vortex sends a chat's settings before its rows: rows with no settings
       // first mean a Vortex that sends none, so the placeholders go.
@@ -826,6 +889,9 @@ function receive(message) {
       drawLog();
       break;
     }
+    case 'earlier':
+      takeEarlier(message);
+      break;
     case 'permission':
       ask(message);
       break;
@@ -1859,6 +1925,9 @@ function forgetSessions() {
   state.entries.clear();
   state.knownControls.clear();
   state.knownMeters.clear();
+  keeps.clear();
+  reachedStart.clear();
+  stopAskingEarlier();
   state.watching = null;
   state.controls = null;
   state.meters = [];

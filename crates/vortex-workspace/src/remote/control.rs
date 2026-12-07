@@ -164,7 +164,8 @@ impl Hub {
             | FromPhone::Send { .. }
             | FromPhone::Answer { .. }
             | FromPhone::Attach { .. }
-            | FromPhone::Picture { .. } => Ok(()),
+            | FromPhone::Picture { .. }
+            | FromPhone::Earlier { .. } => Ok(()),
         };
         if let Err(text) = refused {
             self.refuse(text);

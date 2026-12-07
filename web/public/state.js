@@ -25,6 +25,7 @@
  *   | ({ type: 'controls' } & Controls)
  *   | { type: 'meters', session: string, meters: Meter[] }
  *   | { type: 'accounts', harnesses: HarnessAccounts[] }
+ *   | { type: 'earlier', session: string, entries: Entry[], done: boolean }
  *   | { type: 'refused', text: string }
  *   | ({ type: 'picture' } & import('./pictures.js').Piece)
  *   | { type: 'picture_missing', session: string, entry: number, index: number }
@@ -39,16 +40,39 @@ export const MAX_ENTRIES = 500;
  * @param {Entry[]} current
  * @param {Entry[]} incoming
  * @param {boolean} replace  `incoming` is the whole transcript
+ * @param {number} keep  how many of the latest entries stay; more than `MAX_ENTRIES` once earlier ones were asked for
  * @returns {Entry[]}
  */
-export function mergeEntries(current, incoming, replace) {
+export function mergeEntries(current, incoming, replace, keep = MAX_ENTRIES) {
   const merged = replace ? [] : [...current];
   for (const entry of incoming) {
     const at = merged.findIndex((have) => have.id === entry.id);
     if (at >= 0) merged[at] = entry;
     else merged.push(entry);
   }
-  return merged.slice(-MAX_ENTRIES);
+  return merged.slice(-keep);
+}
+
+/**
+ * Puts entries older than the ones kept in front of them, those already
+ * there left as they are.
+ * @param {Entry[]} current
+ * @param {Entry[]} earlier  in order, all older than `current`'s first
+ * @returns {Entry[]}
+ */
+export function prependEarlier(current, earlier) {
+  const have = new Set(current.map((entry) => entry.id));
+  return [...earlier.filter((entry) => !have.has(entry.id)), ...current];
+}
+
+/**
+ * Whether to ask Vortex for older rows: the reader is at the top of what the
+ * phone keeps, it keeps as many as it may (so there may be more), and
+ * nothing was asked that has not been answered.
+ * @param {{ scrollTop: number, kept: number, keep: number, exhausted: boolean, asking: boolean }} view
+ */
+export function wantsEarlier(view) {
+  return !view.exhausted && !view.asking && view.kept > 0 && view.kept >= view.keep && view.scrollTop < 300;
 }
 
 /**

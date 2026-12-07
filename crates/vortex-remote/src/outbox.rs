@@ -15,6 +15,8 @@ pub const MAX_DETAIL: usize = 4 * 1024;
 const PIECE: usize = 96 * 1024;
 /// The phone keeps this many rows, so sending more is waste.
 pub const MAX_ROWS: usize = 500;
+/// How many older rows one request for them is answered with.
+const EARLIER: usize = 200;
 const CUT: &str = "…";
 
 /// What the phone has been sent of one session's transcript.
@@ -87,20 +89,9 @@ fn weight(entry: &Entry) -> usize {
 /// `entries` in messages of at most [`PIECE`] bytes; the first replaces the
 /// phone's copy when `replace`.
 fn pieces(session: &str, entries: Vec<Entry>, replace: bool) -> Vec<ToPhone> {
-    let mut messages = Vec::new();
-    let mut piece = Vec::new();
-    let mut size = 0;
-    for entry in entries {
-        let weight = weight(&entry);
-        if size + weight > PIECE && !piece.is_empty() {
-            messages.push(std::mem::take(&mut piece));
-            size = 0;
-        }
-        size += weight;
-        piece.push(entry);
-    }
-    if !piece.is_empty() || replace {
-        messages.push(piece);
+    let mut messages = chunks(entries);
+    if messages.is_empty() && replace {
+        messages.push(Vec::new());
     }
     let count = messages.len();
     messages
@@ -115,10 +106,106 @@ fn pieces(session: &str, entries: Vec<Entry>, replace: bool) -> Vec<ToPhone> {
         .collect()
 }
 
+/// `entries` in parts of at most [`PIECE`] bytes, in order.
+fn chunks(entries: Vec<Entry>) -> Vec<Vec<Entry>> {
+    let mut parts = Vec::new();
+    let mut part = Vec::new();
+    let mut size = 0;
+    for entry in entries {
+        let weight = weight(&entry);
+        if size + weight > PIECE && !part.is_empty() {
+            parts.push(std::mem::take(&mut part));
+            size = 0;
+        }
+        size += weight;
+        part.push(entry);
+    }
+    if !part.is_empty() {
+        parts.push(part);
+    }
+    parts
+}
+
+/// The rows before the one with id `before`, up to [`EARLIER`] of them, for
+/// a phone that scrolled to the top of what it keeps. The newest part comes
+/// first so each can be put in front of what the phone has, in the order it
+/// arrives. `done` is set when no older row is left, also for an id that is
+/// not in `entries` (the chat was cleared meanwhile).
+#[must_use]
+pub fn earlier(session: &str, entries: &[Entry], before: u64) -> Vec<ToPhone> {
+    let end = entries
+        .iter()
+        .position(|entry| entry.id == before)
+        .unwrap_or(0);
+    let start = end.saturating_sub(EARLIER);
+    let page: Vec<Entry> = entries[start..end].iter().map(cut).collect();
+    let done = start == 0;
+    let mut parts = chunks(page);
+    if parts.is_empty() {
+        parts.push(Vec::new());
+    }
+    parts
+        .into_iter()
+        .rev()
+        .map(|entries| ToPhone::Earlier {
+            session: session.to_owned(),
+            entries,
+            done,
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::EntryKind;
+
+    #[test]
+    fn earlier_rows_come_a_page_at_a_time_back_to_the_first() {
+        let rows: Vec<Entry> = (0..450).map(|id| entry(id, "a")).collect();
+        let first = earlier("s", &rows, 400);
+        let ToPhone::Earlier { entries, done, .. } = &first[0] else {
+            panic!("not earlier rows");
+        };
+        assert_eq!(
+            (entries.first().map(|e| e.id), entries.last().map(|e| e.id)),
+            (Some(200), Some(399))
+        );
+        assert!(!done);
+        let last = earlier("s", &rows, 200);
+        let ToPhone::Earlier { entries, done, .. } = &last[0] else {
+            panic!("not earlier rows");
+        };
+        assert_eq!(entries.len(), 200);
+        assert!(done, "the page reaches the first row");
+        let ToPhone::Earlier { entries, done, .. } = &earlier("s", &rows, 0)[0] else {
+            panic!("not earlier rows");
+        };
+        assert!(entries.is_empty() && *done);
+        let ToPhone::Earlier { entries, done, .. } = &earlier("s", &rows, 9999)[0] else {
+            panic!("not earlier rows");
+        };
+        assert!(
+            entries.is_empty() && *done,
+            "an id that is gone has nothing before it"
+        );
+    }
+
+    #[test]
+    fn a_page_too_big_for_one_message_is_sent_newest_part_first() {
+        let big = "x".repeat(MAX_TEXT);
+        let rows: Vec<Entry> = (0..60).map(|id| entry(id, &big)).collect();
+        let sent = earlier("s", &rows, 59);
+        assert!(sent.len() > 1);
+        let ids: Vec<u64> = sent
+            .iter()
+            .map(|message| match message {
+                ToPhone::Earlier { entries, .. } => entries[0].id,
+                other => panic!("{other:?}"),
+            })
+            .collect();
+        assert!(ids.windows(2).all(|pair| pair[0] > pair[1]), "{ids:?}");
+    }
 
     fn entry(id: u64, text: &str) -> Entry {
         Entry {

@@ -173,6 +173,14 @@ pub enum ToPhone {
         parts: u32,
         data: String,
     },
+    /// Rows older than the ones the phone has, which it asked for with
+    /// `FromPhone::Earlier`: a page, newest part first, each part in
+    /// order. `done` says there is nothing older still.
+    Earlier {
+        session: String,
+        entries: Vec<Entry>,
+        done: bool,
+    },
     /// The picture asked for cannot be sent: gone, too big or not a kind sent.
     PictureMissing {
         session: String,
@@ -251,6 +259,13 @@ pub enum FromPhone {
         entry: u64,
         index: u32,
     },
+    /// Asks for the rows before the one with id `before`, the oldest the
+    /// phone has, as `ToPhone::Earlier`. The phone keeps only the latest
+    /// rows of a long chat until it asks.
+    Earlier {
+        session: String,
+        before: u64,
+    },
     /// Starts a session in the project of `from`, on `harness` and `account`.
     NewSession {
         from: String,
@@ -261,131 +276,4 @@ pub enum FromPhone {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn messages_have_the_shape_the_phone_reads() {
-        let sent = FromPhone::Send {
-            session: "s1".into(),
-            text: "hi".into(),
-            attachments: Vec::new(),
-        };
-        let json = serde_json::to_string(&sent).unwrap();
-        assert_eq!(json, r#"{"type":"send","session":"s1","text":"hi"}"#);
-        assert_eq!(serde_json::from_str::<FromPhone>(&json).unwrap(), sent);
-        let status = serde_json::to_string(&SessionStatus::Asking).unwrap();
-        assert_eq!(status, r#""asking""#);
-        assert!(serde_json::from_str::<FromPhone>(r#"{"type":"nope"}"#).is_err());
-    }
-
-    #[test]
-    fn the_messages_for_controls_round_trip_and_an_older_frame_still_reads() {
-        let set = FromPhone::SetModel {
-            session: "c1".into(),
-            model: "opus".into(),
-        };
-        let json = serde_json::to_string(&set).unwrap();
-        assert_eq!(
-            json,
-            r#"{"type":"set_model","session":"c1","model":"opus"}"#
-        );
-        assert_eq!(serde_json::from_str::<FromPhone>(&json).unwrap(), set);
-        let new = r#"{"type":"new_session","from":"c1","harness":"claude"}"#;
-        let new: FromPhone = serde_json::from_str(new).unwrap();
-        assert_eq!(
-            new,
-            FromPhone::NewSession {
-                from: "c1".into(),
-                harness: "claude".into(),
-                account: String::new()
-            },
-            "an account left out is none"
-        );
-        let answers = FromPhone::AnswerQuestions {
-            session: "c1".into(),
-            request: "r".into(),
-            answers: vec!["Red, Blue".into(), "yes".into()],
-        };
-        let json = serde_json::to_string(&answers).unwrap();
-        assert_eq!(serde_json::from_str::<FromPhone>(&json).unwrap(), answers);
-        // A permission from a Vortex before questions existed has none.
-        let older =
-            r#"{"type":"permission","session":"c1","request":"r","title":"t","detail":"d"}"#;
-        let ToPhone::Permission { questions, .. } = serde_json::from_str(older).unwrap() else {
-            panic!("not a permission");
-        };
-        assert_eq!(questions, []);
-        // Sessions from a Vortex before they carried harnesses.
-        let older = r#"{"type":"sessions","sessions":[]}"#;
-        let ToPhone::Sessions { harnesses, .. } = serde_json::from_str(older).unwrap() else {
-            panic!("not sessions");
-        };
-        assert_eq!(harnesses, []);
-        // Without a limit, as a Vortex that does not say sends it.
-        assert!(
-            !serde_json::to_string(&Controls::default())
-                .unwrap()
-                .contains("limit")
-        );
-        // Controls with fields missing, as a Vortex that sends fewer would.
-        let sparse = r#"{"type":"controls","session":"c1"}"#;
-        let ToPhone::Controls(controls) = serde_json::from_str(sparse).unwrap() else {
-            panic!("not controls");
-        };
-        assert!(controls.models.is_empty() && !controls.running);
-    }
-
-    #[test]
-    fn meters_and_subagent_rows_have_the_shape_the_phone_reads() {
-        let meter = crate::Meter {
-            name: "Context window".into(),
-            value: "50k of 200k".into(),
-            percent: Some(25),
-            notes: Vec::new(),
-        };
-        let meters = ToPhone::Meters {
-            session: "c1".into(),
-            meters: vec![meter],
-        };
-        assert_eq!(
-            serde_json::to_string(&meters).unwrap(),
-            r#"{"type":"meters","session":"c1","meters":[{"name":"Context window","value":"50k of 200k","percent":25}]}"#
-        );
-        assert_eq!(
-            serde_json::to_string(&EntryKind::Subagent).unwrap(),
-            r#""subagent""#
-        );
-    }
-
-    #[test]
-    fn accounts_and_a_limit_have_the_shape_the_phone_reads() {
-        let accounts = ToPhone::Accounts {
-            harnesses: vec![crate::HarnessAccounts {
-                id: "claude".into(),
-                name: "Claude Code".into(),
-                accounts: vec![crate::AccountUsage {
-                    id: String::new(),
-                    name: "me@example.com".into(),
-                    detail: "Max".into(),
-                    usual: true,
-                    meters: Vec::new(),
-                    limit: "Usage limit reached, resets 15:00".into(),
-                }],
-            }],
-        };
-        assert_eq!(
-            serde_json::to_string(&accounts).unwrap(),
-            r#"{"type":"accounts","harnesses":[{"id":"claude","name":"Claude Code","accounts":[{"id":"","name":"me@example.com","detail":"Max","usual":true,"limit":"Usage limit reached, resets 15:00"}]}]}"#
-        );
-        let limited = Controls {
-            limit: "Usage limit reached".into(),
-            ..Controls::default()
-        };
-        assert!(
-            serde_json::to_string(&limited)
-                .unwrap()
-                .contains(r#""limit":"Usage limit reached""#)
-        );
-    }
-}
+mod tests;

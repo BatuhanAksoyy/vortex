@@ -33,6 +33,25 @@ fn entry_status(status: RowStatus) -> EntryStatus {
     }
 }
 
+/// The chat's rows as a phone is told of them.
+pub(super) fn entries_of(chat: &ChatView) -> Vec<Entry> {
+    chat.remote_rows()
+        .into_iter()
+        .map(|row| Entry {
+            id: row.id,
+            kind: entry_kind(row.kind),
+            text: row.text,
+            detail: row.detail,
+            status: row.status.map(entry_status),
+            pictures: row
+                .pictures
+                .into_iter()
+                .map(|(media_type, bytes)| PictureInfo { media_type, bytes })
+                .collect(),
+        })
+        .collect()
+}
+
 impl Tracked {
     /// The repository of the chat's project, as the last reading has it: it
     /// is read where it is kept up, not here, as this runs on every flush.
@@ -87,22 +106,7 @@ impl Tracked {
             });
         }
         self.controls = Some((controls, meters));
-        let entries: Vec<Entry> = chat
-            .remote_rows()
-            .into_iter()
-            .map(|row| Entry {
-                id: row.id,
-                kind: entry_kind(row.kind),
-                text: row.text,
-                detail: row.detail,
-                status: row.status.map(entry_status),
-                pictures: row
-                    .pictures
-                    .into_iter()
-                    .map(|(media_type, bytes)| PictureInfo { media_type, bytes })
-                    .collect(),
-            })
-            .collect();
+        let entries = entries_of(chat);
         messages.extend(self.sent.changes(&id, &entries));
         messages
     }
