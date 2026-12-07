@@ -450,3 +450,53 @@ export function linkFacts({ now, lastPong, read, unreadable }) {
 export function pinnedHidesText(text, clipped) {
   return clipped || text.split('\n').filter((line) => line.trim() !== '').length > 1;
 }
+
+/** Where a session's unsent message is kept; one key each, so a session never reads another's. */
+const DRAFT_PREFIX = 'vortex-remote-draft:';
+/** A draft nobody came back to is dropped after this long, so the store does not grow for ever. */
+export const DRAFT_LIFE = 30 * 24 * 60 * 60 * 1000;
+
+/**
+ * The unsent messages of the sessions, in `localStorage`'s own shape. They
+ * live there, not in memory, because the page is reloaded by an update and
+ * dropped by the system while the app is in the background.
+ * @typedef {{ getItem(key: string): string | null, setItem(key: string, value: string): void, removeItem(key: string): void, key(index: number): string | null, readonly length: number }} KeyStore
+ */
+
+/** The draft kept for `session`, or an empty string. */
+export function readDraft(/** @type {KeyStore} */ store, /** @type {string} */ session, now = Date.now()) {
+  try {
+    const kept = JSON.parse(store.getItem(DRAFT_PREFIX + session) ?? 'null');
+    return typeof kept?.text === 'string' && now - kept.at < DRAFT_LIFE ? kept.text : '';
+  } catch {
+    return '';
+  }
+}
+
+/** Keeps `text` as the draft of `session`; no text means no draft. */
+export function writeDraft(/** @type {KeyStore} */ store, /** @type {string} */ session, /** @type {string} */ text, now = Date.now()) {
+  try {
+    if (text) store.setItem(DRAFT_PREFIX + session, JSON.stringify({ text, at: now }));
+    else store.removeItem(DRAFT_PREFIX + session);
+  } catch {
+    // A full or blocked store only costs the draft.
+  }
+}
+
+/** Forgets every draft, or with `now` only the ones past their life. */
+export function forgetDrafts(/** @type {KeyStore} */ store, /** @type {number | undefined} */ now = undefined) {
+  const keys = Array.from({ length: store.length }, (_, index) => store.key(index)).filter((key) => key?.startsWith(DRAFT_PREFIX));
+  for (const key of keys) {
+    if (key === null) continue;
+    if (now !== undefined && readDraftAt(store, key) > now - DRAFT_LIFE) continue;
+    store.removeItem(key);
+  }
+}
+
+function readDraftAt(/** @type {KeyStore} */ store, /** @type {string} */ key) {
+  try {
+    return Number(JSON.parse(store.getItem(key) ?? 'null')?.at) || 0;
+  } catch {
+    return 0;
+  }
+}

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { MAX_ENTRIES, pinnedHidesText, linkFacts, accountParts, mayWrite, dragCloses, elapsedWords, sheetSnap, turnClock, gather, homeState, linkNote, mayReconnect, pulled, mergeEntries, meterParts, parseFragment, readPairingInput } from '../public/state.js';
+import { DRAFT_LIFE, forgetDrafts, readDraft, writeDraft, MAX_ENTRIES, pinnedHidesText, linkFacts, accountParts, mayWrite, dragCloses, elapsedWords, sheetSnap, turnClock, gather, homeState, linkNote, mayReconnect, pulled, mergeEntries, meterParts, parseFragment, readPairingInput } from '../public/state.js';
 
 /** @param {number} id @param {string} text @returns {import('../public/state.js').Entry} */
 const entry = (id, text) => ({ id, kind: 'agent', text });
@@ -174,4 +174,49 @@ test('the pinned message offers more only when its line leaves something out', (
   assert.equal(pinnedHidesText('Fix the build\n\n  \n', false), false, 'blank lines hide nothing');
   assert.equal(pinnedHidesText('Fix the build\nand the tests', false), true);
   assert.equal(pinnedHidesText('A line the width cut off', true), true);
+});
+
+/** @returns {import('../public/state.js').KeyStore} */
+function fakeStore() {
+  const map = new Map();
+  return {
+    getItem: (key) => map.get(key) ?? null,
+    setItem: (key, value) => void map.set(key, value),
+    removeItem: (key) => void map.delete(key),
+    key: (index) => Array.from(map.keys())[index] ?? null,
+    get length() {
+      return map.size;
+    },
+  };
+}
+
+test('each session keeps its own unsent message, and sending or emptying the field drops it', () => {
+  const store = fakeStore();
+  writeDraft(store, 'a', 'half a thought');
+  writeDraft(store, 'b', 'another');
+  assert.equal(readDraft(store, 'a'), 'half a thought');
+  assert.equal(readDraft(store, 'b'), 'another');
+  assert.equal(readDraft(store, 'c'), '');
+  writeDraft(store, 'a', '');
+  assert.equal(readDraft(store, 'a'), '');
+  assert.equal(store.length, 1);
+});
+
+test('a draft nobody came back to expires, and unpairing forgets them all', () => {
+  const store = fakeStore();
+  store.setItem('unrelated', 'kept');
+  writeDraft(store, 'old', 'x', 1000);
+  writeDraft(store, 'new', 'y', 1000 + DRAFT_LIFE);
+  assert.equal(readDraft(store, 'old', 1000 + DRAFT_LIFE), '');
+  forgetDrafts(store, 1000 + DRAFT_LIFE + 1);
+  assert.equal(store.length, 2, 'only the expired draft goes');
+  forgetDrafts(store);
+  assert.equal(store.getItem('unrelated'), 'kept');
+  assert.equal(store.length, 1);
+});
+
+test('a damaged draft reads as none', () => {
+  const store = fakeStore();
+  store.setItem('vortex-remote-draft:s', '{not json');
+  assert.equal(readDraft(store, 's'), '');
 });

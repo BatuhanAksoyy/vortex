@@ -22,6 +22,7 @@ import {
   SILENT_AFTER,
   accountParts,
   mayWrite,
+  forgetDrafts,
   meterParts,
   meterSummary,
   NOTIFY_NOTES,
@@ -32,10 +33,12 @@ import {
   parseInvite,
   pinnedHidesText,
   readPairingInput,
+  readDraft,
   readKinds,
   shown,
   turnClock,
   workingWords,
+  writeDraft,
 } from './state.js';
 import * as notify from './notify.js';
 import { canScan, scan } from './scan.js';
@@ -688,6 +691,9 @@ function enter(/** @type {string} */ id) {
   state.awaitingControls = !known;
   state.meters = state.knownMeters.get(id) ?? [];
   state.chosen = {};
+  ui.message.value = readDraft(localStorage, id);
+  growComposer();
+  drawSend();
   send({ type: 'watch', session: id });
   show();
   drawChips();
@@ -711,6 +717,8 @@ function leave() {
   state.awaitingControls = false;
   // What was attached here is not sent in another session.
   state.attached = [];
+  ui.message.value = '';
+  growComposer();
   drawAttachments();
   pictures.clear();
   log.clear();
@@ -1380,6 +1388,7 @@ async function keepNotifications(/** @type {string} */ room) {
 }
 
 async function start() {
+  forgetDrafts(localStorage, Date.now());
   // A reload inside a chat starts on the sessions; the entry the chat left would make back do nothing.
   if (history.state?.chat) history.replaceState(null, '');
   const link = parseFragment(location.hash);
@@ -1686,6 +1695,7 @@ async function upload(session, file) {
 }
 
 ui.message.addEventListener('input', () => {
+  if (state.watching) writeDraft(localStorage, state.watching, ui.message.value);
   drawSend();
   growComposer();
 });
@@ -1714,7 +1724,8 @@ ui.composer.addEventListener('submit', async (event) => {
     }
     await send({ type: 'send', session, text, ...(attachments.length ? { attachments } : {}) });
     state.attached = [];
-    ui.message.value = '';
+    writeDraft(localStorage, session, '');
+    if (state.watching === session) ui.message.value = '';
   } finally {
     state.sending = false;
     drawAttachments();
@@ -1767,6 +1778,7 @@ ui.unpair.addEventListener('click', () => {
   if (!confirm('Unpair this phone? Pair it again from Vortex to reconnect.')) return;
   if (state.pairing) notify.unsubscribe(state.pairing.room);
   localStorage.removeItem(STORAGE);
+  forgetDrafts(localStorage);
   state.pairing = null;
   forgetSessions();
   drawHome();
