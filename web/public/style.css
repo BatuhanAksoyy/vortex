@@ -271,6 +271,10 @@ main { position: relative; min-block-size: 0; overflow: clip; }
 .meter { display: grid; gap: 0.25rem; }
 .meter-head { display: flex; justify-content: space-between; gap: 0.75rem; }
 .meter-head .value { color: var(--muted); text-align: end; }
+.meter.compact { gap: 0.15rem; }
+.meter.compact .meter-head { align-items: center; }
+.meter.compact .name { display: flex; color: var(--muted); }
+.meter.compact .caption { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .bar-track { block-size: 6px; overflow: hidden; border-radius: 3px; background: var(--fill); }
 .bar-fill { block-size: 100%; background: var(--muted); }
 .bar-fill[data-level="high"] { background: var(--accent); }
@@ -321,11 +325,16 @@ main { position: relative; min-block-size: 0; overflow: clip; }
   display: flex; gap: 0.5rem; padding: 0.25rem 0.75rem 0; overflow-x: auto; overscroll-behavior: contain;
   scrollbar-width: none;
 }
+.chips::-webkit-scrollbar { display: none; }
 .chip {
   position: relative; flex: none; min-block-size: 1.75rem; padding: 0 0.6rem; font-size: 0.75rem;
   max-inline-size: 70%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   background: var(--fill); border-color: transparent; border-radius: var(--radius-box);
 }
+.chip > .icon { inline-size: 1rem; block-size: 1rem; }
+.chip:has(> .icon) { display: inline-flex; align-items: center; gap: 0.35rem; }
+.chip > span { overflow: hidden; text-overflow: ellipsis; }
+.chip.icon-chip { padding-inline: 0.5rem; }
 /* A small chip, a big target. */
 .chip::before { content: ""; position: absolute; inset: -0.5rem -0.15rem; }
 .chip.stop { color: var(--danger); border-color: var(--danger); background: none; }

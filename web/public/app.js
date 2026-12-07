@@ -979,7 +979,7 @@ function accountView(account) {
   box.append(head);
   if (account.limit) box.append(make('p', 'limited', account.limit));
   const meters = account.meters ?? [];
-  if (meters.length > 0) box.append(...meters.map(meterView));
+  if (meters.length > 0) box.append(...meters.map((meter) => meterView(meter)));
   else if (!account.limit) box.append(make('p', 'caption', 'No usage reported yet'));
   return box;
 }
@@ -1230,9 +1230,9 @@ function drawChips() {
     // the chips that come do not move the chat up under the reader.
     const waiting = state.view === 'chat' && state.awaitingControls;
     ui.chips.replaceChildren(...(waiting ? SKELETON_WIDTHS.map(skeletonChip) : []));
-    ui.chips.hidden = !waiting;
     if (waiting) ui.chips.setAttribute('aria-busy', 'true');
     else ui.chips.removeAttribute('aria-busy');
+    placeDetailsChip();
     return;
   }
   ui.chips.removeAttribute('aria-busy');
@@ -1243,15 +1243,21 @@ function drawChips() {
   const chips = [];
   if (controls.models?.length) {
     const effort = model?.efforts?.length ? nameOf(model.efforts, now.effort) : '';
-    chips.push(chip([model?.name ?? now.model, effort].filter(Boolean), () => openControls('model')));
+    chips.push(chip([model?.name ?? now.model, effort].filter(Boolean), () => openControls('model'), 'sliders-horizontal'));
   }
-  if (controls.modes?.length) chips.push(chip(nameOf(controls.modes, now.mode), () => openControls('mode')));
+  if (controls.modes?.length) chips.push(chip(nameOf(controls.modes, now.mode), () => openControls('mode'), 'shield'));
   // A chat on the harness's own sign-in has no account named, and is the one that most needs the way to another.
-  if (controls.accounts?.length || otherHarnesses(controls).length) chips.push(chip(now.account ? nameOf(controls.accounts, now.account) : 'Default account', () => openControls('account')));
+  if (controls.accounts?.length || otherHarnesses(controls).length) chips.push(chip(now.account ? nameOf(controls.accounts, now.account) : 'Default account', () => openControls('account'), 'user-round'));
   const waiting = Object.keys(state.chosen).length > 0;
   for (const one of chips) one.setAttribute('aria-busy', String(waiting));
   ui.chips.replaceChildren(...chips);
-  ui.chips.hidden = chips.length === 0;
+  placeDetailsChip();
+}
+
+/** The details chip leads the row of chips, where a long model name cannot push it out of sight; the row's rebuilding takes it away, and the row is shown when it holds a chip. */
+function placeDetailsChip() {
+  if (ui.chips.firstElementChild !== ui.detailsChip) ui.chips.prepend(ui.detailsChip);
+  ui.chips.hidden = ui.chips.querySelector('.chip:not([hidden])') === null;
 }
 
 function stopTurn() {
@@ -1274,13 +1280,8 @@ function drawUsageChip() {
   // The subagents, processes and repository have a chip of their own: behind "Usage" nobody looks for them.
   const details = detailMeters(state.meters);
   ui.detailsChip.hidden = !chatting || details.length === 0;
-  if (ui.detailsChip.hidden) return;
-  const names = details.map((meter) => meter.name);
-  ui.detailsChip.setAttribute('aria-label', `Details: ${names.join(', ')}`);
-  const long = make('span', 'long');
-  fillMeta(long, names);
-  const short = make('span', 'short', 'Details');
-  ui.detailsChip.replaceChildren(long, short);
+  ui.detailsChip.setAttribute('aria-label', `Details: ${details.map((meter) => meter.name).join(', ')}`);
+  placeDetailsChip();
 }
 
 /** New meters change the chips' words, and the sheets if they are open; nothing else moves. */
@@ -1302,12 +1303,15 @@ function openDetails() {
 
 /** The session's meters, as the desktop's strip and usage panel show them. */
 function drawUsage() {
-  ui.usageBody.replaceChildren(...usageMeters(state.meters).map(meterView));
+  ui.usageBody.replaceChildren(...usageMeters(state.meters).map((meter) => meterView(meter)));
 }
+
+/** The icons that stand for the detail meters' names. */
+const DETAIL_ICONS = /** @type {Record<string, string>} */ ({ Subagents: 'bot', Resources: 'cpu', Git: 'git-branch' });
 
 /** What the desktop's subagent, process and Git pages say of the session, in their words. */
 function drawDetails() {
-  ui.detailsBody.replaceChildren(...detailMeters(state.meters).map(meterView));
+  ui.detailsBody.replaceChildren(...detailMeters(state.meters).map((meter) => meterView(meter, DETAIL_ICONS[meter.name])));
 }
 
 /**

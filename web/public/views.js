@@ -95,11 +95,15 @@ export function sessionCard(session, current, open) {
  * A chip of the row above the composer; a list of words is drawn with room between them.
  * @param {string | string[]} label
  * @param {() => void} act
+ * @param {string} [mark]  an id in icons.svg, which leads the words
  */
-export function chip(label, act) {
+export function chip(label, act, mark) {
   const element = button('chip', '');
-  if (Array.isArray(label)) fillMeta(element, label);
-  else element.textContent = label;
+  const text = make('span');
+  if (Array.isArray(label)) fillMeta(text, label);
+  else text.textContent = label;
+  if (mark) element.append(icon(mark));
+  element.append(text);
   element.addEventListener('click', act);
   return element;
 }
@@ -354,11 +358,14 @@ export class Log {
  * A meter of the usage sheet: its name and figure, a bar when it fills, and
  * what more the desktop says of it.
  * @param {import('./state.js').Meter} meter
+ * @param {string} [mark]  an icon for its name, which then is only read aloud, and its notes keep to one line each
  */
-export function meterView(meter) {
-  const box = make('section', 'meter');
+export function meterView(meter, mark) {
+  const box = make('section', mark ? 'meter compact' : 'meter');
   const head = make('div', 'meter-head');
-  head.append(make('span', 'name', meter.name), make('span', 'value', meter.value));
+  const name = mark ? make('span', 'name') : make('span', 'name', meter.name);
+  if (mark) name.append(icon(mark), make('span', 'visually-hidden', meter.name));
+  head.append(name, make('span', 'value', meter.value));
   box.append(head);
   if (meter.percent !== undefined) {
     const bar = make('div', 'bar-track');

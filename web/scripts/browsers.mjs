@@ -354,11 +354,11 @@ async function controlsFlow(page, name) {
   });
   if (!landed) fail('the account chip did not open the settings at the accounts');
   await page.click('[data-close="controls-sheet"]');
-  await page.locator('#chips .chip').first().click();
+  await page.locator('#chips .chip:not(.icon-chip)').first().click();
   await page.waitForSelector('#controls-sheet[open]');
   await page.locator('#controls-sheet label.option', { hasText: 'Sonnet 5.5' }).click();
-  await page.waitForFunction(() => document.querySelector('#chips .chip')?.textContent?.includes('Sonnet'), null, { timeout: 5000 });
-  if (!(await text('#chips .chip')).includes('Sonnet')) fail('the model chip does not show the model chosen');
+  await page.waitForFunction(() => document.querySelector('#chips .chip:not(.icon-chip)')?.textContent?.includes('Sonnet'), null, { timeout: 5000 });
+  if (!(await text('#chips .chip:not(.icon-chip)')).includes('Sonnet')) fail('the model chip does not show the model chosen');
   // The turn runs three seconds after watching; the account may not change then.
   await page.waitForSelector('#stop:not([hidden])', { timeout: 8000 });
   const stopBox = await page.locator('#stop').boundingBox();
@@ -381,7 +381,7 @@ async function controlsFlow(page, name) {
     .catch(() => fail('new meters did not change the usage chip in place'));
   await page.locator('#controls-sheet label.option', { hasText: 'work@example.com' }).click();
   await page.waitForSelector('#toast:not([hidden])', { timeout: 5000 });
-  if (!(await text('#chips .chip')).includes('Sonnet') || (await page.locator('#controls-sheet input[name="account"]:checked').getAttribute('value')) !== 'me') {
+  if (!(await text('#chips .chip:not(.icon-chip)')).includes('Sonnet') || (await page.locator('#controls-sheet input[name="account"]:checked').getAttribute('value')) !== 'me') {
     fail('a refused choice was not given back');
   }
   await page.click('[data-close="controls-sheet"]');
@@ -503,7 +503,7 @@ async function controlsFlow(page, name) {
     const card = Array.from(document.querySelectorAll('.card')).find((one) => one.textContent?.includes('Fix the flaky'));
     if (!(card instanceof HTMLElement)) return false;
     card.click();
-    return !document.getElementById('chips')?.hidden && document.querySelectorAll('#chips .chip').length > 0;
+    return !document.getElementById('chips')?.hidden && document.querySelectorAll('#chips .chip:not(.icon-chip)').length > 0;
   });
   if (!chipsAtOnce) fail('the settings chips came after the chat opened again');
   return problems;

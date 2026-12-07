@@ -29,7 +29,6 @@
         <h1 id="title">Vortex</h1>
         <p id="subtitle" class="caption" hidden></p>
       </div>
-      <button id="details-chip" type="button" class="chip" aria-label="Details" hidden></button>
       <button id="usage-chip" type="button" class="chip" aria-label="Usage" hidden></button>
     </header>
     <!-- Said aloud when the connection changes and stays changed; seen only while it is not good. -->
@@ -171,6 +170,10 @@
     <!-- Said when Vortex says a usage limit stops this session's messages. -->
     <p id="limit" class="limit" role="status" hidden></p>
     <div id="chips" class="chips" role="group" aria-label="Session settings" hidden></div>
+    <!-- Placed in the chips row by the script, which rebuilds the row and must not lose it. -->
+    <button id="details-chip" type="button" class="chip icon-chip" aria-label="Details" hidden>
+      <svg class="icon" aria-hidden="true"><use href="/icons.svg#layers"/></svg>
+    </button>
     <ul id="attachments" class="attachments" aria-label="Attached files" hidden></ul>
     <form id="composer" class="composer">
       <button id="attach" type="button" class="icon-button attach" aria-label="Attach files or pictures">
