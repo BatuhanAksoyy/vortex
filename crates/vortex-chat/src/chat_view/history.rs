@@ -130,6 +130,26 @@ impl ChatView {
         }
     }
 
+    /// Names the conversation as the stored list does: a name the user
+    /// `given` wins, otherwise the name it was first `listed` under stays,
+    /// though the harness's name for it changes as it goes on.
+    pub fn name_from_list(
+        &mut self,
+        given: Option<&str>,
+        listed: Option<&str>,
+        cx: &mut Context<Self>,
+    ) {
+        let unnamed = self
+            .conversation
+            .as_ref()
+            .is_some_and(|stored| stored.title.is_none());
+        if given.is_some() {
+            self.set_stored_title(given, cx);
+        } else if unnamed {
+            self.set_stored_title(listed, cx);
+        }
+    }
+
     /// Ends the session and starts over with an empty transcript.
     pub fn new_conversation(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.session = None;

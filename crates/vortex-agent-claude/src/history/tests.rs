@@ -93,14 +93,14 @@ fn commands_and_interruptions_read_as_typed() {
 }
 
 #[test]
-fn the_title_follows_the_extension() {
-    assert_eq!(
-        title(STORED, STORED).as_deref(),
-        Some("Reply with the single word done.")
-    );
+fn the_title_stays_what_it_first_was_unless_renamed() {
+    let first_prompt =
+        Some("Read the file note.txt with the Read tool, then reply with its first word only.");
+    assert_eq!(title(STORED, STORED).as_deref(), first_prompt);
     let named = format!(
-        "{STORED}{}\n",
-        r#"{"type":"ai-title","aiTitle":"Reading a note","sessionId":"id-1"}"#
+        "{STORED}{}\n{}\n",
+        r#"{"type":"ai-title","aiTitle":"Reading a note","sessionId":"id-1"}"#,
+        r#"{"type":"ai-title","aiTitle":"Later","sessionId":"id-1"}"#
     );
     assert_eq!(title(&named, &named).as_deref(), Some("Reading a note"));
     let renamed = format!(
@@ -108,15 +108,6 @@ fn the_title_follows_the_extension() {
         r#"{"type":"custom-title","customTitle":"Mine","sessionId":"id-1"}"#
     );
     assert_eq!(title(&renamed, &renamed).as_deref(), Some("Mine"));
-    let first_only: String = STORED
-        .lines()
-        .filter(|line| !line.contains("last-prompt"))
-        .flat_map(|line| [line, "\n"])
-        .collect();
-    assert_eq!(
-        title(&first_only, &first_only).as_deref(),
-        Some("Read the file note.txt with the Read tool, then reply with its first word only.")
-    );
     let subagent = r#"{"type":"user","isSidechain":true,"message":{"role":"user","content":"x"}}"#;
     assert_eq!(title(subagent, subagent), None);
 }

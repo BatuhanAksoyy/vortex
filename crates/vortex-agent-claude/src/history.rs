@@ -157,20 +157,19 @@ fn peek(path: &Path) -> std::io::Result<(String, String, SystemTime)> {
     Ok((head, tail, metadata.modified()?))
 }
 
-/// The extension's order: a title the user gave, the one the CLI wrote,
-/// the last prompt, then the first. `None` for a subagent's conversation or
-/// one without a message.
+/// A title the user gave, else the first the CLI wrote, else the first
+/// prompt. Never the last prompt, as the extension has it: a name that
+/// changed with every message would not name the conversation. `None` for
+/// a subagent's conversation or one without a message.
 fn title(head: &str, tail: &str) -> Option<String> {
     let first = lines(head).next();
     if first.is_some_and(|line| line.get("isSidechain") == Some(&Value::Bool(true))) {
         return None;
     }
-    let latest = |kind: &str, field: &str| {
-        last_string(tail, kind, field).or_else(|| last_string(head, kind, field))
-    };
-    let title = latest("custom-title", "customTitle")
-        .or_else(|| latest("ai-title", "aiTitle"))
-        .or_else(|| last_string(tail, "last-prompt", "lastPrompt"))
+    let title = last_string(tail, "custom-title", "customTitle")
+        .or_else(|| last_string(head, "custom-title", "customTitle"))
+        .or_else(|| first_string(head, "ai-title", "aiTitle"))
+        .or_else(|| first_string(tail, "ai-title", "aiTitle"))
         .or_else(|| first_prompt(head))?;
     Some(shorten(&title)).filter(|title| !title.is_empty())
 }
@@ -196,6 +195,16 @@ fn lines(text: &str) -> impl DoubleEndedIterator<Item = Value> + '_ {
 /// The last non-empty `field` of a line of type `kind`.
 fn last_string(text: &str, kind: &str, field: &str) -> Option<String> {
     lines(text).rev().find_map(|line| {
+        (line.get("type")?.as_str()? == kind)
+            .then(|| line.get(field)?.as_str().map(str::to_owned))
+            .flatten()
+            .filter(|value| !value.trim().is_empty())
+    })
+}
+
+/// The first non-empty `field` of a line of type `kind`.
+fn first_string(text: &str, kind: &str, field: &str) -> Option<String> {
+    lines(text).find_map(|line| {
         (line.get("type")?.as_str()? == kind)
             .then(|| line.get(field)?.as_str().map(str::to_owned))
             .flatten()
