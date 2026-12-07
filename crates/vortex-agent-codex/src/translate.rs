@@ -61,6 +61,7 @@ pub(crate) enum Asked {
     Account,
     Limits,
     Turn,
+    Compact,
     Other,
 }
 
@@ -72,7 +73,8 @@ impl Asked {
             "model/list" => Self::Models,
             "account/read" => Self::Account,
             "account/rateLimits/read" => Self::Limits,
-            "turn/start" => Self::Turn,
+            "turn/start" | "review/start" => Self::Turn,
+            "thread/compact/start" => Self::Compact,
             _ => Self::Other,
         }
     }
@@ -103,6 +105,10 @@ pub struct Translator {
     /// asks for the models after `Ready`, so a second one would loop.
     ready_sent: bool,
     pub(crate) context: Option<ContextUsage>,
+    /// Whether the next compaction came from an explicit request.
+    pub(crate) compact_requested: bool,
+    /// Context size when a compaction item started.
+    pub(crate) compact_before: Option<u64>,
     /// Messages sent before the thread started, sent once it has.
     pub(crate) queued: Vec<vortex_agent::Message>,
     pub(crate) spent: SpentTokens,
@@ -163,7 +169,7 @@ impl Translator {
                     ..Step::default()
                 };
             }
-            (Asked::Turn, Err(error)) => {
+            (Asked::Turn | Asked::Compact, Err(error)) => {
                 return Step::event(AgentEvent::TurnEnded(TurnOutcome::Failed(error)));
             }
             // Without them the chat still opens, with none to pick from.
@@ -174,6 +180,10 @@ impl Translator {
             }
             (_, Ok(result)) => result,
         };
+        self.on_success(asked, result)
+    }
+
+    fn on_success(&mut self, asked: Asked, result: Value) -> Step {
         match asked {
             Asked::Initialize => self.initialized(),
             Asked::Thread => self.thread_started(&result),
@@ -188,6 +198,10 @@ impl Translator {
                 decode::<GetAccountRateLimitsResponse>(result).map_or_default(|read| {
                     Step::event(AgentEvent::Usage(report::usage(&read.rate_limits)))
                 })
+            }
+            Asked::Compact => {
+                self.compact_requested = true;
+                Step::default()
             }
             Asked::Turn | Asked::Other => Step::default(),
         }
@@ -299,7 +313,7 @@ impl Translator {
             models,
             mode: self.start.mode,
             account: self.account.clone(),
-            commands: Vec::new(),
+            commands: crate::commands::slash_commands(),
         }))
     }
 }

@@ -33,6 +33,7 @@ mod replay {
         "mcp_auto_review",
         "steer",
         "aside",
+        "slash",
     ];
 
     fn permission(events: &[AgentEvent]) -> &PermissionRequest {

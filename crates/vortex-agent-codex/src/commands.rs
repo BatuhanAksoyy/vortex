@@ -2,12 +2,37 @@
 
 use base64::Engine as _;
 use serde_json::{Value, json};
-use vortex_agent::{AgentEvent, Hooks, Message, SessionCommand};
+use vortex_agent::{AgentEvent, Hooks, Message, SessionCommand, SlashCommand};
 
 use crate::{
     approval, report,
     translate::{Step, Translator},
 };
+
+/// Commands Vortex can run directly while using the Codex app-server.
+pub(crate) fn slash_commands() -> Vec<SlashCommand> {
+    [
+        ("model", "Choose the model", "<optional model>", &[][..]),
+        ("usage", "Show plan usage", "", &["cost", "stats"]),
+        ("context", "Show context usage", "", &[]),
+        ("new", "Start a new conversation", "", &["clear", "reset"]),
+        ("compact", "Compact the conversation", "", &[]),
+        (
+            "review",
+            "Review code changes",
+            "<optional instructions>",
+            &[],
+        ),
+    ]
+    .into_iter()
+    .map(|(name, description, argument_hint, aliases)| SlashCommand {
+        name: name.to_owned(),
+        description: description.to_owned(),
+        argument_hint: argument_hint.to_owned(),
+        aliases: aliases.iter().map(|alias| (*alias).to_owned()).collect(),
+    })
+    .collect()
+}
 
 impl Translator {
     pub fn on_command(&mut self, command: SessionCommand) -> Step {
@@ -55,6 +80,9 @@ impl Translator {
             self.queued.push(message.clone());
             return Step::default();
         };
+        if let Some((method, params)) = slash_request(message, &thread) {
+            return self.run_slash(method, params);
+        }
         let input = input(message);
         // A message sent while a turn runs joins that turn.
         let out = if let Some(turn) = self.turn.clone() {
@@ -67,6 +95,15 @@ impl Translator {
             self.ask("turn/start", params)
         };
         sending(out)
+    }
+
+    fn run_slash(&mut self, method: &str, params: Value) -> Step {
+        if self.turn.is_some() {
+            return reporting(AgentEvent::CommandFailed(
+                "Wait for the current turn to finish before running this command.".to_owned(),
+            ));
+        }
+        sending(self.ask(method, params))
     }
 
     fn turn_params(&self, thread: &str, input: &[Value]) -> Value {
@@ -98,6 +135,46 @@ impl Translator {
     fn interrupt(&mut self) -> Option<Value> {
         let params = json!({ "threadId": self.thread.clone()?, "turnId": self.turn.clone()? });
         Some(self.ask("turn/interrupt", params))
+    }
+}
+
+fn slash_request(message: &Message, thread: &str) -> Option<(&'static str, Value)> {
+    if !message.files.is_empty() || !message.pictures.is_empty() {
+        return None;
+    }
+    let text = message.text.trim();
+    let (command, args) = text
+        .split_once(char::is_whitespace)
+        .map_or((text, ""), |(command, args)| (command, args.trim()));
+    match command {
+        "/compact" if args.is_empty() => {
+            Some(("thread/compact/start", json!({ "threadId": thread })))
+        }
+        "/review" => Some((
+            "review/start",
+            json!({ "threadId": thread, "target": review_target(args), "delivery": "inline" }),
+        )),
+        _ => None,
+    }
+}
+
+fn review_target(args: &str) -> Value {
+    if args.is_empty() {
+        json!({ "type": "uncommittedChanges" })
+    } else if let Some(branch) = args
+        .strip_prefix("--base ")
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        json!({ "type": "baseBranch", "branch": branch })
+    } else if let Some(sha) = args
+        .strip_prefix("--commit ")
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        json!({ "type": "commit", "sha": sha })
+    } else {
+        json!({ "type": "custom", "instructions": args })
     }
 }
 

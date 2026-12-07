@@ -32,6 +32,7 @@ def main():
     for path in sorted({work, os.path.realpath(work), work.removeprefix("/private")}, key=len, reverse=True):
         text = text.replace(path, "/work")
     text = text.replace(home, "~")
+    text = re.sub(r"/tmp/xcrun_db-[\w-]+", "/redacted/xcrun-cache", text)
     text = re.sub(r"[\w.+-]+@[\w-]+(\.[\w-]+)+", "person.example", text)
     text = re.sub(r'"(installationId|chatgptAccountId|accountId)": "[^"]+"', r'"\1": "00000000-0000-0000-0000-000000000000"', text)
     text = re.sub(r'"userId": "[^"]+"', '"userId": "user-0"', text)

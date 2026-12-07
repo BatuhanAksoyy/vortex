@@ -5,7 +5,7 @@ directions as JSONL, one `{"dir": "in"|"out", "msg": ...}` per line.
 usage: capture.py <case> <out.jsonl>
   case: controls | turn | command | deny | edit | interrupt | resume | history
         | picture | thinking | subagent | mcp | mcp_approval | mcp_auto_review
-        | steer | aside | login
+        | steer | aside | login | slash
 
 "controls" sends no prompt, so it spends no usage: it lists the models and
 reads the account and its rate limits, then starts a thread.
@@ -209,6 +209,21 @@ def run():
         server.until("account/login/completed")
         server.until("account/updated")
         server.request("account/read", {"refreshToken": False})
+    elif case == "slash":
+        subprocess.run(["git", "init", "-q"], check=True)
+        with open("note.txt", "w") as note:
+            note.write("Example text.\n")
+        subprocess.run(["git", "add", "note.txt"], check=True)
+        thread_id = thread(server, approvalPolicy="never", sandbox="read-only")
+        done = turn(server, thread_id, text("Reply with the single word ok."))
+        if done["params"]["turn"]["status"] != "completed":
+            raise SystemExit("seed turn failed")
+        server.request("thread/compact/start", {"threadId": thread_id})
+        server.until("turn/completed")
+        server.request("review/start", {
+            "threadId": thread_id, "target": {"type": "uncommittedChanges"}, "delivery": "inline",
+        })
+        server.until("turn/completed")
     elif case == "turn":
         turn(server, thread(server), text("Reply with the single word ok."), summary="concise", effort="low")
     elif case in ("command", "deny"):

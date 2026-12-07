@@ -4,7 +4,7 @@
 use std::time::Duration;
 
 use serde_json::Value;
-use vortex_agent::{AgentEvent, BlockKey, TurnOutcome};
+use vortex_agent::{AgentEvent, BlockKey, Compaction, TurnOutcome};
 
 use crate::{
     items,
@@ -90,6 +90,10 @@ impl Translator {
                 .collect();
             self.changed_files.insert(change.id.clone(), paths);
         }
+        if matches!(item, ThreadItem::ContextCompaction(_)) {
+            self.compact_before = Some(self.context.as_ref().map_or(0, |usage| usage.used_tokens));
+            return vec![AgentEvent::Compacting(true)];
+        }
         items::started(item)
     }
 
@@ -150,6 +154,21 @@ impl Translator {
             .collect()
     }
 
+    fn finish_compaction(&mut self, outcome: &TurnOutcome) -> Option<AgentEvent> {
+        let requested = std::mem::take(&mut self.compact_requested);
+        let before = self.compact_before.take()?;
+        Some(if *outcome == TurnOutcome::Completed {
+            AgentEvent::Compacted(Compaction {
+                automatic: !requested,
+                before,
+                // A compaction usage update counts the compaction request.
+                after: None,
+            })
+        } else {
+            AgentEvent::CompactFailed
+        })
+    }
+
     fn turn_completed(&mut self, params: Value) -> Vec<AgentEvent> {
         let Some(completed) = decode::<TurnCompletedNotification>(params) else {
             return Vec::new();
@@ -170,6 +189,9 @@ impl Translator {
                 duration: Duration::from_millis(took),
                 ended_at: None,
             });
+        }
+        if let Some(compaction) = self.finish_compaction(&outcome) {
+            events.push(compaction);
         }
         events.push(AgentEvent::TurnEnded(outcome));
         events
