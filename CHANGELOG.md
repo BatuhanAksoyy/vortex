@@ -1,5 +1,48 @@
 # Changelog
 
+## 1.8.0 — 2026-12-07
+
+### Added
+
+- Eight bundled themes: Dracula, One Dark, Tokyo Night, Catppuccin Mocha,
+  GitHub Light, Solarized Light, Catppuccin Latte and One Light. The phone
+  can pick its own theme from the ones Vortex has.
+- The phone shows the chat's subagents, processes and repository:
+  - each subagent opens to everything it did, coloured orange while
+    running, grey when done and red when failed;
+  - every process of the agent is listed under the one that started it,
+    with its CPU, memory, age, command line and folder;
+  - the Git page lists the branch, the changed files and the commits, and
+    a commit opens to its changes, coloured as a diff.
+- The phone shows when each message was sent or written.
+- The phone reads further back than the latest 500 rows.
+- The phone keeps each session's unsent message across reloads.
+- On the Git page, double-clicking a change opens its file. A right-click
+  offers Open File, Reveal and Copy Path.
+
+### Changed
+
+- A conversation keeps its name instead of taking its latest prompt's. A
+  name given in Vortex still replaces it, and a Codex thread named by its
+  first message is named on one line.
+- The phone's chips follow the desktop's composer strip:
+  - mode, model, effort and account come first;
+  - subagents, processes, branch and context follow;
+  - every chip has an icon and words.
+
+  The top shows the Session and Weekly windows.
+- The phone's pinned message is drawn as a message is, and gives way to
+  the next one as the chat scrolls, as a list's header does.
+- Safari and Chrome on phones draw the app alike.
+- The Git page stays current while it is in view, instead of only after
+  Refresh.
+- The activity bar's icons no longer grow past a sensible size.
+
+### Fixed
+
+- A phone got no Git details while the desktop's side panel was closed.
+- A saved draft on the phone could show in another chat after a restart.
+
 ## 1.7.0 — 2026-12-04
 
 ### Added
