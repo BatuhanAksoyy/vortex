@@ -79,6 +79,7 @@ impl Hub {
             FromPhone::Earlier { session, before } => self.send_earlier(&session, before, cx),
             page @ (FromPhone::Subagent { .. }
             | FromPhone::History { .. }
+            | FromPhone::Processes { .. }
             | FromPhone::Commit { .. }) => self.on_page_request(page, cx),
             other => self.on_control(other, cx),
         }

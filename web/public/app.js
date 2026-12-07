@@ -845,6 +845,16 @@ function drawHistory() {
   );
 }
 
+function openProcesses() {
+  if (!state.watching) return;
+  ui.detailTitle.textContent = 'Processes';
+  ui.detailStatus.textContent = 'As of now; open it again to refresh';
+  ui.detailBody.textContent = 'Reading the processes';
+  state.detailKey = 'processes';
+  send({ type: 'processes', session: state.watching });
+  openFrom(ui.detailSheet);
+}
+
 function openHistory() {
   if (!state.watching) return;
   drawHistory();
@@ -1407,6 +1417,12 @@ function drawDetails() {
     ...detailMeters(state.meters).map((meter) => {
       const view = meterView(meter, DETAIL_ICONS[meter.name]);
       if (meter.name === 'Subagents') view.append(subagentList(state.entries.get(state.watching ?? ''), showDetail));
+      if (meter.name === 'Resources') {
+        const all = button('history-link', '');
+        all.append(icon('cpu'), make('span', undefined, 'All processes'));
+        all.addEventListener('click', openProcesses);
+        view.append(all);
+      }
       if (meter.name === 'Git') {
         const history = button('history-link', '');
         history.append(icon('git-commit-vertical'), make('span', undefined, 'History'));

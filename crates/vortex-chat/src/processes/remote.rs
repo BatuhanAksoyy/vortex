@@ -1,6 +1,8 @@
 //! What a phone is told of a chat's processes: the CPU and memory of its
 //! agent, as the desktop's button says them but in coarse steps.
 
+use std::fmt::Write as _;
+
 use gpui_kit::App;
 use vortex_services::ProcessInfo;
 
@@ -17,6 +19,8 @@ const MEMORY_STEP: u64 = 25 * 1024 * 1024;
 /// Processes listed one by one, and how much of a command line is told.
 const LISTED: usize = 20;
 const COMMAND: usize = 80;
+/// Processes a page holds.
+const PAGE_PROCESSES: usize = 200;
 
 impl ProcessMeter {
     /// The processes in scope as a phone is told of them; `None` before the
@@ -33,6 +37,47 @@ impl ProcessMeter {
             .collect();
         (!rows.is_empty()).then(|| meter(cpu_total, memory_total, rows.len(), listed))
     }
+
+    /// Every process in scope with what the desktop's page shows of it, as
+    /// text for a phone's page; `None` before the first reading.
+    pub fn remote_page(&self, cx: &App) -> Option<String> {
+        let processes = self.processes.read(cx);
+        let agents = self.scope.agents(processes, cx)?;
+        let rows = rows::rows(&agents, "", rows::Order::default());
+        let now = std::time::SystemTime::now();
+        let blocks: Vec<String> = rows
+            .iter()
+            .take(PAGE_PROCESSES)
+            .map(|row| block(row.process, now))
+            .collect();
+        let hidden = rows.len().saturating_sub(PAGE_PROCESSES);
+        let more = if hidden > 0 {
+            format!("\n\nand {hidden} more")
+        } else {
+            String::new()
+        };
+        Some(format!("{}{more}", blocks.join("\n\n")))
+    }
+}
+
+/// One process whole: its figures, its command line and where it runs.
+fn block(process: &ProcessInfo, now: std::time::SystemTime) -> String {
+    let indent = "  ".repeat(process.depth);
+    let up = now
+        .duration_since(process.started_at)
+        .map_or_else(|_| String::new(), rows::duration);
+    let mut text = format!(
+        "{indent}pid {}  {} CPU  {}  {}  up {up}\n{indent}{}",
+        process.pid,
+        cpu(process.cpu),
+        memory(process.memory),
+        process.status,
+        process.command
+    );
+    if let Some(cwd) = &process.cwd {
+        let _ = write!(text, "\n{indent}in {}", cwd.display());
+    }
+    text
 }
 
 fn step_cpu(percent: f32) -> f32 {
@@ -87,7 +132,7 @@ mod tests {
 
     use vortex_services::ProcessInfo;
 
-    use super::{line, meter};
+    use super::{block, line, meter};
 
     fn process(depth: usize, command: &str) -> ProcessInfo {
         ProcessInfo {
@@ -112,6 +157,18 @@ mod tests {
         assert_eq!(first.value, "10% CPU, 350.0 MB");
         assert_eq!(first.notes, ["3 processes"]);
         assert_ne!(first, meter(18.0, 340 * 1024 * 1024, 3, Vec::new()));
+    }
+
+    #[test]
+    fn a_process_is_given_whole_under_its_parent() {
+        let mut child = process(1, "cargo test --quiet");
+        child.cwd = Some("/work".into());
+        child.status = "Run".into();
+        let text = block(&child, SystemTime::UNIX_EPOCH);
+        assert_eq!(
+            text,
+            "  pid 42  11% CPU  340.0 MB  Run  up 0s\n  cargo test --quiet\n  in /work"
+        );
     }
 
     #[test]

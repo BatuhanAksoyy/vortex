@@ -168,6 +168,7 @@ impl Hub {
             | FromPhone::Earlier { .. }
             | FromPhone::Subagent { .. }
             | FromPhone::History { .. }
+            | FromPhone::Processes { .. }
             | FromPhone::Commit { .. } => Ok(()),
         };
         if let Err(text) = refused {

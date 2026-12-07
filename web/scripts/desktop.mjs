@@ -155,6 +155,7 @@ const meters = {
     { name: 'Tokens spent', value: '6.3k', notes: ['1.3k new, not from the cache', '5k read from cache'] },
     { name: 'Prompt cache', value: '58m left', notes: ['83% read from cache'] },
     { name: 'Subagents', value: '0 running of 1' },
+    { name: 'Resources', value: '12% CPU, 320.0 MB', notes: ['2 processes', 'claude --resume  10% 300.0 MB'] },
     { name: 'Git', value: 'main', notes: ['2 changed files'] },
   ],
 };
@@ -271,6 +272,10 @@ socket.addEventListener('message', async (event) => {
   }
   if (message.type === 'subagent') {
     await send({ type: 'page', session: message.session, key: `subagent:${message.entry}`, title: 'Find where the watcher starts', text: 'Done\n\nAsked:\nFind the watcher\n\n1. Read watch.rs\nResult:\nuse std::time;\n\n2. Said:\nIt starts in main.\n\nReport:\nIt starts in main.' });
+    return;
+  }
+  if (message.type === 'processes') {
+    await send({ type: 'page', session: message.session, key: 'processes', title: 'Processes', text: 'pid 100  12% CPU  300.0 MB  Run  up 5m\nclaude --resume\nin /work\n\n  pid 101  1% CPU  20.0 MB  Sleep  up 1m\n  cargo test' });
     return;
   }
   if (message.type === 'history') {

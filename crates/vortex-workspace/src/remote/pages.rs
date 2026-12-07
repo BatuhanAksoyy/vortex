@@ -20,6 +20,7 @@ impl Hub {
         match message {
             FromPhone::Subagent { session, entry } => self.send_subagent(&session, entry, cx),
             FromPhone::History { session } => self.send_history(&session, cx),
+            FromPhone::Processes { session } => self.send_processes(&session, cx),
             FromPhone::Commit { session, id } => self.send_commit(&session, id, cx),
             _ => {}
         }
@@ -36,6 +37,20 @@ impl Hub {
             )
         });
         self.send_page(session, format!("subagent:{entry}"), title, &text);
+    }
+
+    pub(super) fn send_processes(&self, session: &str, cx: &mut Context<Self>) {
+        let text = self.chat_of(session, cx).and_then(|(chat, _)| {
+            let meter = chat.read(cx).process_meter()?.clone();
+            meter.read(cx).remote_page(cx)
+        });
+        let text = text.unwrap_or_else(|| "No process is running.".to_owned());
+        self.send_page(
+            session,
+            "processes".to_owned(),
+            "Processes".to_owned(),
+            &text,
+        );
     }
 
     pub(super) fn send_history(&self, session: &str, cx: &mut Context<Self>) {

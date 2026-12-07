@@ -322,6 +322,11 @@ pub enum FromPhone {
         session: String,
         entry: u64,
     },
+    /// Asks for every process of the session's agent, as `ToPhone::Page`
+    /// under the key `processes`.
+    Processes {
+        session: String,
+    },
     /// Asks for the newest commits of the session's repository.
     History {
         session: String,
