@@ -7,20 +7,10 @@ use std::{
 };
 
 use gpui_kit::{AppContext as _, Context, EventEmitter, Hsla, Task, component::Theme};
-use vortex_git::{Commit, Kind, Status};
+use vortex_git::{Kind, Status};
 
 /// The status was read again. Files may differ though the status does not.
 pub struct StatusRead;
-
-/// How many commits a phone is told of.
-const RECENT: usize = 15;
-
-/// One reading of the repository.
-struct Read {
-    marks: HashMap<PathBuf, Kind>,
-    status: Status,
-    recent: Vec<Commit>,
-}
 
 pub struct RepoStatus {
     project: PathBuf,
@@ -28,8 +18,6 @@ pub struct RepoStatus {
     /// repository or `git` cannot run.
     reading: Option<Result<Status, String>>,
     marks: HashMap<PathBuf, Kind>,
-    /// The newest commits, for a phone, which has no graph to read them in.
-    recent: Vec<Commit>,
     load: Option<Task<()>>,
 }
 
@@ -41,7 +29,6 @@ impl RepoStatus {
             project,
             reading: None,
             marks: HashMap::new(),
-            recent: Vec::new(),
             load: None,
         }
     }
@@ -60,14 +47,7 @@ impl RepoStatus {
     fn read(&mut self, only_changes: bool, cx: &mut Context<Self>) {
         let project = self.project.clone();
         let read = cx.background_spawn(async move {
-            let status = vortex_git::status(&project)?;
-            // A repository without commits, or a failing log, has none to show.
-            let recent = vortex_git::log(&project, RECENT).unwrap_or_default();
-            Ok(Read {
-                marks: status.marks(),
-                status,
-                recent,
-            })
+            vortex_git::status(&project).map(|status| (status.marks(), status))
         });
         self.load = Some(cx.spawn(async move |this, cx| {
             let reading = read.await;
@@ -75,16 +55,20 @@ impl RepoStatus {
         }));
     }
 
-    fn show(&mut self, reading: anyhow::Result<Read>, only_changes: bool, cx: &mut Context<Self>) {
-        let (marks, recent, reading) = match reading {
-            Ok(read) => (read.marks, read.recent, Ok(read.status)),
-            Err(error) => (HashMap::new(), Vec::new(), Err(format!("{error:#}"))),
+    fn show(
+        &mut self,
+        reading: anyhow::Result<(HashMap<PathBuf, Kind>, Status)>,
+        only_changes: bool,
+        cx: &mut Context<Self>,
+    ) {
+        let (marks, reading) = match reading {
+            Ok((marks, status)) => (marks, Ok(status)),
+            Err(error) => (HashMap::new(), Err(format!("{error:#}"))),
         };
-        if only_changes && self.reading.as_ref() == Some(&reading) && self.recent == recent {
+        if only_changes && self.reading.as_ref() == Some(&reading) {
             return;
         }
         self.marks = marks;
-        self.recent = recent;
         self.reading = Some(reading);
         cx.emit(StatusRead);
         cx.notify();
@@ -102,11 +86,6 @@ impl RepoStatus {
     /// The last reading, when it succeeded.
     pub fn status(&self) -> Option<&Status> {
         self.reading.as_ref()?.as_ref().ok()
-    }
-
-    /// The newest commits of the last reading.
-    pub fn recent(&self) -> &[Commit] {
-        &self.recent
     }
 
     /// How the file or folder at `path`, in the project, changed.

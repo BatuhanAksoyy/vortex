@@ -206,4 +206,22 @@ fn what_a_phone_asks_beyond_the_rows_and_what_it_gets_round_trip() {
     assert_eq!(json["type"], "history");
     assert!(json["commits"][0].get("refs").is_none(), "none to say");
     assert_eq!(serde_json::from_value::<ToPhone>(json).unwrap(), history);
+    let processes = ToPhone::Processes {
+        session: "c1".into(),
+        processes: vec![ProcessRow {
+            pid: 42,
+            depth: 1,
+            name: "cargo".into(),
+            command: "cargo test".into(),
+            cpu: "11%".into(),
+            memory: "340.0 MB".into(),
+            up: "3m".into(),
+            cwd: None,
+        }],
+        more: 0,
+    };
+    let json = serde_json::to_value(&processes).unwrap();
+    assert_eq!(json["type"], "processes");
+    assert!(json["processes"][0].get("cwd").is_none(), "none to say");
+    assert_eq!(serde_json::from_value::<ToPhone>(json).unwrap(), processes);
 }

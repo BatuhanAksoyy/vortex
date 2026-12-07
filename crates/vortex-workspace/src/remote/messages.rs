@@ -35,6 +35,8 @@ impl Hub {
                     chat.asked = None;
                     chat.controls = None;
                 }
+                // The desktop reads the repository only while it shows it.
+                self.read_repo(&session, cx);
                 // At once, not after the pause that gathers streamed text: the
                 // phone waits on this to show the chat's settings.
                 self.flush(cx);

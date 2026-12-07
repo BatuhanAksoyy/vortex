@@ -9,6 +9,7 @@ mod dialog;
 mod remote;
 mod rows;
 
+pub use remote::RemoteProcess;
 pub use rows::{cpu as format_cpu, memory as format_memory};
 
 use gpui_kit::prelude::*;

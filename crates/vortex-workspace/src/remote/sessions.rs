@@ -60,8 +60,7 @@ impl Tracked {
         let panel = self.panel.upgrade()?;
         let repo = panel.read(cx).project().read(cx).repo().clone();
         let repo = repo.read(cx);
-        repo.status()
-            .map(|status| super::git_meter::meter(status, repo.recent()))
+        repo.status().map(super::git_meter::meter)
     }
 
     /// What the phone has not been told yet of this chat: a question the

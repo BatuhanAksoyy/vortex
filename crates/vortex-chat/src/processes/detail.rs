@@ -175,7 +175,7 @@ fn command(text: &str, cx: &App) -> impl IntoElement {
 }
 
 /// The program's name: the command's first word, without its directory.
-fn program(command: &str) -> String {
+pub(super) fn program(command: &str) -> String {
     let first = command.split_whitespace().next().unwrap_or(command);
     Path::new(first).file_name().map_or_else(
         || first.to_owned(),

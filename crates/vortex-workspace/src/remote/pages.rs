@@ -5,9 +5,11 @@
 use std::path::PathBuf;
 
 use gpui_kit::{AppContext as _, Context};
-use vortex_remote::{CommitInfo, FromPhone, ToPhone};
+use vortex_chat::RemoteProcess;
+use vortex_remote::{CommitInfo, FromPhone, ProcessRow, ToPhone};
 
 use super::Hub;
+use crate::repo_status::RepoStatus;
 
 /// A page is cut here, with a note, so one answer stays well inside a frame.
 const PAGE_BYTES: usize = 64 * 1024;
@@ -40,20 +42,22 @@ impl Hub {
     }
 
     pub(super) fn send_processes(&self, session: &str, cx: &mut Context<Self>) {
-        let text = self.chat_of(session, cx).and_then(|(chat, _)| {
+        let page = self.chat_of(session, cx).and_then(|(chat, _)| {
             let meter = chat.read(cx).process_meter()?.clone();
             meter.read(cx).remote_page(cx)
         });
-        let text = text.unwrap_or_else(|| "No process is running.".to_owned());
-        self.send_page(
-            session,
-            "processes".to_owned(),
-            "Processes".to_owned(),
-            &text,
-        );
+        let (listed, more) = page.unwrap_or_default();
+        self.tell(ToPhone::Processes {
+            session: session.to_owned(),
+            processes: listed.into_iter().map(process_row).collect(),
+            more,
+        });
     }
 
     pub(super) fn send_history(&self, session: &str, cx: &mut Context<Self>) {
+        // The status is read only while the desktop's own side panel shows
+        // it, and the phone's Git page shows it too.
+        self.read_repo(session, cx);
         let Some(root) = self.repo_root(session, cx) else {
             self.refuse("This session has no repository to show.".to_owned());
             return;
@@ -113,6 +117,15 @@ impl Hub {
         .detach();
     }
 
+    /// Reads the repository of `session`'s project again; its meter follows.
+    pub(super) fn read_repo(&self, session: &str, cx: &mut Context<Self>) {
+        let Some(panel) = self.find(session).and_then(|chat| chat.panel.upgrade()) else {
+            return;
+        };
+        let repo = panel.read(cx).project().read(cx).repo().clone();
+        repo.update(cx, RepoStatus::refresh);
+    }
+
     fn repo_root(&self, session: &str, cx: &Context<Self>) -> Option<PathBuf> {
         let panel = self.find(session)?.panel.upgrade()?;
         let project = panel.read(cx).project().read(cx);
@@ -132,6 +145,19 @@ impl Hub {
         if let Some(connection) = &self.remote {
             connection.remote.send(message);
         }
+    }
+}
+
+fn process_row(process: RemoteProcess) -> ProcessRow {
+    ProcessRow {
+        pid: process.pid,
+        depth: process.depth,
+        name: process.name,
+        command: process.command,
+        cpu: process.cpu,
+        memory: process.memory,
+        up: process.up,
+        cwd: process.cwd,
     }
 }
 

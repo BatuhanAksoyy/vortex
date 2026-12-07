@@ -46,7 +46,7 @@ pub use last_models::LastModels;
 pub use look::{ChatLook, Item as ChatItem, Spot as ChatSpot, UsageShown};
 pub use processes::{
     AgentProcesses, ProcessMeter, ProcessMeterEvent, Processes, ProcessesDialog,
-    ProcessesDialogEvent, format_cpu, format_memory,
+    ProcessesDialogEvent, RemoteProcess, format_cpu, format_memory,
 };
 pub use spinner::Brand;
 pub use transcript::Status;

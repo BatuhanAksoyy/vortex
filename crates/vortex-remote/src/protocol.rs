@@ -224,6 +224,13 @@ pub enum ToPhone {
         session: String,
         commits: Vec<CommitInfo>,
     },
+    /// Every process of the session's agent, which the phone asked for with
+    /// `FromPhone::Processes`; `more` counts those left out.
+    Processes {
+        session: String,
+        processes: Vec<ProcessRow>,
+        more: usize,
+    },
     /// Something the phone asked for was refused, and why.
     Refused { text: String },
 }
@@ -239,6 +246,23 @@ pub struct CommitInfo {
     /// The branches and tags pointing at it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub refs: Vec<String>,
+}
+
+/// A process as the desktop's processes page shows it, its figures ready to
+/// show; `depth` is how far below the agent it was started.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProcessRow {
+    pub pid: u32,
+    pub depth: usize,
+    /// The program, without its directory.
+    pub name: String,
+    pub command: String,
+    pub cpu: String,
+    pub memory: String,
+    /// How long it has run.
+    pub up: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cwd: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
