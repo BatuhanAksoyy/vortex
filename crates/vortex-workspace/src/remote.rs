@@ -54,10 +54,9 @@ struct Tracked {
     /// What `active` was last judged from.
     shape: (usize, bool, bool),
     _watch: Subscription,
-    /// A new reading of the project's repository changes what the phone is told.
-    _repo_watch: Subscription,
-    /// A new reading of the chat's processes, when the app reads any.
-    _process_watch: Option<Subscription>,
+    /// New readings of the project's repository and of the chat's processes
+    /// change what the phone is told.
+    _reading_watch: Vec<Subscription>,
 }
 
 /// The relay connection, and the task that hears from it.
@@ -138,12 +137,11 @@ impl Hub {
             this.changed(cx);
         });
         let repo = panel.read(cx).project().read(cx).repo().clone();
-        let repo_watch = cx.observe(&repo, |this, _, cx| this.changed(cx));
-        let process_watch = chat
-            .read(cx)
-            .process_meter()
-            .cloned()
-            .map(|meter| cx.observe(&meter, |this, _, cx| this.changed(cx)));
+        let mut readings = vec![cx.observe(&repo, |this, _, cx| this.changed(cx))];
+        readings.extend(
+            (chat.read(cx).process_meter().cloned())
+                .map(|meter| cx.observe(&meter, |this, _, cx| this.changed(cx))),
+        );
         let seen = wake::Seen::of(
             chat.read(cx).remote_ask().map(|ask| ask.request),
             chat.read(cx).remote_running(),
@@ -165,8 +163,7 @@ impl Hub {
             active,
             shape,
             _watch: watch,
-            _repo_watch: repo_watch,
-            _process_watch: process_watch,
+            _reading_watch: readings,
         });
         self.changed(cx);
     }
