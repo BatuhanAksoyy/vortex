@@ -477,6 +477,8 @@ function lookAtTop() {
       const box = row.getBoundingClientRect();
       if (box.bottom > top + 1) {
         mark = { row, top: box.top };
+        // A message whose own box has left the view, though its row has not, is the one pinned.
+        if (row.classList.contains('user') && (row.querySelector('.box')?.getBoundingClientRect().top ?? box.top) < top) pinnedRow = row;
         break;
       }
       if (row.classList.contains('user')) pinnedRow = row;
@@ -490,6 +492,30 @@ function lookAtTop() {
     pinnedOpen = false;
     showPinned();
   }
+  handOver();
+}
+
+/** How far the pinned message is pushed up, in px; zero or less. */
+let pushed = 0;
+
+/**
+ * The pinned message gives way to the next message's own row as it nears the
+ * top, and the one before it slides in under it, as on the desktop: the
+ * header's bottom stops where that row starts, so the header and the message
+ * never show twice nor jump.
+ */
+function handOver() {
+  let next = pinnedRow?.nextElementSibling ?? null;
+  while (next && !next.classList.contains('user')) next = next.nextElementSibling;
+  let offset = 0;
+  if (next && !ui.pinnedBox.hidden) {
+    const natural = ui.pinnedBox.getBoundingClientRect().bottom - pushed;
+    offset = Math.min(0, next.getBoundingClientRect().top - natural);
+  }
+  pushed = offset;
+  ui.pinnedBox.style.transform = offset === 0 ? '' : `translateY(${offset}px)`;
+  // Pushed out whole, it would still show its shadow over the bar.
+  ui.pinnedBox.style.visibility = offset <= -ui.pinnedBox.offsetHeight ? 'hidden' : '';
 }
 
 /** The message `#pinned` was last drawn for. */

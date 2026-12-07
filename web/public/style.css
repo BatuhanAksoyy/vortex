@@ -148,7 +148,7 @@ button.quiet { padding: 0 0.5rem; background: none; border-color: transparent; c
 .icon-button.primary { color: var(--on-accent); }
 .icon-button:active { color: var(--text); }
 
-main { position: relative; min-block-size: 0; }
+main { position: relative; min-block-size: 0; overflow: clip; }
 .scroll { position: relative; z-index: 1; block-size: 100%; overflow-y: auto; overscroll-behavior: contain; overflow-anchor: none; background: var(--bg); }
 /* Pull to refresh: the page moves down with the finger over what says what letting go will do. */
 .pull { position: absolute; inset: 0 0 auto; z-index: 0; display: grid; place-items: center; block-size: 3.5rem; margin: 0; font-size: 0.8125rem; color: var(--muted); }

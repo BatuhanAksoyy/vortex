@@ -145,6 +145,31 @@ async function exercise(page, name) {
   await page.getByRole('button', { name: 'Jump to latest' }).click();
   await page.waitForTimeout(150);
   if ((await gap()) > 30) fail('the jump button did not take the reader to the end');
+  // The next message pushes the pinned one up as it nears the top, and lets it back as it leaves.
+  const handed = await page.evaluate(async () => {
+    const log = document.getElementById('log');
+    const scroll = document.getElementById('scroll');
+    const pinned = document.getElementById('pinned-box');
+    const first = log?.querySelector('li.user');
+    if (!log || !scroll || !pinned || !first) return null;
+    const second = first.cloneNode(true);
+    if (!(second instanceof HTMLElement)) return null;
+    second.id = 'second-user';
+    first.after(second);
+    const states = [];
+    // Row top 20 px under the view's top: inside the header; then far below it.
+    for (const under of [20, 400]) {
+      scroll.scrollTop += second.getBoundingClientRect().top - scroll.getBoundingClientRect().top - under;
+      scroll.dispatchEvent(new Event('scroll'));
+      await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+      states.push({ transform: pinned.style.transform, hidden: pinned.hidden });
+    }
+    second.remove();
+    return states;
+  });
+  if (!handed || !handed[0].transform.startsWith('translateY(-') || handed[1].transform !== '') {
+    fail(`the pinned message does not give way to the next one (${JSON.stringify(handed)})`);
+  }
 
   // Back goes to the sessions, as the phone's own gesture does.
   await page.goBack();
