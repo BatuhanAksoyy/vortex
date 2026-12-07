@@ -104,8 +104,8 @@ impl ChatView {
         self.session.as_ref()?.pid
     }
 
-    /// Asks for `path`, as a tool call names it, to be shown in the editor.
-    pub fn open_file(&mut self, path: &str, cx: &mut Context<Self>) {
+    /// Opens a file from the transcript in the project editor.
+    pub fn open_file(&mut self, path: impl AsRef<Path>, cx: &mut Context<Self>) {
         cx.emit(ChatEvent::OpenFile(self.cwd.join(path)));
     }
 

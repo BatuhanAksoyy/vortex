@@ -91,6 +91,9 @@ impl ChatView {
         let Some(commands) = self.ensure_session(window, cx) else {
             return false;
         };
+        if !self.can_send_in_mode(window, cx) {
+            return false;
+        }
         self.drop_suggestion(window, cx);
         self.cut_by_limit = false;
         let change = self.transcript.push_user(message.clone());

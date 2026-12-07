@@ -9,7 +9,7 @@ use vortex_agent::{AgentEvent, Effort, PermissionMode, SessionCommand, SessionSp
 
 use super::{ChatView, LiveSession};
 
-use crate::agent_state::{AgentState, next_mode};
+use crate::agent_state::AgentState;
 
 impl ChatView {
     /// Gives the chat's agent Vortex's tools from its next process on; call it
@@ -34,16 +34,6 @@ impl ChatView {
         cx.notify();
     }
 
-    /// Asks the agent to switch modes. The composer follows when the agent
-    /// confirms; without a process the choice is kept for the next one.
-    pub fn set_mode(&mut self, mode: PermissionMode, cx: &mut Context<Self>) {
-        if !self.send_command(SessionCommand::SetMode(mode)) {
-            self.agent.apply(&AgentEvent::ModeChanged(mode));
-            cx.emit(super::ChatEvent::ChoicesChanged);
-        }
-        cx.notify();
-    }
-
     /// Asks the agent for `effort`, as for a mode.
     pub fn set_effort(&mut self, effort: Effort, cx: &mut Context<Self>) {
         if !self.send_command(SessionCommand::SetEffort(effort)) {
@@ -65,35 +55,6 @@ impl ChatView {
     pub fn start_with_effort(&mut self, effort: Effort, cx: &mut Context<Self>) {
         if self.session.is_none() {
             self.agent.apply(&AgentEvent::EffortChanged(Some(effort)));
-            cx.notify();
-        }
-    }
-
-    pub fn cycle_mode(&mut self, cx: &mut Context<Self>) {
-        self.set_mode(next_mode(self.agent.mode()), cx);
-    }
-
-    #[must_use]
-    pub fn mode(&self) -> PermissionMode {
-        self.agent.mode()
-    }
-
-    /// The mode the agent reported or the user chose; `None` until then,
-    /// while the user's own settings decide it. Never bypassing permissions:
-    /// this is kept for the chat to reopen in, and that one is confirmed
-    /// anew.
-    #[must_use]
-    pub fn known_mode(&self) -> Option<PermissionMode> {
-        self.agent
-            .start_mode()
-            .filter(|mode| *mode != PermissionMode::BypassPermissions)
-    }
-
-    /// Runs the chat in `mode` from its first process, as when a kept
-    /// layout reopens it. Ignored once a process has started.
-    pub fn start_in_mode(&mut self, mode: PermissionMode, cx: &mut Context<Self>) {
-        if self.session.is_none() {
-            self.agent.apply(&AgentEvent::ModeChanged(mode));
             cx.notify();
         }
     }
@@ -279,6 +240,19 @@ impl ChatView {
         }
     }
 
+    fn apply_agent_state(&mut self, event: &AgentEvent, cx: &mut Context<Self>) {
+        if self.agent.restore_auto_after(event) {
+            self.send_command(SessionCommand::SetMode(PermissionMode::Auto));
+        }
+        let choices = (self.agent.start_mode(), self.agent.start_effort());
+        if self.agent.apply(event) {
+            cx.notify();
+        }
+        if (self.agent.start_mode(), self.agent.start_effort()) != choices {
+            cx.emit(super::ChatEvent::ChoicesChanged);
+        }
+    }
+
     fn on_event(&mut self, event: AgentEvent, window: &mut Window, cx: &mut Context<Self>) {
         for command in AgentState::refreshes_after(&event) {
             if *command == SessionCommand::RefreshUsage {
@@ -287,13 +261,7 @@ impl ChatView {
                 self.send_command(command.clone());
             }
         }
-        let choices = (self.agent.start_mode(), self.agent.start_effort());
-        if self.agent.apply(&event) {
-            cx.notify();
-        }
-        if (self.agent.start_mode(), self.agent.start_effort()) != choices {
-            cx.emit(super::ChatEvent::ChoicesChanged);
-        }
+        self.apply_agent_state(&event, cx);
         self.follow_session(&event, cx);
         self.keep_note(&event, cx);
         self.start_timers(&event, cx);

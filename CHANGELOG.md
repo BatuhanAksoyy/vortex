@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.8.1 — 2026-12-07
+
+### Added
+
+- Codex chats suggest commands that run in Vortex, including `/compact`
+  to summarize the conversation and `/review` to review changes inline.
+
+### Fixed
+
+- A chat set to Auto Mode remembers that choice if the agent falls back
+  to Ask before edits. It requests Auto again and keeps the draft until
+  Auto is confirmed or the user picks another mode.
+- Local file links in agent replies open in the project editor, including
+  links with encoded spaces and source references.
+- Claude's suggested next prompt comes back when the text typed over it
+  is cleared, instead of disappearing until the next suggestion.
+
 ## 1.8.0 — 2026-12-07
 
 ### Added

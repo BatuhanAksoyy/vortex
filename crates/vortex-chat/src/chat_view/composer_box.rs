@@ -47,9 +47,6 @@ impl ChatView {
                     this.close_model_picker(cx);
                 }
                 this.sync_slash_menu(cx);
-                if !this.composer.read(cx).value().is_empty() {
-                    this.drop_suggestion(window, cx);
-                }
             }
             _ => {}
         })
@@ -75,11 +72,9 @@ impl ChatView {
         }
     }
 
-    /// Offers `suggestion` in the composer, unless something is typed.
+    /// Offers `suggestion` in the composer. Typing only hides it behind the
+    /// text, so a mistyped key cleared away brings it back.
     fn suggest(&mut self, suggestion: String, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.composer.read(cx).value().is_empty() {
-            return;
-        }
         let shown = format!("{suggestion}  (Tab to use)");
         self.composer.update(cx, |composer, cx| {
             composer.set_placeholder(shown, window, cx);
@@ -102,8 +97,11 @@ impl ChatView {
     }
 
     /// Puts the suggestion in the composer to send or change; `false` when
-    /// none is offered.
+    /// none is offered or something typed hides it.
     pub(super) fn take_suggestion(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if !self.composer.read(cx).value().is_empty() {
+            return false;
+        }
         let Some(suggestion) = self.suggestion.clone() else {
             return false;
         };

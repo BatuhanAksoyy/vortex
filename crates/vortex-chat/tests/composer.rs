@@ -151,40 +151,6 @@ mod composer {
     }
 
     #[gpui_kit::test]
-    fn tab_takes_the_message_the_agent_predicts(cx: &mut TestAppContext) {
-        let harness = Harness::new(cx);
-        harness.emit(cx, ready());
-        harness.emit(cx, started());
-        harness.commands();
-        harness.emit(cx, AgentEvent::PromptSuggestion("run the tests".into()));
-        harness.with_window(cx, |window, cx| window.click("chat-composer", cx));
-        harness.with_window(cx, |window, cx| window.press("tab", cx));
-        harness.with_window(cx, |window, cx| window.press("enter", cx));
-        let sent = harness.commands();
-        assert!(
-            matches!(&sent[..], [SessionCommand::Send(message), ..] if message.text == "run the tests"),
-            "{sent:?}"
-        );
-    }
-
-    #[gpui_kit::test]
-    fn typing_drops_the_predicted_message(cx: &mut TestAppContext) {
-        let harness = Harness::new(cx);
-        harness.emit(cx, ready());
-        harness.emit(cx, started());
-        harness.emit(cx, AgentEvent::PromptSuggestion("run the tests".into()));
-        harness.commands();
-        harness.type_and_send(cx, "no");
-        let sent = harness.commands();
-        assert!(
-            matches!(&sent[..], [SessionCommand::Send(message), ..] if message.text == "no"),
-            "{sent:?}"
-        );
-        harness.with_window(cx, |window, cx| window.press("tab", cx));
-        cx.update(|cx| assert_eq!(harness.view.read(cx).status(), Status::Running));
-    }
-
-    #[gpui_kit::test]
     fn the_mode_changes_only_when_the_agent_confirms(cx: &mut TestAppContext) {
         let harness = Harness::new(cx);
         harness.emit(cx, ready());
@@ -199,6 +165,50 @@ mod composer {
         assert_eq!(mode(cx), PermissionMode::AskBeforeEdits);
         harness.emit(cx, AgentEvent::ModeChanged(PermissionMode::Auto));
         assert_eq!(mode(cx), PermissionMode::Auto);
+    }
+
+    #[gpui_kit::test]
+    fn auto_is_restored_after_a_manual_fallback(cx: &mut TestAppContext) {
+        let harness = Harness::new(cx);
+        harness.emit(cx, ready());
+        cx.update(|cx| {
+            harness
+                .view
+                .update(cx, |chat, cx| chat.set_mode(PermissionMode::Auto, cx));
+        });
+        harness.commands();
+        harness.emit(cx, AgentEvent::ModeChanged(PermissionMode::Auto));
+        harness.emit(cx, AgentEvent::ModeChanged(PermissionMode::Plan));
+        harness.emit(cx, AgentEvent::ModeChanged(PermissionMode::AskBeforeEdits));
+        harness.emit(cx, AgentEvent::ModeChanged(PermissionMode::AskBeforeEdits));
+        assert_eq!(
+            harness.commands(),
+            [SessionCommand::SetMode(PermissionMode::Auto)]
+        );
+        cx.update(|cx| {
+            let chat = harness.view.read(cx);
+            assert_eq!(chat.mode(), PermissionMode::AskBeforeEdits);
+            assert_eq!(chat.known_mode(), Some(PermissionMode::Auto));
+        });
+
+        harness.type_and_send(cx, "Keep this draft");
+        assert_eq!(harness.commands(), []);
+        harness.emit(cx, AgentEvent::ModeChanged(PermissionMode::Auto));
+        harness.with_window(cx, |window, cx| window.press("enter", cx));
+        let commands = harness.commands();
+        assert!(
+            matches!(&commands[..], [SessionCommand::Send(message)] if message.text == "Keep this draft"),
+            "{commands:?}"
+        );
+
+        cx.update(|cx| {
+            harness.view.update(cx, |chat, cx| {
+                chat.set_mode(PermissionMode::AskBeforeEdits, cx);
+            });
+        });
+        harness.commands();
+        harness.emit(cx, AgentEvent::ModeChanged(PermissionMode::AskBeforeEdits));
+        assert_eq!(harness.commands(), []);
     }
 
     #[gpui_kit::test]

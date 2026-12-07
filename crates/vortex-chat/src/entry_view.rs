@@ -2,6 +2,7 @@
 //! messages in a box, agent steps as a timeline of dots joined by a line.
 
 mod copy_menu;
+mod links;
 mod sent;
 pub(crate) mod thinking;
 mod tool_body;
@@ -74,7 +75,7 @@ pub fn render(entry: &Entry, context: &EntryContext, cx: &App) -> AnyElement {
                 || TextView::markdown(("text", context.id), text.clone()),
                 TextView::new,
             );
-            let body = body.selectable(true);
+            let body = links::handle(body, context.view).selectable(true);
             timeline_row(cx.theme().muted_foreground, context, cx)
                 .id(("agent-text", context.id))
                 .child(body)

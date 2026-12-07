@@ -35,6 +35,8 @@ pub struct AgentState {
     /// `None` until the agent reports it, so the first process starts in
     /// whatever mode the user's own settings say.
     mode: Option<PermissionMode>,
+    /// The user's Auto selection outlives transient modes reported by the CLI.
+    keep_auto: bool,
     /// `None` until the agent reports it, or while the model takes none.
     effort: Option<Effort>,
     context: Option<ContextUsage>,
@@ -229,9 +231,32 @@ impl AgentState {
         self.mode.unwrap_or_default()
     }
 
+    pub fn choose_mode(&mut self, mode: PermissionMode) {
+        self.keep_auto = mode == PermissionMode::Auto;
+    }
+
     /// The mode to start a new process in, once one is known.
     pub fn start_mode(&self) -> Option<PermissionMode> {
-        self.mode
+        if self.keep_auto {
+            Some(PermissionMode::Auto)
+        } else {
+            self.mode
+        }
+    }
+
+    /// A restart or a transition out of plan mode can report the CLI's
+    /// manual default. Retry Auto once for that transition.
+    pub fn restore_auto_after(&self, event: &AgentEvent) -> bool {
+        if !self.keep_auto {
+            return false;
+        }
+        match event {
+            AgentEvent::Ready(info) => info.mode == PermissionMode::AskBeforeEdits,
+            AgentEvent::ModeChanged(PermissionMode::AskBeforeEdits) => {
+                self.mode() != PermissionMode::AskBeforeEdits
+            }
+            _ => false,
+        }
     }
 
     pub fn effort(&self) -> Option<Effort> {

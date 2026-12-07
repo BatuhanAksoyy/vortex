@@ -89,6 +89,9 @@ impl ChatView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
+        if !self.can_send_in_mode(window, cx) {
+            return false;
+        }
         let how = match how {
             Some(how) => how,
             // A second Enter takes the strip's first choice.
@@ -181,12 +184,11 @@ impl ChatView {
         let Some(message) = self.busy.after_stop.take() else {
             return;
         };
-        if exited {
-            self.show_in_composer(&message.text, window, cx);
-            self.restore_attachments(message, cx);
-        } else {
-            self.submit(message, window, cx);
+        if !exited && self.submit(message.clone(), window, cx) {
+            return;
         }
+        self.show_in_composer(&message.text, window, cx);
+        self.restore_attachments(message, cx);
     }
 
     /// The strip asking what to do with the box's message.
