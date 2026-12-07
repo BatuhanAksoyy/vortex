@@ -14,6 +14,7 @@
   --on-accent-light: #ffffff; --on-accent-dark: #ffffff;
   --danger-light: #ef4444;    --danger-dark: #f87171;
   --success-light: #22c55e;   --success-dark: #4ade80;
+  --working-light: #ea580c;   --working-dark: #fb923c;
   /* What floats over the log: the pinned message and the way back to the end. */
   --float-shadow: 0 2px 8px rgb(0 0 0 / 0.25);
 }
@@ -33,6 +34,7 @@
   --on-accent: light-dark(var(--on-accent-light), var(--on-accent-dark));
   --danger: light-dark(var(--danger-light), var(--danger-dark));
   --success: light-dark(var(--success-light), var(--success-dark));
+  --working: light-dark(var(--working-light), var(--working-dark));
   /* Not sent by every Vortex: mixed from the others when missing. */
   --fill: light-dark(
     var(--fill-light, color-mix(in oklab, var(--text-light) 8%, var(--bg-light))),
@@ -231,6 +233,10 @@ main { position: relative; min-block-size: 0; overflow: clip; }
   inline-size: var(--dot); block-size: var(--dot); border-radius: 50%; background: var(--step);
 }
 .row[data-status="pending"]::before { background: var(--bg); border: 1px solid var(--muted); }
+/* A subagent that runs is orange, one that ended is grey, and a failed one red: green on a finished one read as "running". */
+.row.subagent[data-status="pending"] { --step: var(--working); }
+.row.subagent[data-status="pending"]::before { border-color: var(--working); }
+.row.subagent[data-status="ok"] { --step: var(--muted); }
 .row.agent::after, .row.tool::after, .row.subagent::after, .row.thought::after {
   content: ""; position: absolute; inset-inline-start: calc(var(--dot) / 2 - 0.5px);
   inline-size: 1px; background: var(--border);
