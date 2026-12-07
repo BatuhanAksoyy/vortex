@@ -28,11 +28,16 @@ fn session(thread: &Thread) -> PastSession {
     let title = thread.name.clone().filter(|name| !name.is_empty());
     PastSession {
         id: thread.id.clone(),
-        title: title.unwrap_or_else(|| thread.preview.clone()),
+        // The preview is the first message as it was typed; a name is one line.
+        title: title.unwrap_or_else(|| one_line(&thread.preview)),
         updated_at: report::at(thread.updated_at),
         open_elsewhere: false,
         agent: "codex",
     }
+}
+
+fn one_line(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 pub async fn read(program: &Path, thread_id: &str) -> anyhow::Result<Vec<PastMessage>> {
@@ -108,6 +113,14 @@ fn user_message(content: &[UserInput]) -> Message {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_thread_named_by_its_preview_is_named_on_one_line() {
+        assert_eq!(
+            one_line("- Commit in steps.\n- Look at what is left.\n"),
+            "- Commit in steps. - Look at what is left."
+        );
+    }
 
     #[test]
     fn a_stored_message_is_sent_when_its_turn_started() {
