@@ -128,6 +128,9 @@ body {
 
 /* Controls */
 button, textarea, input { font: inherit; color: inherit; }
+/* Both engines draw their own buttons and fields unless told not to, and they differ: the flash on a tap, and the native look of a field. */
+button, textarea, input[type="text"] { -webkit-appearance: none; appearance: none; }
+:where(button, label, a, summary) { -webkit-tap-highlight-color: transparent; }
 button {
   min-block-size: 2.75rem; padding: 0 1rem; cursor: pointer;
   background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius);
