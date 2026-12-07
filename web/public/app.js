@@ -22,6 +22,7 @@ import {
   SILENT_AFTER,
   accountParts,
   mayWrite,
+  draftOwner,
   forgetDrafts,
   meterParts,
   meterSummary,
@@ -691,7 +692,8 @@ function enter(/** @type {string} */ id) {
   state.awaitingControls = !known;
   state.meters = state.knownMeters.get(id) ?? [];
   state.chosen = {};
-  ui.message.value = readDraft(localStorage, id);
+  const knownSession = sessionOf(id);
+  ui.message.value = knownSession ? readDraft(localStorage, id, draftOwner(knownSession)) : '';
   growComposer();
   drawSend();
   send({ type: 'watch', session: id });
@@ -1695,7 +1697,8 @@ async function upload(session, file) {
 }
 
 ui.message.addEventListener('input', () => {
-  if (state.watching) writeDraft(localStorage, state.watching, ui.message.value);
+  const watched = sessionOf(state.watching);
+  if (watched) writeDraft(localStorage, watched.id, draftOwner(watched), ui.message.value);
   drawSend();
   growComposer();
 });
@@ -1724,8 +1727,8 @@ ui.composer.addEventListener('submit', async (event) => {
     }
     await send({ type: 'send', session, text, ...(attachments.length ? { attachments } : {}) });
     state.attached = [];
-    writeDraft(localStorage, session, '');
-    if (state.watching === session) ui.message.value = '';
+    writeDraft(localStorage, session, '', '');
+    if (state.watching === session && ui.message.value.trim() === text) ui.message.value = '';
   } finally {
     state.sending = false;
     drawAttachments();

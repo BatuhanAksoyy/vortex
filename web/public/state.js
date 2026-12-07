@@ -463,20 +463,31 @@ export const DRAFT_LIFE = 30 * 24 * 60 * 60 * 1000;
  * @typedef {{ getItem(key: string): string | null, setItem(key: string, value: string): void, removeItem(key: string): void, key(index: number): string | null, readonly length: number }} KeyStore
  */
 
-/** The draft kept for `session`, or an empty string. */
-export function readDraft(/** @type {KeyStore} */ store, /** @type {string} */ session, now = Date.now()) {
+/**
+ * Who a draft was written for. A session's id is only Vortex's own count of
+ * the chats it has open, so after Vortex restarts the same id can be another
+ * chat; the draft is shown only to one that still has the same project,
+ * harness and title.
+ * @param {{ id: string, project: string, harness?: string, title: string }} session
+ */
+export function draftOwner(session) {
+  return [session.id, session.project, session.harness ?? '', session.title].join('\u0000');
+}
+
+/** The draft kept for `session` (see `draftOwner`), or an empty string. */
+export function readDraft(/** @type {KeyStore} */ store, /** @type {string} */ session, /** @type {string} */ owner, now = Date.now()) {
   try {
     const kept = JSON.parse(store.getItem(DRAFT_PREFIX + session) ?? 'null');
-    return typeof kept?.text === 'string' && now - kept.at < DRAFT_LIFE ? kept.text : '';
+    return typeof kept?.text === 'string' && kept.owner === owner && now - kept.at < DRAFT_LIFE ? kept.text : '';
   } catch {
     return '';
   }
 }
 
 /** Keeps `text` as the draft of `session`; no text means no draft. */
-export function writeDraft(/** @type {KeyStore} */ store, /** @type {string} */ session, /** @type {string} */ text, now = Date.now()) {
+export function writeDraft(/** @type {KeyStore} */ store, /** @type {string} */ session, /** @type {string} */ owner, /** @type {string} */ text, now = Date.now()) {
   try {
-    if (text) store.setItem(DRAFT_PREFIX + session, JSON.stringify({ text, at: now }));
+    if (text) store.setItem(DRAFT_PREFIX + session, JSON.stringify({ text, owner, at: now }));
     else store.removeItem(DRAFT_PREFIX + session);
   } catch {
     // A full or blocked store only costs the draft.

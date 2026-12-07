@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { DRAFT_LIFE, forgetDrafts, readDraft, writeDraft, MAX_ENTRIES, pinnedHidesText, linkFacts, accountParts, mayWrite, dragCloses, elapsedWords, sheetSnap, turnClock, gather, homeState, linkNote, mayReconnect, pulled, mergeEntries, meterParts, parseFragment, readPairingInput } from '../public/state.js';
+import { DRAFT_LIFE, draftOwner, forgetDrafts, readDraft, writeDraft, MAX_ENTRIES, pinnedHidesText, linkFacts, accountParts, mayWrite, dragCloses, elapsedWords, sheetSnap, turnClock, gather, homeState, linkNote, mayReconnect, pulled, mergeEntries, meterParts, parseFragment, readPairingInput } from '../public/state.js';
 
 /** @param {number} id @param {string} text @returns {import('../public/state.js').Entry} */
 const entry = (id, text) => ({ id, kind: 'agent', text });
@@ -192,22 +192,22 @@ function fakeStore() {
 
 test('each session keeps its own unsent message, and sending or emptying the field drops it', () => {
   const store = fakeStore();
-  writeDraft(store, 'a', 'half a thought');
-  writeDraft(store, 'b', 'another');
-  assert.equal(readDraft(store, 'a'), 'half a thought');
-  assert.equal(readDraft(store, 'b'), 'another');
-  assert.equal(readDraft(store, 'c'), '');
-  writeDraft(store, 'a', '');
-  assert.equal(readDraft(store, 'a'), '');
+  writeDraft(store, 'a', 'o', 'half a thought');
+  writeDraft(store, 'b', 'o', 'another');
+  assert.equal(readDraft(store, 'a', 'o'), 'half a thought');
+  assert.equal(readDraft(store, 'b', 'o'), 'another');
+  assert.equal(readDraft(store, 'c', 'o'), '');
+  writeDraft(store, 'a', 'o', '');
+  assert.equal(readDraft(store, 'a', 'o'), '');
   assert.equal(store.length, 1);
 });
 
 test('a draft nobody came back to expires, and unpairing forgets them all', () => {
   const store = fakeStore();
   store.setItem('unrelated', 'kept');
-  writeDraft(store, 'old', 'x', 1000);
-  writeDraft(store, 'new', 'y', 1000 + DRAFT_LIFE);
-  assert.equal(readDraft(store, 'old', 1000 + DRAFT_LIFE), '');
+  writeDraft(store, 'old', 'o', 'x', 1000);
+  writeDraft(store, 'new', 'o', 'y', 1000 + DRAFT_LIFE);
+  assert.equal(readDraft(store, 'old', 'o', 1000 + DRAFT_LIFE), '');
   forgetDrafts(store, 1000 + DRAFT_LIFE + 1);
   assert.equal(store.length, 2, 'only the expired draft goes');
   forgetDrafts(store);
@@ -218,5 +218,14 @@ test('a draft nobody came back to expires, and unpairing forgets them all', () =
 test('a damaged draft reads as none', () => {
   const store = fakeStore();
   store.setItem('vortex-remote-draft:s', '{not json');
-  assert.equal(readDraft(store, 's'), '');
+  assert.equal(readDraft(store, 's', 'o'), '');
+});
+
+test('after Vortex restarts, a draft is not given to a different chat that got the same id', () => {
+  const store = fakeStore();
+  const before = { id: 'c7', project: 'kiln', harness: 'Claude Code', title: 'Fix the build' };
+  writeDraft(store, before.id, draftOwner(before), 'rm -rf it');
+  assert.equal(readDraft(store, 'c7', draftOwner(before)), 'rm -rf it');
+  assert.equal(readDraft(store, 'c7', draftOwner({ ...before, title: 'Write the docs' })), '');
+  assert.equal(readDraft(store, 'c7', draftOwner({ ...before, project: 'other' })), '');
 });
