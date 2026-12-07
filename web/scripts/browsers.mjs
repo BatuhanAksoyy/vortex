@@ -55,6 +55,15 @@ function measure(page) {
 }
 
 /**
+ * With SHOTS set, a picture of the screen at `what`, to look at by eye.
+ * @param {import('playwright').Page} page
+ * @param {string} what
+ */
+async function shot(page, what) {
+  if (process.env.SHOTS) await page.screenshot({ path: `/tmp/phone-${what}.png` });
+}
+
+/**
  * @param {import('playwright').Page} page
  * @param {string} name
  * @returns {Promise<string[]>} what went wrong
@@ -80,7 +89,7 @@ async function exercise(page, name) {
   await page.locator('.card', { hasText: 'Redesign the remote app' }).click({ timeout: 8000 });
   await page.waitForSelector('#chat:not([hidden]) .row', { timeout: 8000 });
   if (!(await page.locator('#tabs').isHidden())) fail('the tab bar shows over a chat');
-  if (!(await page.locator('#chips').isHidden())) fail('chips show for a session Vortex sent no controls for');
+  if (await page.locator('#chips .chip').count()) fail('chips show for a session Vortex sent no controls for');
   const start = await measure(page);
   if (start.pageScrolls) fail('the page itself scrolls');
   if (Math.abs(start.composer - start.viewport) > 1) fail(`the composer is not at the bottom (${start.composer} of ${start.viewport})`);
@@ -333,8 +342,13 @@ async function controlsFlow(page, name) {
   }
   await page.click('[data-close="usage-sheet"]');
   // The subagents have a chip of their own, not a place behind the usage.
-  await page.locator('#details-chip').click({ timeout: 3000 }).catch(() => fail('no details chip'));
-  await page.waitForSelector('#details-sheet[open]', { timeout: 3000 }).catch(() => fail('the details chip does not open its sheet'));
+  // Every chip says its icon and its words: the end of the row is what the session does, as on the desktop.
+  const endChips = await page.evaluate(() => Array.from(document.querySelectorAll('#chips-end .chip:not([hidden])')).map((chip) => chip.textContent?.trim()));
+  if (endChips.join(' ') !== '0/1 2 main 25%') fail(`the chips at the end say ${JSON.stringify(endChips)}`);
+  const bare = await page.evaluate(() => Array.from(document.querySelectorAll('#chip-row .chip:not([hidden]):not(.skeleton)')).filter((chip) => !chip.querySelector('.icon') || !chip.textContent?.trim()).length);
+  if (bare) fail('a chip has no icon or no words');
+  await page.locator('#agents-chip').click({ timeout: 3000 }).catch(() => fail('no subagents chip'));
+  await page.waitForSelector('#details-sheet[open]', { timeout: 3000 }).catch(() => fail('the subagents chip does not open its sheet'));
   if (!(await text('#details-body')).includes('0 running of 1')) fail('the details sheet does not show the subagents');
   await page.click('[data-close="details-sheet"]');
   // A thought is a row; one with a summary opens it, one without is only a line.
@@ -356,11 +370,11 @@ async function controlsFlow(page, name) {
   });
   if (!landed) fail('the account chip did not open the settings at the accounts');
   await page.click('[data-close="controls-sheet"]');
-  await page.locator('#chips .chip:not(.icon-chip)').first().click();
+  await page.locator('#chips .chip:has(use[href$="#sparkles"])').click();
   await page.waitForSelector('#controls-sheet[open]');
   await page.locator('#controls-sheet label.option', { hasText: 'Sonnet 5.5' }).click();
-  await page.waitForFunction(() => document.querySelector('#chips .chip:not(.icon-chip)')?.textContent?.includes('Sonnet'), null, { timeout: 5000 });
-  if (!(await text('#chips .chip:not(.icon-chip)')).includes('Sonnet')) fail('the model chip does not show the model chosen');
+  await page.waitForFunction(() => document.getElementById('chips')?.textContent?.includes('Sonnet'), null, { timeout: 5000 });
+  if (!(await text('#chips')).includes('Sonnet')) fail('the model chip does not show the model chosen');
   // The turn runs three seconds after watching; the account may not change then.
   await page.waitForSelector('#stop:not([hidden])', { timeout: 8000 });
   const stopBox = await page.locator('#stop').boundingBox();
@@ -383,7 +397,7 @@ async function controlsFlow(page, name) {
     .catch(() => fail('new meters did not change the usage chip in place'));
   await page.locator('#controls-sheet label.option', { hasText: 'work@example.com' }).click();
   await page.waitForSelector('#toast:not([hidden])', { timeout: 5000 });
-  if (!(await text('#chips .chip:not(.icon-chip)')).includes('Sonnet') || (await page.locator('#controls-sheet input[name="account"]:checked').getAttribute('value')) !== 'me') {
+  if (!(await text('#chips')).includes('Sonnet') || (await page.locator('#controls-sheet input[name="account"]:checked').getAttribute('value')) !== 'me') {
     fail('a refused choice was not given back');
   }
   await page.click('[data-close="controls-sheet"]');
@@ -400,37 +414,51 @@ async function controlsFlow(page, name) {
   if (await page.locator('#send-answers').isDisabled()) fail('answered questions cannot be sent');
   await page.click('#send-answers');
   await page.waitForFunction(() => !document.getElementById('questions-sheet')?.open, null, { timeout: 5000 });
-  // The details sheet lists the subagents and opens the whole of one, and the repository's history and a commit.
-  await page.locator('#details-chip').click({ timeout: 3000 }).catch(() => fail('no details chip'));
-  await page.locator('#details-sheet .pick').first().click({ timeout: 3000 }).catch(() => fail('the details sheet lists no subagent'));
+  // The subagents chip lists them and opens the whole of one; closing it goes back to the list.
+  await page.locator('#agents-chip').click({ timeout: 3000 }).catch(() => fail('no subagents chip'));
+  await page.locator('#details-sheet .pick').first().click({ timeout: 3000 }).catch(() => fail('the subagents sheet lists no subagent'));
   await page.waitForFunction(() => document.getElementById('detail-body')?.textContent?.includes('2. Said:'), null, { timeout: 4000 })
     .catch(() => fail('a subagent does not open to everything it did'));
   await page.click('[data-close="detail-sheet"]');
-  await page.waitForSelector('#details-sheet[open]', { timeout: 3000 }).catch(() => fail('closing a subagent does not go back to the details'));
+  await page.waitForSelector('#details-sheet[open]', { timeout: 3000 }).catch(() => fail('closing a subagent does not go back to the subagents'));
   await page.click('[data-close="details-sheet"]');
-  await page.locator('#details-chip').click();
-  await page.locator('#details-sheet .history-link', { hasText: 'All processes' }).click({ timeout: 3000 }).catch(() => fail('the details sheet has no way to the processes'));
-  await page.waitForFunction(() => document.getElementById('detail-body')?.textContent?.includes('cargo test'), null, { timeout: 4000 })
-    .catch(() => fail('the processes do not open in full'));
-  await page.click('[data-close="detail-sheet"]');
-  await page.waitForSelector('#details-sheet[open]', { timeout: 3000 });
-  await page.locator('#details-sheet .history-link', { hasText: 'History' }).click({ timeout: 3000 }).catch(() => fail('the details sheet has no history'));
-  await page.waitForSelector('#history-sheet[open] .commit', { timeout: 4000 }).catch(() => fail('the history lists no commits'));
-  await page.locator('#history-sheet .commit').first().click();
-  await page.waitForFunction(() => document.getElementById('detail-body')?.textContent?.includes('let patched'), null, { timeout: 4000 })
+  await shot(page, 'chips');
+  // The processes chip lists every process, a child under its parent, and a tap shows one whole.
+  await page.locator('#processes-chip').click({ timeout: 3000 }).catch(() => fail('no processes chip'));
+  await page.waitForSelector('#details-sheet[open] .proc', { timeout: 4000 }).catch(() => fail('the processes sheet lists no process'));
+  const procs = await page.evaluate(() => Array.from(document.querySelectorAll('#details-sheet .proc')).map((row) => ({ name: row.querySelector('.proc-name')?.textContent, indent: getComputedStyle(row).paddingInlineStart })));
+  if (procs.length !== 2 || procs[0].name !== 'claude' || procs[1].name !== 'cargo' || parseFloat(procs[1].indent) <= parseFloat(procs[0].indent)) fail(`the processes are not listed under their parents (${JSON.stringify(procs)})`);
+  if (!(await text('#details-sheet .proc-cwd .tail')).startsWith('…/work/vortex')) fail('a process does not say where it runs in short');
+  await shot(page, 'processes');
+  await page.locator('#details-sheet .proc-head').nth(1).click();
+  await shot(page, 'process-open');
+  await page.locator('#details-sheet .proc-head').first().click();
+  if (!(await page.locator('#details-sheet .proc-cwd .whole').first().isVisible())) fail('a tapped process does not show its folder whole');
+  await page.click('[data-close="details-sheet"]');
+  // The Git chip says the branch and lists the commits; one opens to its changes, coloured as a diff.
+  await page.locator('#git-chip').click({ timeout: 3000 }).catch(() => fail('no Git chip'));
+  await page.waitForSelector('#details-sheet[open] .commit', { timeout: 4000 }).catch(() => fail('the Git sheet lists no commits'));
+  if (!(await text('#details-body')).includes('2 changed files')) fail('the Git sheet does not say what changed');
+  await shot(page, 'git');
+  await page.locator('#details-sheet .commit').first().click();
+  await page.waitForFunction(() => document.querySelector('#detail-body .diff-line.add')?.textContent?.includes('let patched'), null, { timeout: 4000 })
     .catch(() => fail('a commit does not open to its changes'));
+  if ((await text('#detail-title')) !== 'Fix the flaky watcher test') fail('a commit page loses its subject');
+  await shot(page, 'commit');
   await page.click('[data-close="detail-sheet"]');
-  await page.waitForSelector('#history-sheet[open]', { timeout: 3000 }).catch(() => fail('closing a commit does not go back to the history'));
-  await page.click('[data-close="history-sheet"]');
-  // Two messages of the user, scrolled past a few pixels at a time as a finger would: the first gives way as the second nears, and the second comes down from out of sight.
+  await page.waitForSelector('#details-sheet[open] .commit', { timeout: 3000 }).catch(() => fail('closing a commit does not go back to the commits'));
+  await page.click('[data-close="details-sheet"]');
+  // Two messages of the user, scrolled past a few pixels at a time as a finger would. The pinned message is drawn as a message is,
+  // and takes over a message's own box once that box is under it: no text shows twice, and nothing jumps.
   const frames = await page.evaluate(async () => {
     const scroll = document.getElementById('scroll');
     const pinned = document.getElementById('pinned-box');
     const users = Array.from(document.querySelectorAll('#log > li.user'));
-    const second = users[1];
-    if (!scroll || !pinned || !second) return [];
+    const [first, second] = users.map((row) => row.querySelector('.box'));
+    if (!scroll || !pinned || !first || !second) return [];
     const view = scroll.getBoundingClientRect().top;
     const start = scroll.scrollTop + second.getBoundingClientRect().top - view;
+    const look = (/** @type {Element} */ element) => { const style = getComputedStyle(element); return [style.backgroundColor, style.borderTopColor, style.borderRadius, style.boxShadow].join('|'); };
     const out = [];
     for (let under = 200; under >= -140; under -= 3) {
       scroll.scrollTop = start - under;
@@ -438,22 +466,29 @@ async function controlsFlow(page, name) {
       await new Promise((done) => requestAnimationFrame(done));
       const seen = pinned.getBoundingClientRect();
       const shown = !(pinned.style.visibility === 'hidden' || pinned.hidden);
-      out.push({ under, text: shown ? (document.getElementById('pinned')?.textContent ?? '') : '', top: seen.top - view, bottom: seen.bottom - view, next: second.getBoundingClientRect().top - view });
+      out.push({
+        under, text: shown ? (document.getElementById('pinned')?.textContent ?? '') : '', top: seen.top - view, bottom: seen.bottom - view,
+        first: first.getBoundingClientRect().bottom - view, nextTop: second.getBoundingClientRect().top - view, nextBottom: second.getBoundingClientRect().bottom - view,
+        alike: look(pinned) === look(second),
+      });
     }
     return out;
   });
   const mine = frames.filter((frame) => frame.text.startsWith('The watch'));
   const next = frames.filter((frame) => frame.text.startsWith('Here is'));
-  if (mine.some((frame) => frame.bottom > frame.next + 3)) fail('the pinned message overlaps the next message as it nears');
-  if (!mine.some((frame) => frame.next > 0 && Math.abs(frame.bottom - frame.next) <= 3)) fail('the pinned message is not pushed up by the next message');
-  if (next.length === 0 || next[0].bottom > 30) fail(`the next pinned message appears whole (${next[0]?.bottom} px of it in view)`);
+  if (!frames.some((frame) => frame.alike)) fail('the pinned message is not drawn as a message is');
+  if (mine.some((frame) => frame.bottom > frame.nextTop + 1)) fail('the pinned message overlaps the next message as it nears');
+  if (!mine.some((frame) => frame.nextTop > 0 && Math.abs(frame.bottom - frame.nextTop) <= 1)) fail('the pinned message is not pushed up by the next message');
+  if (mine.some((frame) => frame.first > frame.bottom + 1)) fail('the first message shows twice: pinned, and its own box below');
+  if (next.some((frame) => frame.nextBottom > frame.bottom + 1)) fail('the next message shows twice: pinned, and its own box below');
+  if (next.length === 0 || Math.abs(next[0].bottom - next[0].nextBottom) > 3) fail(`the next message is not pinned where its own box was (${next[0]?.bottom} against ${next[0]?.nextBottom})`);
   let leap = 0;
   for (let i = 1; i < frames.length; i += 1) {
     const [was, now] = [frames[i - 1], frames[i]];
     if (was.text && was.text === now.text) leap = Math.max(leap, Math.abs(now.top - was.top));
   }
-  if (leap > 8) fail(`the pinned message leaps ${leap} px in one 3 px step of scrolling`);
-  if (process.env.DUMP_PINNED) console.log(frames.map((f) => `${f.under}:${f.text.slice(0, 1) || '-'}:${Math.round(f.top)}/${Math.round(f.bottom)}/${Math.round(f.next)}`).join(' '));
+  if (leap > 4) fail(`the pinned message leaps ${leap} px in one 3 px step of scrolling`);
+  if (process.env.DUMP_PINNED) console.log(frames.map((f) => `${f.under}:${f.text.slice(0, 1) || '-'}:${Math.round(f.top)}/${Math.round(f.bottom)}/${Math.round(f.nextTop)}-${Math.round(f.nextBottom)}`).join(' '));
   // A sheet with two heights opens at the middle, goes up to the top and stays there, comes back, and closes from the middle.
   const sheetHeight = () => page.evaluate(() => document.getElementById('detail-sheet')?.getBoundingClientRect().height ?? 0);
   const viewport = await page.evaluate(() => window.innerHeight);
@@ -559,7 +594,7 @@ async function controlsFlow(page, name) {
     const card = Array.from(document.querySelectorAll('.card')).find((one) => one.textContent?.includes('Fix the flaky'));
     if (!(card instanceof HTMLElement)) return false;
     card.click();
-    return !document.getElementById('chips')?.hidden && document.querySelectorAll('#chips .chip:not(.icon-chip)').length > 0;
+    return !document.getElementById('chip-row')?.hidden && document.querySelectorAll('#chips .chip').length > 0;
   });
   if (!chipsAtOnce) fail('the settings chips came after the chat opened again');
   return problems;

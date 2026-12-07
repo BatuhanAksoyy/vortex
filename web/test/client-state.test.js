@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { prependEarlier, wantsEarlier, detailMeters, usageMeters, DRAFT_LIFE, draftOwner, forgetDrafts, readDraft, writeDraft, MAX_ENTRIES, pinnedHidesText, linkFacts, accountParts, mayWrite, dragCloses, elapsedWords, sheetSnap, turnClock, gather, homeState, linkNote, mayReconnect, pulled, mergeEntries, stampWords, meterParts, parseFragment, readPairingInput } from '../public/state.js';
+import { chipWord, prependEarlier, wantsEarlier, detailMeters, usageMeters, DRAFT_LIFE, draftOwner, forgetDrafts, readDraft, writeDraft, MAX_ENTRIES, pinnedHidesText, linkFacts, accountParts, mayWrite, dragCloses, elapsedWords, sheetSnap, turnClock, gather, homeState, linkNote, mayReconnect, pulled, mergeEntries, stampWords, meterParts, parseFragment, readPairingInput } from '../public/state.js';
 
 /** @param {number} id @param {string} text @returns {import('../public/state.js').Entry} */
 const entry = (id, text) => ({ id, kind: 'agent', text });
@@ -262,4 +262,11 @@ test('a message is stamped with its time, and its day when that is not today', (
   const now = Date.UTC(2026, 11, 7, 12, 0);
   assert.equal(stampWords(Date.UTC(2026, 11, 7, 9, 5), now, where), '09:05');
   assert.equal(stampWords(Date.UTC(2026, 11, 6, 23, 59), now, where), '6 Dec 23:59');
+});
+
+test('the chips at the end say a detail meter in a few words', () => {
+  assert.equal(chipWord({ name: 'Subagents', value: '1 running of 3' }), '1/3');
+  assert.equal(chipWord({ name: 'Resources', value: '12% CPU, 320.0 MB', notes: ['2 processes'] }), '2');
+  assert.equal(chipWord({ name: 'Resources', value: '12% CPU, 320.0 MB' }), '12% CPU, 320.0 MB');
+  assert.equal(chipWord({ name: 'Git', value: 'main' }), 'main');
 });

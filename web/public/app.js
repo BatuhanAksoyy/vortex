@@ -28,6 +28,7 @@ import {
   draftOwner,
   forgetDrafts,
   detailMeters,
+  chipWord,
   contextPercent,
   meterParts,
   meterSummary,
@@ -53,14 +54,15 @@ import { dragToClose, resetDetent } from './sheet-drag.js';
 import { applyVars, CHOICE_KEY, keepVars, readChoice, readScheme, setScheme, SCHEME_KEY, themeVars, wornVars } from './theme.js';
 import { Pictures, MAX_PICTURE, keyOf } from './pictures.js';
 import { piecesOf, prepare, refusal, uploadId } from './uploads.js';
-import { commitList, subagentList } from './pages.js';
-import { Log, button, choiceGroup, chip, fillMeta, icon, make, meterView, sessionCard } from './views.js';
+import { commitList, processList, subagentList } from './pages.js';
+import { Log, button, choiceGroup, chip, diffLines, fillMeta, icon, make, meterView, sessionCard } from './views.js';
 
 /** @typedef {import('./state.js').Session} Session */
 /** @typedef {import('./state.js').Entry} Entry */
 /** @typedef {import('./state.js').Permission} Permission */
 /** @typedef {import('./state.js').Controls} Controls */
 /** @typedef {import('./state.js').Choice} Choice */
+/** The detail meters the details sheet shows, one at a time. @typedef {'Subagents' | 'Resources' | 'Git'} DetailTopic */
 
 const STORAGE = 'vortex-remote-pairing';
 const KINDS_KEY = 'vortex-remote-notify';
@@ -120,7 +122,10 @@ const ui = {
   scanSheet: find('scan-sheet', HTMLDialogElement),
   scanVideo: find('scan-video', HTMLVideoElement),
   usageChip: find('usage-chip', HTMLButtonElement),
-  detailsChip: find('details-chip', HTMLButtonElement),
+  chipRow: find('chip-row', HTMLElement),
+  agentsChip: find('agents-chip', HTMLButtonElement),
+  processesChip: find('processes-chip', HTMLButtonElement),
+  gitChip: find('git-chip', HTMLButtonElement),
   contextChip: find('context-chip', HTMLButtonElement),
   empty: find('empty', HTMLElement),
   loading: find('loading', HTMLElement),
@@ -172,9 +177,8 @@ const ui = {
   usageSheet: find('usage-sheet', HTMLDialogElement),
   usageBody: find('usage-body', HTMLElement),
   detailsSheet: find('details-sheet', HTMLDialogElement),
+  detailsTitle: find('details-sheet-title', HTMLElement),
   detailsBody: find('details-body', HTMLElement),
-  historySheet: find('history-sheet', HTMLDialogElement),
-  historyBody: find('history-body', HTMLElement),
   newSheet: find('new-sheet', HTMLDialogElement),
   newBody: find('new-body', HTMLElement),
   startSession: find('start-session', HTMLButtonElement),
@@ -230,6 +234,8 @@ const state = {
   /** @type {Map<string, import('./state.js').Meter[]>} */ knownMeters: new Map(),
   /** The newest commits of each session's repository, once asked for. @type {Map<string, { id: string, subject: string, author: string, date: string, refs?: string[] }[]>} */ history: new Map(),
   /** What the detail sheet waits for a page of, by key. @type {string | null} */ detailKey: null,
+  /** The processes of each session's agent, once asked for. @type {Map<string, { processes: import('./state.js').ProcessRow[], more: number }>} */ processes: new Map(),
+  /** The detail meter the details sheet shows. @type {DetailTopic} */ detailsTopic: 'Subagents',
   /** The watched session's meters, from Vortex's `meters`. */
   /** @type {import('./state.js').Meter[]} */ meters: [],
   /** What the phone chose that Vortex has not confirmed in its next `controls`. */
@@ -311,7 +317,6 @@ const SHEETS = [
   ui.controlsSheet,
   ui.usageSheet,
   ui.detailsSheet,
-  ui.historySheet,
   ui.newSheet,
   ui.scanSheet,
 ];
@@ -335,9 +340,9 @@ function openSheet(sheet) {
 /** The list a page was opened from, and how far it was scrolled, so closing the page goes back to it. @type {{ sheet: HTMLDialogElement, top: number } | null} */
 let cameFrom = null;
 
-/** Opens `sheet` over the lists of the details or the history, which it gives way back to. */
+/** Opens `sheet` over the lists of the details sheet, which it gives way back to. */
 function openFrom(/** @type {HTMLDialogElement} */ sheet) {
-  const from = [ui.detailsSheet, ui.historySheet].find((one) => one.open);
+  const from = ui.detailsSheet.open ? ui.detailsSheet : null;
   cameFrom = from ? { sheet: from, top: from.scrollTop } : null;
   openSheet(sheet);
 }
@@ -507,15 +512,13 @@ function lookAtTop() {
   pinnedRow = null;
   if (state.view === 'chat') {
     const top = ui.scroll.getBoundingClientRect().top;
+    const floor = top + pinnedFloor();
     for (const row of Array.from(ui.log.children)) {
       const box = row.getBoundingClientRect();
-      if (box.bottom > top + 1) {
-        mark = { row, top: box.top };
-        // A message whose own box has left the view, though its row has not, is the one pinned.
-        if (row.classList.contains('user') && (row.querySelector('.box')?.getBoundingClientRect().top ?? box.top) < top) pinnedRow = row;
-        break;
-      }
-      if (row.classList.contains('user')) pinnedRow = row;
+      if (!mark && box.bottom > top + 1) mark = { row, top: box.top };
+      if (box.top >= floor) break;
+      // A message is pinned once its own box has gone up under the pinned one's place: the two are drawn alike, so it seems to stay.
+      if (row.classList.contains('user') && (row.querySelector('.box')?.getBoundingClientRect().bottom ?? box.bottom) <= floor + 0.5) pinnedRow = row;
     }
   }
   const text = pinnedRow?.querySelector('.box')?.textContent?.trim() ?? '';
@@ -529,33 +532,43 @@ function lookAtTop() {
   handOver();
 }
 
-/** How far the pinned message is pushed up, in px; zero or less. */
-let pushed = 0;
+/** Where the pinned message's box ends, unpushed and on one line, below the top of the view; 0 until measured. */
+let floorAt = 0;
+
+/** `floorAt`, measured with the box shown unseen when it is hidden. */
+function pinnedFloor() {
+  if (floorAt > 0 || pinnedOpen) return floorAt;
+  const box = ui.pinnedBox;
+  const [hidden, visibility, words] = [box.hidden, box.style.visibility, ui.pinned.textContent];
+  box.style.visibility = 'hidden';
+  box.hidden = false;
+  if (!words) ui.pinned.textContent = '\u00a0';
+  floorAt = box.offsetTop + box.offsetHeight;
+  ui.pinned.textContent = words;
+  box.hidden = hidden;
+  box.style.visibility = visibility;
+  return floorAt;
+}
+addEventListener('resize', () => {
+  floorAt = 0;
+});
 
 /**
- * The pinned message gives way to the next message's own row as it nears the
- * top, and the one before it slides in under it, as on the desktop: the
- * header's bottom stops where that row starts, so the header and the message
- * never show twice nor jump.
+ * The next message's own box pushes the pinned one up as it nears it, and
+ * takes its place once under it, as a list's headers do: the pinned box's
+ * bottom stays on that box's top, so the two never overlap nor jump.
  */
 function handOver() {
   let next = pinnedRow?.nextElementSibling ?? null;
   while (next && !next.classList.contains('user')) next = next.nextElementSibling;
   let offset = 0;
-  const travel = ui.pinnedBox.offsetHeight + ui.pinnedBox.offsetTop;
+  const travel = floorAt;
   if (next && !ui.pinnedBox.hidden) {
-    const natural = ui.pinnedBox.getBoundingClientRect().bottom - pushed;
-    offset = Math.min(0, next.getBoundingClientRect().top - natural);
+    const natural = ui.scroll.getBoundingClientRect().top + floorAt;
+    offset = Math.min(0, (next.querySelector('.box') ?? next).getBoundingClientRect().top - natural);
   }
-  // The message that takes over comes down from above as its own row leaves, so the two do not swap in one step.
-  const own = pinnedRow?.querySelector('.box');
-  if (own && !ui.pinnedBox.hidden) {
-    const left = ui.scroll.getBoundingClientRect().top - own.getBoundingClientRect().top;
-    if (left < travel) offset = Math.min(offset, -(travel - Math.max(0, left)));
-  }
-  pushed = offset;
   ui.pinnedBox.style.transform = offset === 0 ? '' : `translateY(${offset}px)`;
-  // Pushed out whole, it would still show its shadow over the bar.
+  // Pushed out whole, nothing of it is left to see.
   ui.pinnedBox.style.visibility = offset <= -travel ? 'hidden' : '';
 }
 
@@ -587,7 +600,9 @@ ui.pinnedMore.addEventListener('click', () => {
 });
 // A turned phone changes what the width cuts off.
 new ResizeObserver(() => {
-  if (!ui.pinnedBox.hidden && !pinnedOpen) showPinned();
+  if (pinnedOpen) return;
+  floorAt = 0;
+  if (!ui.pinnedBox.hidden) showPinned();
 }).observe(ui.pinnedBox);
 
 /** Moves the log back by as much as the row at the top of the view moved. */
@@ -816,6 +831,11 @@ function showDetail(entry) {
 /** A page Vortex was asked for: it replaces what the detail sheet shows while it waits. */
 function takePage(/** @type {Extract<import('./state.js').ToPhone, { type: 'page' }>} */ message) {
   if (state.detailKey !== message.key) return;
+  // A commit keeps its subject for a title, and its changes read as the desktop's diff does.
+  if (message.key.startsWith('commit:')) {
+    ui.detailBody.replaceChildren(...diffLines(message.text));
+    return;
+  }
   ui.detailTitle.textContent = message.title;
   ui.detailBody.textContent = message.text;
 }
@@ -823,43 +843,24 @@ function takePage(/** @type {Extract<import('./state.js').ToPhone, { type: 'page
 /** The commits of the session's repository. */
 function takeHistory(/** @type {Extract<import('./state.js').ToPhone, { type: 'history' }>} */ message) {
   state.history.set(message.session, message.commits);
-  if (ui.historySheet.open) drawHistory();
+  if (ui.detailsSheet.open) drawDetails();
 }
 
-function drawHistory() {
-  const commits = state.history.get(state.watching ?? '');
-  if (!commits) {
-    ui.historyBody.replaceChildren(make('p', 'caption', 'Reading the history'));
-    return;
-  }
-  ui.historyBody.replaceChildren(
-    commits.length === 0 ? make('p', 'caption', 'No commits yet.') : commitList(commits, (commit) => {
-      if (!state.watching) return;
-      ui.detailTitle.textContent = commit.subject;
-      ui.detailStatus.textContent = `${commit.id.slice(0, 7)}, ${commit.author}, ${commit.date}`;
-      ui.detailBody.textContent = 'Reading the changes';
-      state.detailKey = `commit:${commit.id}`;
-      send({ type: 'commit', session: state.watching, id: commit.id });
-      openFrom(ui.detailSheet);
-    }),
-  );
+/** The processes of the session's agent. */
+function takeProcesses(/** @type {Extract<import('./state.js').ToPhone, { type: 'processes' }>} */ message) {
+  state.processes.set(message.session, { processes: message.processes, more: message.more });
+  if (ui.detailsSheet.open) drawDetails();
 }
 
-function openProcesses() {
+/** @param {{ id: string, subject: string, author: string, date: string }} commit */
+function showCommit(commit) {
   if (!state.watching) return;
-  ui.detailTitle.textContent = 'Processes';
-  ui.detailStatus.textContent = 'As of now; open it again to refresh';
-  ui.detailBody.textContent = 'Reading the processes';
-  state.detailKey = 'processes';
-  send({ type: 'processes', session: state.watching });
+  ui.detailTitle.textContent = commit.subject;
+  ui.detailStatus.textContent = `${commit.id.slice(0, 7)}, ${commit.author}, ${commit.date}`;
+  ui.detailBody.textContent = 'Reading the changes';
+  state.detailKey = `commit:${commit.id}`;
+  send({ type: 'commit', session: state.watching, id: commit.id });
   openFrom(ui.detailSheet);
-}
-
-function openHistory() {
-  if (!state.watching) return;
-  drawHistory();
-  send({ type: 'history', session: state.watching });
-  openSheet(ui.historySheet);
 }
 
 /** Starts following `id` and shows its chat. */
@@ -992,6 +993,9 @@ function receive(message) {
       break;
     case 'history':
       takeHistory(message);
+      break;
+    case 'processes':
+      takeProcesses(message);
       break;
     case 'permission':
       ask(message);
@@ -1327,37 +1331,47 @@ function drawChips() {
     ui.chips.replaceChildren(...(waiting ? SKELETON_WIDTHS.map(skeletonChip) : []));
     if (waiting) ui.chips.setAttribute('aria-busy', 'true');
     else ui.chips.removeAttribute('aria-busy');
-    placeDetailsChip();
+    showChipRow();
     return;
   }
   ui.chips.removeAttribute('aria-busy');
+  const chips = settingChips(controls);
+  const waiting = Object.keys(state.chosen).length > 0;
+  for (const one of chips) one.setAttribute('aria-busy', String(waiting));
+  ui.chips.replaceChildren(...chips);
+  showChipRow();
+}
+
+/**
+ * The chat's settings as the desktop's composer strip has them: the mode,
+ * the model and the effort, then the account.
+ * @param {Controls} controls
+ */
+function settingChips(controls) {
   const now = shown(controls, state.chosen);
   /** @param {Choice[] | undefined} list @param {string} id */
   const nameOf = (list, id) => list?.find((one) => one.id === id)?.name ?? id;
   const model = controls.models?.find((one) => one.id === now.model);
   const chips = [];
-  if (controls.models?.length) {
-    const effort = model?.efforts?.length ? nameOf(model.efforts, now.effort) : '';
-    chips.push(chip([model?.name ?? now.model, effort].filter(Boolean), () => openControls('model'), 'sliders-horizontal'));
-  }
-  if (controls.modes?.length) chips.push(chip(nameOf(controls.modes, now.mode), () => openControls('mode'), 'shield'));
+  if (controls.modes?.length) chips.push(chip(nameOf(controls.modes, now.mode), () => openControls('mode'), 'pencil'));
+  if (controls.models?.length) chips.push(chip(model?.name ?? now.model, () => openControls('model'), 'sparkles'));
+  if (model?.efforts?.length) chips.push(chip(nameOf(model.efforts, now.effort), () => openControls('effort'), 'brain'));
   // A chat on the harness's own sign-in has no account named, and is the one that most needs the way to another.
   if (controls.accounts?.length || otherHarnesses(controls).length) chips.push(chip(now.account ? nameOf(controls.accounts, now.account) : 'Default account', () => openControls('account'), 'user-round'));
-  const waiting = Object.keys(state.chosen).length > 0;
-  for (const one of chips) one.setAttribute('aria-busy', String(waiting));
-  ui.chips.replaceChildren(...chips);
-  placeDetailsChip();
+  return chips;
 }
 
-/** The context and details chips lead the row of chips, where a long model name cannot push them out of sight; the row's rebuilding takes them away, and the row is shown when it holds a chip. */
-function placeDetailsChip() {
-  if (ui.chips.firstElementChild !== ui.contextChip || ui.contextChip.nextElementSibling !== ui.detailsChip) ui.chips.prepend(ui.contextChip, ui.detailsChip);
-  ui.chips.hidden = ui.chips.querySelector('.chip:not([hidden])') === null;
+/** The row shows while it holds a chip, at its start or its end. */
+function showChipRow() {
+  ui.chipRow.hidden = ui.chipRow.querySelector('.chip:not([hidden])') === null;
 }
 
 function stopTurn() {
   if (state.watching) send({ type: 'stop', session: state.watching });
 }
+
+/** The chips at the end of the row, by the detail meter each opens. */
+const DETAIL_CHIPS = /** @type {const} */ ([['Subagents', 'agentsChip'], ['Resources', 'processesChip'], ['Git', 'gitChip']]);
 
 /** The usage beside the title, as the desktop shows it beside the session's name; it changes with every request. */
 function drawUsageChip() {
@@ -1372,18 +1386,28 @@ function drawUsageChip() {
     fillMeta(short, meterParts(usage, true));
     ui.usageChip.replaceChildren(long, short);
   }
-  // The subagents, processes and repository have a chip of their own: behind "Usage" nobody looks for them.
-  const details = detailMeters(state.meters);
-  ui.detailsChip.hidden = !chatting || details.length === 0;
-  ui.detailsChip.setAttribute('aria-label', `Details: ${details.map((meter) => meter.name).join(', ')}`);
-  const context = contextPercent(state.meters);
-  ui.contextChip.hidden = !chatting || context === undefined;
-  if (context !== undefined) {
-    ui.contextChip.setAttribute('aria-label', `Context window ${context}%`);
-    const label = ui.contextChip.querySelector('span');
-    if (label) label.textContent = `${context}%`;
+  // The subagents, processes and repository each have a chip of their own at the end of the row, as on the desktop.
+  for (const [name, key] of DETAIL_CHIPS) {
+    const meter = chatting ? detailMeters(state.meters).find((one) => one.name === name) : undefined;
+    setChip(ui[key], meter && chipWord(meter), meter && `${name}: ${meter.value}`);
   }
-  placeDetailsChip();
+  const context = contextPercent(state.meters);
+  setChip(ui.contextChip, chatting && context !== undefined ? `${context}%` : undefined, `Context window ${context}%`);
+  showChipRow();
+}
+
+/**
+ * Shows `chip` with `word`, or hides it when there is none.
+ * @param {HTMLButtonElement} chip
+ * @param {string | undefined} word
+ * @param {string | undefined} label
+ */
+function setChip(chip, word, label) {
+  chip.hidden = word === undefined;
+  if (word === undefined) return;
+  chip.setAttribute('aria-label', label ?? word);
+  const span = chip.querySelector('span');
+  if (span) span.textContent = word;
 }
 
 /** New meters change the chips' words, and the sheets if they are open; nothing else moves. */
@@ -1398,7 +1422,15 @@ function openUsage() {
   openSheet(ui.usageSheet);
 }
 
-function openDetails() {
+/**
+ * Opens the details sheet on one of the session's detail meters, and asks
+ * for what its page lists: the processes, or the history.
+ * @param {DetailTopic} topic
+ */
+function openDetails(topic) {
+  state.detailsTopic = topic;
+  if (state.watching && topic === 'Resources') send({ type: 'processes', session: state.watching });
+  if (state.watching && topic === 'Git') send({ type: 'history', session: state.watching });
   drawDetails();
   openSheet(ui.detailsSheet);
 }
@@ -1408,36 +1440,34 @@ function drawUsage() {
   ui.usageBody.replaceChildren(...usageMeters(state.meters).map((meter) => meterView(meter)));
 }
 
-/** The icons that stand for the detail meters' names. */
-const DETAIL_ICONS = /** @type {Record<string, string>} */ ({ Subagents: 'bot', Resources: 'cpu', Git: 'git-branch' });
+/** The details sheet's title and the icon of each detail meter. */
+const DETAIL_HEADS = /** @type {Record<DetailTopic, [string, string]>} */ ({ Subagents: ['Subagents', 'bot'], Resources: ['Processes', 'cpu'], Git: ['Git', 'git-branch'] });
 
-/** What the desktop's subagent, process and Git pages say of the session, in their words. */
+/** What the desktop's subagent, process or Git page says of the session: its figures, then its list. */
 function drawDetails() {
-  ui.detailsBody.replaceChildren(
-    ...detailMeters(state.meters).map((meter) => {
-      const view = meterView(meter, DETAIL_ICONS[meter.name]);
-      if (meter.name === 'Subagents') view.append(subagentList(state.entries.get(state.watching ?? ''), showDetail));
-      if (meter.name === 'Resources') {
-        const all = button('history-link', '');
-        all.append(icon('cpu'), make('span', undefined, 'All processes'));
-        all.addEventListener('click', openProcesses);
-        view.append(all);
-      }
-      if (meter.name === 'Git') {
-        const history = button('history-link', '');
-        history.append(icon('git-commit-vertical'), make('span', undefined, 'History'));
-        history.addEventListener('click', openHistory);
-        view.append(history);
-      }
-      return view;
-    }),
-  );
+  const topic = state.detailsTopic;
+  const [title, mark] = DETAIL_HEADS[topic];
+  ui.detailsTitle.textContent = title;
+  const meter = detailMeters(state.meters).find((one) => one.name === topic);
+  const session = state.watching ?? '';
+  const parts = meter ? [meterView(meter, mark)] : [];
+  if (topic === 'Subagents') parts.push(subagentList(state.entries.get(session), showDetail));
+  if (topic === 'Resources') {
+    const known = state.processes.get(session);
+    parts.push(known ? processList(known.processes, known.more) : make('p', 'caption', 'Reading the processes'));
+  }
+  if (topic === 'Git') {
+    const commits = state.history.get(session);
+    parts.push(make('h3', 'list-head', 'Commits'));
+    parts.push(!commits ? make('p', 'caption', 'Reading the history') : commits.length === 0 ? make('p', 'caption', 'No commits yet.') : commitList(commits, showCommit));
+  }
+  ui.detailsBody.replaceChildren(...parts);
 }
 
 /**
  * Opens the settings sheet at the group of the chip tapped, its choice
  * focused, so the account chip does not land on the model list.
- * @param {'model' | 'mode' | 'account'} kind
+ * @param {'model' | 'effort' | 'mode' | 'account'} kind
  */
 function openControls(kind) {
   drawControls();
@@ -1678,7 +1708,9 @@ let hiddenAt = 0;
 const AWAY_FOR = 20000;
 ui.reconnect.addEventListener('click', reconnect);
 ui.usageChip.addEventListener('click', openUsage);
-ui.detailsChip.addEventListener('click', openDetails);
+ui.agentsChip.addEventListener('click', () => openDetails('Subagents'));
+ui.processesChip.addEventListener('click', () => openDetails('Resources'));
+ui.gitChip.addEventListener('click', () => openDetails('Git'));
 ui.contextChip.addEventListener('click', openUsage);
 window.addEventListener('online', () => reconnectIfStale(true));
 document.addEventListener('visibilitychange', () => {

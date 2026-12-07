@@ -109,6 +109,18 @@ export function chip(label, act, mark) {
 }
 
 /**
+ * A commit's changes a line each, added lines, removed lines and the heads
+ * of files and hunks marked apart.
+ * @param {string} text
+ */
+export function diffLines(text) {
+  return text.split('\n').map((line) => {
+    const kind = /^(\+\+\+|---|diff |index )/.test(line) ? 'file' : line.startsWith('@@') ? 'hunk' : line.startsWith('+') ? 'add' : line.startsWith('-') ? 'del' : '';
+    return make('span', kind ? `diff-line ${kind}` : 'diff-line', `${line}\n`);
+  });
+}
+
+/**
  * A group of choices, as radio buttons or checkboxes, each with its
  * description under its name.
  * @param {string} legend

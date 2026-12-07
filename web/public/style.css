@@ -310,17 +310,18 @@ main { position: relative; min-block-size: 0; overflow: clip; }
   box-shadow: var(--float-shadow);
 }
 /* The last message the user sent above the view, as on the desktop; a tap goes back to it. */
+/* Drawn as the message's own box is, so the one becomes the other with nothing changing but the words. */
 .pinned {
-  position: absolute; inset-inline: 0.75rem; top: 0.5rem; z-index: 2;
+  position: absolute; inset-inline: 1rem; top: 0.5rem; z-index: 2;
   display: flex; align-items: center;
-  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-box);
-  box-shadow: var(--float-shadow);
+  background: var(--tint); border: 1px solid var(--tint-border); border-radius: var(--radius-box);
 }
 .pinned-go {
-  flex: 1; min-inline-size: 0; padding: 0 0.75rem; text-align: start; border: 0; background: none;
+  flex: 1; min-inline-size: 0; min-block-size: 0; padding: 0.4rem 0.75rem; text-align: start; border: 0; background: none;
+  font: inherit; line-height: inherit; color: inherit;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
-.pinned-more { flex: none; padding: 0 0.75rem; border: 0; background: none; color: var(--muted); font-size: 0.75rem; }
+.pinned-more { flex: none; min-block-size: 0; align-self: stretch; padding: 0 0.75rem; border: 0; background: none; color: var(--muted); font-size: 0.75rem; }
 .pinned-more:active { background: var(--fill); color: var(--text); }
 /* In full, the text takes the height it needs, up to a share of the view, and the control sits under it at the end. */
 .pinned.open { flex-direction: column; align-items: stretch; }
@@ -330,10 +331,16 @@ main { position: relative; min-block-size: 0; overflow: clip; }
 
 /* The composer rides up with the keyboard: the viewport resizes its content. */
 .dock { z-index: 2; background: var(--surface); border-block-start: 1px solid var(--border); padding-block-end: env(safe-area-inset-bottom); }
+.chip-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem 0.5rem; padding: 0.25rem 0.75rem 0; }
+.chip-row[hidden] { display: none; }
+/* As the desktop's strip in a narrow chat: the settings keep their width, and the end goes under them, at the end, when both do not fit; settings wider than the row scroll sideways. */
 .chips {
-  display: flex; gap: 0.5rem; padding: 0.25rem 0.75rem 0; overflow-x: auto; overscroll-behavior: contain;
+  flex: 1 0 auto; max-inline-size: 100%; display: flex; gap: 0.5rem; overflow-x: auto; overscroll-behavior: contain;
   scrollbar-width: none;
 }
+.chips-end { flex: none; display: flex; gap: 0.35rem; margin-inline-start: auto; }
+.chips-end .chip { padding-inline: 0.5rem; font-variant-numeric: tabular-nums; }
+.chips-end .chip > span { max-inline-size: 5rem; }
 .chips::-webkit-scrollbar { display: none; }
 .chip {
   position: relative; flex: none; min-block-size: 1.75rem; padding: 0 0.6rem; font-size: 0.75rem;
@@ -343,8 +350,6 @@ main { position: relative; min-block-size: 0; overflow: clip; }
 .chip > .icon { inline-size: 1rem; block-size: 1rem; }
 .chip:has(> .icon) { display: inline-flex; align-items: center; gap: 0.35rem; }
 .chip > span { overflow: hidden; text-overflow: ellipsis; }
-.chip.icon-chip { padding-inline: 0.5rem; }
-.chip.icon-chip > span { font-variant-numeric: tabular-nums; }
 /* A small chip, a big target. */
 .chip::before { content: ""; position: absolute; inset: -0.5rem -0.15rem; }
 .chip.stop { color: var(--danger); border-color: var(--danger); background: none; }
@@ -553,5 +558,24 @@ dialog.sheet:focus-visible { outline: none; }
 .pick[data-status="pending"] .dot { background: var(--working); }
 .pick[data-status="error"] .dot { background: var(--danger); }
 .meters .pick-list { margin-block-start: 0.25rem; }
-.history-link { display: flex; align-items: center; gap: 0.4rem; justify-self: start; min-block-size: 2.25rem; padding: 0 0.75rem; font-size: 0.8125rem; }
-.history-link .icon { inline-size: 1rem; block-size: 1rem; }
+.list-head { margin: 0.5rem 0 0; font-size: 0.8125rem; font-weight: 600; color: var(--muted); }
+/* A process: the program and its figures in columns, the command line under it, then its pid, age and folder. */
+.procs { list-style: none; margin: 0; padding: 0; display: grid; }
+.proc {
+  display: grid; gap: 0.1rem; padding-block: 0.45rem; padding-inline-start: calc(var(--depth, 0) * 0.75rem);
+  border-block-end: 1px solid var(--border);
+}
+.proc-head { display: flex; align-items: center; gap: 0.75rem; min-block-size: 1.75rem; padding: 0; border: 0; background: none; text-align: start; font-size: 0.875rem; }
+.proc-name { flex: 1; min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.proc-fig { flex: none; min-inline-size: 3.25rem; text-align: end; font-variant-numeric: tabular-nums; color: var(--muted); font-size: 0.8125rem; }
+.proc-command { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: ui-monospace, monospace; font-size: 0.75rem; color: var(--muted); }
+.proc-facts { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.6875rem; color: var(--muted); }
+.proc-cwd .whole { display: none; }
+.proc.open .proc-command, .proc.open .proc-facts { white-space: pre-wrap; overflow-wrap: anywhere; }
+.proc.open .proc-cwd .tail { display: none; }
+.proc.open .proc-cwd .whole { display: inline; }
+/* A commit's changes, coloured as a diff. */
+.diff-line.add { color: var(--success); }
+.diff-line.del { color: var(--danger); }
+.diff-line.hunk { color: var(--accent); }
+.diff-line.file { font-weight: 600; }

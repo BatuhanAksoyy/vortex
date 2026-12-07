@@ -155,7 +155,7 @@ const meters = {
     { name: 'Tokens spent', value: '6.3k', notes: ['1.3k new, not from the cache', '5k read from cache'] },
     { name: 'Prompt cache', value: '58m left', notes: ['83% read from cache'] },
     { name: 'Subagents', value: '0 running of 1' },
-    { name: 'Resources', value: '12% CPU, 320.0 MB', notes: ['2 processes', 'claude --resume  10% 300.0 MB'] },
+    { name: 'Resources', value: '12% CPU, 320.0 MB', notes: ['2 processes'] },
     { name: 'Git', value: 'main', notes: ['2 changed files'] },
   ],
 };
@@ -275,7 +275,10 @@ socket.addEventListener('message', async (event) => {
     return;
   }
   if (message.type === 'processes') {
-    await send({ type: 'page', session: message.session, key: 'processes', title: 'Processes', text: 'pid 100  12% CPU  300.0 MB  Run  up 5m\nclaude --resume\nin /work\n\n  pid 101  1% CPU  20.0 MB  Sleep  up 1m\n  cargo test' });
+    await send({ type: 'processes', session: message.session, more: 0, processes: [
+      { pid: 100, depth: 0, name: 'claude', command: 'claude --resume', cpu: '12%', memory: '300.0 MB', up: '5m', cwd: '/Users/me/work/vortex' },
+      { pid: 101, depth: 1, name: 'cargo', command: 'cargo test --workspace --all-features -- --nocapture', cpu: '1%', memory: '20.0 MB', up: '1m' },
+    ] });
     return;
   }
   if (message.type === 'history') {
@@ -286,7 +289,7 @@ socket.addEventListener('message', async (event) => {
     return;
   }
   if (message.type === 'commit') {
-    await send({ type: 'page', session: message.session, key: `commit:${message.id}`, title: 'a1b2c3d', text: '1 files, +2 −1\n\ndiff --git a/watch.rs b/watch.rs\n+let patched = true;' });
+    await send({ type: 'page', session: message.session, key: `commit:${message.id}`, title: 'a1b2c3d', text: '1 files, +2 −1\n\ndiff --git a/watch.rs b/watch.rs\n@@ -1 +1 @@\n-let patched = false;\n+let patched = true;' });
     return;
   }
   if (message.type === 'picture') {

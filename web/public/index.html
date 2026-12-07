@@ -169,14 +169,25 @@
   <div id="dock" class="dock" hidden>
     <!-- Said when Vortex says a usage limit stops this session's messages. -->
     <p id="limit" class="limit" role="status" hidden></p>
-    <div id="chips" class="chips" role="group" aria-label="Session settings" hidden></div>
-    <button id="context-chip" type="button" class="chip icon-chip" aria-label="Context window" hidden>
-      <svg class="icon" aria-hidden="true"><use href="/icons.svg#chart-pie"/></svg><span></span>
-    </button>
-    <!-- Placed in the chips row by the script, which rebuilds the row and must not lose it. -->
-    <button id="details-chip" type="button" class="chip icon-chip" aria-label="Details" hidden>
-      <svg class="icon" aria-hidden="true"><use href="/icons.svg#layers"/></svg>
-    </button>
+    <!-- As on the desktop's composer strip: the settings at the start, which scroll
+         sideways, and what the session is doing at the end, which stays in sight. -->
+    <div id="chip-row" class="chip-row" hidden>
+      <div id="chips" class="chips" role="group" aria-label="Session settings"></div>
+      <div id="chips-end" class="chips-end" role="group" aria-label="Session">
+        <button id="agents-chip" type="button" class="chip" aria-label="Subagents" hidden>
+          <svg class="icon" aria-hidden="true"><use href="/icons.svg#bot"/></svg><span></span>
+        </button>
+        <button id="processes-chip" type="button" class="chip" aria-label="Processes" hidden>
+          <svg class="icon" aria-hidden="true"><use href="/icons.svg#cpu"/></svg><span></span>
+        </button>
+        <button id="git-chip" type="button" class="chip" aria-label="Git" hidden>
+          <svg class="icon" aria-hidden="true"><use href="/icons.svg#git-branch"/></svg><span></span>
+        </button>
+        <button id="context-chip" type="button" class="chip" aria-label="Context window" hidden>
+          <svg class="icon" aria-hidden="true"><use href="/icons.svg#chart-pie"/></svg><span></span>
+        </button>
+      </div>
+    </div>
     <ul id="attachments" class="attachments" aria-label="Attached files" hidden></ul>
     <form id="composer" class="composer">
       <button id="attach" type="button" class="icon-button attach" aria-label="Attach files or pictures">
@@ -295,17 +306,6 @@
       </button>
     </header>
     <div id="details-body" class="meters"></div>
-  </dialog>
-
-  <dialog id="history-sheet" class="sheet" closedby="any" autofocus tabindex="-1" aria-labelledby="history-sheet-title">
-    <div class="grip" aria-hidden="true"></div>
-    <header class="sheet-head">
-      <h2 id="history-sheet-title">History</h2>
-      <button type="button" class="icon-button" data-close="history-sheet" aria-label="Close">
-        <svg class="icon" aria-hidden="true"><use href="/icons.svg#x"/></svg>
-      </button>
-    </header>
-    <div id="history-body"></div>
   </dialog>
 
   <dialog id="scan-sheet" class="sheet" closedby="any" autofocus tabindex="-1" aria-labelledby="scan-sheet-title">

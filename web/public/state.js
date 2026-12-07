@@ -29,10 +29,17 @@
  *   | { type: 'earlier', session: string, entries: Entry[], done: boolean }
  *   | { type: 'page', session: string, key: string, title: string, text: string }
  *   | { type: 'history', session: string, commits: { id: string, subject: string, author: string, date: string, refs?: string[] }[] }
+ *   | { type: 'processes', session: string, processes: ProcessRow[], more: number }
  *   | { type: 'refused', text: string }
  *   | ({ type: 'picture' } & import('./pictures.js').Piece)
  *   | { type: 'picture_missing', session: string, entry: number, index: number }
  * } ToPhone
+ */
+
+/**
+ * A process of the session's agent, its figures ready to show; `depth` is
+ * how far below the agent it was started.
+ * @typedef {{ pid: number, depth: number, name: string, command: string, cpu: string, memory: string, up: string, cwd?: string }} ProcessRow
  */
 
 /** Entries kept per session, so a long run does not fill the phone. */
@@ -330,6 +337,21 @@ export function usageMeters(/** @type {Meter[] | undefined} */ meters) {
 /** The meters of the details sheet: the subagents, the processes and the repository. */
 export function detailMeters(/** @type {Meter[] | undefined} */ meters) {
   return (meters ?? []).filter((meter) => DETAIL_METERS.includes(meter.name));
+}
+
+/**
+ * The few words a chip at the end of the chips row says of a detail meter,
+ * as the desktop's buttons do: the subagents running of all, the
+ * processes, the branch.
+ * @param {Meter} meter
+ */
+export function chipWord(meter) {
+  if (meter.name === 'Subagents') {
+    const [running, total] = meter.value.match(/\d+/g) ?? [];
+    return running !== undefined && total !== undefined ? `${running}/${total}` : meter.value;
+  }
+  if (meter.name === 'Resources') return meter.notes?.[0]?.match(/^\d+/)?.[0] ?? meter.value;
+  return meter.value;
 }
 
 /** The usage chip's words for a screen reader. */
