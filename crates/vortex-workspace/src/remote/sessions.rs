@@ -34,6 +34,15 @@ fn entry_status(status: RowStatus) -> EntryStatus {
 }
 
 impl Tracked {
+    /// The repository of the chat's project, as the last reading has it: it
+    /// is read where it is kept up, not here, as this runs on every flush.
+    fn git_meter(&self, cx: &gpui_kit::App) -> Option<Meter> {
+        let panel = self.panel.upgrade()?;
+        let repo = panel.read(cx).project().read(cx).repo().clone();
+        let repo = repo.read(cx);
+        repo.status().map(super::git_meter::meter)
+    }
+
     /// What the phone has not been told yet of this chat: a question the
     /// agent asks, and, while it is the one watched, its settings and rows.
     fn changes(
@@ -61,11 +70,12 @@ impl Tracked {
             return messages;
         }
         let controls = super::control::controls(id.clone(), chat.remote_controls(cx));
-        let meters: Vec<Meter> = chat
+        let mut meters: Vec<Meter> = chat
             .remote_meters(chat_id, cx)
             .into_iter()
             .map(super::control::meter)
             .collect();
+        meters.extend(self.git_meter(cx));
         let (told, told_meters) = self.controls.take().unzip();
         if told.as_ref() != Some(&controls) {
             messages.push(ToPhone::Controls(Box::new(controls.clone())));

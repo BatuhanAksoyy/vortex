@@ -4,6 +4,7 @@
 
 mod control;
 mod deploy;
+mod git_meter;
 mod invitation;
 mod messages;
 mod sessions;
@@ -53,6 +54,8 @@ struct Tracked {
     /// What `active` was last judged from.
     shape: (usize, bool, bool),
     _watch: Subscription,
+    /// A new reading of the project's repository changes what the phone is told.
+    _repo_watch: Subscription,
 }
 
 /// The relay connection, and the task that hears from it.
@@ -132,6 +135,8 @@ impl Hub {
             this.wake_for(id, chat.read(cx));
             this.changed(cx);
         });
+        let repo = panel.read(cx).project().read(cx).repo().clone();
+        let repo_watch = cx.observe(&repo, |this, _, cx| this.changed(cx));
         let seen = wake::Seen::of(
             chat.read(cx).remote_ask().map(|ask| ask.request),
             chat.read(cx).remote_running(),
@@ -153,6 +158,7 @@ impl Hub {
             active,
             shape,
             _watch: watch,
+            _repo_watch: repo_watch,
         });
         self.changed(cx);
     }
