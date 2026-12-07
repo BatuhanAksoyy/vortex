@@ -44,6 +44,9 @@ pub struct Row {
     pub status: Option<RowStatus>,
     /// The pictures of the row, as `(media type, bytes)`.
     pub pictures: Vec<(String, u64)>,
+    /// When the message was sent or written, in milliseconds since the epoch,
+    /// for the user's and the agent's texts that are dated.
+    pub at: Option<u64>,
 }
 
 /// What a phone lists a chat by, beside its title.
@@ -64,6 +67,17 @@ fn entry_pictures(entry: &Entry) -> &[vortex_agent::Picture] {
         } => &result.pictures,
         _ => &[],
     }
+}
+
+/// When a message was sent or written.
+fn entry_time(entry: &Entry) -> Option<u64> {
+    let at = match entry {
+        Entry::User(message) => message.sent_at,
+        Entry::Text { at, .. } => *at,
+        _ => None,
+    }?;
+    let since = at.duration_since(std::time::UNIX_EPOCH).ok()?;
+    u64::try_from(since.as_millis()).ok()
 }
 
 /// How much of a tool's result goes to the phone.
@@ -127,6 +141,7 @@ impl ChatView {
                     ),
                 };
                 Some(Row {
+                    at: entry_time(entry),
                     id,
                     kind,
                     text,

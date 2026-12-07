@@ -215,6 +215,7 @@ mod tests {
             detail: String::new(),
             status: None,
             pictures: Vec::new(),
+            at: None,
         }
     }
 

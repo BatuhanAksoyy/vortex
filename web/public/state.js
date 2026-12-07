@@ -2,7 +2,7 @@
 
 /**
  * @typedef {{ id: string, title: string, project: string, status: 'idle' | 'running' | 'asking', harness?: string, model?: string, account?: string }} Session
- * @typedef {{ id: number, kind: 'user' | 'agent' | 'tool' | 'subagent' | 'thought' | 'notice', text: string, detail?: string, status?: 'pending' | 'ok' | 'error', pictures?: { media_type: string, bytes: number }[] }} Entry
+ * @typedef {{ id: number, kind: 'user' | 'agent' | 'tool' | 'subagent' | 'thought' | 'notice', text: string, detail?: string, status?: 'pending' | 'ok' | 'error', pictures?: { media_type: string, bytes: number }[], at?: number }} Entry
  * @typedef {{ id: string, name: string, description?: string }} Choice
  * @typedef {{ id: string, name: string, description?: string, efforts?: Choice[] }} ModelChoice
  * @typedef {{ id: string, name: string, accounts?: Choice[] }} Harness
@@ -560,4 +560,20 @@ function readDraftAt(/** @type {KeyStore} */ store, /** @type {string} */ key) {
   } catch {
     return 0;
   }
+}
+
+/**
+ * When a message was sent, in the reader's words: the time, and the day too
+ * when it is not today.
+ * @param {number} at  milliseconds since the epoch
+ * @param {number} [now]
+ * @param {{ locale?: string, timeZone?: string }} [where]
+ */
+export function stampWords(at, now = Date.now(), where = {}) {
+  const { locale, timeZone } = where;
+  const day = (/** @type {number} */ ms) => new Date(ms).toLocaleDateString(locale, { timeZone });
+  const time = new Date(at).toLocaleTimeString(locale, { timeZone, hour: '2-digit', minute: '2-digit' });
+  if (day(at) === day(now)) return time;
+  const date = new Date(at).toLocaleDateString(locale, { timeZone, day: 'numeric', month: 'short' });
+  return `${date} ${time}`;
 }

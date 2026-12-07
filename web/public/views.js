@@ -4,7 +4,7 @@
 // reader read the whole log again.
 
 import { parseMarkdown } from './md.js';
-import { describeParts } from './state.js';
+import { describeParts, stampWords } from './state.js';
 
 /** @typedef {import('./state.js').Session} Session */
 /** @typedef {import('./state.js').Entry} Entry */
@@ -238,9 +238,9 @@ function fill(item, entry, showDetail, opened, onTile) {
   if (entry.status) item.dataset.status = entry.status;
   else delete item.dataset.status;
   if (entry.kind === 'user') {
-    item.replaceChildren(make('div', 'box', entry.text), ...tilesOf(entry, onTile));
+    item.replaceChildren(make('div', 'box', entry.text), ...tilesOf(entry, onTile), ...stampOf(entry));
   } else if (entry.kind === 'agent') {
-    item.replaceChildren(markdown(entry.text, opened));
+    item.replaceChildren(markdown(entry.text, opened), ...stampOf(entry));
   } else if (entry.kind === 'tool' || entry.kind === 'subagent') {
     const line = button('tool-line', '');
     line.setAttribute('aria-label', `${entry.text}, ${entry.status ?? 'done'}: show details`);
@@ -252,6 +252,18 @@ function fill(item, entry, showDetail, opened, onTile) {
   } else {
     item.textContent = entry.text;
   }
+}
+
+/**
+ * When a message was sent or written, small under it; nothing for one with no time.
+ * @param {Entry} entry
+ */
+function stampOf(entry) {
+  if (entry.at === undefined) return [];
+  const stamp = make('time', 'stamp', stampWords(entry.at));
+  stamp.setAttribute('datetime', new Date(entry.at).toISOString());
+  stamp.title = new Date(entry.at).toLocaleString();
+  return [stamp];
 }
 
 /**

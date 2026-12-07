@@ -101,8 +101,8 @@ const long = Array.from({ length: 16 }, (_, i) => `    let line_${i} = ${i};`).j
 /** @type {Record<string, object[]>} */
 const entries = {
   c1: [
-    { id: 1, kind: 'user', text: 'The watch test fails on CI. Can you look at why, and fix it without changing the timeout?' },
-    { id: 2, kind: 'agent', text: "I'll start by reading the test.\n\n- It waits **five seconds** for an event\n- On this machine the event never comes\n\nThe assertion is:\n\n```rust\nassert!(receiver.recv_timeout(Duration::from_secs(5)).is_ok());\n```\n\nSee [the notify docs](https://docs.rs/notify) and `watch.rs`." },
+    { id: 1, kind: 'user', at: Date.now() - 3 * 86_400_000, text: 'The watch test fails on CI. Can you look at why, and fix it without changing the timeout?' },
+    { id: 2, kind: 'agent', at: Date.now() - 3 * 86_400_000, text: "I'll start by reading the test.\n\n- It waits **five seconds** for an event\n- On this machine the event never comes\n\nThe assertion is:\n\n```rust\nassert!(receiver.recv_timeout(Duration::from_secs(5)).is_ok());\n```\n\nSee [the notify docs](https://docs.rs/notify) and `watch.rs`." },
     { id: 12, kind: 'thought', text: 'Thought for 4.2s \u00b7 ~310 tokens', detail: 'Checking the watcher first.\nThe test waits five seconds for an event that never comes here.' },
     { id: 3, kind: 'tool', status: 'ok', text: 'Read', detail: 'crates/vortex-settings/src/watch.rs\n\nResult:\nuse std::time::Duration;\n…' },
     { id: 4, kind: 'tool', status: 'error', text: 'Bash', detail: 'cargo test -p vortex-settings\n\nError:\ntest watch::tests::case_1 ... ok\ntest watch::tests::case_2 ... ok\ntest watch::tests::case_3 ... ok\ntest watch::tests::case_4 ... ok\ntest watch::tests::case_5 ... ok\ntest watch::tests::case_6 ... ok\ntest watch::tests::case_7 ... ok\ntest watch::tests::case_8 ... ok\ntest watch::tests::case_9 ... ok\ntest watch::tests::case_10 ... ok\ntest watch::tests::case_11 ... ok\ntest watch::tests::case_12 ... ok\ntest watch::tests::case_13 ... ok\ntest watch::tests::case_14 ... ok\ntest watch::tests::case_15 ... ok\ntest watch::tests::case_16 ... ok\ntest watch::tests::case_17 ... ok\ntest watch::tests::case_18 ... ok\ntest watch::tests::case_19 ... ok\ntest watch::tests::case_20 ... ok\ntest watch::tests::case_21 ... ok\ntest watch::tests::case_22 ... ok\ntest watch::tests::case_23 ... ok\ntest watch::tests::case_24 ... ok\ntest watch::tests::case_25 ... ok\ntest watch::tests::case_26 ... ok\ntest watch::tests::case_27 ... ok\ntest watch::tests::case_28 ... ok\ntest watch::tests::case_29 ... ok\ntest watch::tests::case_30 ... ok\ntest watch::tests::case_31 ... ok\ntest watch::tests::case_32 ... ok\ntest watch::tests::case_33 ... ok\ntest watch::tests::case_34 ... ok\ntest watch::tests::case_35 ... ok\ntest watch::tests::case_36 ... ok\ntest watch::tests::case_37 ... ok\ntest watch::tests::case_38 ... ok\ntest watch::tests::case_39 ... ok\ntest watch::tests::case_40 ... ok\ntest watch::tests::reports_changes ... FAILED' },
@@ -120,7 +120,7 @@ const entries = {
   ],
   // Enough rows to scroll, then a message that grows for about thirteen seconds.
   c2: [
-    { id: 1, kind: 'user', text: 'Make it look like Vortex.' },
+    { id: 1, kind: 'user', at: Date.now() - 90_000, text: 'Make it look like Vortex.' },
     ...Array.from({ length: 24 }, (_, i) => ({ id: 10 + i, kind: i % 3 === 0 ? 'agent' : 'notice', text: `Step ${i + 1}: ${'a line of what was done '.repeat(1 + (i % 4))}` })),
     { id: 2, kind: 'agent', text: 'On it.' },
   ],

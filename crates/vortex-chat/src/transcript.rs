@@ -63,6 +63,10 @@ pub struct Transcript {
     compaction_cause: CompactionCause,
     /// When the running turn began.
     running_since: Option<std::time::SystemTime>,
+    /// What a stored conversation said of the time of the next text.
+    stamp: Option<std::time::SystemTime>,
+    /// A stored conversation is being laid out: what it does not date stays so.
+    restoring: bool,
 }
 
 impl Transcript {
@@ -152,6 +156,7 @@ impl Transcript {
     /// Starts over with a stored conversation; nothing is running.
     pub fn restore(&mut self, messages: Vec<PastMessage>) {
         self.clear();
+        self.restoring = true;
         for message in messages {
             match message {
                 PastMessage::User(message) => {
@@ -162,6 +167,8 @@ impl Transcript {
                 }
             }
         }
+        self.restoring = false;
+        self.stamp = None;
         self.status = Status::Idle;
     }
 
@@ -206,6 +213,10 @@ impl Transcript {
             | AgentEvent::Subagent(_) => {
                 self.answered = true;
                 self.apply_step(event)
+            }
+            AgentEvent::Stamp(at) => {
+                self.stamp = Some(at);
+                Change::default()
             }
             AgentEvent::PermissionRequest(request) => {
                 self.pending.push(request);
@@ -289,7 +300,9 @@ impl Transcript {
     fn append_text(&mut self, block: BlockKey, delta: String, thinking: bool) -> Change {
         if let Some((
             _,
-            Entry::Text { block: last, text }
+            Entry::Text {
+                block: last, text, ..
+            }
             | Entry::Thinking {
                 block: last, text, ..
             },
@@ -311,7 +324,11 @@ impl Transcript {
                 took: None,
             }
         } else {
-            Entry::Text { block, text }
+            let at = self
+                .stamp
+                .take()
+                .or_else(|| (!self.restoring).then(std::time::SystemTime::now));
+            Entry::Text { block, text, at }
         };
         self.push(entry)
     }
@@ -391,5 +408,7 @@ impl Transcript {
     }
 }
 
+#[cfg(test)]
+mod stamps;
 #[cfg(test)]
 mod tests;

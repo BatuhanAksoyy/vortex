@@ -124,6 +124,10 @@ pub struct Entry {
     /// Pictures in the row; their bytes come with `FromPhone::Picture`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub pictures: Vec<PictureInfo>,
+    /// When a message was sent or written, in milliseconds since the epoch;
+    /// absent for rows with no time, and from a Vortex that does not say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub at: Option<u64>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

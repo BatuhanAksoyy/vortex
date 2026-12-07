@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { prependEarlier, wantsEarlier, detailMeters, usageMeters, DRAFT_LIFE, draftOwner, forgetDrafts, readDraft, writeDraft, MAX_ENTRIES, pinnedHidesText, linkFacts, accountParts, mayWrite, dragCloses, elapsedWords, sheetSnap, turnClock, gather, homeState, linkNote, mayReconnect, pulled, mergeEntries, meterParts, parseFragment, readPairingInput } from '../public/state.js';
+import { prependEarlier, wantsEarlier, detailMeters, usageMeters, DRAFT_LIFE, draftOwner, forgetDrafts, readDraft, writeDraft, MAX_ENTRIES, pinnedHidesText, linkFacts, accountParts, mayWrite, dragCloses, elapsedWords, sheetSnap, turnClock, gather, homeState, linkNote, mayReconnect, pulled, mergeEntries, stampWords, meterParts, parseFragment, readPairingInput } from '../public/state.js';
 
 /** @param {number} id @param {string} text @returns {import('../public/state.js').Entry} */
 const entry = (id, text) => ({ id, kind: 'agent', text });
@@ -255,4 +255,11 @@ test('earlier rows are asked for at the top of a full view, once, until the firs
   assert.equal(wantsEarlier({ ...top, asking: true }), false);
   assert.equal(wantsEarlier({ ...top, exhausted: true }), false);
   assert.equal(wantsEarlier({ ...top, kept: 700, keep: 700 }), true, 'after a page it may ask for the next');
+});
+
+test('a message is stamped with its time, and its day when that is not today', () => {
+  const where = { locale: 'en-GB', timeZone: 'UTC' };
+  const now = Date.UTC(2026, 11, 7, 12, 0);
+  assert.equal(stampWords(Date.UTC(2026, 11, 7, 9, 5), now, where), '09:05');
+  assert.equal(stampWords(Date.UTC(2026, 11, 6, 23, 59), now, where), '6 Dec 23:59');
 });

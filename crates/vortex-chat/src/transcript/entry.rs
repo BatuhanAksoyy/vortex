@@ -11,6 +11,9 @@ pub enum Entry {
     Text {
         block: BlockKey,
         text: String,
+        /// When it began: when it was seen to, or when a stored conversation
+        /// says; none when a stored one does not.
+        at: Option<std::time::SystemTime>,
     },
     Thinking {
         block: BlockKey,

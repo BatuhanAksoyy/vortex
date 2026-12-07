@@ -48,6 +48,7 @@ pub(super) fn entries_of(chat: &ChatView) -> Vec<Entry> {
                 .into_iter()
                 .map(|(media_type, bytes)| PictureInfo { media_type, bytes })
                 .collect(),
+            at: row.at,
         })
         .collect()
 }

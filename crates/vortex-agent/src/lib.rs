@@ -262,6 +262,10 @@ pub struct BlockKey {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum AgentEvent {
+    /// When the agent's next message was written, which a stored
+    /// conversation tells and a running agent does not: the chat stamps
+    /// what it sees come in.
+    Stamp(std::time::SystemTime),
     Started {
         session_id: String,
         model: String,
