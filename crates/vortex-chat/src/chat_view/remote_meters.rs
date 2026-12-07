@@ -4,7 +4,7 @@
 
 use std::time::SystemTime;
 
-use gpui_kit::{App, EntityId};
+use gpui_kit::{App, Entity, EntityId};
 use vortex_agent::UsageWindow;
 
 use super::{ChatView, header};
@@ -49,7 +49,19 @@ impl ChatView {
             now,
         ));
         meters.extend(self.phone_agents());
+        meters.extend(
+            self.process_meter
+                .as_ref()
+                .and_then(|meter| meter.read(cx).remote_meter(cx)),
+        );
         meters
+    }
+
+    /// The button that reads this chat's processes, which a phone's hub
+    /// watches to know a new reading is worth telling.
+    #[must_use]
+    pub fn process_meter(&self) -> Option<&Entity<crate::processes::ProcessMeter>> {
+        self.process_meter.as_ref()
     }
 
     fn phone_context(&self) -> Option<RemoteMeter> {

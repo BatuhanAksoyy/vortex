@@ -56,6 +56,8 @@ struct Tracked {
     _watch: Subscription,
     /// A new reading of the project's repository changes what the phone is told.
     _repo_watch: Subscription,
+    /// A new reading of the chat's processes, when the app reads any.
+    _process_watch: Option<Subscription>,
 }
 
 /// The relay connection, and the task that hears from it.
@@ -137,6 +139,11 @@ impl Hub {
         });
         let repo = panel.read(cx).project().read(cx).repo().clone();
         let repo_watch = cx.observe(&repo, |this, _, cx| this.changed(cx));
+        let process_watch = chat
+            .read(cx)
+            .process_meter()
+            .cloned()
+            .map(|meter| cx.observe(&meter, |this, _, cx| this.changed(cx)));
         let seen = wake::Seen::of(
             chat.read(cx).remote_ask().map(|ask| ask.request),
             chat.read(cx).remote_running(),
@@ -159,6 +166,7 @@ impl Hub {
             shape,
             _watch: watch,
             _repo_watch: repo_watch,
+            _process_watch: process_watch,
         });
         self.changed(cx);
     }

@@ -6,6 +6,7 @@
 mod cells;
 mod detail;
 mod dialog;
+mod remote;
 mod rows;
 
 pub use rows::{cpu as format_cpu, memory as format_memory};
