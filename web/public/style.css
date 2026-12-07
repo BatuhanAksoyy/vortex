@@ -316,6 +316,10 @@ main { position: relative; min-block-size: 0; overflow: clip; }
   background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-box);
   box-shadow: var(--float-shadow);
 }
+@media (prefers-reduced-motion: no-preference) {
+  .pinned.arriving { animation: pin-in 0.22s ease-out; }
+}
+@keyframes pin-in { from { opacity: 0; translate: 0 -0.6rem; } }
 .pinned-go {
   flex: 1; min-inline-size: 0; padding: 0 0.75rem; text-align: start; border: 0; background: none;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;

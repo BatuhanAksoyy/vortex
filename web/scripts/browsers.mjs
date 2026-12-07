@@ -165,9 +165,30 @@ async function exercise(page, name) {
       await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
       states.push({ transform: pinned.style.transform, hidden: pinned.hidden });
     }
+    // Scrolled a few pixels at a time through the handover, the header moves by about as much as the view does, and never leaps.
+    const tops = [];
+    let arrived = false;
+    const start = scroll.scrollTop;
+    const at = second.getBoundingClientRect().top - scroll.getBoundingClientRect().top;
+    for (let under = 140; under >= -140; under -= 3) {
+      scroll.scrollTop = start + at - under;
+      scroll.dispatchEvent(new Event('scroll'));
+      await new Promise((done) => requestAnimationFrame(done));
+      const box = pinned.getBoundingClientRect();
+      tops.push(pinned.style.visibility === 'hidden' || pinned.hidden ? null : box.top);
+      arrived ||= pinned.classList.contains('arriving');
+    }
+    let leap = 0;
+    for (let i = 1; i < tops.length; i += 1) {
+      const [was, now] = [tops[i - 1], tops[i]];
+      if (was !== null && now !== null) leap = Math.max(leap, Math.abs(now - was));
+    }
     second.remove();
+    states.push({ leap, arrived });
     return states;
   });
+  if (handed && handed[2] && !handed[2].arrived) fail('a message that takes the place of another does not ease in');
+  if (handed && handed[2] && handed[2].leap > 6) fail(`the pinned message leaps ${handed[2].leap} px in one 3 px step of scrolling`);
   if (!handed || !handed[0].transform.startsWith('translateY(-') || handed[1].transform !== '') {
     fail(`the pinned message does not give way to the next one (${JSON.stringify(handed)})`);
   }

@@ -495,13 +495,26 @@ function lookAtTop() {
   }
   const text = pinnedRow?.querySelector('.box')?.textContent?.trim() ?? '';
   const line = firstLine(text);
+  const wasHidden = ui.pinnedBox.hidden;
   ui.pinnedBox.hidden = line === '';
   if (pinnedText !== text) {
     pinnedText = text;
     pinnedOpen = false;
     showPinned();
   }
+  if (line !== '' && (wasHidden || pinnedText !== shownText)) easeIn();
+  shownText = line === '' ? '' : pinnedText;
   handOver();
+}
+
+/** The message `#pinned` showed at the last look, to tell when another takes its place. */
+let shownText = '';
+
+/** Lets the pinned message come in rather than appear: it slides down a little as it fades in. */
+function easeIn() {
+  ui.pinnedBox.classList.remove('arriving');
+  void ui.pinnedBox.offsetWidth;
+  ui.pinnedBox.classList.add('arriving');
 }
 
 /** How far the pinned message is pushed up, in px; zero or less. */
@@ -517,14 +530,21 @@ function handOver() {
   let next = pinnedRow?.nextElementSibling ?? null;
   while (next && !next.classList.contains('user')) next = next.nextElementSibling;
   let offset = 0;
+  const travel = ui.pinnedBox.offsetHeight + ui.pinnedBox.offsetTop;
   if (next && !ui.pinnedBox.hidden) {
     const natural = ui.pinnedBox.getBoundingClientRect().bottom - pushed;
     offset = Math.min(0, next.getBoundingClientRect().top - natural);
   }
+  // The message that takes over comes down from above as its own row leaves, so the two do not swap in one step.
+  const own = pinnedRow?.querySelector('.box');
+  if (own && !ui.pinnedBox.hidden) {
+    const left = ui.scroll.getBoundingClientRect().top - own.getBoundingClientRect().top;
+    if (left < travel) offset = Math.min(offset, -(travel - Math.max(0, left)));
+  }
   pushed = offset;
   ui.pinnedBox.style.transform = offset === 0 ? '' : `translateY(${offset}px)`;
   // Pushed out whole, it would still show its shadow over the bar.
-  ui.pinnedBox.style.visibility = offset <= -ui.pinnedBox.offsetHeight ? 'hidden' : '';
+  ui.pinnedBox.style.visibility = offset <= -travel ? 'hidden' : '';
 }
 
 /** The message `#pinned` was last drawn for. */
