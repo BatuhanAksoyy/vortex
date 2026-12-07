@@ -165,7 +165,10 @@ impl Hub {
             | FromPhone::Answer { .. }
             | FromPhone::Attach { .. }
             | FromPhone::Picture { .. }
-            | FromPhone::Earlier { .. } => Ok(()),
+            | FromPhone::Earlier { .. }
+            | FromPhone::Subagent { .. }
+            | FromPhone::History { .. }
+            | FromPhone::Commit { .. } => Ok(()),
         };
         if let Err(text) = refused {
             self.refuse(text);

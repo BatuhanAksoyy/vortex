@@ -1,0 +1,142 @@
+//! The pages a phone asks for beyond the rows: a subagent's whole account,
+//! the repository's history and what a commit changed. Each is read when
+//! asked, never on a flush, since the relay bills every message.
+
+use std::path::PathBuf;
+
+use gpui_kit::{AppContext as _, Context};
+use vortex_remote::{CommitInfo, ToPhone};
+
+use super::Hub;
+
+/// A page is cut here, with a note, so one answer stays well inside a frame.
+const PAGE_BYTES: usize = 64 * 1024;
+/// How many commits the history lists.
+const COMMITS: usize = 60;
+
+impl Hub {
+    pub(super) fn send_subagent(&self, session: &str, entry: u64, cx: &mut Context<Self>) {
+        let page = self
+            .chat_of(session, cx)
+            .and_then(|(chat, _)| chat.read(cx).remote_subagent_page(entry));
+        let (title, text) = page.unwrap_or_else(|| {
+            (
+                "Agent".to_owned(),
+                "Vortex no longer has this agent.".to_owned(),
+            )
+        });
+        self.send_page(session, format!("subagent:{entry}"), title, &text);
+    }
+
+    pub(super) fn send_history(&self, session: &str, cx: &mut Context<Self>) {
+        let Some(root) = self.repo_root(session, cx) else {
+            self.refuse("This session has no repository to show.".to_owned());
+            return;
+        };
+        let read = cx.background_spawn(async move { vortex_git::log(&root, COMMITS) });
+        let session = session.to_owned();
+        cx.spawn(async move |hub, cx| {
+            let Ok(commits) = read.await else {
+                let _ = hub.update(cx, |hub, _| hub.refuse("Cannot read the history.".into()));
+                return;
+            };
+            let commits = commits
+                .into_iter()
+                .map(|commit| CommitInfo {
+                    id: commit.id,
+                    subject: commit.subject,
+                    author: commit.author,
+                    date: commit.date,
+                    refs: commit.refs,
+                })
+                .collect();
+            let _ = hub.update(cx, |hub, _| {
+                if let Some(connection) = &hub.remote {
+                    connection
+                        .remote
+                        .send(ToPhone::History { session, commits });
+                }
+            });
+        })
+        .detach();
+    }
+
+    pub(super) fn send_commit(&self, session: &str, id: String, cx: &mut Context<Self>) {
+        // An id goes to git as an argument: only a hash may.
+        let hash = (4..=64).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_hexdigit());
+        let Some(root) = self.repo_root(session, cx).filter(|_| hash) else {
+            self.refuse("That commit cannot be shown.".to_owned());
+            return;
+        };
+        let read = {
+            let id = id.clone();
+            cx.background_spawn(async move {
+                let patch = vortex_git::show(&root, &id)?;
+                let stat = vortex_git::stat(&root, &id)?;
+                anyhow::Ok((patch, stat))
+            })
+        };
+        let session = session.to_owned();
+        cx.spawn(async move |hub, cx| {
+            let result = read.await;
+            let _ = hub.update(cx, |hub, _| {
+                let text = match result {
+                    Ok((patch, stat)) => format!(
+                        "{} files, +{} −{}\n\n{patch}",
+                        stat.files, stat.added, stat.removed
+                    ),
+                    Err(error) => format!("Cannot read the commit: {error:#}"),
+                };
+                let title = id.chars().take(7).collect();
+                hub.send_page(&session, format!("commit:{id}"), title, &text);
+            });
+        })
+        .detach();
+    }
+
+    fn repo_root(&self, session: &str, cx: &Context<Self>) -> Option<PathBuf> {
+        let panel = self.find(session)?.panel.upgrade()?;
+        let project = panel.read(cx).project().read(cx);
+        Some(project.repo().read(cx).project().to_path_buf())
+    }
+
+    fn send_page(&self, session: &str, key: String, title: String, text: &str) {
+        let Some(connection) = &self.remote else {
+            return;
+        };
+        connection.remote.send(ToPhone::Page {
+            session: session.to_owned(),
+            key,
+            title,
+            text: cut(text),
+        });
+    }
+}
+
+/// `text` as long as a page keeps, at a line where it can.
+fn cut(text: &str) -> String {
+    if text.len() <= PAGE_BYTES {
+        return text.to_owned();
+    }
+    let mut end = PAGE_BYTES;
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    let kept = &text[..end];
+    let kept = kept.rfind('\n').map_or(kept, |at| &kept[..at]);
+    format!("{kept}\n\n… cut here; the rest is in Vortex.")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{PAGE_BYTES, cut};
+
+    #[test]
+    fn a_long_page_is_cut_at_a_line_and_says_so() {
+        let text = "ä\n".repeat(PAGE_BYTES);
+        let page = cut(&text);
+        assert!(page.len() < PAGE_BYTES + 64);
+        assert!(page.ends_with("the rest is in Vortex."));
+        assert_eq!(cut("short"), "short");
+    }
+}

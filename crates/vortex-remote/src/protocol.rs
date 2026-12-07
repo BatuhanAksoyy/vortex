@@ -210,8 +210,35 @@ pub enum ToPhone {
         entry: u64,
         index: u32,
     },
+    /// A page of plain text the phone asked for: a subagent's whole
+    /// account, or a commit's changes. `key` is what it asked, as it asked.
+    Page {
+        session: String,
+        key: String,
+        title: String,
+        text: String,
+    },
+    /// The newest commits of the session's repository, which the phone
+    /// asked for with `FromPhone::History`.
+    History {
+        session: String,
+        commits: Vec<CommitInfo>,
+    },
     /// Something the phone asked for was refused, and why.
     Refused { text: String },
+}
+
+/// A commit as a list shows it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CommitInfo {
+    pub id: String,
+    pub subject: String,
+    pub author: String,
+    /// When it was made, ready to show.
+    pub date: String,
+    /// The branches and tags pointing at it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub refs: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -288,6 +315,22 @@ pub enum FromPhone {
     Earlier {
         session: String,
         before: u64,
+    },
+    /// Asks for everything a subagent did, as `ToPhone::Page` under the key
+    /// `subagent:<entry>`.
+    Subagent {
+        session: String,
+        entry: u64,
+    },
+    /// Asks for the newest commits of the session's repository.
+    History {
+        session: String,
+    },
+    /// Asks for what commit `id` changed, as `ToPhone::Page` under the key
+    /// `commit:<id>`.
+    Commit {
+        session: String,
+        id: String,
     },
     /// Starts a session in the project of `from`, on `harness` and `account`.
     NewSession {

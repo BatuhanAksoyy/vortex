@@ -53,6 +53,7 @@ import { dragToClose, resetDetent } from './sheet-drag.js';
 import { applyVars, CHOICE_KEY, keepVars, readChoice, readScheme, setScheme, SCHEME_KEY, themeVars, wornVars } from './theme.js';
 import { Pictures, MAX_PICTURE, keyOf } from './pictures.js';
 import { piecesOf, prepare, refusal, uploadId } from './uploads.js';
+import { commitList, subagentList } from './pages.js';
 import { Log, button, choiceGroup, chip, fillMeta, icon, make, meterView, sessionCard } from './views.js';
 
 /** @typedef {import('./state.js').Session} Session */
@@ -172,6 +173,8 @@ const ui = {
   usageBody: find('usage-body', HTMLElement),
   detailsSheet: find('details-sheet', HTMLDialogElement),
   detailsBody: find('details-body', HTMLElement),
+  historySheet: find('history-sheet', HTMLDialogElement),
+  historyBody: find('history-body', HTMLElement),
   newSheet: find('new-sheet', HTMLDialogElement),
   newBody: find('new-body', HTMLElement),
   startSession: find('start-session', HTMLButtonElement),
@@ -225,6 +228,8 @@ const state = {
   /** The last `controls` and `meters` of each session, shown at once when it is opened again. */
   /** @type {Map<string, Controls>} */ knownControls: new Map(),
   /** @type {Map<string, import('./state.js').Meter[]>} */ knownMeters: new Map(),
+  /** The newest commits of each session's repository, once asked for. @type {Map<string, { id: string, subject: string, author: string, date: string, refs?: string[] }[]>} */ history: new Map(),
+  /** What the detail sheet waits for a page of, by key. @type {string | null} */ detailKey: null,
   /** The watched session's meters, from Vortex's `meters`. */
   /** @type {import('./state.js').Meter[]} */ meters: [],
   /** What the phone chose that Vortex has not confirmed in its next `controls`. */
@@ -306,6 +311,7 @@ const SHEETS = [
   ui.controlsSheet,
   ui.usageSheet,
   ui.detailsSheet,
+  ui.historySheet,
   ui.newSheet,
   ui.scanSheet,
 ];
@@ -792,7 +798,52 @@ function showDetail(entry) {
   // A thought has no outcome to report.
   ui.detailStatus.textContent = entry.kind === 'thought' ? '' : (how ?? '');
   ui.detailBody.textContent = entry.detail || 'Nothing more to show.';
+  state.detailKey = null;
+  // A subagent's row holds the latest steps in a line each; its page holds all it did.
+  if (entry.kind === 'subagent' && state.watching) {
+    state.detailKey = `subagent:${entry.id}`;
+    send({ type: 'subagent', session: state.watching, entry: entry.id });
+  }
   openSheet(ui.detailSheet);
+}
+
+/** A page Vortex was asked for: it replaces what the detail sheet shows while it waits. */
+function takePage(/** @type {Extract<import('./state.js').ToPhone, { type: 'page' }>} */ message) {
+  if (state.detailKey !== message.key) return;
+  ui.detailTitle.textContent = message.title;
+  ui.detailBody.textContent = message.text;
+}
+
+/** The commits of the session's repository. */
+function takeHistory(/** @type {Extract<import('./state.js').ToPhone, { type: 'history' }>} */ message) {
+  state.history.set(message.session, message.commits);
+  if (ui.historySheet.open) drawHistory();
+}
+
+function drawHistory() {
+  const commits = state.history.get(state.watching ?? '');
+  if (!commits) {
+    ui.historyBody.replaceChildren(make('p', 'caption', 'Reading the history'));
+    return;
+  }
+  ui.historyBody.replaceChildren(
+    commits.length === 0 ? make('p', 'caption', 'No commits yet.') : commitList(commits, (commit) => {
+      if (!state.watching) return;
+      ui.detailTitle.textContent = commit.subject;
+      ui.detailStatus.textContent = `${commit.id.slice(0, 7)}, ${commit.author}, ${commit.date}`;
+      ui.detailBody.textContent = 'Reading the changes';
+      state.detailKey = `commit:${commit.id}`;
+      send({ type: 'commit', session: state.watching, id: commit.id });
+      openSheet(ui.detailSheet);
+    }),
+  );
+}
+
+function openHistory() {
+  if (!state.watching) return;
+  drawHistory();
+  send({ type: 'history', session: state.watching });
+  openSheet(ui.historySheet);
 }
 
 /** Starts following `id` and shows its chat. */
@@ -919,6 +970,12 @@ function receive(message) {
     }
     case 'earlier':
       takeEarlier(message);
+      break;
+    case 'page':
+      takePage(message);
+      break;
+    case 'history':
+      takeHistory(message);
       break;
     case 'permission':
       ask(message);
@@ -1340,7 +1397,19 @@ const DETAIL_ICONS = /** @type {Record<string, string>} */ ({ Subagents: 'bot', 
 
 /** What the desktop's subagent, process and Git pages say of the session, in their words. */
 function drawDetails() {
-  ui.detailsBody.replaceChildren(...detailMeters(state.meters).map((meter) => meterView(meter, DETAIL_ICONS[meter.name])));
+  ui.detailsBody.replaceChildren(
+    ...detailMeters(state.meters).map((meter) => {
+      const view = meterView(meter, DETAIL_ICONS[meter.name]);
+      if (meter.name === 'Subagents') view.append(subagentList(state.entries.get(state.watching ?? ''), showDetail));
+      if (meter.name === 'Git') {
+        const history = button('history-link', '');
+        history.append(icon('git-commit-vertical'), make('span', undefined, 'History'));
+        history.addEventListener('click', openHistory);
+        view.append(history);
+      }
+      return view;
+    }),
+  );
 }
 
 /**

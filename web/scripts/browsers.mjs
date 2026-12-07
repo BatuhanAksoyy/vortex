@@ -343,6 +343,19 @@ async function controlsFlow(page, name) {
   await page.waitForSelector('#detail-sheet[open]', { timeout: 3000 }).catch(() => fail('a subagent row does not open'));
   if (!(await text('#detail-body')).includes('Report:')) fail('a subagent row does not show its report');
   await page.click('[data-close="detail-sheet"]');
+  // The details sheet lists the subagents and opens the whole of one, and the repository's history and a commit.
+  await page.locator('#details-chip').click({ timeout: 3000 }).catch(() => fail('no details chip'));
+  await page.locator('#details-sheet .pick').first().click({ timeout: 3000 }).catch(() => fail('the details sheet lists no subagent'));
+  await page.waitForFunction(() => document.getElementById('detail-body')?.textContent?.includes('2. Said:'), null, { timeout: 4000 })
+    .catch(() => fail('a subagent does not open to everything it did'));
+  await page.click('[data-close="detail-sheet"]');
+  await page.locator('#details-chip').click();
+  await page.locator('#details-sheet .history-link').click({ timeout: 3000 }).catch(() => fail('the details sheet has no history'));
+  await page.waitForSelector('#history-sheet[open] .commit', { timeout: 4000 }).catch(() => fail('the history lists no commits'));
+  await page.locator('#history-sheet .commit').first().click();
+  await page.waitForFunction(() => document.getElementById('detail-body')?.textContent?.includes('let patched'), null, { timeout: 4000 })
+    .catch(() => fail('a commit does not open to its changes'));
+  await page.click('[data-close="detail-sheet"]');
   // The usage chip says the plan and the context, and opens every meter.
   const usage = page.locator('#usage-chip', { hasText: 'Session 42% Weekly 12%' });
   if (!(await usage.isVisible())) fail('no usage chip');

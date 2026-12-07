@@ -151,6 +151,55 @@ mod remote_rows {
         assert_finished_subagent_told(&harness, cx);
     }
 
+    /// The page of a subagent holds all it did, not the last few steps of
+    /// its row.
+    #[gpui_kit::test]
+    fn a_subagents_page_holds_every_step_and_what_it_said(cx: &mut TestAppContext) {
+        use vortex_agent::{SubagentChange, SubagentEnd};
+
+        let harness = Harness::new(cx);
+        harness.type_and_send(cx, "look around");
+        let read = json!({ "file_path": "pond.txt" });
+        for event in [
+            call(
+                "agent",
+                None,
+                "Agent",
+                json!({ "description": "Find the heron", "prompt": "Look by the reeds" }),
+            ),
+            subagent(SubagentChange::Started {
+                description: "Find the heron".into(),
+                kind: None,
+            }),
+            call("read", Some("agent"), "Read", read),
+            subagent(SubagentChange::Finished {
+                end: SubagentEnd::Completed,
+                summary: "By the reeds.".into(),
+                usage: None,
+            }),
+        ] {
+            harness.emit(cx, event);
+        }
+        let id = harness.view.read_with(cx, |chat, _| {
+            chat.remote_rows()
+                .iter()
+                .find(|row| row.kind == RowKind::Subagent)
+                .map(|row| row.id)
+        });
+        let (title, text) = harness
+            .view
+            .read_with(cx, |chat, _| {
+                chat.remote_subagent_page(id.expect("its row"))
+            })
+            .expect("its page");
+        assert_eq!(title, "Find the heron");
+        assert!(text.contains("Asked:\nLook by the reeds"), "{text}");
+        assert!(
+            text.contains("1. Read") && text.contains("Report:\nBy the reeds."),
+            "{text}"
+        );
+    }
+
     /// The subagents meter says none runs, and notes the one that finished.
     fn assert_finished_subagent_told(harness: &Harness, cx: &mut TestAppContext) {
         let agents = meters(harness, cx);

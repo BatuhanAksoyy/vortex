@@ -173,3 +173,37 @@ fn the_themes_a_phone_may_wear_round_trip() {
     assert_eq!(json["themes"][0]["look"], "dark");
     assert_eq!(serde_json::from_value::<ToPhone>(json).unwrap(), themes);
 }
+
+#[test]
+fn what_a_phone_asks_beyond_the_rows_and_what_it_gets_round_trip() {
+    for ask in [
+        FromPhone::Subagent {
+            session: "c1".into(),
+            entry: 7,
+        },
+        FromPhone::History {
+            session: "c1".into(),
+        },
+        FromPhone::Commit {
+            session: "c1".into(),
+            id: "a1b2c3d".into(),
+        },
+    ] {
+        let json = serde_json::to_string(&ask).unwrap();
+        assert_eq!(serde_json::from_str::<FromPhone>(&json).unwrap(), ask);
+    }
+    let history = ToPhone::History {
+        session: "c1".into(),
+        commits: vec![CommitInfo {
+            id: "a1b2c3d4".into(),
+            subject: "Fix it".into(),
+            author: "Ada".into(),
+            date: "Dec 7, 2026, 10:15".into(),
+            refs: vec![],
+        }],
+    };
+    let json = serde_json::to_value(&history).unwrap();
+    assert_eq!(json["type"], "history");
+    assert!(json["commits"][0].get("refs").is_none(), "none to say");
+    assert_eq!(serde_json::from_value::<ToPhone>(json).unwrap(), history);
+}

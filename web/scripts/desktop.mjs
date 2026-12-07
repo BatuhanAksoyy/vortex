@@ -155,6 +155,7 @@ const meters = {
     { name: 'Tokens spent', value: '6.3k', notes: ['1.3k new, not from the cache', '5k read from cache'] },
     { name: 'Prompt cache', value: '58m left', notes: ['83% read from cache'] },
     { name: 'Subagents', value: '0 running of 1' },
+    { name: 'Git', value: 'main', notes: ['2 changed files'] },
   ],
 };
 // Every harness's accounts and their usage, as `accounts` carries them: the usual sign-in first.
@@ -266,6 +267,21 @@ socket.addEventListener('message', async (event) => {
     const row = { id: 1000 + Object.keys(uploads).length, kind: 'user', text: [message.text, files.length ? `Files: ${files.join(', ')}` : ''].filter(Boolean).join('\n') };
     (entries[message.session] ??= []).push(row);
     await send({ type: 'entries', session: message.session, replace: false, entries: [row] });
+    return;
+  }
+  if (message.type === 'subagent') {
+    await send({ type: 'page', session: message.session, key: `subagent:${message.entry}`, title: 'Find where the watcher starts', text: 'Done\n\nAsked:\nFind the watcher\n\n1. Read watch.rs\nResult:\nuse std::time;\n\n2. Said:\nIt starts in main.\n\nReport:\nIt starts in main.' });
+    return;
+  }
+  if (message.type === 'history') {
+    await send({ type: 'history', session: message.session, commits: [
+      { id: 'a1b2c3d4e5f6', subject: 'Fix the flaky watcher test', author: 'Ada', date: 'Dec 7, 2026, 10:15', refs: ['main'] },
+      { id: 'b2c3d4e5f6a1', subject: 'Add the history page', author: 'Ada', date: 'Dec 6, 2026, 18:02' },
+    ] });
+    return;
+  }
+  if (message.type === 'commit') {
+    await send({ type: 'page', session: message.session, key: `commit:${message.id}`, title: 'a1b2c3d', text: '1 files, +2 −1\n\ndiff --git a/watch.rs b/watch.rs\n+let patched = true;' });
     return;
   }
   if (message.type === 'picture') {

@@ -38,6 +38,7 @@ pub mod remote_accounts;
 mod remote_agents;
 pub mod remote_controls;
 pub mod remote_meters;
+mod remote_pages;
 mod session;
 mod skills;
 mod skills_panel;

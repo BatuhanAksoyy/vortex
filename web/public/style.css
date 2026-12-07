@@ -543,3 +543,19 @@ dialog.sheet:focus-visible { outline: none; }
 /* When a message was sent or written: small, muted, at the end of the row's own side. */
 .stamp { display: block; margin-block-start: 0.15rem; font-size: 0.6875rem; color: var(--muted); font-variant-numeric: tabular-nums; }
 .row.user .stamp { text-align: end; }
+
+/* The lists that open pages: subagents and commits, one tap each. */
+.pick-list { display: grid; gap: 0.25rem; }
+.pick { display: flex; align-items: center; gap: 0.6rem; inline-size: 100%; min-block-size: 2.75rem; padding: 0.25rem 0.5rem; text-align: start; background: none; border-color: transparent; }
+.pick .what { flex: 1; min-inline-size: 0; display: grid; gap: 0.1rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.875rem; }
+.pick .subject { overflow: hidden; text-overflow: ellipsis; }
+.pick .meta { display: flex; gap: 0.5rem; overflow: hidden; white-space: nowrap; font-size: 0.6875rem; color: var(--muted); }
+.pick .meta code { font-family: ui-monospace, monospace; }
+.pick .ref { padding-inline: 0.35rem; border-radius: var(--radius-box); background: var(--fill); }
+.pick > .icon { inline-size: 1rem; block-size: 1rem; color: var(--muted); }
+.pick .dot { flex: none; inline-size: 0.6rem; block-size: 0.6rem; border-radius: 50%; background: var(--muted); }
+.pick[data-status="pending"] .dot { background: var(--working); }
+.pick[data-status="error"] .dot { background: var(--danger); }
+.meters .pick-list { margin-block-start: 0.25rem; }
+.history-link { display: flex; align-items: center; gap: 0.4rem; justify-self: start; min-block-size: 2.25rem; padding: 0 0.75rem; font-size: 0.8125rem; }
+.history-link .icon { inline-size: 1rem; block-size: 1rem; }

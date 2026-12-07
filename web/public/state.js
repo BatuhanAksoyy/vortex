@@ -27,6 +27,8 @@
  *   | { type: 'accounts', harnesses: HarnessAccounts[] }
  *   | { type: 'themes', themes: { name: string, look: 'light' | 'dark', palette: Record<string, string> }[] }
  *   | { type: 'earlier', session: string, entries: Entry[], done: boolean }
+ *   | { type: 'page', session: string, key: string, title: string, text: string }
+ *   | { type: 'history', session: string, commits: { id: string, subject: string, author: string, date: string, refs?: string[] }[] }
  *   | { type: 'refused', text: string }
  *   | ({ type: 'picture' } & import('./pictures.js').Piece)
  *   | { type: 'picture_missing', session: string, entry: number, index: number }

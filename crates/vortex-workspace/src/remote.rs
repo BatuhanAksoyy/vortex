@@ -7,6 +7,7 @@ mod deploy;
 mod git_meter;
 mod invitation;
 mod messages;
+mod pages;
 mod sessions;
 mod status;
 mod theme;

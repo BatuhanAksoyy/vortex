@@ -77,6 +77,9 @@ impl Hub {
                 index,
             } => self.send_picture(&session, entry, index, cx),
             FromPhone::Earlier { session, before } => self.send_earlier(&session, before, cx),
+            FromPhone::Subagent { session, entry } => self.send_subagent(&session, entry, cx),
+            FromPhone::History { session } => self.send_history(&session, cx),
+            FromPhone::Commit { session, id } => self.send_commit(&session, id, cx),
             other => self.on_control(other, cx),
         }
     }
