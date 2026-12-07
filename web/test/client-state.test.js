@@ -53,7 +53,7 @@ test('the usage words name their figures, or only gives them for a narrow bar', 
     { name: 'Current session', value: '42%', percent: 42 },
     { name: 'Context window', value: '25%', percent: 25 },
   ];
-  assert.deepEqual(meterParts(meters), ['Plan 42%', 'Context 25%']);
+  assert.deepEqual(meterParts(meters), ['Session 42%', 'Context 25%']);
   assert.deepEqual(meterParts(meters, true), ['42%', '25%']);
   assert.deepEqual(meterParts([]), ['Usage']);
 });
