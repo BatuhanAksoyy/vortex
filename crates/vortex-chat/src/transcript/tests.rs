@@ -1,5 +1,6 @@
 use super::*;
 use serde_json::json;
+use vortex_agent::PastMessage;
 
 fn block(index: u64) -> BlockKey {
     BlockKey {

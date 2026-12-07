@@ -252,8 +252,7 @@ pub struct Account {
     pub plan: String,
 }
 
-/// Identifies one streamed content block, so consecutive deltas can be
-/// appended to the same transcript entry.
+/// One streamed content block: consecutive deltas append to the same entry.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct BlockKey {
     pub message_id: String,
@@ -262,9 +261,7 @@ pub struct BlockKey {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum AgentEvent {
-    /// When the agent's next message was written, which a stored
-    /// conversation tells and a running agent does not: the chat stamps
-    /// what it sees come in.
+    /// When a stored conversation says the next text was written.
     Stamp(std::time::SystemTime),
     Started {
         session_id: String,

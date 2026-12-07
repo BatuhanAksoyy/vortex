@@ -1,9 +1,9 @@
 //! What happens to the conversation as a whole: emptied, or compacted, which
 //! the agent's own transcript no longer shows, so a line says so.
 
-use vortex_agent::{AgentEvent, Compaction};
+use vortex_agent::{AgentEvent, Compaction, PastMessage};
 
-use super::{Change, Entry, Transcript};
+use super::{Change, Entry, Status, Transcript};
 use crate::agent_state::tokens;
 
 /// Who asked for a compaction, which its line says.
@@ -16,7 +16,45 @@ pub(super) enum CompactionCause {
     Idle,
 }
 
+/// How a text is told the time it began.
+#[derive(Clone, Copy, Debug, Default)]
+pub(super) enum Dating {
+    /// It is seen coming in: now.
+    #[default]
+    Live,
+    /// A stored conversation is laid out: what it said of the next text,
+    /// and nothing for one it did not date.
+    Restoring(Option<std::time::SystemTime>),
+}
+
+impl Dating {
+    pub(super) fn next(&mut self) -> Option<std::time::SystemTime> {
+        match self {
+            Self::Live => Some(std::time::SystemTime::now()),
+            Self::Restoring(at) => at.take(),
+        }
+    }
+}
+
 impl Transcript {
+    /// Starts over with a stored conversation; nothing is running.
+    pub fn restore(&mut self, messages: Vec<PastMessage>) {
+        self.clear();
+        self.dating = Dating::Restoring(None);
+        for message in messages {
+            match message {
+                PastMessage::User(message) => {
+                    self.push(Entry::User(message));
+                }
+                PastMessage::Agent(event) => {
+                    self.apply(event);
+                }
+            }
+        }
+        self.dating = Dating::Live;
+        self.status = Status::Idle;
+    }
+
     /// The next compaction is one the chat asked for because it sat idle, which its line says.
     pub fn expect_idle_compaction(&mut self, expected: bool) {
         self.compaction_cause = if expected {
@@ -30,6 +68,12 @@ impl Transcript {
         match *event {
             AgentEvent::ConversationReset => {
                 self.clear();
+                Change::default()
+            }
+            AgentEvent::Stamp(at) => {
+                if let Dating::Restoring(next) = &mut self.dating {
+                    *next = Some(at);
+                }
                 Change::default()
             }
             AgentEvent::Compacting(compacting) => {

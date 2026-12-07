@@ -5,7 +5,10 @@
 use std::fmt::Write as _;
 
 use super::ChatView;
-use crate::{subagent_view, tool_format, transcript::Step};
+use crate::{
+    subagent_view, tool_format,
+    transcript::{Step, Subagents, ToolResult},
+};
 
 /// How much of one tool's result a page keeps.
 const RESULT_CHARS: usize = 1_500;
@@ -30,33 +33,7 @@ impl ChatView {
             let _ = write!(text, "\n\nAsked:\n{}", prompt.trim());
         }
         for (at, step) in agent.steps.iter().enumerate() {
-            let _ = write!(text, "\n\n{}. ", at + 1);
-            match step {
-                Step::Tool { call, result } => {
-                    let what = tool_format::detail(&call.input, &self.cwd);
-                    let _ = write!(text, "{} {}", tool_format::title(&call.name), what.trim());
-                    if let Some(result) = result.as_ref().filter(|r| !r.output.is_empty()) {
-                        let label = if result.is_error { "Error" } else { "Result" };
-                        let shown: String = result.output.chars().take(RESULT_CHARS).collect();
-                        let more = if shown.len() < result.output.len() {
-                            "…"
-                        } else {
-                            ""
-                        };
-                        let _ = write!(text, "\n{label}:\n{shown}{more}");
-                    }
-                }
-                Step::Text(said) => {
-                    let _ = write!(text, "Said:\n{}", said.trim());
-                }
-                Step::Message(sent) => {
-                    let _ = write!(text, "Message sent to it:\n{}", sent.trim());
-                }
-                Step::Subagent(inner) => {
-                    let name = agents.get(*inner).map_or("", |a| a.description.as_str());
-                    let _ = write!(text, "Started an agent: {name}");
-                }
-            }
+            let _ = write!(text, "\n\n{}. {}", at + 1, self.step_text(step, agents));
         }
         let report = agent
             .summary
@@ -68,4 +45,39 @@ impl ChatView {
         }
         Some((title, text))
     }
+}
+
+impl ChatView {
+    /// One step as the page words it: what was done, then what came of it.
+    fn step_text(&self, step: &Step, agents: &Subagents) -> String {
+        match step {
+            Step::Tool { call, result } => {
+                let what = tool_format::detail(&call.input, &self.cwd);
+                let mut text = format!("{} {}", tool_format::title(&call.name), what.trim());
+                if let Some(result) = result.as_ref().filter(|r| !r.output.is_empty()) {
+                    text.push('\n');
+                    text.push_str(&result_text(result));
+                }
+                text
+            }
+            Step::Text(said) => format!("Said:\n{}", said.trim()),
+            Step::Message(sent) => format!("Message sent to it:\n{}", sent.trim()),
+            Step::Subagent(inner) => {
+                let name = agents.get(*inner).map_or("", |a| a.description.as_str());
+                format!("Started an agent: {name}")
+            }
+        }
+    }
+}
+
+/// What a tool came back with, labelled, and cut short.
+fn result_text(result: &ToolResult) -> String {
+    let label = if result.is_error { "Error" } else { "Result" };
+    let shown: String = result.output.chars().take(RESULT_CHARS).collect();
+    let more = if shown.len() < result.output.len() {
+        "…"
+    } else {
+        ""
+    };
+    format!("{label}:\n{shown}{more}")
 }

@@ -10,14 +10,12 @@ mod subagent;
 mod thinking;
 mod turn_end;
 
-use conversation::CompactionCause;
+use conversation::{CompactionCause, Dating};
 pub use entry::{Entry, ToolResult};
 use subagent::{Holder, Place};
 pub use subagent::{Step, StopAttempt, Subagent, Subagents};
 
-use vortex_agent::{
-    AgentEvent, BlockKey, Message, PastMessage, PermissionRequest, ToolCall, TurnOutcome,
-};
+use vortex_agent::{AgentEvent, BlockKey, Message, PermissionRequest, ToolCall, TurnOutcome};
 
 /// Stable identity of an entry, used for element ids and expansion state.
 pub type EntryId = u64;
@@ -63,10 +61,8 @@ pub struct Transcript {
     compaction_cause: CompactionCause,
     /// When the running turn began.
     running_since: Option<std::time::SystemTime>,
-    /// What a stored conversation said of the time of the next text.
-    stamp: Option<std::time::SystemTime>,
-    /// A stored conversation is being laid out: what it does not date stays so.
-    restoring: bool,
+    /// How the texts coming in are dated.
+    dating: Dating,
 }
 
 impl Transcript {
@@ -153,25 +149,6 @@ impl Transcript {
         })
     }
 
-    /// Starts over with a stored conversation; nothing is running.
-    pub fn restore(&mut self, messages: Vec<PastMessage>) {
-        self.clear();
-        self.restoring = true;
-        for message in messages {
-            match message {
-                PastMessage::User(message) => {
-                    self.push(Entry::User(message));
-                }
-                PastMessage::Agent(event) => {
-                    self.apply(event);
-                }
-            }
-        }
-        self.restoring = false;
-        self.stamp = None;
-        self.status = Status::Idle;
-    }
-
     pub fn push_user(&mut self, message: Message) -> Change {
         // A message sent while a turn runs waits for it; it starts none.
         if self.status != Status::Running {
@@ -214,10 +191,6 @@ impl Transcript {
                 self.answered = true;
                 self.apply_step(event)
             }
-            AgentEvent::Stamp(at) => {
-                self.stamp = Some(at);
-                Change::default()
-            }
             AgentEvent::PermissionRequest(request) => {
                 self.pending.push(request);
                 Change::default()
@@ -229,7 +202,8 @@ impl Transcript {
             AgentEvent::ConversationReset
             | AgentEvent::Compacting(_)
             | AgentEvent::Compacted(_)
-            | AgentEvent::CompactFailed => self.reshape(&event),
+            | AgentEvent::CompactFailed
+            | AgentEvent::Stamp(_) => self.reshape(&event),
             // The agent went on by itself, e.g. to take a subagent's report
             // after the turn that started it ended. Only the main
             // conversation's requests are reported.
@@ -324,10 +298,7 @@ impl Transcript {
                 took: None,
             }
         } else {
-            let at = self
-                .stamp
-                .take()
-                .or_else(|| (!self.restoring).then(std::time::SystemTime::now));
+            let at = self.dating.next();
             Entry::Text { block, text, at }
         };
         self.push(entry)

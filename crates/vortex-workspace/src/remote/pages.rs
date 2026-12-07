@@ -5,7 +5,7 @@
 use std::path::PathBuf;
 
 use gpui_kit::{AppContext as _, Context};
-use vortex_remote::{CommitInfo, ToPhone};
+use vortex_remote::{CommitInfo, FromPhone, ToPhone};
 
 use super::Hub;
 
@@ -15,6 +15,16 @@ const PAGE_BYTES: usize = 64 * 1024;
 const COMMITS: usize = 60;
 
 impl Hub {
+    /// Answers a request for a page: a subagent's, the history or a commit.
+    pub(super) fn on_page_request(&self, message: FromPhone, cx: &mut Context<Self>) {
+        match message {
+            FromPhone::Subagent { session, entry } => self.send_subagent(&session, entry, cx),
+            FromPhone::History { session } => self.send_history(&session, cx),
+            FromPhone::Commit { session, id } => self.send_commit(&session, id, cx),
+            _ => {}
+        }
+    }
+
     pub(super) fn send_subagent(&self, session: &str, entry: u64, cx: &mut Context<Self>) {
         let page = self
             .chat_of(session, cx)
@@ -50,13 +60,7 @@ impl Hub {
                     refs: commit.refs,
                 })
                 .collect();
-            let _ = hub.update(cx, |hub, _| {
-                if let Some(connection) = &hub.remote {
-                    connection
-                        .remote
-                        .send(ToPhone::History { session, commits });
-                }
-            });
+            let _ = hub.update(cx, |hub, _| hub.tell(ToPhone::History { session, commits }));
         })
         .detach();
     }
@@ -101,15 +105,18 @@ impl Hub {
     }
 
     fn send_page(&self, session: &str, key: String, title: String, text: &str) {
-        let Some(connection) = &self.remote else {
-            return;
-        };
-        connection.remote.send(ToPhone::Page {
+        self.tell(ToPhone::Page {
             session: session.to_owned(),
             key,
             title,
             text: cut(text),
         });
+    }
+
+    fn tell(&self, message: ToPhone) {
+        if let Some(connection) = &self.remote {
+            connection.remote.send(message);
+        }
     }
 }
 
