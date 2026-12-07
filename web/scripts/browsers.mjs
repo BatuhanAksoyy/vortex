@@ -165,32 +165,12 @@ async function exercise(page, name) {
       await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
       states.push({ transform: pinned.style.transform, hidden: pinned.hidden });
     }
-    // Scrolled a few pixels at a time through the handover, the header moves by about as much as the view does, and never leaps.
-    const tops = [];
-    let arrived = false;
-    const start = scroll.scrollTop;
-    const at = second.getBoundingClientRect().top - scroll.getBoundingClientRect().top;
-    for (let under = 140; under >= -140; under -= 3) {
-      scroll.scrollTop = start + at - under;
-      scroll.dispatchEvent(new Event('scroll'));
-      await new Promise((done) => requestAnimationFrame(done));
-      const box = pinned.getBoundingClientRect();
-      tops.push(pinned.style.visibility === 'hidden' || pinned.hidden ? null : box.top);
-      arrived ||= pinned.classList.contains('arriving');
-    }
-    let leap = 0;
-    for (let i = 1; i < tops.length; i += 1) {
-      const [was, now] = [tops[i - 1], tops[i]];
-      if (was !== null && now !== null) leap = Math.max(leap, Math.abs(now - was));
-    }
     second.remove();
-    states.push({ leap, arrived });
-    return states;
+    return { states };
   });
-  if (handed && handed[2] && !handed[2].arrived) fail('a message that takes the place of another does not ease in');
-  if (handed && handed[2] && handed[2].leap > 6) fail(`the pinned message leaps ${handed[2].leap} px in one 3 px step of scrolling`);
-  if (!handed || !handed[0].transform.startsWith('translateY(-') || handed[1].transform !== '') {
-    fail(`the pinned message does not give way to the next one (${JSON.stringify(handed)})`);
+  const states = handed?.states;
+  if (!states || !states[0].transform.startsWith('translateY(-') || states[1].transform !== '') {
+    fail(`the pinned message does not give way to the next one (${JSON.stringify(states)})`);
   }
 
   // Back goes to the sessions, as the phone's own gesture does.
@@ -349,6 +329,8 @@ async function controlsFlow(page, name) {
   await page.waitForFunction(() => document.getElementById('detail-body')?.textContent?.includes('2. Said:'), null, { timeout: 4000 })
     .catch(() => fail('a subagent does not open to everything it did'));
   await page.click('[data-close="detail-sheet"]');
+  await page.waitForSelector('#details-sheet[open]', { timeout: 3000 }).catch(() => fail('closing a subagent does not go back to the details'));
+  await page.click('[data-close="details-sheet"]');
   await page.locator('#details-chip').click();
   await page.locator('#details-sheet .history-link').click({ timeout: 3000 }).catch(() => fail('the details sheet has no history'));
   await page.waitForSelector('#history-sheet[open] .commit', { timeout: 4000 }).catch(() => fail('the history lists no commits'));
@@ -356,6 +338,8 @@ async function controlsFlow(page, name) {
   await page.waitForFunction(() => document.getElementById('detail-body')?.textContent?.includes('let patched'), null, { timeout: 4000 })
     .catch(() => fail('a commit does not open to its changes'));
   await page.click('[data-close="detail-sheet"]');
+  await page.waitForSelector('#history-sheet[open]', { timeout: 3000 }).catch(() => fail('closing a commit does not go back to the history'));
+  await page.click('[data-close="history-sheet"]');
   // The usage chip says the plan and the context, and opens every meter.
   const usage = page.locator('#usage-chip', { hasText: 'Session 42% Weekly 12%' });
   if (!(await usage.isVisible())) fail('no usage chip');
@@ -433,6 +417,38 @@ async function controlsFlow(page, name) {
   if (await page.locator('#send-answers').isDisabled()) fail('answered questions cannot be sent');
   await page.click('#send-answers');
   await page.waitForFunction(() => !document.getElementById('questions-sheet')?.open, null, { timeout: 5000 });
+  // Two messages of the user, scrolled past a few pixels at a time as a finger would: the first gives way as the second nears, and the second comes down from out of sight.
+  const frames = await page.evaluate(async () => {
+    const scroll = document.getElementById('scroll');
+    const pinned = document.getElementById('pinned-box');
+    const users = Array.from(document.querySelectorAll('#log > li.user'));
+    const second = users[1];
+    if (!scroll || !pinned || !second) return [];
+    const view = scroll.getBoundingClientRect().top;
+    const start = scroll.scrollTop + second.getBoundingClientRect().top - view;
+    const out = [];
+    for (let under = 200; under >= -140; under -= 3) {
+      scroll.scrollTop = start - under;
+      scroll.dispatchEvent(new Event('scroll'));
+      await new Promise((done) => requestAnimationFrame(done));
+      const seen = pinned.getBoundingClientRect();
+      const shown = !(pinned.style.visibility === 'hidden' || pinned.hidden);
+      out.push({ under, text: shown ? (document.getElementById('pinned')?.textContent ?? '') : '', top: seen.top - view, bottom: seen.bottom - view, next: second.getBoundingClientRect().top - view });
+    }
+    return out;
+  });
+  const mine = frames.filter((frame) => frame.text.startsWith('The watch'));
+  const next = frames.filter((frame) => frame.text.startsWith('Here is'));
+  if (mine.some((frame) => frame.bottom > frame.next + 3)) fail('the pinned message overlaps the next message as it nears');
+  if (!mine.some((frame) => frame.next > 0 && Math.abs(frame.bottom - frame.next) <= 3)) fail('the pinned message is not pushed up by the next message');
+  if (next.length === 0 || next[0].bottom > 30) fail(`the next pinned message appears whole (${next[0]?.bottom} px of it in view)`);
+  let leap = 0;
+  for (let i = 1; i < frames.length; i += 1) {
+    const [was, now] = [frames[i - 1], frames[i]];
+    if (was.text && was.text === now.text) leap = Math.max(leap, Math.abs(now.top - was.top));
+  }
+  if (leap > 8) fail(`the pinned message leaps ${leap} px in one 3 px step of scrolling`);
+  if (process.env.DUMP_PINNED) console.log(frames.map((f) => `${f.under}:${f.text.slice(0, 1) || '-'}:${Math.round(f.top)}/${Math.round(f.bottom)}/${Math.round(f.next)}`).join(' '));
   // A sheet with two heights opens at the middle, goes up to the top and stays there, comes back, and closes from the middle.
   const sheetHeight = () => page.evaluate(() => document.getElementById('detail-sheet')?.getBoundingClientRect().height ?? 0);
   const viewport = await page.evaluate(() => window.innerHeight);

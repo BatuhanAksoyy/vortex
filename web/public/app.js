@@ -332,6 +332,25 @@ function openSheet(sheet) {
   }
 }
 
+/** The list a page was opened from, and how far it was scrolled, so closing the page goes back to it. @type {{ sheet: HTMLDialogElement, top: number } | null} */
+let cameFrom = null;
+
+/** Opens `sheet` over the lists of the details or the history, which it gives way back to. */
+function openFrom(/** @type {HTMLDialogElement} */ sheet) {
+  const from = [ui.detailsSheet, ui.historySheet].find((one) => one.open);
+  cameFrom = from ? { sheet: from, top: from.scrollTop } : null;
+  openSheet(sheet);
+}
+
+ui.detailSheet.addEventListener('close', () => {
+  const back = cameFrom;
+  cameFrom = null;
+  // Closed to look at something else, it does not take the list back.
+  if (!back || openSheetId() !== null) return;
+  openSheet(back.sheet);
+  back.sheet.scrollTop = back.top;
+});
+
 function askSheet() {
   return state.asking?.questions?.length ? ui.questionsSheet : ui.permissionSheet;
 }
@@ -501,26 +520,13 @@ function lookAtTop() {
   }
   const text = pinnedRow?.querySelector('.box')?.textContent?.trim() ?? '';
   const line = firstLine(text);
-  const wasHidden = ui.pinnedBox.hidden;
   ui.pinnedBox.hidden = line === '';
   if (pinnedText !== text) {
     pinnedText = text;
     pinnedOpen = false;
     showPinned();
   }
-  if (line !== '' && (wasHidden || pinnedText !== shownText)) easeIn();
-  shownText = line === '' ? '' : pinnedText;
   handOver();
-}
-
-/** The message `#pinned` showed at the last look, to tell when another takes its place. */
-let shownText = '';
-
-/** Lets the pinned message come in rather than appear: it slides down a little as it fades in. */
-function easeIn() {
-  ui.pinnedBox.classList.remove('arriving');
-  void ui.pinnedBox.offsetWidth;
-  ui.pinnedBox.classList.add('arriving');
 }
 
 /** How far the pinned message is pushed up, in px; zero or less. */
@@ -804,7 +810,7 @@ function showDetail(entry) {
     state.detailKey = `subagent:${entry.id}`;
     send({ type: 'subagent', session: state.watching, entry: entry.id });
   }
-  openSheet(ui.detailSheet);
+  openFrom(ui.detailSheet);
 }
 
 /** A page Vortex was asked for: it replaces what the detail sheet shows while it waits. */
@@ -834,7 +840,7 @@ function drawHistory() {
       ui.detailBody.textContent = 'Reading the changes';
       state.detailKey = `commit:${commit.id}`;
       send({ type: 'commit', session: state.watching, id: commit.id });
-      openSheet(ui.detailSheet);
+      openFrom(ui.detailSheet);
     }),
   );
 }
