@@ -33,6 +33,8 @@ pub struct ProjectPicker {
     /// The folder the chat under the page works in; `None` on the start
     /// page, which has nothing to go back to.
     current: Option<PathBuf>,
+    /// Where a chat works without a project folder, offered beside them.
+    default: Option<PathBuf>,
     /// The row the arrow keys are on.
     marked: usize,
     focus: FocusHandle,
@@ -45,9 +47,18 @@ impl ProjectPicker {
         Self {
             folders,
             current,
+            default: None,
             marked: 0,
             focus: cx.focus_handle(),
         }
+    }
+
+    /// Offers to chat in `default` without picking a project folder.
+    #[must_use]
+    pub fn offering_default(mut self, default: Option<PathBuf>) -> Self {
+        // Already there, it has nothing to offer.
+        self.default = default.filter(|folder| self.current.as_ref() != Some(folder));
+        self
     }
 
     pub fn focus(page: &Entity<Self>, window: &mut Window, cx: &mut App) {
@@ -91,6 +102,16 @@ impl ProjectPicker {
                     .font_weight(FontWeight::SEMIBOLD)
                     .child("Choose a project folder"),
             )
+            .children(self.default.clone().map(|folder| {
+                let tip = format!("Chat in {}", folder.display());
+                Button::new("projects-default")
+                    .ghost()
+                    .control_labelled(Lucide::MessageSquare, "Chat Without a Folder")
+                    .tooltip(tip)
+                    .on_click(cx.listener(move |_, _, _, cx| {
+                        cx.emit(ProjectPickerEvent::Pick(folder.clone()));
+                    }))
+            }))
             .child(
                 Button::new("projects-browse")
                     .primary()

@@ -96,6 +96,9 @@ pub struct Workspace {
     /// of a conversation that the agent does not store; `None` keeps none,
     /// and runs no browser or shell, as in tests.
     data_dir: Option<PathBuf>,
+    /// Where a chat works when the user picks no folder; made when first
+    /// used. `None` offers no such chat.
+    default_folder: Option<PathBuf>,
     agent_tools: Option<agent_tools::AgentTools>,
     /// Whether the side panel fills the window while open; not kept across restarts.
     side_maximized: bool,
@@ -184,6 +187,7 @@ impl Workspace {
             terminals: Vec::new(),
             terminal_split: terminals::TerminalSplit::default(),
             data_dir: None,
+            default_folder: None,
             agent_tools: None,
             side_maximized: false,
             side_panel_file: None,
@@ -225,6 +229,14 @@ impl Workspace {
 
     /// Keeps the chat layout in the file at `path`, to reopen it on the next
     /// start, and the recent projects, side panel and browser data beside it.
+    /// Offers a chat in `folder`, made when first used, to the user who
+    /// has no project folder to pick.
+    #[must_use]
+    pub fn chatting_by_default_in(mut self, folder: PathBuf) -> Self {
+        self.default_folder = Some(folder);
+        self
+    }
+
     #[must_use]
     pub fn keeping_layouts_in(self, path: PathBuf) -> Self {
         let mut this = self.keeping_data_beside(&path);

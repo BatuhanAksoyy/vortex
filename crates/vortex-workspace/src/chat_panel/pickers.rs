@@ -16,11 +16,13 @@ impl ChatPanel {
     pub fn open_projects(
         &mut self,
         folders: Vec<PathBuf>,
+        default: Option<PathBuf>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         let current = self.project.read(cx).root().to_owned();
-        let page = cx.new(|cx| ProjectPicker::new(folders, Some(current), cx));
+        let page =
+            cx.new(|cx| ProjectPicker::new(folders, Some(current), cx).offering_default(default));
         let subscription = cx.subscribe_in(&page, window, |this, _, event, window, cx| {
             this.close_projects(window, cx);
             match event {

@@ -101,10 +101,13 @@ fn open(folder: Option<PathBuf>, first: bool, notes: Option<String>, cx: &mut Ap
             });
         }
         cx.new(|cx| {
-            let workspace = Workspace::new(folder, backend, accounts, window, cx)
+            let mut workspace = Workspace::new(folder, backend, accounts, window, cx)
                 .offering(backends)
                 .showing_cli_version("claude", claude_version, window, cx)
                 .showing_cli_version("codex", codex_version, window, cx);
+            if let Some(home) = std::env::home_dir() {
+                workspace = workspace.chatting_by_default_in(home.join("Vortex"));
+            }
             let Some(dir) = data_dir else {
                 return workspace;
             };

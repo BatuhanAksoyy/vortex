@@ -12,7 +12,9 @@ mod projects {
     use gpui_kit::{AnyWindowHandle, AppContext as _, TestAppContext};
     use vortex_chat::Brand;
 
-    use super::common::{Stored, chats, click, labels, no_accounts, open_in, pick, spawned};
+    use super::common::{
+        Stored, chats, click, labels, no_accounts, open_in, open_with, pick, spawned,
+    };
 
     /// Two project folders, `one` and `two`, and their parent.
     fn folders() -> (tempfile::TempDir, PathBuf, PathBuf) {
@@ -69,6 +71,26 @@ mod projects {
     fn folder_of_last(backend: &Stored) -> Option<PathBuf> {
         let specs = backend.0.borrow();
         specs.last().map(|spec| spec.cwd.clone())
+    }
+
+    #[gpui_kit::test]
+    fn a_chat_starts_without_a_folder_in_vortexs_own(cx: &mut TestAppContext) {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let own = dir.path().canonicalize().expect("canonical").join("Vortex");
+        let backend = Stored::default();
+        let default = own.clone();
+        let window = open_with(cx, backend.clone(), no_accounts(), None, move |workspace| {
+            workspace.chatting_by_default_in(default)
+        });
+        assert!(has(cx, window, "start-page"));
+        click(cx, window, "projects-default");
+        assert!(own.is_dir(), "made when first used");
+        assert!(!has(cx, window, "start-page"));
+        assert_eq!(folder_of_last(&backend), Some(own.clone()));
+        // Not offered again from a chat already there.
+        click(cx, window, "chat-project");
+        assert!(has(cx, window, "projects"));
+        assert!(!has(cx, window, "projects-default"));
     }
 
     #[gpui_kit::test]

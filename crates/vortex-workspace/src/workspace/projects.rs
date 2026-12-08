@@ -124,6 +124,13 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.default_folder.as_deref() == Some(folder)
+            && let Err(error) = std::fs::create_dir_all(folder)
+        {
+            let message = format!("Cannot make {}: {error}", folder.display());
+            window.push_notification(Notification::error(message), cx);
+            return;
+        }
         let project = self.project_at(folder, window, cx);
         if let Err(error) = self.recent.add(project.read(cx).root()) {
             log::warn!("cannot keep the project list: {error:#}");
@@ -167,7 +174,10 @@ impl Workspace {
             return;
         };
         let folders = self.recent.folders();
-        panel.update(cx, |panel, cx| panel.open_projects(folders, window, cx));
+        let default = self.default_folder.clone();
+        panel.update(cx, |panel, cx| {
+            panel.open_projects(folders, default, window, cx);
+        });
     }
 
     /// Opens the folder named when Vortex was started, or shows the folders
@@ -188,7 +198,8 @@ impl Workspace {
 
     pub(super) fn show_start_page(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let folders = self.recent.folders();
-        let page = cx.new(|cx| ProjectPicker::new(folders, None, cx));
+        let default = self.default_folder.clone();
+        let page = cx.new(|cx| ProjectPicker::new(folders, None, cx).offering_default(default));
         let subscription =
             cx.subscribe_in(&page, window, |this, _, event, window, cx| match event {
                 ProjectPickerEvent::Pick(folder) => this.open_folder(folder, window, cx),

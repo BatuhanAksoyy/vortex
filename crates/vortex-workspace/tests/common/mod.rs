@@ -121,6 +121,26 @@ pub fn open_in(
     accounts: Accounts,
     folder: Option<PathBuf>,
 ) -> AnyWindowHandle {
+    open_with(
+        cx,
+        backend,
+        accounts,
+        folder,
+        move |workspace| match layouts {
+            Some(path) => workspace.keeping_layouts_in(path),
+            None => workspace,
+        },
+    )
+}
+
+/// A Vortex window started in `folder`, if given, made as `build` makes it.
+pub fn open_with(
+    cx: &mut TestAppContext,
+    backend: impl AgentBackend + 'static,
+    accounts: Accounts,
+    folder: Option<PathBuf>,
+    build: impl FnOnce(Workspace) -> Workspace + 'static,
+) -> AnyWindowHandle {
     cx.update(gpui_kit::init);
     cx.update(vortex_workspace::init);
     let (window, _) = cx.update(|cx| {
@@ -134,11 +154,13 @@ pub fn open_in(
         gpui_kit::open_window(options, cx, |window, cx| {
             let accounts = cx.new(|_| accounts);
             cx.new(|cx| {
-                let workspace = Workspace::new(folder, Rc::new(backend), accounts, window, cx);
-                match layouts {
-                    Some(path) => workspace.keeping_layouts_in(path),
-                    None => workspace,
-                }
+                build(Workspace::new(
+                    folder,
+                    Rc::new(backend),
+                    accounts,
+                    window,
+                    cx,
+                ))
             })
         })
         .expect("open test window")
