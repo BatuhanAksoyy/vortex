@@ -5,6 +5,7 @@
 mod agent;
 mod grid;
 mod input;
+mod moving;
 mod split;
 mod tab_menu;
 mod tabs;
@@ -160,6 +161,12 @@ impl TerminalPanel {
 
     pub fn focus_content(&self, window: &mut Window, cx: &mut Context<Self>) {
         self.focus.focus(window, cx);
+    }
+
+    /// Calls the tab `number` from now on, in the terminals it moved to.
+    fn renumber(&mut self, number: u32, cx: &mut Context<Self>) {
+        self.number = number;
+        cx.notify();
     }
 
     pub fn number(&self) -> u32 {

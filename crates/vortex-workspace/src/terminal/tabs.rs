@@ -20,7 +20,7 @@ use gpui_kit::{
 };
 use vortex_chat::{ChatView, scale::ScaledButton as _};
 
-use super::{ShellExited, TerminalPanel, tab_menu};
+use super::{ShellExited, TerminalPanel, moving, tab_menu};
 use crate::chat_panel::tab_title;
 
 /// Every tab is this wide, so a long command does not crowd the others out.
@@ -44,7 +44,7 @@ pub struct TerminalTabs {
     /// The number the next tab gets. Numbers are not reused while a tab is
     /// open, so one the agent kept does not come to name another tab; with
     /// every tab closed, counting starts again.
-    next: u32,
+    pub(super) next: u32,
     /// The harness the chat's agent runs on, as its tabs name it.
     pub(super) agent: &'static str,
     /// Whether the agent ran, typed or closed something the user has not
@@ -338,9 +338,9 @@ fn tab(panel: &Entity<TerminalPanel>, cx: &Context<TerminalTabs>) -> Tab {
     Tab::new()
         .w(px(TAB_WIDTH))
         .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
-        .label(label)
+        .label(label.clone())
         .when_some(mark, Tab::prefix)
-        .child(tab_menu::cover(panel, &cx.entity(), read.number()))
+        .child(tab_menu::cover(panel, read.number(), label, cx))
         .suffix(
             Button::new(("terminal-close-tab", read.number()))
                 .ghost()
@@ -358,8 +358,8 @@ impl Render for TerminalTabs {
         let tab_bar = self.tab_bar(cx);
         let theme = cx.theme();
         let content = self.render_split(cx);
-        v_flex()
-            .id("terminal")
+        let root = v_flex().id("terminal");
+        moving::landing(root, cx)
             .test_support()
             .aria_label("Terminal")
             .size_full()

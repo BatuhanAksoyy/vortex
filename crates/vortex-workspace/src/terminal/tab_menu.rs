@@ -2,26 +2,25 @@
 
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    App, Context, Entity, MouseButton, TestSupportExt as _, WeakEntity, Window,
+    App, Context, Entity, MouseButton, SharedString, TestSupportExt as _, WeakEntity, Window,
     component::menu::{ContextMenuExt as _, PopupMenu, PopupMenuItem},
     div,
 };
 
-use super::{TerminalPanel, TerminalTabs};
+use super::{TerminalPanel, TerminalTabs, moving};
 
-/// A cover over the tab that opens the menu, so the tab's own clicks and its
-/// label stay as they are.
+/// A cover over the tab that opens the menu and drags the tab, so the
+/// tab's own clicks and its label stay as they are.
 pub(super) fn cover(
     panel: &Entity<TerminalPanel>,
-    tabs: &Entity<TerminalTabs>,
     number: u32,
+    label: SharedString,
+    cx: &Context<TerminalTabs>,
 ) -> impl IntoElement + use<> {
-    let (panel, tabs) = (panel.clone(), tabs.downgrade());
-    div()
-        .id(("terminal-tab-menu", number))
+    let (panel, tabs) = (panel.clone(), cx.entity().downgrade());
+    let cover = div().id(("terminal-tab-menu", number)).absolute().inset_0();
+    moving::draggable(cover, &panel, label, cx)
         .test_support()
-        .absolute()
-        .inset_0()
         .on_mouse_up(MouseButton::Middle, {
             let (panel, tabs) = (panel.clone(), tabs.clone());
             move |_, window, cx| {

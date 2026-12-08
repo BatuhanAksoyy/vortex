@@ -106,3 +106,68 @@ fn a_terminal_splits_to_show_two_shells_side_by_side(cx: &mut TestAppContext) {
     assert!(has(cx, window, "terminal"), "one shell is left");
     assert!(!has(cx, window, "terminal-beside"), "and fills the panel");
 }
+
+/// Where each terminal tab numbered `number` sits, left to right.
+fn tab_lefts(
+    cx: &mut TestAppContext,
+    window: gpui_kit::AnyWindowHandle,
+    number: u32,
+) -> Vec<gpui_kit::Bounds<gpui_kit::Pixels>> {
+    let mut found = cx
+        .update_window(window, |_, window, cx| {
+            window.render_frame(cx);
+            let found = window.find_all(("terminal-tab-menu", number));
+            found
+                .iter()
+                .map(gpui_kit::test::ElementSnapshot::bounds)
+                .collect::<Vec<_>>()
+        })
+        .expect("window");
+    found.sort_by(|a, b| f32::from(a.left()).total_cmp(&f32::from(b.left())));
+    found
+}
+
+fn drag(
+    cx: &mut TestAppContext,
+    window: gpui_kit::AnyWindowHandle,
+    from: gpui_kit::Point<gpui_kit::Pixels>,
+    to: gpui_kit::Point<gpui_kit::Pixels>,
+) {
+    cx.update_window(window, |_, window, cx| window.drag(from, to, cx))
+        .expect("window");
+    cx.run_until_parked();
+}
+
+#[gpui_kit::test]
+fn a_terminal_tab_is_dragged_along_its_bar(cx: &mut TestAppContext) {
+    let dir = laid_out(r#"{ "terminal": "bottom" }"#);
+    let (window, _) = open_workspace(cx, dir.path().to_path_buf());
+    let window = window.into();
+    press(cx, window, "ctrl-`");
+    click(cx, window, "terminal-new");
+    let (one, two) = (tab_lefts(cx, window, 1)[0], tab_lefts(cx, window, 2)[0]);
+    assert!(one.left() < two.left());
+    drag(cx, window, two.center(), one.center());
+    let (one, two) = (tab_lefts(cx, window, 1)[0], tab_lefts(cx, window, 2)[0]);
+    assert!(two.left() < one.left(), "2 goes before 1");
+}
+
+#[gpui_kit::test]
+fn a_terminal_tab_moves_to_the_other_chats_terminal(cx: &mut TestAppContext) {
+    let dir = laid_out(r#"{ "terminal": "bottom" }"#);
+    let (window, _) = open_workspace(cx, dir.path().to_path_buf());
+    let window = window.into();
+    click(cx, window, "chat-split-right");
+    press(cx, window, "ctrl-`");
+    let ones = tab_lefts(cx, window, 1);
+    assert_eq!(ones.len(), 2, "a first tab in each chat's terminal");
+    let left_terminal = all_left_to_right(cx, window, "terminal")[0];
+    // From the right chat's terminal onto the left one's.
+    drag(cx, window, ones[1].center(), left_terminal.center());
+    let terminals = all_left_to_right(cx, window, "terminal");
+    assert_eq!(terminals.len(), 1, "the right one, emptied, closes");
+    assert_eq!(tab_lefts(cx, window, 1).len(), 1);
+    let two = tab_lefts(cx, window, 2);
+    assert_eq!(two.len(), 1, "numbered anew where it went");
+    assert!(two[0].left() < terminals[0].right());
+}
