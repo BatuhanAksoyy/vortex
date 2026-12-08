@@ -232,6 +232,104 @@ mod installed {
         assert!(page.navigate("http://127.0.0.1:1/").await.is_err());
     }
 
+    /// `openssl s_server` serving `dir` over HTTPS with a certificate of its
+    /// own; `None` without `openssl`.
+    fn self_signed_server(dir: &Path) -> Option<(std::process::Child, u16)> {
+        let made = std::process::Command::new("openssl")
+            .args([
+                "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1",
+            ])
+            .args([
+                "-subj",
+                "/CN=localhost",
+                "-keyout",
+                "key.pem",
+                "-out",
+                "cert.pem",
+            ])
+            .current_dir(dir)
+            .stderr(std::process::Stdio::null())
+            .status()
+            .ok()?;
+        assert!(made.success());
+        let port = std::net::TcpListener::bind("127.0.0.1:0")
+            .unwrap()
+            .local_addr()
+            .unwrap()
+            .port();
+        let server = std::process::Command::new("openssl")
+            .args([
+                "s_server", "-quiet", "-WWW", "-cert", "cert.pem", "-key", "key.pem",
+            ])
+            .args(["-accept", &port.to_string()])
+            .current_dir(dir)
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        Some((server, port))
+    }
+
+    /// The page's title once it is `wanted`, or after a second as it is.
+    async fn settled_title(page: &Page, wanted: &str) -> String {
+        let mut title = String::new();
+        for _ in 0..10 {
+            title = page.evaluate("document.title").await.unwrap();
+            if title == wanted {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        title
+    }
+
+    /// The title of the page at `url` once a frame told it `framed`. The
+    /// frame's server may still be starting, so the page is loaded again.
+    async fn framed_title(chrome: &Chrome, url: &str) -> String {
+        let (page, _events) = chrome.open_page(VIEWPORT).await.unwrap();
+        let mut title = String::new();
+        for _ in 0..20 {
+            page.navigate(url).await.unwrap();
+            title = settled_title(&page, "framed").await;
+            if title == "framed" {
+                break;
+            }
+        }
+        title
+    }
+
+    /// A local service with a self-signed certificate loads in a frame, as
+    /// it does in a browser with a window once its warning is passed.
+    #[test]
+    fn a_frame_of_a_self_signed_local_service_loads() {
+        let Some(browser) = find() else {
+            return;
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let Some((mut server, port)) = self_signed_server(dir.path()) else {
+            return;
+        };
+        end_after(Duration::from_secs(60));
+        let inner = "<script>parent.postMessage('framed', '*')</script>";
+        std::fs::write(dir.path().join("inner.html"), inner).unwrap();
+        let outer = format!(
+            "<title>waiting</title><iframe src='https://localhost:{port}/inner.html'></iframe>\
+             <script>addEventListener('message', e => document.title = e.data)</script>"
+        );
+        let file = dir.path().join("outer.html");
+        std::fs::write(&file, outer).unwrap();
+        let chrome = Chrome::launch(
+            &browser,
+            &Profile::claim(&dir.path().join("profile")).unwrap(),
+            1.0,
+        )
+        .unwrap();
+        let url = format!("file://{}", file.display());
+        let title = block_on(framed_title(&chrome, &url));
+        let _ = server.kill();
+        assert_eq!(title, "framed");
+    }
+
     #[test]
     fn a_page_is_drawn_and_typed_into() {
         let Some(browser) = find() else {

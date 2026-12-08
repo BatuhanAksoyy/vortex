@@ -24,8 +24,12 @@ use crate::{
 /// process instead would take `unsafe`.
 const CONNECT: &str = r#"exec 3<&0 4>&1 </dev/null >/dev/null; exec "$@""#;
 
-const ARGS: [&str; 9] = [
+const ARGS: [&str; 10] = [
     "--headless=new",
+    // A local server's self-signed certificate is the developer's own. A
+    // browser with a window asks once and then lets frames of it load too;
+    // without one, every frame of it is blocked.
+    "--allow-insecure-localhost",
     // Else `navigator.webdriver` is set, which sign-in pages such as
     // Google's take for a bot and turn away.
     "--disable-blink-features=AutomationControlled",
