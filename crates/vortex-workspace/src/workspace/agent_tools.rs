@@ -125,11 +125,7 @@ impl Workspace {
                     tabs.set_agent(vortex_chat::agent_title(agent));
                     tabs.serve(request, &call.reply, window, cx);
                 });
-                let shown = self.side_panel.is_open(Aside::Terminal)
-                    && self.active_chat.as_ref() == Some(&panel);
-                if shown {
-                    tabs.update(cx, |tabs, _| tabs.seen());
-                }
+                self.terminal_seen_if_shown(&panel, &tabs, cx);
                 cx.notify();
             }
         }

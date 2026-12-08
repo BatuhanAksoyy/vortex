@@ -44,6 +44,9 @@ impl Workspace {
         }
         match aside {
             Aside::Browser => self.browser().cloned().map(IntoElement::into_any_element),
+            // Drawn under each chat instead; a view drawn twice would
+            // report its focus twice.
+            Aside::Terminal if self.terminals_under_chats() => None,
             Aside::Terminal => self.terminal().map(IntoElement::into_any_element),
         }
     }
@@ -205,7 +208,7 @@ impl Workspace {
         self.save_side_panel(cx);
     }
 
-    fn aside_height(&self, window: &Window) -> Pixels {
+    pub(super) fn aside_height(&self, window: &Window) -> Pixels {
         let height = window.viewport_size().height;
         let kept = self.side_panel.aside_bottom.map_or(height * 0.4, px);
         kept.min(height - px(MIN_HEIGHT * 2.)).max(px(MIN_HEIGHT))

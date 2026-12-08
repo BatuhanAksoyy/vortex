@@ -90,6 +90,8 @@ pub struct Workspace {
     browsers: Vec<(EntityId, Entity<BrowserTabs>)>,
     /// The sessions' terminals, by chat.
     terminals: Vec<(EntityId, Entity<TerminalTabs>)>,
+    /// Whether each shown chat has its terminal under it.
+    terminal_split: terminals::TerminalSplit,
     /// Where Vortex keeps its data: the browsers' profile, and what chats keep
     /// of a conversation that the agent does not store; `None` keeps none,
     /// and runs no browser or shell, as in tests.
@@ -154,6 +156,8 @@ impl Workspace {
             cx.subscribe_in(&dock, window, |this, _, event, window, cx| {
                 if matches!(event, DockEvent::LayoutChanged) {
                     this.follow_dock(window, cx);
+                    // A split or a closed group changes which chats show.
+                    this.sync_terminal(window, cx);
                     this.save_layout(cx);
                 }
             }),
@@ -178,6 +182,7 @@ impl Workspace {
             side_panel: SidePanel::default(),
             browsers: Vec::new(),
             terminals: Vec::new(),
+            terminal_split: terminals::TerminalSplit::default(),
             data_dir: None,
             agent_tools: None,
             side_maximized: false,
@@ -317,6 +322,8 @@ impl Workspace {
             tab.panel.update(cx, ChatPanel::settings_changed);
         }
         remote::hub(cx).read(cx).theme_changed(cx);
+        // The terminal may have moved to or from under the chats.
+        self.sync_terminal(window, cx);
         self.reread_settings_page(cx);
         self.reread_shortcuts_page(cx);
         cx.notify();

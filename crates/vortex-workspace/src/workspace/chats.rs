@@ -210,10 +210,8 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        match event {
-            ChatPanelEvent::Removed => return self.remove_chat(panel, window, cx),
-            ChatPanelEvent::SettingsChanged => return self.save_layout(cx),
-            _ => {}
+        if self.keep_from_chat_panel(panel, event, window, cx) {
+            return;
         }
         self.activate(Some(panel.clone()), window, cx);
         let place = match event {
@@ -226,13 +224,32 @@ impl Workspace {
             ChatPanelEvent::Close => return self.close_chat(panel, window, cx),
             ChatPanelEvent::Activated
             | ChatPanelEvent::Removed
-            | ChatPanelEvent::SettingsChanged => return,
+            | ChatPanelEvent::SettingsChanged
+            | ChatPanelEvent::TerminalResized(_) => return,
             ChatPanelEvent::NewTab => Place::Tab,
             ChatPanelEvent::SplitRight => Place::Right,
         };
         let project = panel.read(cx).project().clone();
         let chat = self.add_chat(place, &project, window, cx);
         focus(&chat, window, cx);
+    }
+
+    /// Takes in what a chat panel reports without being worked in; `false`
+    /// for what makes it the active chat.
+    fn keep_from_chat_panel(
+        &mut self,
+        panel: &Entity<ChatPanel>,
+        event: &ChatPanelEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        match event {
+            ChatPanelEvent::Removed => self.remove_chat(panel, window, cx),
+            ChatPanelEvent::SettingsChanged => self.save_layout(cx),
+            ChatPanelEvent::TerminalResized(height) => self.keep_terminal_height(*height, cx),
+            _ => return false,
+        }
+        true
     }
 
     /// Moves on to the tab now shown in the active chat's group, so the side
@@ -256,6 +273,19 @@ impl Workspace {
         panels
             .find(|panel| PanelId::from(panel.entity_id()) == id)
             .cloned()
+    }
+
+    /// The chat each group of tabs shows, in the dock's order.
+    pub(super) fn shown_chats(&self, cx: &gpui_kit::App) -> Vec<Entity<ChatPanel>> {
+        let dock = self.dock.read(cx);
+        let mut shown = Vec::new();
+        if let Some(tree) = dock.layout(DockPlacement::Center) {
+            every_displayed(tree.root(), &mut shown);
+        }
+        shown
+            .into_iter()
+            .filter_map(|id| self.chat_in(id))
+            .collect()
     }
 
     /// The chat the first group of tabs shows.
@@ -331,6 +361,17 @@ fn displayed(node: &PaneNode, group: Option<NodeId>) -> Option<PanelId> {
             .is_none_or(|group| group == node.id())
             .then(|| panels.get(active_ix).copied())
             .flatten(),
+    }
+}
+
+fn every_displayed(node: &PaneNode, shown: &mut Vec<PanelId>) {
+    match node.kind() {
+        PaneRef::Split { children, .. } => {
+            for child in children {
+                every_displayed(child, shown);
+            }
+        }
+        PaneRef::Tabs { panels, active_ix } => shown.extend(panels.get(active_ix).copied()),
     }
 }
 

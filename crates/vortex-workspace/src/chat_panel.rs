@@ -4,6 +4,8 @@
 mod commit;
 mod pickers;
 mod settings;
+mod terminal_under;
+mod title;
 mod turn_commit;
 mod work_strip;
 mod worktree;
@@ -12,7 +14,7 @@ use std::path::PathBuf;
 
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    App, Context, Entity, EventEmitter, FocusHandle, Focusable, MouseButton, SharedString,
+    App, Context, Entity, EventEmitter, FocusHandle, Focusable, MouseButton, Pixels, SharedString,
     Subscription, TestSupportExt as _, Window,
     component::{
         ActiveTheme, Icon, Sizable as _,
@@ -29,15 +31,14 @@ use vortex_chat::{ChatEvent, ChatView, Status, scale::ScaledButton as _};
 
 mod tab_menu;
 
+pub(crate) use title::tab_title;
+
 use crate::{
     commit_review::CommitReview, conversation_picker::ConversationPicker, project::Project,
     project_picker::ProjectPicker, terminal::TerminalTabs,
 };
 
-/// Tab titles past this many characters are cut, so a few tabs fit.
-const TITLE_CHARS: usize = 28;
-
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum ChatPanelEvent {
     /// The user clicked in the tab or focused it: a new chat goes beside
     /// it.
@@ -63,6 +64,8 @@ pub enum ChatPanelEvent {
     NewWorktree,
     /// The chat's own settings changed, to keep with its layout.
     SettingsChanged,
+    /// The terminal under the chat was dragged to this height.
+    TerminalResized(f32),
 }
 
 pub struct ChatPanel {
@@ -88,6 +91,9 @@ pub struct ChatPanel {
     focus: FocusHandle,
     /// The session's terminals, which its tab marks while any is open.
     terminals: Option<(Entity<TerminalTabs>, Subscription)>,
+    /// The terminals drawn under the chat, and how tall they start, while
+    /// split chats each have their own.
+    terminal_under: Option<(Entity<TerminalTabs>, Pixels)>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -129,6 +135,7 @@ impl ChatPanel {
             alone: false,
             focus,
             terminals: None,
+            terminal_under: None,
             _subscriptions: subscriptions,
         };
         this.read_worktree(cx);
@@ -310,17 +317,6 @@ impl ChatPanel {
     }
 }
 
-pub(crate) fn tab_title(title: Option<&str>) -> SharedString {
-    let Some(title) = title else {
-        return "New session".into();
-    };
-    if title.chars().count() <= TITLE_CHARS {
-        return title.to_owned().into();
-    }
-    let cut: String = title.chars().take(TITLE_CHARS - 1).collect();
-    format!("{}…", cut.trim_end()).into()
-}
-
 impl Focusable for ChatPanel {
     fn focus_handle(&self, _: &App) -> FocusHandle {
         self.focus.clone()
@@ -377,24 +373,10 @@ impl Render for ChatPanel {
                     .size_full()
                     .children(self.render_worktree(cx))
                     .children(self.render_work(cx))
-                    .child(div().flex_1().min_h_0().child(self.chat.clone())),
+                    .child(div().flex_1().min_h_0().child(self.render_chat(cx))),
             )
             .children(review)
             .children(picker)
             .children(projects)
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::tab_title;
-
-    #[test]
-    fn long_titles_are_cut_to_fit_a_tab() {
-        assert_eq!(tab_title(None), "New session");
-        assert_eq!(tab_title(Some("Fix the build")), "Fix the build");
-        let long = tab_title(Some("Replace the file tree with the session history"));
-        assert!(long.chars().count() <= 28, "{long}");
-        assert!(long.ends_with('…'));
     }
 }
