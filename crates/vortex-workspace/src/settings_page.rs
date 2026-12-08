@@ -4,11 +4,14 @@
 //! `.vortex/settings.json`, keeping their comments.
 
 mod fields;
+mod harness;
+#[cfg(test)]
+mod harness_tests;
 mod preview;
 #[cfg(test)]
 mod tests;
 
-use std::path::Path;
+use std::{path::Path, rc::Rc};
 
 use gpui_kit::prelude::*;
 use gpui_kit::{
@@ -26,6 +29,7 @@ use gpui_kit::{
     div,
 };
 use serde_json::Value;
+use vortex_agent::AgentBackend;
 use vortex_chat::scale::{BAR_HEIGHT, ScaledButton as _};
 use vortex_settings::{CATALOG, Entry, Layers, Scope, Section};
 
@@ -44,6 +48,10 @@ pub struct SettingsPage {
     focus: FocusHandle,
     /// What kept the last change from being saved.
     error: Option<SharedString>,
+    /// A page per harness of its own settings.
+    harnesses: Vec<harness::HarnessPage>,
+    /// The folder whose harness settings apply.
+    harness_folder: std::path::PathBuf,
 }
 
 impl EventEmitter<SettingsPageEvent> for SettingsPage {}
@@ -57,7 +65,27 @@ impl SettingsPage {
             scope: Scope::Global,
             focus: cx.focus_handle(),
             error: None,
+            harnesses: Vec::new(),
+            harness_folder: harness::folder(None),
         }
+    }
+
+    /// Adds a page of each harness's own settings for `project`, read now.
+    pub fn with_harnesses(
+        mut self,
+        backends: impl IntoIterator<Item = Rc<dyn AgentBackend>>,
+        project: Option<&Path>,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        self.harness_folder = harness::folder(project);
+        self.harnesses = backends
+            .into_iter()
+            .map(harness::HarnessPage::new)
+            .collect();
+        for index in 0..self.harnesses.len() {
+            self.read_harness(index, cx);
+        }
+        self
     }
 
     /// Reads the files again, after they changed elsewhere.
@@ -174,6 +202,7 @@ impl SettingsPage {
                     .icon(icon(*section))
                     .group(group)
             })
+            .chain(self.harness_pages(cx))
             .collect()
     }
 }

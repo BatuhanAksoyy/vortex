@@ -49,7 +49,10 @@ impl Workspace {
             }
         };
         self.shortcuts_page = None;
-        let page = cx.new(|cx| SettingsPage::new(layers, cx));
+        let backends: Vec<_> = self.backends.iter().cloned().collect();
+        let root = self.shown_root.clone();
+        let page = cx
+            .new(|cx| SettingsPage::new(layers, cx).with_harnesses(backends, root.as_deref(), cx));
         let events = cx.subscribe_in(&page, window, |this, _, event, window, cx| match event {
             SettingsPageEvent::Changed => this.reload_config(window, cx),
             SettingsPageEvent::Close => this.close_settings_page(window, cx),
