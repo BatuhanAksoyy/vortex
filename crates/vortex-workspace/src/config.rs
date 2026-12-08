@@ -167,6 +167,7 @@ fn reload_keymap(cx: &mut App) -> Vec<String> {
     all.extend(bindings);
     cx.clear_key_bindings();
     cx.bind_keys(all);
+    crate::menus::set(cx);
     diagnostics
 }
 

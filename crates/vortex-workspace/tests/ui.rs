@@ -15,6 +15,7 @@ mod workspace {
     use super::project::*;
 
     mod beside_chat;
+    mod menus;
     mod middle_click;
     mod phone_session;
     mod remote_setup;

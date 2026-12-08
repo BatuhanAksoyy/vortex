@@ -15,6 +15,7 @@ mod file_icon;
 mod files_page;
 mod git_page;
 mod menu_label;
+mod menus;
 mod name_prompt;
 mod pickers;
 mod programs;
@@ -55,6 +56,7 @@ pub fn init(cx: &mut App) {
     // Before the configuration, which keeps the bindings it finds.
     browser::bind_keys(cx);
     terminal::bind_keys(cx);
+    menus::init(cx);
     config::init(cx);
     programs::init(cx);
     remote::init(cx);
