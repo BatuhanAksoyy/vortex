@@ -19,7 +19,13 @@ impl FileWatcher {
         files: &[PathBuf],
         on_change: impl Fn() + Send + Sync + 'static,
     ) -> anyhow::Result<Self> {
-        let targets: HashSet<PathBuf> = files.iter().cloned().collect();
+        // Events name files by their real path (`/private/var/…` on macOS
+        // for `/var/…`), so a file under a linked folder is matched both ways.
+        let targets: HashSet<PathBuf> = files
+            .iter()
+            .cloned()
+            .chain(files.iter().filter_map(|file| real_path(file)))
+            .collect();
         let mut watcher =
             notify::recommended_watcher(move |result: notify::Result<notify::Event>| {
                 if let Ok(event) = result
@@ -41,6 +47,12 @@ impl FileWatcher {
 
 fn is_relevant(event: &notify::Event, targets: &HashSet<PathBuf>) -> bool {
     !matches!(event.kind, EventKind::Access(_)) && event.paths.iter().any(|p| targets.contains(p))
+}
+
+/// `file` with its folder's links resolved; the file itself may not exist.
+fn real_path(file: &Path) -> Option<PathBuf> {
+    let folder = file.parent()?.canonicalize().ok()?;
+    Some(folder.join(file.file_name()?))
 }
 
 fn existing_parent_dirs(files: &[PathBuf]) -> HashSet<PathBuf> {
