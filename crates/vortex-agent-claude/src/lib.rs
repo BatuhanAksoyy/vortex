@@ -15,6 +15,7 @@ mod outgoing;
 mod picture;
 mod recap;
 mod session;
+pub mod settings_ask;
 mod sign_in;
 mod skills;
 mod stream;

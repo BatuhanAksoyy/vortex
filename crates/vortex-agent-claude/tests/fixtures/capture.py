@@ -4,6 +4,7 @@
 usage: capture.py <case> <out.jsonl>
   case: allow | edit | deny | interrupt | controls | plan | usage | fallback | commands | ask
         | questions | skills | hooks | effort | subagent | resume | login | history
+        | settings
         | running | attach | followup | models | suggestion | thinking | recap
         | nested | stop | background | compact | advisor | queued | aside
 
@@ -38,6 +39,9 @@ one turned off in the local settings, and asks for the /skills menu's rows.
 local settings and asks for the /hooks listing, then adds a hook, edits the
 first and removes the added one with `claude edit-hook`, as Vortex does, and
 lists them again. "note" records hold each edit and what the command answered.
+"settings" sends no prompt, so it spends no usage: with a project and a
+local settings file in the folder, it reads the settings in effect and the
+file each comes from, as Vortex's settings page does.
 "effort" sends no prompt, so it spends no usage: it reads the session's
 settings, sets the effort to max and then to low through the flag settings
 layer, and reads the settings after each change.
@@ -191,6 +195,12 @@ if case == "hooks":
     with open(".claude/settings.local.json", "w") as settings:
         json.dump({"hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [
             {"type": "command", "command": "echo vortex-pre", "timeout": 30}]}]}}, settings)
+if case == "settings":
+    os.makedirs(".claude", exist_ok=True)
+    with open(".claude/settings.json", "w") as settings:
+        json.dump({"includeCoAuthoredBy": False, "permissions": {"defaultMode": "plan"}}, settings)
+    with open(".claude/settings.local.json", "w") as settings:
+        json.dump({"outputStyle": "Explanatory"}, settings)
 env = {k: v for k, v in os.environ.items() if k not in STRIP}
 if case == "login":
     env["CLAUDE_SECURESTORAGE_CONFIG_DIR"] = os.path.abspath("credentials")
@@ -334,7 +344,7 @@ def send(obj):
     proc.stdin.flush()
 
 
-send({"type": "control_request", "request_id": "initialize" if case in ("controls", "commands", "skills", "hooks", "effort", "login", "models") else "init-1",
+send({"type": "control_request", "request_id": "initialize" if case in ("controls", "commands", "skills", "hooks", "effort", "login", "models", "settings") else "init-1",
       "request": {"subtype": "initialize", "hooks": None}})
 # Ids follow Vortex's own scheme (`Translator::request_id`), so a replay can
 # issue the same commands and match the replies.
@@ -365,6 +375,9 @@ elif case == "models":
 elif case == "hooks":
     send({"type": "control_request", "request_id": "vortex-hooks-1",
           "request": {"subtype": "get_hooks_listing"}})
+elif case == "settings":
+    send({"type": "control_request", "request_id": "vortex-harness-settings",
+          "request": {"subtype": "get_settings"}})
 elif case == "effort":
     request_id, request = EFFORT[0]
     send({"type": "control_request", "request_id": request_id, "request": request})
@@ -452,6 +465,8 @@ for line in proc.stdout:
         if case == "skills" and msg["response"].get("request_id") == "vortex-skills-1":
             break
         if case == "models" and msg["response"].get("request_id") == "vortex-models-1":
+            break
+        if case == "settings" and msg["response"].get("request_id") == "vortex-harness-settings":
             break
         ids = [request_id for request_id, _ in EFFORT]
         if case == "effort" and msg["response"].get("request_id") in ids:

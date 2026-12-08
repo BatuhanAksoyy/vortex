@@ -202,6 +202,22 @@ impl AgentBackend for ClaudeBackend {
     fn ask_usage(&self, env: Vec<(String, String)>) -> Pending<vortex_agent::Usage> {
         Box::pin(crate::usage_ask::ask(self.program.path(), env))
     }
+
+    fn harness_settings(&self, cwd: &Path) -> Pending<vortex_agent::HarnessSettings> {
+        Box::pin(crate::settings_ask::read(
+            self.program.path(),
+            cwd.to_path_buf(),
+        ))
+    }
+
+    fn set_harness_setting(
+        &self,
+        _cwd: &Path,
+        key: String,
+        value: Option<serde_json::Value>,
+    ) -> Pending<()> {
+        Box::pin(async move { crate::settings_ask::write(&key, value) })
+    }
 }
 
 enum Input {

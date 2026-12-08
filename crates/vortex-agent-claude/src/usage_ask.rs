@@ -38,39 +38,62 @@ const ARGS: &[&str] = &[
 const USAGE_ID: &str = "vortex-usage";
 
 pub async fn ask(program: PathBuf, env: Vec<(String, String)>) -> anyhow::Result<Usage> {
-    let mut command = Command::new(&program);
-    command
-        .args(ARGS)
-        .current_dir(std::env::temp_dir())
-        .envs(env)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .kill_on_drop(true);
-    for var in PARENT_SESSION_VARS {
-        command.env_remove(var);
-    }
-    let mut child = command
-        .spawn()
-        .with_context(|| format!("cannot start {}", program.display()))?;
-    let (Some(mut stdin), Some(stdout)) = (child.stdin.take(), child.stdout.take()) else {
-        bail!("cannot talk to {}", program.display());
+    let asked = Asked {
+        program,
+        env,
+        cwd: std::env::temp_dir(),
+        args: ARGS,
     };
-    write(&mut stdin, &outgoing::initialize()).await?;
-    let mut lines = BufReader::new(stdout).lines();
-    while let Some(Ok(line)) = lines.next().await {
-        match reply(&line) {
-            Some((id, Ok(_))) if id == outgoing::INITIALIZE_ID => {
-                write(&mut stdin, &outgoing::get_plan_usage(USAGE_ID)).await?;
-            }
-            Some((id, Ok(body))) if id == USAGE_ID => {
-                return crate::usage::from_reply(&body).with_context(|| no_usage(&body));
-            }
-            Some((_, Err(error))) => bail!("{error}"),
-            _ => {}
+    let body = asked
+        .control(&outgoing::get_plan_usage(USAGE_ID), USAGE_ID)
+        .await?;
+    crate::usage::from_reply(&body).with_context(|| no_usage(&body))
+}
+
+/// A CLI started for one control request, which ends with the answer.
+pub struct Asked {
+    pub program: PathBuf,
+    pub env: Vec<(String, String)>,
+    pub cwd: PathBuf,
+    pub args: &'static [&'static str],
+}
+
+impl Asked {
+    /// The body of the reply to `request`, sent once the CLI is ready.
+    pub async fn control(self, request: &Value, id: &str) -> anyhow::Result<Value> {
+        let mut command = Command::new(&self.program);
+        command
+            .args(self.args)
+            .current_dir(&self.cwd)
+            .envs(self.env)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .kill_on_drop(true);
+        for var in PARENT_SESSION_VARS {
+            command.env_remove(var);
         }
+        let program = self.program.display();
+        let mut child = command
+            .spawn()
+            .with_context(|| format!("cannot start {program}"))?;
+        let (Some(mut stdin), Some(stdout)) = (child.stdin.take(), child.stdout.take()) else {
+            bail!("cannot talk to {program}");
+        };
+        write(&mut stdin, &outgoing::initialize()).await?;
+        let mut lines = BufReader::new(stdout).lines();
+        while let Some(Ok(line)) = lines.next().await {
+            match reply(&line) {
+                Some((answered, Ok(_))) if answered == outgoing::INITIALIZE_ID => {
+                    write(&mut stdin, request).await?;
+                }
+                Some((answered, Ok(body))) if answered == id => return Ok(body),
+                Some((_, Err(error))) => bail!("{error}"),
+                _ => {}
+            }
+        }
+        bail!("claude exited before it answered")
     }
-    bail!("claude exited before saying the usage")
 }
 
 /// Why a reply holds no plan usage. With limits that apply to the account,
@@ -99,7 +122,7 @@ fn reply(line: &str) -> Option<(String, Result<Value, String>)> {
     }
     let error = response["error"]
         .as_str()
-        .unwrap_or("claude did not say the usage");
+        .unwrap_or("claude refused the request");
     Some((id, Err(error.to_owned())))
 }
 
