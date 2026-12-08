@@ -170,3 +170,46 @@ fn a_terminal_running_nothing_closes_without_a_question(cx: &mut TestAppContext)
     cx.run_until_parked();
     assert_eq!(cx.read_entity(&tabs, |tabs, _| tabs.count()), 0);
 }
+
+/// The numbers of the active tab and of the one beside it.
+fn split_shown(cx: &mut TestAppContext, tabs: &Entity<TerminalTabs>) -> (u32, Option<u32>) {
+    cx.update(|cx| {
+        let tabs = tabs.read(cx);
+        let active = tabs.tabs[tabs.active].read(cx).number();
+        (
+            active,
+            tabs.shown_beside().map(|beside| beside.read(cx).number()),
+        )
+    })
+}
+
+#[gpui_kit::test]
+fn a_split_keeps_both_shells_in_view_until_one_closes(cx: &mut TestAppContext) {
+    let (window, tabs) = tabs(cx);
+    let act = |cx: &mut TestAppContext,
+               f: fn(
+        &mut TerminalTabs,
+        &mut gpui_kit::Window,
+        &mut gpui_kit::Context<TerminalTabs>,
+    )| {
+        cx.update_window(window, |_, window, cx| {
+            tabs.update(cx, |tabs, cx| f(tabs, window, cx));
+        })
+        .expect("window");
+    };
+    act(cx, TerminalTabs::split);
+    assert_eq!(split_shown(cx, &tabs), (1, Some(2)));
+    act(cx, |tabs, window, cx| tabs.activate(1, window, cx));
+    assert_eq!(split_shown(cx, &tabs), (2, Some(1)), "swapped, not hidden");
+    act(cx, TerminalTabs::new_tab);
+    assert_eq!(
+        split_shown(cx, &tabs),
+        (3, Some(1)),
+        "a new tab takes the left"
+    );
+    act(cx, |tabs, window, cx| {
+        let right = tabs.beside.clone().expect("split");
+        tabs.remove(&right, window, cx);
+    });
+    assert_eq!(split_shown(cx, &tabs), (3, None));
+}

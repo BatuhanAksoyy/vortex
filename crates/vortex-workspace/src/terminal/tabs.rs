@@ -36,8 +36,11 @@ pub enum TerminalTabsEvent {
 
 pub struct TerminalTabs {
     folder: Option<PathBuf>,
-    tabs: Vec<Entity<TerminalPanel>>,
-    active: usize,
+    pub(super) tabs: Vec<Entity<TerminalPanel>>,
+    pub(super) active: usize,
+    /// The tab shown to the active one's right, while the panel is split.
+    /// Held as the tab, not its place, which closing another tab moves.
+    pub(super) beside: Option<Entity<TerminalPanel>>,
     /// The number the next tab gets. Numbers are not reused while a tab is
     /// open, so one the agent kept does not come to name another tab; with
     /// every tab closed, counting starts again.
@@ -61,6 +64,7 @@ impl TerminalTabs {
             folder,
             tabs: Vec::new(),
             active: 0,
+            beside: None,
             next: 1,
             agent: "The agent",
             unseen: false,
@@ -150,6 +154,7 @@ impl TerminalTabs {
         if index < self.active || self.active == self.tabs.len() {
             self.active = self.active.saturating_sub(1);
         }
+        self.unsplit_if_alone();
         if self.tabs.is_empty() {
             self.next = 1;
             cx.emit(TerminalTabsEvent::Emptied);
@@ -206,8 +211,14 @@ impl TerminalTabs {
         }
     }
 
-    fn activate(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
-        self.active = index.min(self.tabs.len().saturating_sub(1));
+    pub(super) fn activate(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let index = index.min(self.tabs.len().saturating_sub(1));
+        // Picking the tab on the right swaps the two, so both stay in view.
+        if self.beside.as_ref() == self.tabs.get(index) {
+            self.beside = self.tabs.get(self.active).cloned();
+        }
+        self.active = index;
+        self.unsplit_if_alone();
         self.focus_content(window, cx);
         cx.notify();
     }
@@ -230,6 +241,11 @@ impl TerminalTabs {
             .control_icon(Lucide::Plus)
             .tooltip("New Terminal")
             .on_click(cx.listener(|this, _, window, cx| this.new_tab(window, cx)));
+        let split = Button::new("terminal-split")
+            .ghost()
+            .control_icon(Lucide::Columns2)
+            .tooltip("Split Terminal")
+            .on_click(cx.listener(|this, _, window, cx| this.split(window, cx)));
         let close = Button::new("terminal-close")
             .ghost()
             .control_icon(IconName::Close)
@@ -264,7 +280,7 @@ impl TerminalTabs {
                     .gap_2()
                     .items_center()
                     .children(session)
-                    .child(h_flex().gap_1().child(new).child(close)),
+                    .child(h_flex().gap_1().child(new).child(split).child(close)),
             )
     }
 }
@@ -341,6 +357,7 @@ impl Render for TerminalTabs {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let tab_bar = self.tab_bar(cx);
         let theme = cx.theme();
+        let content = self.render_split(cx);
         v_flex()
             .id("terminal")
             .test_support()
@@ -348,6 +365,6 @@ impl Render for TerminalTabs {
             .size_full()
             .bg(theme.background)
             .child(tab_bar)
-            .children(self.tabs.get(self.active).cloned())
+            .child(div().flex_1().min_h_0().children(content))
     }
 }

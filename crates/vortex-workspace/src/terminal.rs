@@ -5,6 +5,7 @@
 mod agent;
 mod grid;
 mod input;
+mod split;
 mod tab_menu;
 mod tabs;
 

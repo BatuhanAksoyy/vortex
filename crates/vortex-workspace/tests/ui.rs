@@ -19,6 +19,7 @@ mod workspace {
     mod middle_click;
     mod phone_session;
     mod remote_setup;
+    mod split_terminals;
     mod updates;
     #[gpui_kit::test]
     async fn ctrl_p_opens_quick_open_and_enter_opens_the_file(cx: &mut TestAppContext) {
