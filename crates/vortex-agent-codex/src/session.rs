@@ -3,14 +3,15 @@ use std::path::Path;
 use anyhow::Context as _;
 use async_process::{Child, ChildStdin, Stdio};
 use futures::{AsyncBufReadExt as _, AsyncReadExt as _, StreamExt as _, io::BufReader, stream};
+use serde_json::Value;
 use vortex_agent::{
-    AgentBackend, AgentEvent, Features, OneShot, PastMessage, PastSession, Pending, Session,
-    SessionCommand, SessionSpec, SignIn,
+    AgentBackend, AgentEvent, Features, HarnessSettings, OneShot, PastMessage, PastSession,
+    Pending, Session, SessionCommand, SessionSpec, SignIn,
 };
 
 use crate::{
     client::{self, write},
-    history, one_shot, sign_in,
+    config, history, one_shot, sign_in,
     translate::{Start, Step, Translator},
 };
 
@@ -89,6 +90,19 @@ impl AgentBackend for CodexBackend {
 
     fn ask_once(&self, ask: OneShot) -> Pending<String> {
         Box::pin(one_shot::ask(self.program.path(), ask))
+    }
+
+    fn harness_settings(&self, cwd: &Path) -> Pending<HarnessSettings> {
+        Box::pin(config::read(self.program.path(), cwd.to_path_buf()))
+    }
+
+    fn set_harness_setting(&self, cwd: &Path, key: String, value: Option<Value>) -> Pending<()> {
+        Box::pin(config::write(
+            self.program.path(),
+            cwd.to_path_buf(),
+            key,
+            value,
+        ))
     }
 }
 

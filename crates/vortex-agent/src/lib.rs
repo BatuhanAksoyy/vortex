@@ -5,6 +5,7 @@
 mod command;
 mod effort;
 mod features;
+mod harness_settings;
 mod hooks;
 mod install;
 mod message;
@@ -22,6 +23,7 @@ mod usage;
 pub use command::{PermissionMode, SessionCommand};
 pub use effort::{Effort, PromptTokens, SpentTokens};
 pub use features::Features;
+pub use harness_settings::{FieldKind, HarnessField, HarnessSettings, scalars, set_at, value_at};
 pub use hooks::{Hook, HookEdit, HookEvent, HookScope, Hooks, StoredHook};
 pub use install::{Cli, Install, Method, fetch, is_newer, parse_version};
 pub use message::{Message, Picture, aside};
@@ -36,6 +38,7 @@ pub use tool_call::{Hunk, ToolCall};
 pub use tools::ToolServer;
 pub use usage::{ContextCategory, ContextKind, ContextUsage, Limited, Usage, UsageWindow};
 
+use serde_json::Value;
 use std::{
     future::Future,
     path::{Path, PathBuf},
@@ -127,6 +130,18 @@ pub trait AgentBackend {
     fn ask_usage(&self, env: Vec<(String, String)>) -> Pending<Usage> {
         drop(env);
         Box::pin(async { anyhow::bail!("this agent cannot be asked for usage on its own") })
+    }
+
+    /// The harness's own settings in effect for `cwd`, as it reports them.
+    fn harness_settings(&self, _cwd: &Path) -> Pending<HarnessSettings> {
+        Box::pin(async { anyhow::bail!("this agent has no settings Vortex can show") })
+    }
+
+    /// Sets dotted `key` in the user's own settings file of the harness,
+    /// or with `None` takes it out. New sessions go by it.
+    fn set_harness_setting(&self, _cwd: &Path, key: String, value: Option<Value>) -> Pending<()> {
+        drop((key, value));
+        Box::pin(async { anyhow::bail!("this agent has no settings Vortex can change") })
     }
 }
 

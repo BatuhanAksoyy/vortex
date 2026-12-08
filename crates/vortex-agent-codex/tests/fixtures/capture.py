@@ -5,7 +5,7 @@ directions as JSONL, one `{"dir": "in"|"out", "msg": ...}` per line.
 usage: capture.py <case> <out.jsonl>
   case: controls | turn | command | deny | edit | interrupt | resume | history
         | picture | thinking | subagent | mcp | mcp_approval | mcp_auto_review
-        | steer | aside | login | slash
+        | steer | aside | login | slash | config
 
 "controls" sends no prompt, so it spends no usage: it lists the models and
 reads the account and its rate limits, then starts a thread.
@@ -43,6 +43,11 @@ the capture runs until the main thread's turn completes.
 "login" sends no prompt: it starts a ChatGPT sign-in in a CODEX_HOME of its
 own (`./codex-home`, so the usual login is not touched), prints the sign-in
 URL and waits until the sign-in in the browser completes.
+"config" sends no prompt, so it spends no usage: in a CODEX_HOME of its own
+(`./codex-home`) whose config.toml sets a model and a table, it reads the
+config as Vortex's settings page does, sets a key, a key in a table and
+takes the model out, then reads it again. Codex refuses a CODEX_HOME under
+/tmp, so run it in a directory under the home folder.
 
 Run it in an empty directory outside the repository, from a plain terminal,
 then turn the result into a fixture with scrub.py.
@@ -54,9 +59,12 @@ MODEL = "gpt-6-luna"
 
 case, out_path = sys.argv[1], sys.argv[2]
 env = {k: v for k, v in os.environ.items() if k not in STRIP}
-if case == "login":
+if case in ("login", "config"):
     env["CODEX_HOME"] = os.path.abspath("codex-home")
     os.makedirs(env["CODEX_HOME"], exist_ok=True)
+if case == "config":
+    with open(os.path.join(env["CODEX_HOME"], "config.toml"), "w") as config:
+        config.write('model = "gpt-6-luna"\n\n[tui]\nnotifications = false\n')
 log = open(out_path, "w")
 
 
@@ -209,6 +217,14 @@ def run():
         server.until("account/login/completed")
         server.until("account/updated")
         server.request("account/read", {"refreshToken": False})
+    elif case == "config":
+        read = {"cwd": os.getcwd(), "includeLayers": False}
+        server.request("config/read", read)
+        for key, value in (("model_reasoning_effort", "high"), ("tui.notifications", True),
+                           ("model", None)):
+            server.request("config/value/write",
+                           {"keyPath": key, "value": value, "mergeStrategy": "replace"})
+        server.request("config/read", read)
     elif case == "slash":
         subprocess.run(["git", "init", "-q"], check=True)
         with open("note.txt", "w") as note:

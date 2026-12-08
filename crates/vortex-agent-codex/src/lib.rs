@@ -8,6 +8,7 @@
 mod approval;
 mod client;
 mod commands;
+pub mod config;
 mod history;
 mod install;
 mod items;
