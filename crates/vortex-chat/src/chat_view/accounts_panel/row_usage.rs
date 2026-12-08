@@ -1,7 +1,7 @@
 //! An account's plan usage under its name in the accounts panel, as it was
 //! last reported, so the user sees what is left before moving to it. One
 //! bar holds both windows: the session in the full tone, the longer window
-//! in a lighter one, with when each one resets under it.
+//! in a lighter one, named under it with when each one resets.
 //! As in the usage panel, the color says only how near the limit each is.
 
 use std::cmp::Reverse;
@@ -130,8 +130,8 @@ fn bar(fills: &[(u8, Hsla)], cx: &App) -> impl IntoElement + use<> {
         }))
 }
 
-/// Under the bar: when each window resets, by a dot of its fill's color,
-/// which names it without a word. Nothing when no reset is known.
+/// Under the bar: each window by a dot of its fill's color and its name,
+/// with when it resets once that is known.
 fn legend(
     usage: &Usage,
     fills: &[(u8, Hsla)],
@@ -140,29 +140,35 @@ fn legend(
 ) -> Option<impl IntoElement + use<>> {
     let foreground = cx.theme().foreground;
     // `fills` is in the windows' order.
-    let resets: Vec<(&str, Hsla, String)> = (windows(usage).zip(fills))
-        .filter_map(|((name, window), &(_, color))| {
-            let at = window.resets_at.filter(|at| *at > now)?;
-            Some((name, color, clock::reset_label(at, now)))
+    let keys: Vec<(&str, Hsla, Option<String>)> = (windows(usage).zip(fills))
+        .map(|((name, window), &(_, color))| {
+            let at =
+                (window.resets_at.filter(|at| *at > now)).map(|at| clock::reset_label(at, now));
+            (name, color, at)
         })
         .collect();
-    let said = (resets.iter())
-        .map(|(name, _, at)| format!("{name} resets {at}"))
+    let said = (keys.iter())
+        .map(|(name, _, at)| match at {
+            Some(at) => format!("{name} resets {at}"),
+            None => (*name).to_owned(),
+        })
         .collect::<Vec<_>>()
         .join(" · ");
-    (!resets.is_empty()).then(|| {
+    (!keys.is_empty()).then(|| {
         h_flex()
             // Under the lane's id, so each account's are apart.
             .id("resets")
             .test_support()
             .aria_label(SharedString::from(said))
+            .flex_wrap()
             .mt_1()
-            .gap_3()
-            .children(resets.into_iter().map(|(_, color, at)| {
+            .gap_x_3()
+            .children(keys.into_iter().map(|(name, color, at)| {
                 h_flex()
                     .gap_1()
                     .child(div().flex_none().size(px(DOT)).rounded_full().bg(color))
-                    .child(div().text_color(foreground).child(at))
+                    .child(name)
+                    .children(at.map(|at| div().text_color(foreground).child(at)))
             }))
     })
 }

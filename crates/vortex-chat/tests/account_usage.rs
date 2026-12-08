@@ -96,8 +96,8 @@ mod account_usage {
             let resets = window.within(lane).find("resets");
             let said = resets.label().unwrap_or_default();
             assert!(
-                said.starts_with("Weekly resets ") && !said.contains("Session"),
-                "only the reset that is known: {said}"
+                said.starts_with("Session · Weekly resets "),
+                "each window named, with the reset that is known: {said}"
             );
         });
     }
