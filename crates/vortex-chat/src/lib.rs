@@ -40,7 +40,6 @@ pub use chat_view::{
     remote_accounts::{RemoteAccount, RemoteHarnessAccounts},
     remote_controls::{RemoteChoice, RemoteControls, RemoteHarness, RemoteModel, RemoteQuestion},
     remote_meters::RemoteMeter,
-    while_running::WhileRunning,
 };
 pub use entry_view::links::{LinkTarget, link_target};
 pub use last_models::LastModels;

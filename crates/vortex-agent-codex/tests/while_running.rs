@@ -1,4 +1,4 @@
-//! Replays messages sent while a turn runs: one that steers the turn, and
+//! Replays messages sent while a turn runs: one steered into the turn, and
 //! one the model hands to a subagent while it carries on.
 
 // Inside a `cfg(test)` module so helpers may `unwrap`, like unit tests.
@@ -27,10 +27,15 @@ mod while_running {
     }
 
     #[test]
-    fn a_message_sent_while_a_turn_runs_steers_it_and_one_turn_answers_both() {
+    fn only_a_steered_message_joins_the_running_turn() {
+        let mut translator = before_steering("steer");
+        let sent = translator
+            .on_command(SessionCommand::Send("next".into()))
+            .out;
+        assert_eq!(sent[0]["method"], "turn/start", "Send never steers");
         let mut translator = before_steering("steer");
         let out = translator
-            .on_command(SessionCommand::Send("extra too".into()))
+            .on_command(SessionCommand::Steer("extra too".into()))
             .out;
         let turn = records("steer")
             .into_iter()

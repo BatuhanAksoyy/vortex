@@ -277,18 +277,6 @@ pub const CATALOG: &[Entry] = &[
     ),
     entry(
         Chat,
-        "chat.while_running.send",
-        "Message while the agent works",
-        "What a message sent while the agent works does.",
-        Choice(&[
-            ("queue", "Queue it for the next step"),
-            ("interrupt", "Stop the turn and send it"),
-            ("subagent", "Run it in a background subagent"),
-        ]),
-    ),
-    entry(Chat, "chat.while_running.ask", "Ask each time", "", Toggle),
-    entry(
-        Chat,
         "agents.claude_path",
         "Claude Code program",
         "The claude program to run, as a path. Empty looks on PATH and where \

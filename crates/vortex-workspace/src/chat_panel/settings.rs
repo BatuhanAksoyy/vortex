@@ -3,8 +3,7 @@
 
 use gpui_kit::{App, Context};
 use serde_json::Value;
-use vortex_chat::WhileRunning;
-use vortex_settings::{SendWhileRunning, Settings};
+use vortex_settings::Settings;
 
 use super::{ChatPanel, ChatPanelEvent};
 
@@ -51,15 +50,8 @@ impl ChatPanel {
         let settings = self.settings(cx);
         let sleep_after = settings.chat.sleep_after();
         let commit = settings.git.commit;
-        let while_running = settings.chat.while_running;
-        let send = match while_running.send {
-            SendWhileRunning::Queue => WhileRunning::Queue,
-            SendWhileRunning::Interrupt => WhileRunning::Interrupt,
-            SendWhileRunning::Subagent => WhileRunning::Subagent,
-        };
         self.chat.update(cx, |chat, cx| {
             chat.set_sleep_after(sleep_after, cx);
-            chat.set_while_running(send, while_running.ask, cx);
             chat.set_commit_rules(commit.enabled, commit.instructions);
         });
         cx.notify();

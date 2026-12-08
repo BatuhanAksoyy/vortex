@@ -37,7 +37,8 @@ pub(crate) fn slash_commands() -> Vec<SlashCommand> {
 impl Translator {
     pub fn on_command(&mut self, command: SessionCommand) -> Step {
         match command {
-            SessionCommand::Send(message) => self.send(&message),
+            SessionCommand::Send(message) => self.send(&message, false),
+            SessionCommand::Steer(message) => self.send(&message, true),
             SessionCommand::Permission {
                 request_id,
                 decision,
@@ -75,7 +76,9 @@ impl Translator {
         Some(event)
     }
 
-    fn send(&mut self, message: &Message) -> Step {
+    /// Starts a turn with `message`, or with `steer` has the running turn
+    /// take it.
+    fn send(&mut self, message: &Message, steer: bool) -> Step {
         let Some(thread) = self.thread.clone() else {
             self.queued.push(message.clone());
             return Step::default();
@@ -84,8 +87,7 @@ impl Translator {
             return self.run_slash(method, params);
         }
         let input = input(message);
-        // A message sent while a turn runs joins that turn.
-        let out = if let Some(turn) = self.turn.clone() {
+        let out = if let Some(turn) = self.turn.clone().filter(|_| steer) {
             self.ask(
                 "turn/steer",
                 json!({ "threadId": thread, "expectedTurnId": turn, "input": input }),

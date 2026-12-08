@@ -88,27 +88,6 @@ pub struct ChatSettings {
     pub toolbar: ChatToolbar,
     pub usage_meter: UsageMeter,
     pub colors: HarnessColors,
-    pub while_running: WhileRunning,
-}
-
-/// What a message sent while the agent works does.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
-pub struct WhileRunning {
-    /// What it does unasked, or what the question offers first.
-    pub send: SendWhileRunning,
-    /// Whether the user is asked each time.
-    pub ask: bool,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum SendWhileRunning {
-    /// The agent takes it at its next step and carries on.
-    Queue,
-    /// The turn stops, and the message starts the next.
-    Interrupt,
-    /// The agent hands it to a subagent in the background and carries on.
-    Subagent,
 }
 
 /// The items of each place, by name; unknown names are left out.

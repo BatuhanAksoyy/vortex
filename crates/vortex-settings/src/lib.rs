@@ -17,9 +17,9 @@ pub use load::{
 pub use model::{
     ActivityPage, AgentSettings, AutoSave, BrowserPlace, ChatSettings, ChatToolbar, CommitSettings,
     CommitTrigger, EditorSettings, FilesSettings, GitSettings, GutterSettings, HarnessColors,
-    LayoutSettings, MinimapSettings, PushPolicy, PushSettings, ScrollBeyond, SendWhileRunning,
-    Settings, Side, ThemeMode, ThemeSettings, TypingSettings, UiSettings, UpdateSettings,
-    UsageMeter, WhileRunning, Whitespace, WriterSettings, parse_color,
+    LayoutSettings, MinimapSettings, PushPolicy, PushSettings, ScrollBeyond, Settings, Side,
+    ThemeMode, ThemeSettings, TypingSettings, UiSettings, UpdateSettings, UsageMeter, Whitespace,
+    WriterSettings, parse_color,
 };
 pub use paths::{
     project_settings_paths, user_config_dir, user_keybindings_path, user_settings_path,

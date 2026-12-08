@@ -58,7 +58,11 @@ impl Translator {
     /// (e.g. answering a permission request twice).
     pub fn on_command(&mut self, command: SessionCommand) -> Option<Value> {
         match command {
-            SessionCommand::Send(message) => Some(outgoing::user_message(&message)),
+            // The CLI hands a message written mid-turn to the model with the
+            // next tool result, which is its own way to steer.
+            SessionCommand::Send(message) | SessionCommand::Steer(message) => {
+                Some(outgoing::user_message(&message))
+            }
             SessionCommand::Recap => self.recaps.ask(),
             SessionCommand::Interrupt => Some(outgoing::interrupt(&self.request_id("interrupt"))),
             SessionCommand::StopSubagent(call) => {

@@ -40,11 +40,15 @@ mod queued {
 
     #[test]
     fn a_message_sent_while_a_turn_runs_joins_it() {
-        // Mid-turn, the message goes out as any other: the CLI queues it.
+        // Steered, the message goes out as any other: the CLI queues it.
         let sent = Translator::default()
+            .on_command(SessionCommand::Steer("extra too".into()))
+            .unwrap();
+        let next = Translator::default()
             .on_command(SessionCommand::Send("extra too".into()))
             .unwrap();
         assert_eq!(sent["type"], "user");
+        assert_eq!(sent, next);
         let events = translate("queued");
         assert_eq!(turn_ends(&events), 1, "one turn answers both");
         assert!(text(&events).ends_with("done\nextra"));

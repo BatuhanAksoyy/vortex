@@ -287,7 +287,7 @@ impl ChatView {
             self.after_turn(turn_ran, window, cx);
         }
         if turn_ended || exited {
-            self.send_after_stop(exited, window, cx);
+            self.send_waiting(exited, window, cx);
         }
     }
 

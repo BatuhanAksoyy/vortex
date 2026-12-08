@@ -72,10 +72,9 @@ impl ChatView {
             .update(cx, |composer, cx| composer.clean(window, cx));
     }
 
-    /// Sends `message` as the next one, or while a turn runs as
-    /// [`Self::send_while_running`] does; `false` if it is not sent now
-    /// (empty, a usage limit is reached, the agent failed to start, or the
-    /// user is asked first).
+    /// Sends `message` as the next one, or while a turn runs has it wait
+    /// for the turn to end; `false` if it is not sent now (empty, a usage
+    /// limit is reached, or the agent failed to start).
     pub fn submit(
         &mut self,
         message: Message,
@@ -86,7 +85,7 @@ impl ChatView {
             return false;
         }
         if self.status() == Status::Running {
-            return self.send_while_running(message, None, window, cx);
+            return self.send_while_running(message, window, cx);
         }
         let Some(commands) = self.ensure_session(window, cx) else {
             return false;
