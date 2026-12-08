@@ -2,7 +2,7 @@
 //! messages in a box, agent steps as a timeline of dots joined by a line.
 
 mod copy_menu;
-mod links;
+pub(crate) mod links;
 mod sent;
 pub(crate) mod thinking;
 mod tool_body;

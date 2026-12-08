@@ -36,12 +36,15 @@ use document::{Contents, file_title, read_opened};
 /// A file was written.
 pub struct Saved;
 
+/// A link in a rendered Markdown file led to this local file.
+pub struct OpenLink(pub PathBuf);
+
 impl EventEmitter<Saved> for EditorPane {}
 
 struct EditorTab {
     id: u64,
     document: Entity<Document>,
-    _subscriptions: [Subscription; 2],
+    _subscriptions: [Subscription; 3],
 }
 
 pub struct EditorPane {
@@ -155,17 +158,7 @@ impl EditorPane {
             return;
         }
         let document = cx.new(|cx| Document::new(contents, window, cx));
-        let subscriptions = [
-            cx.observe(&document, |_, _, cx| cx.notify()),
-            cx.subscribe(&document, |_, _, _: &Saved, cx| cx.emit(Saved)),
-        ];
-        self.tabs.push(EditorTab {
-            id: self.next_id,
-            document,
-            _subscriptions: subscriptions,
-        });
-        self.next_id += 1;
-        self.activate(self.tabs.len() - 1, window, cx);
+        self.adopt(document, window, cx);
     }
 
     /// Ignores a stale index: a tab's close button also clicks the tab bar,

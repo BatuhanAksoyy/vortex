@@ -5,7 +5,7 @@ use std::path::Path;
 
 use gpui_kit::{Context, Entity, Window};
 
-use super::{EditorPane, EditorTab, Saved, document::Document};
+use super::{EditorPane, EditorTab, OpenLink, Saved, document::Document};
 
 impl EditorPane {
     /// Whether the pane has `path` open.
@@ -25,7 +25,7 @@ impl EditorPane {
         Some(document)
     }
 
-    /// Shows `document`, taken out of another pane.
+    /// Shows `document`, new or taken out of another pane.
     pub fn adopt(
         &mut self,
         document: Entity<Document>,
@@ -35,6 +35,9 @@ impl EditorPane {
         let subscriptions = [
             cx.observe(&document, |_, _, cx| cx.notify()),
             cx.subscribe(&document, |_, _, _: &Saved, cx| cx.emit(Saved)),
+            cx.subscribe_in(&document, window, |this, _, link: &OpenLink, window, cx| {
+                this.open_at(link.0.clone(), None, window, cx);
+            }),
         ];
         self.tabs.push(EditorTab {
             id: self.next_id,

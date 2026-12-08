@@ -4,7 +4,7 @@
 
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyElement, Context, Div, FontWeight, SharedString, TestSupportExt,
+    AnyElement, Context, Div, FontWeight, SharedString, TestSupportExt, WeakEntity,
     assets::IconName as Lucide,
     component::{
         ActiveTheme, Disableable as _,
@@ -22,6 +22,7 @@ use super::{
     state::{State, main_state},
 };
 use crate::{
+    entry_view::links,
     literal::literal_markdown,
     scale::{ScaledButton as _, ScaledText as _},
     subagent_view, tool_format,
@@ -51,12 +52,16 @@ impl Default for Sections {
 pub fn render(
     id: Option<EntryId>,
     chat: &ChatView,
+    weak_chat: &WeakEntity<ChatView>,
     sections: Sections,
     cx: &Context<AgentsDialog>,
 ) -> Option<AnyElement> {
     let body = match id {
         None => main_card(chat, cx),
-        Some(id) => agent_card(chat.transcript.subagents().get(id)?, chat, sections, cx),
+        Some(id) => {
+            let agent = chat.transcript.subagents().get(id)?;
+            agent_card(agent, chat, weak_chat, sections, cx)
+        }
     };
     let theme = cx.theme();
     let card = body
@@ -121,6 +126,7 @@ fn main_card(chat: &ChatView, cx: &Context<AgentsDialog>) -> Div {
 fn agent_card(
     agent: &Subagent,
     chat: &ChatView,
+    weak_chat: &WeakEntity<ChatView>,
     sections: Sections,
     cx: &Context<AgentsDialog>,
 ) -> Div {
@@ -139,7 +145,7 @@ fn agent_card(
         .child(muted(started_by(agent, transcript), cx))
         .children(usage(agent).map(|usage| muted(usage, cx)))
         .children(activity(agent, chat, cx))
-        .children(report(agent, cx))
+        .children(report(agent, weak_chat, cx))
         .children(prompt.map(|prompt| {
             let text = TextView::markdown("chat-agents-card-prompt-text", literal_markdown(prompt));
             section("chat-agents-card-prompt", "Prompt".into(), prompt_open, cx)
@@ -261,13 +267,20 @@ fn activity(agent: &Subagent, chat: &ChatView, cx: &Context<AgentsDialog>) -> Op
     )
 }
 
-fn report(agent: &Subagent, cx: &Context<AgentsDialog>) -> Option<Div> {
+fn report(
+    agent: &Subagent,
+    chat: &WeakEntity<ChatView>,
+    cx: &Context<AgentsDialog>,
+) -> Option<Div> {
     let summary = agent.summary.clone()?;
     let failed = agent.end == Some(vortex_agent::SubagentEnd::Failed);
     Some(
         div()
             .when(failed, |this| this.text_color(cx.theme().danger))
-            .child(TextView::markdown("chat-agents-card-report", summary).selectable(true)),
+            .child(
+                links::handle(TextView::markdown("chat-agents-card-report", summary), chat)
+                    .selectable(true),
+            ),
     )
 }
 

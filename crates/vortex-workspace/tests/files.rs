@@ -21,6 +21,47 @@ mod files {
     }
 
     #[gpui_kit::test]
+    async fn a_rendered_markdown_link_opens_its_file_in_the_editor(cx: &mut TestAppContext) {
+        let dir = project();
+        std::fs::create_dir_all(dir.path().join("docs")).expect("mkdir");
+        std::fs::write(dir.path().join("docs/guide.md"), "# guide\n").expect("write");
+        std::fs::write(dir.path().join("README.md"), "[the guide](docs/guide.md)\n")
+            .expect("write");
+        let (window, workspace) = open_workspace(cx, dir.path().to_path_buf());
+        let window = window.into();
+        open_readme(cx, window);
+        click(cx, window, "editor-toggle-preview");
+        // The link is the first word of the page, past the centred column's
+        // padding (px_6, py_4) and its 48rem width.
+        cx.update_window(window, |_, window, cx| {
+            window.render_frame(cx);
+            let page = window.find("editor-markdown").bounds();
+            let column = (page.size.width - gpui_kit::px(768.)).max(gpui_kit::px(0.)) / 2.;
+            let at = page.origin + gpui_kit::point(column + gpui_kit::px(30.), gpui_kit::px(26.));
+            window.drag(at, at, cx);
+        })
+        .expect("window");
+        cx.run_until_parked();
+        let guide = dir
+            .path()
+            .join("docs/guide.md")
+            .canonicalize()
+            .expect("real path");
+        for _ in 0..100 {
+            if cx.update(|cx| workspace.read(cx).active_file(cx)).as_ref() == Some(&guide) {
+                break;
+            }
+            cx.executor().timer(Duration::from_millis(20)).await;
+            cx.run_until_parked();
+        }
+        assert_eq!(
+            cx.update(|cx| workspace.read(cx).active_file(cx)),
+            Some(guide)
+        );
+        assert_eq!(cx.opened_url(), None, "a relative path is no URL");
+    }
+
+    #[gpui_kit::test]
     fn undoing_back_to_the_saved_text_leaves_nothing_to_save(cx: &mut TestAppContext) {
         let dir = project();
         let (window, workspace) = open_workspace(cx, dir.path().to_path_buf());

@@ -12,7 +12,7 @@ use gpui_kit::{
 
 use crate::clock;
 
-use super::{EntryContext, timeline_row, toggle};
+use super::{EntryContext, links, timeline_row, toggle};
 
 pub(super) fn render(
     text: &str,
@@ -51,7 +51,7 @@ pub(super) fn render(
                 div()
                     .italic()
                     .text_color(muted)
-                    .child(words.selectable(true)),
+                    .child(links::handle(words, context.view).selectable(true)),
             )
         })
         .into_any_element()

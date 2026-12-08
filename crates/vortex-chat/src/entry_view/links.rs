@@ -1,4 +1,6 @@
-//! Markdown file links belong in the chat's project editor.
+//! Markdown file links belong in the chat's project editor. Every markdown
+//! view in the chat takes this handler: without one a relative path goes to
+//! the system as a URL, which macOS refuses with error -50.
 
 use std::path::{Path, PathBuf};
 
@@ -7,18 +9,41 @@ use percent_encoding::percent_decode_str;
 
 use crate::chat_view::ChatView;
 
-pub(super) fn handle(text: TextView, view: &WeakEntity<ChatView>) -> TextView {
+pub(crate) fn handle(text: TextView, view: &WeakEntity<ChatView>) -> TextView {
     let view = view.clone();
-    text.on_link_click(move |target, _, _, cx| {
-        if let Some(path) = local_path(target) {
+    text.on_link_click(move |target, _, _, cx| match link_target(target) {
+        LinkTarget::File(path) => {
             let _ = view.update(cx, |view, cx| {
                 let path = resolve(view.cwd(), &path);
                 view.open_file(path, cx);
             });
-        } else if has_scheme(target) && !target.starts_with("file:") {
-            cx.open_url(target);
         }
+        LinkTarget::Web => cx.open_url(target),
+        LinkTarget::Nothing => {}
     })
+}
+
+/// Where a Markdown link leads.
+#[derive(Debug, PartialEq, Eq)]
+pub enum LinkTarget {
+    /// A local file, as written: relative paths are left to the caller.
+    File(PathBuf),
+    /// Anything the system opens by its scheme: `https:`, `mailto:`, ….
+    Web,
+    /// An anchor in the same text, or a `file:` link to another machine.
+    Nothing,
+}
+
+/// What clicking the link `target` should open.
+#[must_use]
+pub fn link_target(target: &str) -> LinkTarget {
+    if let Some(path) = local_path(target) {
+        LinkTarget::File(path)
+    } else if has_scheme(target) && !target.starts_with("file:") {
+        LinkTarget::Web
+    } else {
+        LinkTarget::Nothing
+    }
 }
 
 fn local_path(target: &str) -> Option<PathBuf> {
@@ -99,6 +124,22 @@ mod tests {
         assert_eq!(local_path("https://example.com/a.rs"), None);
         assert_eq!(local_path("file://server/a.rs"), None);
         assert_eq!(local_path("#section"), None);
+    }
+
+    #[test]
+    fn only_addresses_with_a_scheme_go_to_the_system() {
+        assert_eq!(link_target("https://example.com"), LinkTarget::Web);
+        assert_eq!(link_target("mailto:a@example.com"), LinkTarget::Web);
+        assert_eq!(
+            link_target("docs/a.md"),
+            LinkTarget::File(PathBuf::from("docs/a.md"))
+        );
+        assert_eq!(
+            link_target("src/main.rs:12"),
+            LinkTarget::File(PathBuf::from("src/main.rs:12"))
+        );
+        assert_eq!(link_target("#usage"), LinkTarget::Nothing);
+        assert_eq!(link_target("file://server/a.rs"), LinkTarget::Nothing);
     }
 
     #[test]

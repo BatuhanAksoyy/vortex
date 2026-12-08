@@ -21,7 +21,7 @@ use vortex_agent::{SubagentEnd, SubagentUsage};
 use crate::{
     ChatView,
     agent_state::tokens,
-    entry_view::{EntryContext, sub_line, timeline_row, toggle_card},
+    entry_view::{EntryContext, links, sub_line, timeline_row, toggle_card},
     pictures,
     scale::{ScaledButton as _, ScaledIcon as _, ScaledText as _},
     spinner, tool_format,
@@ -246,7 +246,8 @@ fn details(agent: &Subagent, context: &EntryContext, cx: &App) -> impl IntoEleme
         })
         .children(steps)
         .children(report.map(|report| {
-            TextView::markdown(("subagent-report", agent.id), report).selectable(true)
+            let report = TextView::markdown(("subagent-report", agent.id), report);
+            links::handle(report, context.view).selectable(true)
         }))
 }
 

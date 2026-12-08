@@ -5,10 +5,13 @@ use std::path::{Path, PathBuf};
 
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyElement, App, ImageSource, ObjectFit, SharedString, SharedUri, TestSupportExt,
+    AnyElement, App, ImageSource, ObjectFit, SharedString, SharedUri, TestSupportExt, WeakEntity,
     component::{ActiveTheme as _, text::TextView, v_flex},
     div, img,
 };
+use vortex_chat::{LinkTarget, link_target};
+
+use super::{Document, OpenLink};
 
 /// The widest a rendered line runs, for reading.
 const MARKDOWN_MAX_WIDTH_REMS: f32 = 48.;
@@ -60,12 +63,29 @@ fn cannot_show() -> impl IntoElement {
     div().child("This image cannot be shown.")
 }
 
-/// `text` rendered, with images found beside the file it came from.
-pub fn markdown(text: SharedString, path: Option<&Path>) -> AnyElement {
+/// `text` rendered, with images found beside the file it came from. Links
+/// to local files open in the editor, relative to that file's folder.
+pub fn markdown(
+    text: SharedString,
+    path: Option<&Path>,
+    document: WeakEntity<Document>,
+) -> AnyElement {
     let folder = path.and_then(Path::parent).map(Path::to_path_buf);
+    let images = folder.clone();
     let view = TextView::markdown("editor-markdown-text", text)
         .selectable(true)
-        .image_source(move |uri| image_source(uri, folder.as_deref()));
+        .image_source(move |uri| image_source(uri, images.as_deref()))
+        .on_link_click(move |target, _, _, cx| match link_target(target) {
+            LinkTarget::File(file) => {
+                let file = match &folder {
+                    Some(folder) => folder.join(file),
+                    None => file,
+                };
+                let _ = document.update(cx, |_, cx| cx.emit(OpenLink(file)));
+            }
+            LinkTarget::Web => cx.open_url(target),
+            LinkTarget::Nothing => {}
+        });
     div()
         .id("editor-markdown")
         .test_support()

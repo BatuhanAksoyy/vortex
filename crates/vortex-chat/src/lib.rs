@@ -42,6 +42,7 @@ pub use chat_view::{
     remote_meters::RemoteMeter,
     while_running::WhileRunning,
 };
+pub use entry_view::links::{LinkTarget, link_target};
 pub use last_models::LastModels;
 pub use look::{ChatLook, Item as ChatItem, Spot as ChatSpot, UsageShown};
 pub use processes::{

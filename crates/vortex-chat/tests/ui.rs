@@ -265,6 +265,49 @@ mod chat {
             .and_then(|spec| spec.resume.clone())
     }
 
+    /// A path in a thought opens in the editor; handed to the system as a
+    /// URL, macOS refuses it with error -50.
+    #[gpui_kit::test]
+    fn a_file_link_in_a_thought_opens_in_the_editor(cx: &mut TestAppContext) {
+        let harness = Harness::new(cx);
+        harness.type_and_send(cx, "where is it");
+        harness.emit(
+            cx,
+            AgentEvent::ThinkingDelta {
+                block: vortex_agent::BlockKey {
+                    message_id: "m-1".into(),
+                    index: 0,
+                },
+                text: "[main](src/main.rs) holds it".into(),
+            },
+        );
+        let opened = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+        let seen = opened.clone();
+        let view = harness.view.clone();
+        cx.update(|cx| {
+            cx.subscribe(&view, move |_, event: &vortex_chat::ChatEvent, _| {
+                if let vortex_chat::ChatEvent::OpenFile(path) = event {
+                    seen.borrow_mut().push(path.clone());
+                }
+            })
+            .detach();
+        });
+        harness.with_window(cx, |window, cx| window.click(("thinking", 2_u64), cx));
+        // The summary opens under the line, starting with the link.
+        harness.with_window(cx, |window, cx| {
+            let line = window.find(("thinking", 2_u64)).bounds();
+            let at = gpui_kit::point(
+                line.left() + gpui_kit::px(8.),
+                line.bottom() + gpui_kit::px(8.),
+            );
+            window.drag(at, at, cx);
+        });
+        let opened = opened.borrow();
+        assert_eq!(opened.len(), 1, "{opened:?}");
+        assert!(opened[0].is_absolute() && opened[0].ends_with("src/main.rs"));
+        assert_eq!(cx.opened_url(), None);
+    }
+
     #[gpui_kit::test]
     fn a_tools_file_opens_in_the_editor_and_its_row_stays_shut(cx: &mut TestAppContext) {
         let harness = Harness::new(cx);

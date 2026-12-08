@@ -17,6 +17,7 @@ use vortex_agent::SubagentEnd;
 use super::{AgentsDialog, ChatView};
 use crate::{
     agent_state::tokens,
+    entry_view::links,
     literal::literal_markdown,
     scale::{ScaledButton as _, ScaledText as _},
     subagent_view::{self, StepPlace, small_dot},
@@ -59,7 +60,7 @@ pub fn render(
         .child(div().h_px().bg(cx.theme().border))
         .children(prompt(agent, cx))
         .children(steps)
-        .children(report(agent, cx))
+        .children(report(agent, weak_chat, cx))
         .into_any_element()
 }
 
@@ -221,7 +222,11 @@ fn prompt(agent: &Subagent, cx: &App) -> Option<impl IntoElement + use<>> {
     )
 }
 
-fn report(agent: &Subagent, cx: &App) -> Option<impl IntoElement + use<>> {
+fn report(
+    agent: &Subagent,
+    chat: &WeakEntity<ChatView>,
+    cx: &App,
+) -> Option<impl IntoElement + use<>> {
     let summary = agent.summary.clone()?;
     let failed = agent.end != Some(SubagentEnd::Completed);
     let theme = cx.theme();
@@ -237,6 +242,12 @@ fn report(agent: &Subagent, cx: &App) -> Option<impl IntoElement + use<>> {
                     .text_color(theme.muted_foreground)
                     .child(if failed { "Why it ended" } else { "Report" }),
             )
-            .child(TextView::markdown(("chat-agent-report", agent.id), summary).selectable(true)),
+            .child(
+                links::handle(
+                    TextView::markdown(("chat-agent-report", agent.id), summary),
+                    chat,
+                )
+                .selectable(true),
+            ),
     )
 }

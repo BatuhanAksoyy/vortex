@@ -22,7 +22,7 @@ use gpui_kit::{
 use vortex_git::LineChange;
 
 use super::{
-    Saved,
+    OpenLink, Saved,
     changes::Marks,
     minimap::Minimap,
     options,
@@ -69,6 +69,7 @@ pub struct Document {
 }
 
 impl EventEmitter<Saved> for Document {}
+impl EventEmitter<OpenLink> for Document {}
 
 impl Document {
     pub fn new(contents: Contents, window: &mut Window, cx: &mut Context<Self>) -> Self {
@@ -330,7 +331,7 @@ impl Render for Document {
         }
         if self.previewing {
             let text = self.editor.read(cx).text().to_string();
-            return preview::markdown(text.into(), self.path.as_deref());
+            return preview::markdown(text.into(), self.path.as_deref(), cx.weak_entity());
         }
         if let Some(diff) = &self.diff {
             let diff = Diff::new(diff).header_visible(false).size_full();

@@ -184,7 +184,7 @@ impl Render for AgentsDialog {
             Page::Transcript(id) => self.transcript_page(id, chat, cx),
         };
         let card = match self.page {
-            Page::Card(id) => card::render(id, chat, self.sections, cx),
+            Page::Card(id) => card::render(id, chat, &self.chat, self.sections, cx),
             _ => None,
         };
         body.child(shown)
