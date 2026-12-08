@@ -4,6 +4,7 @@
 mod commit;
 mod pickers;
 mod settings;
+mod tab_actions;
 mod terminal_under;
 mod title;
 mod turn_commit;
@@ -257,44 +258,7 @@ impl Panel for ChatPanel {
     /// Drawn here rather than as toolbar buttons, which the dock shrinks to
     /// a size where the icons blur on a standard-density display.
     fn title_suffix(&mut self, _: &mut Window, cx: &mut Context<Self>) -> Option<impl IntoElement> {
-        Some(
-            h_flex()
-                .gap_1()
-                .child(
-                    Button::new("chat-new-tab")
-                        .ghost()
-                        .control_icon(Icon::new(gpui_kit::assets::IconName::Plus))
-                        .tab_stop(false)
-                        .tooltip("New session")
-                        .on_click(cx.listener(|_, _, _, cx| cx.emit(ChatPanelEvent::NewTab))),
-                )
-                .child(
-                    Button::new("chat-new-worktree")
-                        .ghost()
-                        .control_icon(Icon::new(gpui_kit::assets::IconName::GitBranch))
-                        .tab_stop(false)
-                        .tooltip("New session in a worktree")
-                        .on_click(cx.listener(|_, _, _, cx| cx.emit(ChatPanelEvent::NewWorktree))),
-                )
-                .child(
-                    Button::new("chat-commit-settings")
-                        .ghost()
-                        .control_icon(Icon::new(gpui_kit::assets::IconName::GitCommitHorizontal))
-                        .tab_stop(false)
-                        .tooltip("Commit settings")
-                        .on_click(cx.listener(|this, _, window, cx| {
-                            this.open_commit_settings(window, cx);
-                        })),
-                )
-                .child(
-                    Button::new("chat-split-right")
-                        .ghost()
-                        .control_icon(Icon::new(gpui_kit::assets::IconName::Columns2))
-                        .tab_stop(false)
-                        .tooltip("Split right")
-                        .on_click(cx.listener(|_, _, _, cx| cx.emit(ChatPanelEvent::SplitRight))),
-                ),
-        )
+        Some(self.tab_actions(cx))
     }
 
     /// The chat draws its own margins.

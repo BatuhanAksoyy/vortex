@@ -17,6 +17,7 @@ mod workspace {
     mod beside_chat;
     mod menus;
     mod middle_click;
+    mod narrow_tabs;
     mod phone_session;
     mod remote_setup;
     mod split_terminals;
