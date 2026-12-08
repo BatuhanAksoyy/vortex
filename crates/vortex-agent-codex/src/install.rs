@@ -46,8 +46,8 @@ impl Cli for CodexCli {
         (*method == Method::Npm).then(|| ("npm".into(), args.to_vec()))
     }
 
-    fn cask(&self) -> &'static str {
-        "codex"
+    fn cask(&self) -> Option<&'static str> {
+        Some("codex")
     }
 
     /// Codex's own way besides Homebrew is npm, when it is there.

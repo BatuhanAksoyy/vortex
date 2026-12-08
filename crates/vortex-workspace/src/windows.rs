@@ -9,6 +9,7 @@ use gpui_kit::{
     component::TitleBar, px, size,
 };
 use vortex_accounts::Accounts;
+use vortex_agent_acp::{OpenCodeBackend, OpenCodeCli};
 use vortex_agent_claude::{ClaudeBackend, ClaudeCli};
 use vortex_agent_codex::{CodexBackend, CodexCli};
 use vortex_chat::Backends;
@@ -75,25 +76,26 @@ fn open(folder: Option<PathBuf>, first: bool, notes: Option<String>, cx: &mut Ap
     };
     let (accounts, data_dir) = (shared.accounts.clone(), shared.data_dir.clone());
     let bounds = Bounds::centered(None, size(px(1440.), px(900.)), cx);
-    let options = WindowOptions {
-        window_bounds: Some(WindowBounds::Windowed(bounds)),
-        window_min_size: Some(size(px(640.), px(400.))),
-        #[cfg(target_os = "linux")]
-        window_decorations: Some(gpui_kit::WindowDecorations::Client),
-        ..TitleBar::window_options()
-    };
     let programs = crate::programs::programs(cx);
-    let opened = gpui_kit::open_window(options, cx, move |window, cx| {
-        let Programs { claude, codex } = programs;
+    let opened = gpui_kit::open_window(options(bounds), cx, move |window, cx| {
+        let Programs {
+            claude,
+            codex,
+            opencode,
+        } = programs;
         let backend: Rc<dyn vortex_agent::AgentBackend> =
             Rc::new(ClaudeBackend::new(claude.clone()));
         let codex_backend: Rc<dyn vortex_agent::AgentBackend> =
             Rc::new(CodexBackend::new(codex.clone()));
-        let backends = Backends::new(backend.clone(), vec![codex_backend]);
+        let opencode_backend: Rc<dyn vortex_agent::AgentBackend> =
+            Rc::new(OpenCodeBackend::new(opencode.clone()));
+        let backends = Backends::new(backend.clone(), vec![codex_backend, opencode_backend]);
         let claude_cli = Arc::new(ClaudeCli::new(claude));
         let claude_version = cx.new(|cx| CliVersion::new(claude_cli, cx));
         let codex_cli = Arc::new(CodexCli::new(codex));
         let codex_version = cx.new(|cx| CliVersion::new(codex_cli, cx));
+        let opencode_cli = Arc::new(OpenCodeCli::new(opencode));
+        let opencode_version = cx.new(|cx| CliVersion::new(opencode_cli, cx));
         // Deferred: the notice needs the window's Root, made once this returns.
         if let Some(notes) = notes {
             window.defer(cx, move |window, cx| {
@@ -104,7 +106,8 @@ fn open(folder: Option<PathBuf>, first: bool, notes: Option<String>, cx: &mut Ap
             let mut workspace = Workspace::new(folder, backend, accounts, window, cx)
                 .offering(backends)
                 .showing_cli_version("claude", claude_version, window, cx)
-                .showing_cli_version("codex", codex_version, window, cx);
+                .showing_cli_version("codex", codex_version, window, cx)
+                .showing_cli_version("opencode", opencode_version, window, cx);
             if let Some(home) = std::env::home_dir() {
                 workspace = workspace.chatting_by_default_in(home.join("Vortex"));
             }
@@ -123,6 +126,16 @@ fn open(folder: Option<PathBuf>, first: bool, notes: Option<String>, cx: &mut Ap
         log::error!("cannot open a Vortex window: {error:#}");
     }
     opened.is_ok()
+}
+
+fn options(bounds: Bounds<gpui_kit::Pixels>) -> WindowOptions {
+    WindowOptions {
+        window_bounds: Some(WindowBounds::Windowed(bounds)),
+        window_min_size: Some(size(px(640.), px(400.))),
+        #[cfg(target_os = "linux")]
+        window_decorations: Some(gpui_kit::WindowDecorations::Client),
+        ..TitleBar::window_options()
+    }
 }
 
 /// Counts `workspace`'s window as open until it is released, and makes it

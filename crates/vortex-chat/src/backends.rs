@@ -51,6 +51,7 @@ pub fn title(name: &str) -> &str {
     match name {
         "claude" => "Claude Code",
         "codex" => "Codex",
+        "opencode" => "OpenCode",
         other => other,
     }
 }

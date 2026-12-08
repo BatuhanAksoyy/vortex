@@ -27,6 +27,7 @@ impl Workspace {
         let rows = [
             ("claude", "Claude Code", programs.claude.path()),
             ("codex", "Codex", programs.codex.path()),
+            ("opencode", "OpenCode", programs.opencode.path()),
         ];
         v_flex()
             .id("start-agents")

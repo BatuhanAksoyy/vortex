@@ -46,6 +46,9 @@ impl ChatView {
     /// Asks the agent to switch modes. The composer follows when the agent
     /// confirms; without a process the choice is kept for the next one.
     pub fn set_mode(&mut self, mode: PermissionMode, cx: &mut Context<Self>) {
+        if !self.backend.supports_mode(mode) {
+            return;
+        }
         let before = self.agent.start_mode();
         self.agent.choose_mode(mode);
         if !self.send_command(SessionCommand::SetMode(mode)) {
@@ -72,7 +75,12 @@ impl ChatView {
     }
 
     pub fn cycle_mode(&mut self, cx: &mut Context<Self>) {
-        self.set_mode(next_mode(self.agent.mode()), cx);
+        let current = self.agent.mode();
+        let mut mode = next_mode(current);
+        while mode != current && !self.backend.supports_mode(mode) {
+            mode = next_mode(mode);
+        }
+        self.set_mode(mode, cx);
     }
 
     #[must_use]
@@ -94,7 +102,7 @@ impl ChatView {
     /// Runs the chat in `mode` from its first process, as when a kept
     /// layout reopens it. Ignored once a process has started.
     pub fn start_in_mode(&mut self, mode: PermissionMode, cx: &mut Context<Self>) {
-        if self.session.is_none() {
+        if self.session.is_none() && self.backend.supports_mode(mode) {
             self.agent.choose_mode(mode);
             self.agent.apply(&AgentEvent::ModeChanged(mode));
             cx.notify();

@@ -132,6 +132,7 @@ impl ChatView {
 pub(super) fn short_name(name: &str) -> &'static str {
     match name {
         "codex" => "Codex",
+        "opencode" => "OpenCode",
         _ => "Claude",
     }
 }

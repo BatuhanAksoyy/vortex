@@ -106,6 +106,21 @@ pub trait AgentBackend {
     /// reopened chat shows them.
     fn past_messages(&self, cwd: &Path, session_id: &str) -> Pending<Vec<PastMessage>>;
 
+    /// Whether Vortex can add a separate sign-in for this harness.
+    fn supports_accounts(&self) -> bool {
+        true
+    }
+
+    /// Whether the harness exposes this permission mode.
+    fn supports_mode(&self, _mode: PermissionMode) -> bool {
+        true
+    }
+
+    /// Whether a model may offer effort levels while using its own default.
+    fn shows_default_effort(&self) -> bool {
+        false
+    }
+
     /// What of Vortex's session features the harness has; a chat hides the
     /// rest rather than show them empty.
     fn features(&self) -> Features {

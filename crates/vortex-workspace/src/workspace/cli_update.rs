@@ -63,6 +63,7 @@ impl Workspace {
         let key = match agent {
             "claude" => ["agents", "claude_path"],
             "codex" => ["agents", "codex_path"],
+            "opencode" => ["agents", "opencode_path"],
             _ => return,
         };
         let paths = cx.prompt_for_paths(PathPromptOptions {

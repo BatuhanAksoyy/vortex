@@ -15,6 +15,7 @@ qrcode.workspace = true
 gpui-kit.workspace = true
 vortex-accounts.workspace = true
 vortex-agent.workspace = true
+vortex-agent-acp.workspace = true
 vortex-agent-claude.workspace = true
 vortex-agent-codex.workspace = true
 vortex-bridge.workspace = true

@@ -22,10 +22,18 @@ const CODEX_KNOWN: &[&str] = &[
     ".bun/bin/codex",
 ];
 
+const OPENCODE_KNOWN: &[&str] = &[
+    ".opencode/bin/opencode",
+    ".local/bin/opencode",
+    ".npm-global/bin/opencode",
+    ".bun/bin/opencode",
+];
+
 #[derive(Clone)]
 pub struct Programs {
     pub claude: Program,
     pub codex: Program,
+    pub opencode: Program,
 }
 
 impl Global for Programs {}
@@ -35,6 +43,7 @@ impl Default for Programs {
         Self {
             claude: Program::new("claude", CLAUDE_KNOWN),
             codex: Program::new("codex", CODEX_KNOWN),
+            opencode: Program::new("opencode", OPENCODE_KNOWN),
         }
     }
 }
@@ -55,7 +64,8 @@ pub fn apply(agents: &AgentSettings, cx: &mut App) {
     };
     let claude = programs.claude.choose(chosen(&agents.claude_path));
     let codex = programs.codex.choose(chosen(&agents.codex_path));
-    if claude || codex {
+    let opencode = programs.opencode.choose(chosen(&agents.opencode_path));
+    if claude || codex || opencode {
         cx.update_global::<Programs, _>(|_, _| {});
     }
 }

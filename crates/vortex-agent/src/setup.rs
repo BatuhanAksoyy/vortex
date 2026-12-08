@@ -45,13 +45,14 @@ pub fn install(cli: &dyn Cli) -> anyhow::Result<()> {
 }
 
 fn installer(cli: &dyn Cli) -> Option<(PathBuf, Vec<String>)> {
-    let cask = || {
-        ["install", "--cask", cli.cask()]
-            .map(str::to_owned)
-            .to_vec()
-    };
-    brew()
-        .map(|brew| (brew, cask()))
+    cli.cask()
+        .zip(brew())
+        .map(|(cask, brew)| {
+            (
+                brew,
+                ["install", "--cask", cask].map(str::to_owned).to_vec(),
+            )
+        })
         .or_else(|| cli.installer())
 }
 

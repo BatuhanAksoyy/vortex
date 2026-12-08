@@ -54,6 +54,7 @@ fn running(entry: &Entry, cx: &App) -> Option<String> {
     let program = match entry.key {
         "agents.claude_path" => programs.claude,
         "agents.codex_path" => programs.codex,
+        "agents.opencode_path" => programs.opencode,
         _ => return None,
     };
     let path = program.path();

@@ -34,7 +34,7 @@ mod while_running {
     fn waiting(harness: &Harness, cx: &mut TestAppContext) -> Vec<String> {
         cx.update(|cx| {
             let view = harness.view.read(cx);
-            view.waiting().iter().map(|m| m.text.clone()).collect()
+            view.waiting().map(|m| m.text.clone()).collect()
         })
     }
 
@@ -71,6 +71,54 @@ mod while_running {
         end_turn(&harness, cx, TurnOutcome::Completed);
         assert_eq!(sent(&harness), [SessionCommand::Send("third".into())]);
         assert_eq!(waiting(&harness, cx), Vec::<String>::new());
+    }
+
+    #[gpui_kit::test]
+    fn waiting_actions_fit_and_work_in_a_narrow_chat(cx: &mut TestAppContext) {
+        let harness = working(cx);
+        harness.type_and_send(
+            cx,
+            "A long follow-up that should keep its controls visible in a split chat",
+        );
+        let width = |cx: &mut TestAppContext| {
+            harness.with_window(cx, |window, _| {
+                window.find("waiting-background-0").bounds().size.width
+            })
+        };
+        let wide = width(cx);
+        cx.simulate_window_resize(
+            harness.window,
+            gpui_kit::size(gpui_kit::px(280.), gpui_kit::px(700.)),
+        );
+        assert!(width(cx) < wide);
+        harness.with_window(cx, |window, _| {
+            let row = window.find("waiting-row-0").bounds();
+            for id in [
+                "waiting-steer-0",
+                "waiting-background-0",
+                "waiting-withdraw-0",
+            ] {
+                let button = window.find(id).bounds();
+                assert!(button.left() >= row.left() && button.right() <= row.right());
+            }
+        });
+        click(&harness, cx, "waiting-steer-0");
+        assert!(in_transcript(
+            &harness,
+            cx,
+            "A long follow-up that should keep its controls visible in a split chat"
+        ));
+    }
+
+    #[gpui_kit::test]
+    fn a_waiting_rows_actions_stay_with_the_same_message(cx: &mut TestAppContext) {
+        let harness = working(cx);
+        harness.type_and_send(cx, "second");
+        harness.type_and_send(cx, "third");
+        click(&harness, cx, "waiting-withdraw-0");
+        assert_eq!(waiting(&harness, cx), ["third"]);
+        click(&harness, cx, "waiting-steer-1");
+        assert_eq!(harness.commands(), [SessionCommand::Steer("third".into())]);
     }
 
     #[gpui_kit::test]

@@ -55,6 +55,8 @@ pub enum Remember {
     /// Permission rules for this kind of call, as the agent writes them,
     /// e.g. `Bash(npm test:*)`.
     Rules(Vec<String>),
+    /// Save the tool’s proposed permission for this project.
+    ProjectRule,
     /// Accept file edits without asking for the rest of the session.
     AcceptEdits,
 }

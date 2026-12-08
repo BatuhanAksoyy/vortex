@@ -205,6 +205,8 @@ pub enum ActivityPage {
 pub struct AgentSettings {
     pub claude_path: String,
     pub codex_path: String,
+    #[serde(default)]
+    pub opencode_path: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]

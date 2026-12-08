@@ -93,10 +93,12 @@ impl ChatView {
             .child(
                 h_flex()
                     .ml_auto()
+                    .max_w_full()
+                    .min_w_0()
                     .items_end()
                     .gap_1()
                     .child(self.render_spot(Spot::BottomEnd, cx))
-                    .child(self.action_button(cx)),
+                    .child(div().flex_none().child(self.action_button(cx))),
             )
     }
 
@@ -118,6 +120,7 @@ impl ChatView {
 
     pub(super) fn mode_menu(&self, view: &WeakEntity<Self>) -> impl IntoElement {
         let current = self.agent.mode();
+        let backend = self.backend.clone();
         let view = view.clone();
         Button::new("chat-mode")
             .ghost()
@@ -133,6 +136,7 @@ impl ChatView {
                 MENU_MODES
                     .into_iter()
                     .chain([PermissionMode::BypassPermissions])
+                    .filter(|mode| backend.supports_mode(*mode))
                     .fold(menu.min_w(px(MENU_WIDTH)), |menu, mode| {
                         menu.item(mode_item(mode, mode == current, &view))
                     })
@@ -165,9 +169,10 @@ impl ChatView {
 
     /// Shown once the agent names the effort, for a model that takes one.
     pub(super) fn effort_menu(&self, view: &WeakEntity<Self>) -> Option<impl IntoElement> {
-        let current = self.agent.effort()?;
+        let current = self.agent.effort();
+        let label = current.map_or("Default effort", agent_state::effort_label);
         let efforts = self.agent.efforts().to_vec();
-        if efforts.is_empty() {
+        if efforts.is_empty() || (current.is_none() && !self.backend.shows_default_effort()) {
             return None;
         }
         let view = view.clone();
@@ -176,17 +181,15 @@ impl ChatView {
                 .ghost()
                 .control_fitted(
                     Icon::new(gpui_kit::assets::IconName::Brain),
-                    agent_state::effort_label(current),
+                    label,
                     self.fit.is_compact(),
                 )
-                .tooltip(
-                    self.said_when_compact(agent_state::effort_label(current), "Change effort"),
-                )
+                .tooltip(self.said_when_compact(label, "Change effort"))
                 .dropdown_menu_with_anchor(Anchor::BottomLeft, move |menu, _, _| {
                     efforts
                         .iter()
                         .fold(menu.min_w(px(MENU_WIDTH)), |menu, effort| {
-                            menu.item(effort_item(*effort, *effort == current, &view))
+                            menu.item(effort_item(*effort, Some(*effort) == current, &view))
                         })
                 }),
         )

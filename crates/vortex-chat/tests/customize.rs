@@ -310,6 +310,27 @@ mod customize {
     }
 
     #[gpui_kit::test]
+    fn a_customized_right_strip_wraps_without_losing_send_or_controls(cx: &mut TestAppContext) {
+        let harness = crowded(cx);
+        cx.update(|cx| {
+            let mut look = ChatLook::current(cx).clone();
+            look.bottom_end.append(&mut look.bottom_start);
+            look.bottom_end.append(&mut look.top);
+            cx.set_global(look);
+        });
+        cx.simulate_window_resize(harness.window, size(px(NARROWEST), px(700.)));
+        harness.with_window(cx, |window, _| {
+            let stop = window.find("chat-stop").bounds();
+            assert!(stop.right() <= px(NARROWEST));
+            for id in PARTS.into_iter().filter(|id| *id != "chat-stop") {
+                let control = window.find(id).bounds();
+                assert!(control.right() <= px(NARROWEST), "{id} leaves the panel");
+                assert!(!control.intersects(&stop), "{id} overlaps Stop");
+            }
+        });
+    }
+
+    #[gpui_kit::test]
     fn a_narrow_chat_drops_the_words_its_buttons_have_icons_for(cx: &mut TestAppContext) {
         let harness = crowded(cx);
         let width_of = |harness: &Harness, cx: &mut TestAppContext, id: &str| {

@@ -86,7 +86,8 @@
     // The claude and codex programs to run, as paths ("~/" for the home
     // folder). Empty looks on PATH, then where their installers put them.
     "claude_path": "",
-    "codex_path": ""
+    "codex_path": "",
+    "opencode_path": ""
   },
   "update": {
     // Look for a newer Vortex on GitHub at start and every few hours.

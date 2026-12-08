@@ -40,7 +40,7 @@ pub trait Cli: Send + Sync {
     /// Homebrew; `None` when Vortex cannot tell how.
     fn updater(&self, method: &Method) -> Option<(PathBuf, Vec<String>)>;
     /// The Homebrew cask that installs it.
-    fn cask(&self) -> &'static str;
+    fn cask(&self) -> Option<&'static str>;
     /// The program and arguments that install it where Homebrew is not;
     /// `None` when there is no way Vortex can run.
     fn installer(&self) -> Option<(PathBuf, Vec<String>)>;

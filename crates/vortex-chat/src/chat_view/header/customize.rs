@@ -71,12 +71,8 @@ impl ChatView {
             .id(SharedString::from(format!("chat-spot-{}", spot.name())))
             .test_support()
             .gap_1()
-            // A row wraps in a narrow chat. The strip's end keeps its width;
-            // the start takes what is left of its line, but never less than
-            // a button, or its buttons would run under the end's.
-            .when(spot == Spot::BottomEnd, Styled::flex_none)
-            .when(spot != Spot::BottomEnd, Styled::flex_wrap)
-            .when(spot == Spot::Top, Styled::min_w_0)
+            .flex_wrap()
+            .min_w_0()
             .when(spot == Spot::BottomStart, |row| {
                 row.flex_1().min_w(px(START_LEAST))
             })

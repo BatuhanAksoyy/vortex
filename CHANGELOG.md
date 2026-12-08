@@ -1,5 +1,37 @@
 # Changelog
 
+## 1.9.0 — 2026-12-08
+
+### Added
+
+- Run OpenCode 2 chats alongside Claude Code and Codex. OpenCode chats
+  support model and effort selection, Build and Plan, conversation history,
+  and Vortex's MCP tools. Vortex can help install OpenCode with Homebrew or npm.
+- OpenCode can remember a tool approval for the project. Vortex asks before
+  its terminal tools run and can reconnect a chat to the same conversation
+  after an account change in OpenCode.
+- View and edit Claude Code and Codex settings from the Vortex settings page.
+- Start a chat without opening a project first. Vortex uses a default folder.
+- Open the standard macOS menus and see labels for each account's usage window.
+- Each split chat has its own terminal. Drag tabs between chats and split
+  a terminal to show two shells side by side.
+
+### Changed
+
+- Messages sent during a turn wait above the composer. Use **Steer** to
+  send one into the running turn or **Run in background** to hand it to a
+  subagent. Waiting messages can be taken back for editing.
+- Narrow chats keep queued-message actions and composer controls within
+  the pane. The actions on narrow chat tabs share a menu.
+
+### Fixed
+
+- Browser frames for local services load after accepting their self-signed
+  certificates.
+- Opening the Claude Code settings page no longer runs SessionStart hooks.
+  Clearing a text setting removes it from the harness settings file.
+- Vortex notices settings changes under linked project folders.
+
 ## 1.8.1 — 2026-12-07
 
 ### Added

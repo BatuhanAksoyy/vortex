@@ -49,8 +49,8 @@ impl Cli for ClaudeCli {
             .then(|| (self.program.path(), vec!["update".to_owned()]))
     }
 
-    fn cask(&self) -> &'static str {
-        "claude-code"
+    fn cask(&self) -> Option<&'static str> {
+        Some("claude-code")
     }
 
     fn installer(&self) -> Option<(PathBuf, Vec<String>)> {

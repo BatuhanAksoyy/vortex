@@ -4,11 +4,13 @@
 //! or handed to a subagent that works in the background while the turn
 //! goes on.
 
+use std::collections::VecDeque;
+
 use gpui_kit::prelude::*;
 use gpui_kit::{
     AnyElement, Context, SharedString, TestSupportExt as _, Window,
     component::{
-        ActiveTheme as _, IconName, Sizable as _,
+        ActiveTheme as _, Icon, IconName, Sizable as _,
         button::{Button, ButtonVariants as _},
         h_flex, v_flex,
     },
@@ -17,12 +19,18 @@ use gpui_kit::{
 use vortex_agent::{Message, SessionCommand};
 
 use super::ChatView;
-use crate::transcript::Status;
+use crate::{scale::ScaledButton as _, transcript::Status};
 
 /// The messages waiting for the running turn to end, oldest first.
 #[derive(Default)]
 pub(super) struct Busy {
-    waiting: Vec<Message>,
+    waiting: VecDeque<Waiting>,
+    next_id: u64,
+}
+
+struct Waiting {
+    id: u64,
+    message: Message,
 }
 
 impl ChatView {
@@ -37,33 +45,37 @@ impl ChatView {
         if !self.can_send_in_mode(window, cx) {
             return false;
         }
-        self.busy.waiting.push(message);
+        let id = self.busy.next_id;
+        self.busy.next_id += 1;
+        self.busy.waiting.push_back(Waiting { id, message });
         cx.notify();
         true
     }
 
     /// The messages waiting for the running turn to end, oldest first.
-    #[must_use]
-    pub fn waiting(&self) -> &[Message] {
-        &self.busy.waiting
+    pub fn waiting(&self) -> impl Iterator<Item = &Message> {
+        self.busy.waiting.iter().map(|item| &item.message)
     }
 
-    /// Sends the waiting message at `index` into the running turn now, or
+    /// Sends the waiting message identified by `id` into the running turn now, or
     /// with `background` has the agent hand it to a subagent there.
     pub fn steer(
         &mut self,
-        index: usize,
+        id: u64,
         background: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if index >= self.busy.waiting.len() || self.status() != Status::Running {
+        if self.status() != Status::Running {
             return;
         }
+        let Some(index) = self.busy.waiting.iter().position(|item| item.id == id) else {
+            return;
+        };
         let Some(commands) = self.ensure_session(window, cx) else {
             return;
         };
-        let shown = self.busy.waiting[index].clone();
+        let shown = self.busy.waiting[index].message.clone();
         let mut sent = shown.clone();
         if background {
             sent.text = self.backend.aside(&shown.text);
@@ -82,13 +94,14 @@ impl ChatView {
         cx.notify();
     }
 
-    /// Takes the waiting message at `index` back into the box.
-    fn withdraw(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
-        if index >= self.busy.waiting.len() {
+    /// Takes the waiting message identified by `id` back into the box.
+    fn withdraw(&mut self, id: u64, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(index) = self.busy.waiting.iter().position(|item| item.id == id) else {
             return;
+        };
+        if let Some(waiting) = self.busy.waiting.remove(index) {
+            self.put_back([waiting.message], window, cx);
         }
-        let message = self.busy.waiting.remove(index);
-        self.put_back(vec![message], window, cx);
     }
 
     /// Once the turn has ended, the first waiting message starts the next,
@@ -101,22 +114,26 @@ impl ChatView {
         cx: &mut Context<Self>,
     ) {
         let mut waiting = std::mem::take(&mut self.busy.waiting);
-        if waiting.is_empty() {
+        let Some(first) = waiting.pop_front() else {
             return;
-        }
-        let first = waiting.remove(0);
-        if !exited && self.submit(first.clone(), window, cx) {
+        };
+        if !exited && self.submit(first.message.clone(), window, cx) {
             // Taken by `submit` too should the next turn already run.
             self.busy.waiting.extend(waiting);
             return;
         }
-        waiting.insert(0, first);
+        waiting.push_front(first);
         waiting.append(&mut self.busy.waiting);
-        self.put_back(waiting, window, cx);
+        self.put_back(waiting.into_iter().map(|item| item.message), window, cx);
     }
 
     /// Puts `messages` into the box after what it holds, to send again.
-    fn put_back(&mut self, messages: Vec<Message>, window: &mut Window, cx: &mut Context<Self>) {
+    fn put_back(
+        &mut self,
+        messages: impl IntoIterator<Item = Message>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let (mut text, _) = self.composer_text(cx);
         for message in messages {
             if !text.trim().is_empty() && !message.text.is_empty() {
@@ -134,8 +151,9 @@ impl ChatView {
         if self.busy.waiting.is_empty() {
             return None;
         }
-        let rows = (self.busy.waiting.iter().enumerate())
-            .map(|(index, message)| Self::render_waiting(index, message, cx));
+        let rows = self.busy.waiting.iter().map(|waiting| {
+            Self::render_waiting(waiting.id, &waiting.message, self.fit.is_compact(), cx)
+        });
         Some(
             v_flex()
                 .id("waiting-messages")
@@ -147,20 +165,33 @@ impl ChatView {
         )
     }
 
-    fn render_waiting(index: usize, message: &Message, cx: &Context<Self>) -> AnyElement {
+    fn render_waiting(
+        index: u64,
+        message: &Message,
+        compact: bool,
+        cx: &Context<Self>,
+    ) -> AnyElement {
         let id = |name: &str| SharedString::from(format!("waiting-{name}-{index}"));
         let steer = Button::new(id("steer"))
-            .small()
             .outline()
-            .label("Steer")
+            .control_fitted(
+                Icon::new(gpui_kit::assets::IconName::ArrowRight),
+                "Steer",
+                compact,
+            )
+            .flex_none()
             .tooltip("Send now: the agent takes it at its next step")
             .on_click(cx.listener(move |this, _, window, cx| {
                 this.steer(index, false, window, cx);
             }));
         let background = Button::new(id("background"))
-            .small()
             .ghost()
-            .label("Run in background")
+            .control_fitted(
+                Icon::new(gpui_kit::assets::IconName::Bot),
+                "Run in background",
+                compact,
+            )
+            .flex_none()
             .tooltip("The agent hands it to a subagent and carries on")
             .on_click(cx.listener(move |this, _, window, cx| {
                 this.steer(index, true, window, cx);
@@ -169,15 +200,12 @@ impl ChatView {
             .ghost()
             .xsmall()
             .icon(IconName::Close)
+            .flex_none()
+            .accessibility_label("Take back to edit")
             .tooltip("Take back to edit")
             .on_click(cx.listener(move |this, _, window, cx| {
                 this.withdraw(index, window, cx);
             }));
-        let attached = message.files.len() + message.pictures.len();
-        let text = match (message.text.lines().next(), attached) {
-            (Some(line), _) => line.to_owned(),
-            (None, n) => format!("{n} attached"),
-        };
         h_flex()
             .id(id("row"))
             .test_support()
@@ -195,11 +223,18 @@ impl ChatView {
                     .truncate()
                     .text_sm()
                     .text_color(cx.theme().muted_foreground)
-                    .child(SharedString::from(text)),
+                    .child(SharedString::from(preview(message))),
             )
             .child(steer)
             .child(background)
             .child(withdraw)
             .into_any_element()
     }
+}
+
+fn preview(message: &Message) -> String {
+    message.text.lines().next().map_or_else(
+        || format!("{} attached", message.files.len() + message.pictures.len()),
+        str::to_owned,
+    )
 }

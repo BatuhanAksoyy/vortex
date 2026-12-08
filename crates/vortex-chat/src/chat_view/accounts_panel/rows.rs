@@ -23,6 +23,7 @@ pub(super) struct Row {
 pub(super) struct Group {
     pub(super) agent: &'static str,
     pub(super) rows: Vec<Row>,
+    pub(super) can_add: bool,
 }
 
 /// Every harness the chat offers, with its rows.
@@ -75,6 +76,10 @@ pub(super) fn groups(view: &ChatView, cx: &App) -> Vec<Group> {
             });
             Group {
                 agent,
+                can_add: view.backends.as_ref().map_or_else(
+                    || view.backend.supports_accounts(),
+                    |backends| backends.get(agent).supports_accounts(),
+                ),
                 rows: std::iter::once(usual_row).chain(added).collect(),
             }
         })

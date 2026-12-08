@@ -302,7 +302,7 @@ impl ChatView {
             crate::LastModels::remember(self.backend.name(), &model, cx);
         }
         if self.cli.restart_due {
-            self.restart_process(window, cx);
+            self.restart_process("Restarted on the updated CLI", window, cx);
         }
         self.recap_due(turn_ran, window, cx);
         self.watch_for_idle_compact(window, cx);
@@ -349,15 +349,20 @@ impl ChatView {
             self.cli.restart_due = true;
             return;
         }
-        self.restart_process(window, cx);
+        self.restart_process("Restarted on the updated CLI", window, cx);
     }
 
-    fn restart_process(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn reconnect_provider(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.backend.supports_accounts() && self.status() != crate::transcript::Status::Running
+        {
+            self.restart_process("Reconnecting with OpenCode’s active account", window, cx);
+        }
+    }
+
+    fn restart_process(&mut self, notice: &str, window: &mut Window, cx: &mut Context<Self>) {
         self.cli.restart_due = false;
         self.session = None;
-        let change = self
-            .transcript
-            .push_notice("Restarted on the updated CLI".to_owned());
+        let change = self.transcript.push_notice(notice.to_owned());
         self.apply_change(change, cx);
         self.ensure_session(window, cx);
         cx.notify();

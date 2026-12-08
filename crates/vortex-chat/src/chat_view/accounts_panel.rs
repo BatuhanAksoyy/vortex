@@ -9,7 +9,7 @@ use gpui_kit::prelude::*;
 use gpui_kit::{
     Anchor, App, Context, FontWeight, Hsla, SharedString, TestSupportExt, WeakEntity,
     component::{
-        ActiveTheme, Icon, IconName, Sizable,
+        ActiveTheme, Disableable as _, Icon, IconName, Sizable,
         button::{Button, ButtonVariants},
         h_flex,
         popover::Popover,
@@ -42,6 +42,7 @@ struct Shown {
     agent: &'static str,
     /// `None` while the chat runs with the usual sign-in.
     current: Option<String>,
+    supports_accounts: bool,
     /// A turn is running; switching would cut it off.
     busy: bool,
     signing_in: bool,
@@ -128,6 +129,7 @@ impl ChatView {
             groups: rows::groups(self, cx),
             agent: self.backend.name(),
             current: self.account.clone(),
+            supports_accounts: self.backend.supports_accounts(),
             busy: self.status() == Status::Running,
             signing_in: panel.signing_in.is_some(),
             error: panel.error.clone(),
@@ -147,13 +149,20 @@ fn panel(shown: &Shown, view: &WeakEntity<ChatView>, cx: &App) -> impl IntoEleme
         .gap_1()
         .text_sm()
         .child("Accounts")
-        .when(shown.current.is_none(), |this| {
+        .when(shown.current.is_none() && shown.supports_accounts, |this| {
             this.child(message(
                 "chat-account-usual",
                 &format!(
                     "Using your default {} sign-in. Accounts you add here are used instead.",
                     title(shown.agent)
                 ),
+                muted,
+            ))
+        })
+        .when(!shown.supports_accounts, |this| {
+            this.child(message(
+                "chat-account-provider",
+                "Switch accounts in OpenCode, then reconnect this chat.",
                 muted,
             ))
         })
@@ -180,6 +189,19 @@ fn panel(shown: &Shown, view: &WeakEntity<ChatView>, cx: &App) -> impl IntoEleme
                 .map(|text| message("chat-account-notice", text, muted)),
         )
         .child(add_control(shown, view, cx))
+        .children((!shown.supports_accounts).then(|| reconnect_control(shown, view)))
+}
+
+fn reconnect_control(shown: &Shown, view: &WeakEntity<ChatView>) -> Button {
+    let view = view.clone();
+    Button::new("chat-reconnect-provider")
+        .ghost()
+        .small()
+        .label("Reconnect OpenCode")
+        .disabled(shown.busy)
+        .on_click(move |_, window, cx| {
+            let _ = view.update(cx, |view, cx| view.reconnect_provider(window, cx));
+        })
 }
 
 /// A harness's accounts under its name, when there are several harnesses;
@@ -310,26 +332,30 @@ fn add_control(shown: &Shown, view: &WeakEntity<ChatView>, cx: &App) -> gpui_kit
             .into_any_element();
     }
     let several = shown.groups.len() > 1;
-    let buttons = shown.groups.iter().map(|group| {
-        let (agent, view) = (group.agent, view.clone());
-        // The chat's own harness keeps the plain id.
-        let id: SharedString = if agent == shown.agent {
-            "chat-account-add".into()
-        } else {
-            format!("chat-account-add-{agent}").into()
-        };
-        let label: SharedString = if several {
-            format!("Add {} account", title(agent)).into()
-        } else {
-            "Add account".into()
-        };
-        Button::new(id)
-            .ghost()
-            .row_labelled(Icon::new(IconName::Plus), label)
-            .on_click(move |_, _, cx| {
-                let _ = view.update(cx, |view, cx| view.add_account(agent, cx));
-            })
-    });
+    let buttons = shown
+        .groups
+        .iter()
+        .filter(|group| group.can_add)
+        .map(|group| {
+            let (agent, view) = (group.agent, view.clone());
+            // The chat's own harness keeps the plain id.
+            let id: SharedString = if agent == shown.agent {
+                "chat-account-add".into()
+            } else {
+                format!("chat-account-add-{agent}").into()
+            };
+            let label: SharedString = if several {
+                format!("Add {} account", title(agent)).into()
+            } else {
+                "Add account".into()
+            };
+            Button::new(id)
+                .ghost()
+                .row_labelled(Icon::new(IconName::Plus), label)
+                .on_click(move |_, _, cx| {
+                    let _ = view.update(cx, |view, cx| view.add_account(agent, cx));
+                })
+        });
     v_flex().children(buttons).into_any_element()
 }
 
