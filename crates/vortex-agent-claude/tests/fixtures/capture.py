@@ -41,7 +41,8 @@ first and removes the added one with `claude edit-hook`, as Vortex does, and
 lists them again. "note" records hold each edit and what the command answered.
 "settings" sends no prompt, so it spends no usage: with a project and a
 local settings file in the folder, it reads the settings in effect and the
-file each comes from, as Vortex's settings page does.
+file each comes from, as Vortex's settings page does, with hooks turned off
+on the command line as Vortex turns them off.
 "effort" sends no prompt, so it spends no usage: it reads the session's
 settings, sets the effort to max and then to low through the flag settings
 layer, and reads the settings after each change.
@@ -314,6 +315,7 @@ proc = subprocess.Popen(
     + (["--thinking-display", "summarized"] if case == "thinking" else [])
     + (["--model", "sonnet", "--settings", json.dumps({"advisorModel": "opus"})]
        if case == "advisor" else [])
+    + (["--settings", json.dumps({"disableAllHooks": True})] if case == "settings" else [])
     + (["--resume", resumed] if resumed else []),
     stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
     env=env, text=True, bufsize=1,

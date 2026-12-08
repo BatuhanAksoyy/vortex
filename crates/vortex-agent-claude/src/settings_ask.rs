@@ -15,8 +15,8 @@ use vortex_agent::{FieldKind, HarnessField, HarnessSettings, scalars, set_at, va
 
 use crate::{outgoing, usage_ask::Asked};
 
-/// No tools or MCP servers: nothing runs for a question about settings,
-/// which come from the files as a session's do.
+/// No tools, MCP servers or hooks: nothing the user configured runs for a
+/// question about settings, which come from the files as a session's do.
 const ARGS: &[&str] = &[
     "-p",
     "--input-format",
@@ -28,7 +28,14 @@ const ARGS: &[&str] = &[
     "",
     "--strict-mcp-config",
     "--no-session-persistence",
+    "--settings",
+    NO_HOOKS,
 ];
+/// Without it, reading the settings would run the user's `SessionStart`
+/// hooks. It shows as a command-line setting, which is Vortex's, not the
+/// user's.
+const NO_HOOKS: &str = r#"{"disableAllHooks":true}"#;
+const HOOKS_KEY: &str = "disableAllHooks";
 const SETTINGS_ID: &str = "vortex-harness-settings";
 /// The settings file Vortex writes, as the CLI names it.
 const USER_SOURCE: &str = "userSettings";
@@ -49,13 +56,28 @@ pub async fn read(program: PathBuf, cwd: PathBuf) -> anyhow::Result<HarnessSetti
 /// The settings a `get_settings` reply holds.
 #[must_use]
 pub fn settings(reply: &Value) -> HarnessSettings {
-    let sources = reply["sources"].as_array().map_or(&[][..], Vec::as_slice);
+    let mut sources: Vec<Value> = reply["sources"].as_array().cloned().unwrap_or_default();
+    for source in &mut sources {
+        if source["source"] == "flagSettings"
+            && let Some(flags) = source["settings"].as_object_mut()
+        {
+            flags.remove(HOOKS_KEY);
+        }
+    }
     let fields = scalars(&reply["effective"])
         .into_iter()
         .filter_map(|(key, value)| {
+            let value = if key == HOOKS_KEY {
+                // As the user's own files set it, if they do.
+                let mut set = sources.iter().rev();
+                set.find_map(|source| value_at(&source["settings"], &key))?
+                    .clone()
+            } else {
+                value
+            };
             let kind = FieldKind::of(&value)?;
             Some(HarnessField {
-                set_elsewhere: elsewhere(sources, &key),
+                set_elsewhere: elsewhere(&sources, &key),
                 key,
                 about: None,
                 kind,

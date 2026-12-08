@@ -149,4 +149,15 @@ fn a_harness_has_a_page_of_its_own_settings_and_a_change_is_written(cx: &mut Tes
         1,
         "an unchanged value is not written"
     );
+    for _ in 0..2 {
+        entity.update(cx, |page, cx| page.save_harness(0, "model", None, cx));
+        cx.run_until_parked();
+    }
+    let written = harness.values.lock().expect("values").clone();
+    assert_eq!(
+        written.last(),
+        Some(&("model".to_owned(), Value::Null)),
+        "taken out"
+    );
+    assert_eq!(written.len(), 2, "taken out once: {written:?}");
 }

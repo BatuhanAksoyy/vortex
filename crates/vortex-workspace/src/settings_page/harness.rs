@@ -100,7 +100,7 @@ impl SettingsPage {
         if let State::Read(settings) = &mut page.state
             && let Some(field) = settings.fields.iter_mut().find(|field| field.key == key)
         {
-            if value.as_ref() == Some(&field.value) {
+            if value.as_ref().unwrap_or(&Value::Null) == &field.value {
                 return;
             }
             field.value = value.clone().unwrap_or(Value::Null);
@@ -273,7 +273,12 @@ impl Control {
         let (read, write) = (self.clone(), self.clone());
         self.resettable(SettingField::input(
             move |cx| read.shown(cx),
-            move |text, cx| write.save(Some(Value::String(text.into())), cx),
+            // Emptied, it is unset: an empty model or instructions would
+            // be taken as one.
+            move |text: SharedString, cx| {
+                let value = (!text.is_empty()).then(|| Value::String(text.into()));
+                write.save(value, cx);
+            },
         ))
     }
 

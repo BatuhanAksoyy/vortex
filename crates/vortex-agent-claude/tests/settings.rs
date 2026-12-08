@@ -55,6 +55,14 @@ mod settings {
     }
 
     #[test]
+    fn the_hooks_vortex_turns_off_for_the_read_are_not_the_users() {
+        let reply = reply();
+        assert_eq!(reply["effective"]["disableAllHooks"], json!(true));
+        let fields = settings(&reply).fields;
+        assert!(!fields.iter().any(|field| field.key == "disableAllHooks"));
+    }
+
+    #[test]
     fn a_change_is_written_keeping_the_rest_of_the_file() {
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("settings.json");
