@@ -63,7 +63,7 @@ fn remote_process(process: &ProcessInfo, now: std::time::SystemTime) -> RemotePr
     RemoteProcess {
         pid: process.pid,
         depth: process.depth,
-        name: program(&process.command),
+        name: program(&process.command, process.exe.as_deref()),
         command: process.command.clone(),
         cpu: cpu(process.cpu),
         memory: memory(process.memory),

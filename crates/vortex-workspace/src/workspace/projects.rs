@@ -34,9 +34,7 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Entity<Project> {
-        let root = folder
-            .canonicalize()
-            .unwrap_or_else(|_| folder.to_path_buf());
+        let root = vortex_sys::canonical(folder).unwrap_or_else(|_| folder.to_path_buf());
         let known = self.projects.iter().map(|(project, _)| project);
         if let Some(project) = known.into_iter().find(|p| p.read(cx).root() == root) {
             return project.clone();

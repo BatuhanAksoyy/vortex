@@ -69,7 +69,7 @@ pub(crate) fn files(status: &Status, targets: &[PathBuf]) -> Vec<File> {
         if !wanted(&change.path) && !original.is_some_and(wanted) {
             continue;
         }
-        let path = change.path.to_string_lossy().into_owned();
+        let path = vortex_sys::slashed(&change.path);
         let counts = status.counts(change);
         let (added, removed) = counts.map_or((0, 0), |c| (c.added, c.removed));
         match files.iter_mut().find(|file| file.path == path) {

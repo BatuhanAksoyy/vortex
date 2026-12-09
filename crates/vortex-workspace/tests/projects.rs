@@ -19,7 +19,7 @@ mod projects {
     /// Two project folders, `one` and `two`, and their parent.
     fn folders() -> (tempfile::TempDir, PathBuf, PathBuf) {
         let dir = tempfile::tempdir().expect("temp dir");
-        let root = dir.path().canonicalize().expect("canonical");
+        let root = vortex_sys::canonical(dir.path()).expect("canonical");
         let [one, two] = ["one", "two"].map(|name| root.join(name));
         for folder in [&one, &two] {
             std::fs::create_dir(folder).expect("mkdir");
@@ -76,7 +76,9 @@ mod projects {
     #[gpui_kit::test]
     fn a_chat_starts_without_a_folder_in_vortexs_own(cx: &mut TestAppContext) {
         let dir = tempfile::tempdir().expect("temp dir");
-        let own = dir.path().canonicalize().expect("canonical").join("Vortex");
+        let own = vortex_sys::canonical(dir.path())
+            .expect("canonical")
+            .join("Vortex");
         let backend = Stored::default();
         let default = own.clone();
         let window = open_with(cx, backend.clone(), no_accounts(), None, move |workspace| {

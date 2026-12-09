@@ -28,6 +28,7 @@ vortex-project = { path = "crates/vortex-project" }
 vortex-remote = { path = "crates/vortex-remote" }
 vortex-services = { path = "crates/vortex-services" }
 vortex-settings = { path = "crates/vortex-settings" }
+vortex-sys = { path = "crates/vortex-sys" }
 vortex-terminal = { path = "crates/vortex-terminal" }
 vortex-update = { path = "crates/vortex-update" }
 vortex-workspace = { path = "crates/vortex-workspace" }
@@ -40,6 +41,8 @@ async-process = "2.5.0"
 base64 = "0.22.1"
 jiff = { version = "0.2.46", default-features = false, features = ["std", "tz-system", "tzdb-zoneinfo"] }
 directories = "6.0.0"
+embed-resource = "3.0.12"
+dunce = "1.0.5"
 gpui-kit = { version = "=0.10.0", features = ["tree-sitter-languages"] }
 ignore = "0.4.34"
 jsonc-parser = { version = "0.34.0", features = ["cst"] }
@@ -67,6 +70,8 @@ sysinfo = { version = "0.40.4", default-features = false, features = ["system"] 
 tempfile = "3"
 trash = "5.4.0"
 tungstenite = { version = "0.30.0", default-features = false, features = ["handshake"] }
+uds_windows = "1.2.1"
+windows-sys = { version = "0.61.2", features = ["Win32_Foundation"] }
 
 [workspace.lints.rust]
 unsafe_code = "deny"

@@ -12,6 +12,7 @@ async-channel.workspace = true
 serde.workspace = true
 # Settings files keep their keys in the order the user wrote them.
 serde_json = { workspace = true, features = ["preserve_order"] }
+vortex-sys.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true

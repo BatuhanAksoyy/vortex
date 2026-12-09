@@ -354,9 +354,14 @@ async fn device_control_in(device: &Device, data: ControlIn) -> Result<Vec<u8>, 
     device.control_in(data, CONTROL_WAIT).await
 }
 
+/// `WinUSB` sends control transfers only through a claimed interface, which
+/// the caller uses when there is one.
 #[cfg(windows)]
-async fn device_control_in(_: &Device, _: ControlIn) -> Result<Vec<u8>, TransferError> {
-    Err(TransferError::InvalidArgument)
+fn device_control_in(
+    _: &Device,
+    _: ControlIn,
+) -> std::future::Ready<Result<Vec<u8>, TransferError>> {
+    std::future::ready(Err(TransferError::InvalidArgument))
 }
 
 #[cfg(not(windows))]
@@ -364,7 +369,11 @@ async fn device_control_out(device: &Device, data: ControlOut<'_>) -> Result<(),
     device.control_out(data, CONTROL_WAIT).await
 }
 
+/// As [`device_control_in`].
 #[cfg(windows)]
-async fn device_control_out(_: &Device, _: ControlOut<'_>) -> Result<(), TransferError> {
-    Err(TransferError::InvalidArgument)
+fn device_control_out(
+    _: &Device,
+    _: ControlOut<'_>,
+) -> std::future::Ready<Result<(), TransferError>> {
+    std::future::ready(Err(TransferError::InvalidArgument))
 }

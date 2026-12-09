@@ -10,7 +10,7 @@ use crate::{SOCKET_VAR, TOKEN_VAR};
 pub fn relay() -> anyhow::Result<()> {
     let socket = std::env::var_os(SOCKET_VAR).context("not started by Vortex")?;
     let token = std::env::var(TOKEN_VAR).context("not started by Vortex")?;
-    let stream = std::os::unix::net::UnixStream::connect(&socket)
+    let stream = crate::Stream::connect(&socket)
         .with_context(|| format!("cannot reach Vortex at {}", socket.display()))?;
     let mut to_vortex = stream.try_clone()?;
     writeln!(to_vortex, "{token}")?;

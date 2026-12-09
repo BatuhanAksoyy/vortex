@@ -6,6 +6,7 @@ use std::{
     path::Path,
     process::{Command, Stdio},
 };
+use vortex_sys::NoConsole as _;
 
 use anyhow::{Context as _, bail};
 
@@ -68,6 +69,7 @@ pub fn commit_paths(project: &Path, message: &str, paths: &[String]) -> anyhow::
 
 fn commit_with(root: &Path, message: &str, extra: &[&str]) -> anyhow::Result<String> {
     let mut child = Command::new("git")
+        .no_console()
         .args(["commit", "--quiet", "--file=-", "--cleanup=strip"])
         .args(extra)
         .env("LC_ALL", "C")

@@ -24,7 +24,15 @@ const CANDIDATES: [(&str, &str); 5] = [
     ("Chromium", "Chromium.app/Contents/MacOS/Chromium"),
     ("Vivaldi", "Vivaldi.app/Contents/MacOS/Vivaldi"),
 ];
-#[cfg(not(target_os = "macos"))]
+#[cfg(windows)]
+const CANDIDATES: [(&str, &str); 5] = [
+    ("Google Chrome", "Google/Chrome/Application/chrome.exe"),
+    ("Microsoft Edge", "Microsoft/Edge/Application/msedge.exe"),
+    ("Brave", "BraveSoftware/Brave-Browser/Application/brave.exe"),
+    ("Chromium", "Chromium/Application/chrome.exe"),
+    ("Vivaldi", "Vivaldi/Application/vivaldi.exe"),
+];
+#[cfg(all(unix, not(target_os = "macos")))]
 const CANDIDATES: [(&str, &str); 7] = [
     ("Google Chrome", "google-chrome"),
     ("Google Chrome", "google-chrome-stable"),
@@ -54,7 +62,17 @@ fn folders() -> Vec<PathBuf> {
         .collect()
 }
 
-#[cfg(not(target_os = "macos"))]
+/// Where installers put browsers: for every user, then for this one.
+#[cfg(windows)]
+fn folders() -> Vec<PathBuf> {
+    ["ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA"]
+        .into_iter()
+        .filter_map(std::env::var_os)
+        .map(PathBuf::from)
+        .collect()
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
 fn folders() -> Vec<PathBuf> {
     std::env::var_os("PATH").map_or_default(|path| std::env::split_paths(&path).collect())
 }

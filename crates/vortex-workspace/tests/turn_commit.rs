@@ -95,8 +95,17 @@ mod turn_commit {
 
     /// A committed project with `commit` as its commit settings, and the
     /// user's own edit left in it.
+    ///
+    /// A repository whose `.vortex` folder the window watches. Windows tells
+    /// the watcher at once when the folder is removed, before the test has
+    /// ended, which the test scheduler takes for a test that is not
+    /// deterministic; so there the folder is left to the system's cleaning
+    /// of its temp folder.
     fn project(commit: &str) -> tempfile::TempDir {
-        let dir = tempfile::tempdir().expect("tempdir");
+        let dir = tempfile::Builder::new()
+            .disable_cleanup(cfg!(windows))
+            .tempdir()
+            .expect("tempdir");
         let root = dir.path();
         git(root, &["init", "-q", "-b", "main"]);
         git(root, &["config", "user.name", "Vortex"]);

@@ -12,10 +12,13 @@ pub(crate) fn run(root: &Path, args: &[&str]) {
     assert!(status.success(), "git {args:?}");
 }
 
-/// A repository on `main` with `kept.txt` and `old.txt` committed.
+/// A repository on `main` with `kept.txt` and `old.txt` committed, with
+/// an author of its own for the commits Vortex makes in it.
 pub(crate) fn repository() -> tempfile::TempDir {
     let dir = tempfile::tempdir().expect("temp dir");
     run(dir.path(), &["init", "-q", "-b", "main"]);
+    run(dir.path(), &["config", "user.name", "Vortex"]);
+    run(dir.path(), &["config", "user.email", "v@example.com"]);
     fs::write(dir.path().join("kept.txt"), "one\ntwo\n").expect("write");
     fs::write(dir.path().join("old.txt"), "moved\n").expect("write");
     run(dir.path(), &["add", "."]);

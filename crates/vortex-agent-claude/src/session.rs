@@ -3,6 +3,7 @@ use std::{
     collections::HashSet,
     path::{Path, PathBuf},
 };
+use vortex_sys::NoConsole as _;
 
 use anyhow::Context as _;
 use async_process::{Child, ChildStdin, Command, Stdio};
@@ -104,6 +105,7 @@ impl AgentBackend for ClaudeBackend {
 
     fn spawn(&self, spec: SessionSpec) -> anyhow::Result<Session> {
         let mut command = Command::new(self.program.path());
+        command.no_console();
         command.args(ARGS);
         // Lets the user switch to bypassing permissions later; it does not
         // turn it on. The CLI refuses the switch without it.
