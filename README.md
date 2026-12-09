@@ -12,7 +12,7 @@
 <p align="center">
   <a href="https://github.com/BatuhanAksoyy/vortex/releases/latest"><img src="https://img.shields.io/github/v/release/BatuhanAksoyy/vortex?label=release" alt="Latest release"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT license"></a>
-  <img src="https://img.shields.io/badge/platform-macOS%20%7C%20Linux-lightgrey" alt="macOS and Linux">
+  <img src="https://img.shields.io/badge/platform-macOS%20%7C%20Linux%20%7C%20Windows-lightgrey" alt="macOS, Linux and Windows">
   <img src="https://img.shields.io/badge/rust-1.100-orange" alt="Rust 1.100">
 </p>
 
@@ -45,7 +45,7 @@ There is no API key, no Electron and no bundled Chromium.
 - **Made to fit.** Settings are VS Code-style JSONC with a settings page,
   keybindings come with a recorder, and the layout and chat toolbar can be
   rearranged. Every change shows at once.
-- **Updates itself** from GitHub releases on macOS.
+- **Updates itself** from GitHub releases on macOS, Linux and Windows.
 
 ## Install
 
@@ -56,6 +56,25 @@ There is no API key, no Electron and no bundled Chromium.
 2. Unzip it and move `Vortex.app` to `Applications`.
 3. The app is not notarized yet. The first time, open it from its context menu
    (**Open**), or run `xattr -dr com.apple.quarantine /Applications/Vortex.app`.
+
+### Windows
+
+1. Download `Vortex-<version>-windows-x86_64.zip` from the
+   [latest release](https://github.com/BatuhanAksoyy/vortex/releases/latest).
+2. Unzip `vortex.exe` into a folder of your own, such as
+   `%LOCALAPPDATA%\Programs\Vortex`, and start it from there. Vortex updates
+   itself in that folder, so pick one you can write to.
+3. The program is not signed yet. The first time, Windows SmartScreen asks;
+   choose **More info**, then **Run anyway**.
+
+Windows 10 1803 or later is needed.
+
+### Linux
+
+1. Download `Vortex-<version>-linux-x86_64.tar.gz` from the
+   [latest release](https://github.com/BatuhanAksoyy/vortex/releases/latest).
+2. Unpack the `vortex` program into a folder you can write to, such as
+   `~/.local/bin`, and run it. Vortex updates itself there.
 
 ### From source
 
@@ -81,13 +100,14 @@ Vulkan and fontconfig headers).
 
 | What | Where |
 |---|---|
-| Settings | `~/.config/vortex/settings.json` |
-| Keybindings | `~/.config/vortex/keybindings.json` |
+| Settings | `~/.config/vortex/settings.json` (macOS, Linux), `%APPDATA%\vortex\settings.json` (Windows) |
+| Keybindings | `keybindings.json`, beside the settings |
 | Project settings | `.vortex/settings.json` (shared), `.vortex/local.json` (personal, gitignored) |
-| Accounts, chats, worktrees | `~/Library/Application Support/vortex` (macOS), `~/.local/share/vortex` (Linux) |
+| Accounts, chats, worktrees | `~/Library/Application Support/vortex` (macOS), `~/.local/share/vortex` (Linux), `%APPDATA%\vortex` (Windows) |
 
-Open the settings page from the gear in the activity bar, or with <kbd>⌘</kbd> <kbd>,</kbd>.
-Open the keyboard shortcuts with <kbd>⌘</kbd> <kbd>K</kbd> <kbd>⌘</kbd> <kbd>S</kbd>.
+Open the settings page from the gear in the activity bar, or with <kbd>⌘</kbd> <kbd>,</kbd>
+(<kbd>Ctrl</kbd> <kbd>,</kbd> on Windows and Linux). Open the keyboard shortcuts with
+<kbd>⌘</kbd> <kbd>K</kbd> <kbd>⌘</kbd> <kbd>S</kbd> (<kbd>Ctrl</kbd> <kbd>K</kbd> <kbd>Ctrl</kbd> <kbd>S</kbd>).
 
 ## Development
 
@@ -113,6 +133,7 @@ and process logic are GPUI-free and tested without a UI.
 | `vortex-update` | Updates from GitHub releases |
 | `vortex-devices` | USB, HID and serial devices for web pages |
 | `vortex-file-icons` | File and folder icons |
+| `vortex-sys` | What differs between macOS, Linux and Windows |
 
 Before you send a change, run the quality gate. It checks formatting, clippy
 and the custom rules, then runs the tests:
@@ -127,8 +148,9 @@ Read [`AGENTS.md`](AGENTS.md) for the ground rules. The design lives in
 ### Releases
 
 `scripts/release.sh <version>` sets the version and writes `CHANGELOG.md`.
-Pushing the `v<version>` tag makes the release workflow build both macOS
-architectures and publish the release.
+Pushing the `v<version>` tag makes the release workflow build Vortex for both
+macOS architectures, Linux and Windows and publish the release with every
+archive.
 
 ## License
 
