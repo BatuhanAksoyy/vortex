@@ -49,7 +49,8 @@ pub fn log(root: &Path, most: usize) -> anyhow::Result<Vec<Commit>> {
     let args = [
         "log",
         "--no-color",
-        "--date=format-local:%b %-d, %Y, %H:%M",
+        // Git for Windows' strftime has no `%-d`; the zero goes in `day`.
+        "--date=format-local:%b %d, %Y, %H:%M",
         // Children before parents, which the graph's lanes need.
         "--date-order",
         "--decorate-refs=refs/heads",
@@ -147,7 +148,7 @@ fn parse(text: &str) -> Vec<Commit> {
             let author = fields.next()?.to_owned();
             let email = fields.next()?.to_owned();
             let seconds = fields.next()?.parse().ok()?;
-            let date = fields.next()?.to_owned();
+            let date = day(fields.next()?);
             let refs = refs(fields.next()?);
             let subject = fields.next()?.to_owned();
             let body = fields.next()?.trim().to_owned();
@@ -165,6 +166,14 @@ fn parse(text: &str) -> Vec<Commit> {
             })
         })
         .collect()
+}
+
+/// `Jan 01, 1970, 00:01` as `Jan 1, 1970, 00:01`.
+fn day(date: &str) -> String {
+    match date.split_once(" 0") {
+        Some((month, rest)) if month.len() == 3 => format!("{month} {rest}"),
+        _ => date.to_owned(),
+    }
 }
 
 /// `HEAD -> main, origin/main, tag: v1` as `main`, `origin/main`, `v1`.
@@ -196,6 +205,7 @@ mod tests {
         assert_eq!(commits[0].body, "Because.");
         assert_eq!(commits[0].email, "ada@example.com");
         assert_eq!(commits[0].date, "Jan 1, 1970, 00:01");
+        assert_eq!(day("Dec 10, 2026, 09:05"), "Dec 10, 2026, 09:05");
         assert!(commits[1].parents.is_empty() && commits[1].refs.is_empty());
         assert_eq!(
             commits[0].time,

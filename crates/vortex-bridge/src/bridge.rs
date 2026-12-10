@@ -3,11 +3,7 @@
 use std::{
     collections::HashSet,
     fmt::Write as _,
-    io::{BufRead as _, BufReader, Read as _, Write as _},
-    os::unix::{
-        fs::PermissionsExt as _,
-        net::{UnixListener, UnixStream},
-    },
+    io::{BufRead as _, BufReader, Write as _},
     path::{Path, PathBuf},
     sync::{
         Arc, Mutex,
@@ -23,6 +19,7 @@ use vortex_agent::ToolServer;
 use crate::{
     SERVER_NAME, SOCKET_VAR, TOKEN_VAR,
     mcp::{self, Incoming},
+    socket::{Listener, Stream},
     tools::{self, Reply, Request},
 };
 
@@ -62,9 +59,10 @@ impl Bridge {
         }
         // Left by a Vortex that ended without cleaning up.
         let _ = std::fs::remove_file(&socket);
-        let listener = UnixListener::bind(&socket)
+        let listener = Listener::bind(&socket)
             .with_context(|| format!("cannot listen at {}", socket.display()))?;
-        std::fs::set_permissions(&socket, std::fs::Permissions::from_mode(0o600))?;
+        #[cfg(unix)]
+        crate::socket::restrict(&socket)?;
         let tokens = Arc::<Mutex<HashSet<String>>>::default();
         let (calls, received) = async_channel::unbounded();
         let known = tokens.clone();
@@ -116,7 +114,7 @@ impl Drop for Bridge {
 
 fn new_token() -> anyhow::Result<String> {
     let mut bytes = [0; TOKEN_BYTES];
-    std::fs::File::open("/dev/urandom")?.read_exact(&mut bytes)?;
+    getrandom::fill(&mut bytes).map_err(|error| anyhow::anyhow!("no randomness: {error}"))?;
     let mut token = String::with_capacity(TOKEN_BYTES * 2);
     for byte in bytes {
         let _ = write!(token, "{byte:02x}");
@@ -124,7 +122,7 @@ fn new_token() -> anyhow::Result<String> {
     Ok(token)
 }
 
-fn serve(stream: UnixStream, tokens: &Mutex<HashSet<String>>, calls: &Sender<Call>) {
+fn serve(stream: Stream, tokens: &Mutex<HashSet<String>>, calls: &Sender<Call>) {
     let Ok(reading) = stream.try_clone() else {
         return;
     };
@@ -170,7 +168,7 @@ fn serve(stream: UnixStream, tokens: &Mutex<HashSet<String>>, calls: &Sender<Cal
     }
 }
 
-fn send_all(mut stream: UnixStream, answers: &Receiver<Value>) {
+fn send_all(mut stream: Stream, answers: &Receiver<Value>) {
     while let Ok(answer) = answers.recv_blocking() {
         if writeln!(stream, "{answer}").is_err() {
             return;

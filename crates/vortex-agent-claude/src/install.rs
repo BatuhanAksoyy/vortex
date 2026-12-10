@@ -9,7 +9,11 @@ use vortex_agent::{Cli, Method, Program, fetch, parse_version};
 
 const RELEASES: &str = "https://downloads.claude.ai/claude-code-releases";
 /// The native installer, as Claude Code's own setup page gives it.
-const INSTALL_SCRIPT: &str = "curl -fsSL https://claude.ai/install.sh | bash";
+const INSTALL_SCRIPT: &str = if cfg!(windows) {
+    "irm https://claude.ai/install.ps1 | iex"
+} else {
+    "curl -fsSL https://claude.ai/install.sh | bash"
+};
 
 pub struct ClaudeCli {
     program: Program,
@@ -33,10 +37,12 @@ impl Cli for ClaudeCli {
         self.program.path()
     }
 
+    /// A link into its versions folder; on Windows, where the installer
+    /// copies the program instead, where it puts the copy.
     fn is_native(&self, parts: &[&str]) -> bool {
-        parts
-            .windows(3)
-            .any(|run| run == ["share", "claude", "versions"])
+        parts.windows(3).any(|run| {
+            run == ["share", "claude", "versions"] || run == [".local", "bin", "claude.exe"]
+        })
     }
 
     fn latest(&self, _: &Method) -> anyhow::Result<String> {
@@ -54,6 +60,11 @@ impl Cli for ClaudeCli {
     }
 
     fn installer(&self) -> Option<(PathBuf, Vec<String>)> {
+        if cfg!(windows) {
+            let args = ["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command"];
+            let args = args.into_iter().chain([INSTALL_SCRIPT]).map(str::to_owned);
+            return Some(("powershell".into(), args.collect()));
+        }
         let args = vec!["-c".to_owned(), INSTALL_SCRIPT.to_owned()];
         Some(("/bin/sh".into(), args))
     }

@@ -9,8 +9,9 @@ use std::{cmp::Ordering, fmt, process::Command, process::Stdio};
 
 use anyhow::{Context as _, bail};
 use serde::Deserialize;
+use vortex_sys::NoConsole as _;
 
-pub use install::{install, relaunch, running_bundle};
+pub use install::{install, relaunch, running_bundle, tidy};
 
 /// The running Vortex's version.
 pub const CURRENT: &str = env!("CARGO_PKG_VERSION");
@@ -132,11 +133,19 @@ fn asset_name(version: Version) -> String {
     } else {
         "x86_64"
     };
-    format!("Vortex-{version}-macos-{arch}.zip")
+    let (system, archive) = if cfg!(target_os = "macos") {
+        ("macos", "zip")
+    } else if cfg!(windows) {
+        ("windows", "zip")
+    } else {
+        ("linux", "tar.gz")
+    };
+    format!("Vortex-{version}-{system}-{arch}.{archive}")
 }
 
 fn fetch(url: &str) -> anyhow::Result<String> {
     let output = Command::new("curl")
+        .no_console()
         .args(["--fail", "--silent", "--show-error", "--location"])
         .args(["--max-time", CHECK_SECONDS])
         .args(["--header", "Accept: application/vnd.github+json", url])
@@ -187,6 +196,22 @@ mod tests {
         assert_eq!(parse_release(PUBLISHED, &other).unwrap().download, None);
         let draft = PUBLISHED.replace(r#""draft": false"#, r#""draft": true"#);
         assert!(parse_release(&draft, &name).is_err());
+    }
+
+    #[test]
+    fn each_system_has_an_archive_of_its_own() {
+        let name = super::asset_name(Version::parse("0.2.0").unwrap());
+        let system = if cfg!(target_os = "macos") {
+            "macos"
+        } else if cfg!(windows) {
+            "windows"
+        } else {
+            "linux"
+        };
+        assert!(
+            name.starts_with(&format!("Vortex-0.2.0-{system}-")),
+            "{name}"
+        );
     }
 
     fn release(version: &str, download: Option<&str>) -> Release {

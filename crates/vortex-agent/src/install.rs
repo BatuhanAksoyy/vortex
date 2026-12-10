@@ -9,6 +9,7 @@ use std::{
     process::{Command, Stdio},
     sync::Arc,
 };
+use vortex_sys::NoConsole as _;
 
 use anyhow::{Context as _, bail};
 
@@ -73,6 +74,10 @@ pub enum Method {
     Homebrew {
         cask: String,
         brew: PathBuf,
+    },
+    /// `winget install Anthropic.ClaudeCode` on Windows, by its package id.
+    WinGet {
+        package: String,
     },
     /// The CLI's own installer, which updates itself.
     Native,
@@ -157,6 +162,12 @@ impl Install {
             Method::Homebrew { cask, brew } => {
                 Some((brew.clone(), vec!["upgrade".to_owned(), cask.clone()]))
             }
+            Method::WinGet { package } => {
+                let args = ["upgrade", "--exact", "--id", package, "--silent"]
+                    .into_iter()
+                    .chain(["--accept-source-agreements", "--accept-package-agreements"]);
+                Some(("winget".into(), args.map(str::to_owned).collect()))
+            }
             method => self.cli.updater(method),
         }
     }
@@ -202,6 +213,7 @@ pub fn parse_version(said: &str) -> Option<String> {
 /// When curl cannot run or the request fails.
 pub fn fetch(url: &str) -> anyhow::Result<String> {
     let output = Command::new("curl")
+        .no_console()
         .args(["--fail", "--silent", "--show-error", "--location"])
         .args(["--max-time", CHECK_SECONDS, url])
         .stdin(Stdio::null())
@@ -216,10 +228,11 @@ pub fn fetch(url: &str) -> anyhow::Result<String> {
     Ok(String::from_utf8_lossy(&output.stdout).into_owned())
 }
 
-/// A command as a user would type it: `sh -c` shows the script it runs.
+/// A command as a user would type it: `sh -c` and PowerShell's `-Command`
+/// show the script they run.
 pub(crate) fn shown(program: &Path, args: &[String]) -> String {
-    if let [flag, script] = args
-        && flag == "-c"
+    if let [.., flag, script] = args
+        && (flag == "-c" || flag == "-Command")
     {
         return script.clone();
     }
@@ -231,7 +244,10 @@ pub(crate) fn shown(program: &Path, args: &[String]) -> String {
 /// Runs `program` and waits for it; `what` names it in the errors, which
 /// end with its last lines.
 pub(crate) fn run(program: &Path, args: &[String], what: &str) -> anyhow::Result<()> {
-    let output = command(program)
+    // A bare name such as `npm` is `npm.cmd` on Windows, which only a
+    // search with its extension finds.
+    let program = vortex_sys::find_program(program).unwrap_or_else(|| program.to_owned());
+    let output = command(&program)
         .args(args)
         .output()
         .with_context(|| format!("cannot start the {what}"))?;
@@ -249,6 +265,7 @@ pub(crate) fn run(program: &Path, args: &[String], what: &str) -> anyhow::Result
 /// session of whatever terminal started Vortex.
 fn command(path: &Path) -> Command {
     let mut command = Command::new(path);
+    command.no_console();
     command.stdin(Stdio::null());
     for var in PARENT_SESSION_VARS {
         command.env_remove(var);
@@ -258,18 +275,11 @@ fn command(path: &Path) -> Command {
 
 /// `program` as `PATH` finds it, its links resolved.
 pub(crate) fn locate(program: &Path) -> Option<PathBuf> {
-    if program.components().count() > 1 {
-        return std::fs::canonicalize(program).ok();
-    }
-    let path = std::env::var_os("PATH")?;
-    std::env::split_paths(&path)
-        .map(|dir| dir.join(program))
-        .find(|candidate| candidate.is_file())
-        .and_then(|found| std::fs::canonicalize(found).ok())
+    vortex_sys::find_program(program).and_then(|found| vortex_sys::canonical(&found).ok())
 }
 
-/// Homebrew and npm, told apart by where the resolved program lives;
-/// `None` for anything else.
+/// Homebrew, `WinGet` and npm, told apart by where the resolved program
+/// lives; `None` for anything else.
 fn method(path: &Path) -> Option<Method> {
     let parts: Vec<&str> = path.iter().filter_map(|part| part.to_str()).collect();
     if let Some(at) = parts.iter().position(|part| *part == "Caskroom")
@@ -281,7 +291,24 @@ fn method(path: &Path) -> Option<Method> {
             brew: prefix.join("bin").join("brew"),
         });
     }
-    parts.contains(&"node_modules").then_some(Method::Npm)
+    // `…\WinGet\Packages\Anthropic.ClaudeCode_Microsoft.Winget.Source_…\claude.exe`.
+    if let Some(at) = parts
+        .iter()
+        .position(|part| part.eq_ignore_ascii_case("WinGet"))
+        && parts.get(at + 1) == Some(&"Packages")
+        && let Some(folder) = parts.get(at + 2)
+    {
+        let package = folder.split('_').next().unwrap_or(folder);
+        return Some(Method::WinGet {
+            package: package.to_owned(),
+        });
+    }
+    // npm on Windows puts a `.cmd` beside its `node_modules` folder rather
+    // than a link into it.
+    let shim = path
+        .parent()
+        .is_some_and(|folder| folder.join("node_modules").is_dir());
+    (parts.contains(&"node_modules") || shim).then_some(Method::Npm)
 }
 
 fn cask_version(body: &str) -> Option<String> {
@@ -337,6 +364,11 @@ mod tests {
         let npm = "/usr/local/lib/node_modules/@anthropic-ai/claude-code/cli.js";
         assert_eq!(method(Path::new(npm)), Some(Method::Npm));
         assert_eq!(method(Path::new("/usr/bin/claude")), None);
+        let winget = r"C:\Users\u\AppData\Local\Microsoft\WinGet\Packages\Anthropic.ClaudeCode_Microsoft.Winget.Source_8wekyb3d8bbwe\claude.exe";
+        if cfg!(windows) {
+            let package = "Anthropic.ClaudeCode".to_owned();
+            assert_eq!(method(Path::new(winget)), Some(Method::WinGet { package }));
+        }
     }
 
     #[test]

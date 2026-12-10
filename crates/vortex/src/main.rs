@@ -1,3 +1,8 @@
+// Started from the Start menu or Explorer, Vortex is a window, not a console
+// program with a console window beside it. Debug builds keep the console for
+// their log. `vortex mcp` still has the pipes its agent starts it with.
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+
 use std::path::PathBuf;
 
 use gpui_kit::AppContext as _;
@@ -17,6 +22,7 @@ fn main() {
     }
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("warn")).init();
     take_login_environment();
+    vortex_update::tidy();
     let folder = project_folder();
 
     gpui_kit::application()
@@ -77,5 +83,5 @@ fn load_accounts() -> Accounts {
 /// had open or asks for a folder.
 fn project_folder() -> Option<PathBuf> {
     let path = PathBuf::from(std::env::args_os().nth(1)?);
-    Some(std::fs::canonicalize(&path).unwrap_or(path))
+    Some(vortex_sys::canonical(&path).unwrap_or(path))
 }

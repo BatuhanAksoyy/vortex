@@ -15,6 +15,9 @@ log.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 
+[target.'cfg(windows)'.dependencies]
+vortex-sys.workspace = true
+
 [dev-dependencies]
 futures.workspace = true
 tempfile.workspace = true

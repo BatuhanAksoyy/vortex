@@ -22,6 +22,7 @@ use crate::{
 /// The browser reads commands from descriptor 3 and writes to 4. The shell
 /// puts its pipes there and becomes the browser; setting them up in this
 /// process instead would take `unsafe`.
+#[cfg(unix)]
 const CONNECT: &str = r#"exec 3<&0 4>&1 </dev/null >/dev/null; exec "$@""#;
 
 const ARGS: [&str; 10] = [
@@ -61,22 +62,14 @@ impl Chrome {
         let profile = profile.path();
         let mut data = std::ffi::OsString::from("--user-data-dir=");
         data.push(profile);
-        let mut child = Command::new("/bin/sh")
-            .args(["-c", CONNECT, "vortex-browser"])
-            .arg(&browser.path)
-            .args(ARGS)
-            .arg(data)
+        let args = [
+            data,
             // Frames come in page pixels unless the whole browser is scaled.
-            .arg(format!("--force-device-scale-factor={scale}"))
-            .arg("about:blank")
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .spawn()
-            .with_context(|| format!("cannot start {}", browser.name))?;
-        let input = child.stdin.take().context("the browser has no input")?;
-        let output = child.stdout.take().context("the browser has no output")?;
-        let transport = Transport::start(input, output);
+            format!("--force-device-scale-factor={scale}").into(),
+            "about:blank".into(),
+        ];
+        let (child, transport) =
+            start(browser, &args).with_context(|| format!("cannot start {}", browser.name))?;
         transport.send(
             "Target.setDiscoverTargets",
             &json!({"discover": true}),
@@ -137,6 +130,52 @@ impl Drop for Chrome {
             }
         });
     }
+}
+
+/// The browser with `args` after Vortex's own, and the pipe it is driven
+/// over: descriptors 3 and 4, which a shell puts its standard streams on.
+#[cfg(unix)]
+fn start(
+    browser: &Installed,
+    args: &[std::ffi::OsString],
+) -> anyhow::Result<(Child, Arc<Transport>)> {
+    let mut child = Command::new("/bin/sh")
+        .args(["-c", CONNECT, "vortex-browser"])
+        .arg(&browser.path)
+        .args(ARGS)
+        .args(args)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()?;
+    let input = child.stdin.take().context("the browser has no input")?;
+    let output = child.stdout.take().context("the browser has no output")?;
+    Ok((child, Transport::start(input, output)))
+}
+
+/// The browser with `args` after Vortex's own, and the pipe it is driven
+/// over: on Windows two inherited handles, which the browser is told by
+/// number.
+#[cfg(windows)]
+fn start(
+    browser: &Installed,
+    args: &[std::ffi::OsString],
+) -> anyhow::Result<(Child, Arc<Transport>)> {
+    use vortex_sys::NoConsole as _;
+
+    let pipes = vortex_sys::ChildPipes::new()?;
+    let (reads, writes) = pipes.handles();
+    let child = Command::new(&browser.path)
+        .no_console()
+        .args(ARGS)
+        .arg(format!("--remote-debugging-io-pipes={reads},{writes}"))
+        .args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()?;
+    let (input, output) = pipes.started();
+    Ok((child, Transport::start(input, output)))
 }
 
 /// What an earlier run left in it is of no use.

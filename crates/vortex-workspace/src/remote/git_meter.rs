@@ -19,13 +19,13 @@ pub(super) fn meter(status: &Status) -> Meter {
     {
         notes.push(format!("↑{} ↓{} {upstream}", status.ahead, status.behind));
     }
-    notes.extend(
-        status
-            .changes
-            .iter()
-            .take(FILES)
-            .map(|change| format!("{} {}", change.kind.letter(), change.path.to_string_lossy())),
-    );
+    notes.extend(status.changes.iter().take(FILES).map(|change| {
+        format!(
+            "{} {}",
+            change.kind.letter(),
+            vortex_sys::slashed(&change.path)
+        )
+    }));
     if status.changes.len() > FILES {
         notes.push(format!("and {} more", status.changes.len() - FILES));
     }

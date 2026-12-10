@@ -1,4 +1,5 @@
 use std::path::Path;
+use vortex_sys::NoConsole as _;
 
 use anyhow::{Context as _, bail};
 use async_process::{Child, ChildStdin, ChildStdout, Command, Stdio};
@@ -12,6 +13,7 @@ use crate::rpc::{self, Incoming};
 
 pub fn command(program: &Path, cwd: &Path, env: Vec<(String, String)>) -> Command {
     let mut command = Command::new(program);
+    command.no_console();
     command
         .arg("acp")
         .current_dir(cwd)

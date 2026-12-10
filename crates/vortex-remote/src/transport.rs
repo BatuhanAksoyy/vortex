@@ -3,7 +3,6 @@
 
 use std::{
     io::{Read, Write},
-    net::TcpStream,
     sync::{
         Arc,
         atomic::{AtomicBool, Ordering},
@@ -232,25 +231,24 @@ impl<O: Serialize, M: DeserializeOwned + Send + Sync + 'static> Connection<O, M>
         let tcp = connect(&host, port)?;
         tcp.set_nodelay(true)?;
         tcp.set_read_timeout(Some(HANDSHAKE))?;
-        let timeout = tcp.try_clone()?;
+        // Once connected, reads wait only a moment, so what Vortex queues
+        // goes out meanwhile. Set on the stream itself: on Windows a clone of
+        // a socket is a handle of its own, whose timeout the original ignores.
         if secure {
             let tls = tls_stream(&host, tcp)?;
             let (socket, _) = tungstenite::client(self.url.as_str(), tls)
                 .map_err(|error| anyhow!("handshake: {error}"))?;
-            self.pump(socket, &timeout)
+            socket.get_ref().sock.set_read_timeout(Some(POLL))?;
+            self.pump(socket)
         } else {
             let (socket, _) = tungstenite::client(self.url.as_str(), tcp)
                 .map_err(|error| anyhow!("handshake: {error}"))?;
-            self.pump(socket, &timeout)
+            socket.get_ref().set_read_timeout(Some(POLL))?;
+            self.pump(socket)
         }
     }
 
-    fn pump<S: Read + Write>(
-        &mut self,
-        mut socket: WebSocket<S>,
-        timeout: &TcpStream,
-    ) -> anyhow::Result<()> {
-        timeout.set_read_timeout(Some(POLL))?;
+    fn pump<S: Read + Write>(&mut self, mut socket: WebSocket<S>) -> anyhow::Result<()> {
         self.events.try_send(Event::Connected)?;
         let mut pinged = Instant::now();
         self.heard = pinged;

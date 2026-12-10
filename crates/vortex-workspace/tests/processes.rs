@@ -91,10 +91,26 @@ mod processes {
         cx.run_until_parked();
     }
 
-    /// An agent that left `sleep 30` running under it.
+    /// What the agent leaves running, as the meters list it, and the name
+    /// its details give it.
+    const CHILD: &str = if cfg!(windows) {
+        "ping -n 30 127.0.0.1"
+    } else {
+        "sleep 30"
+    };
+    const CHILD_NAME: &str = if cfg!(windows) { "ping" } else { "sleep" };
+
+    /// An agent that left [`CHILD`] running under it; only its own command
+    /// says `wait`.
     fn agent_with_a_child() -> std::process::Child {
-        let agent = Command::new("sh")
-            .args(["-c", "sleep 30 & wait $!"])
+        let (shell, args): (&str, &[&str]) = if cfg!(windows) {
+            ("cmd", &["/d", "/c", "set wait=1 & ping -n 30 127.0.0.1"])
+        } else {
+            ("sh", &["-c", "sleep 30 & wait $!"])
+        };
+        let agent = Command::new(shell)
+            .args(args)
+            .stdout(std::process::Stdio::null())
             .spawn()
             .expect("start a shell");
         // Time for the shell to start its child.
@@ -118,14 +134,14 @@ mod processes {
         );
         click(cx, window, "chat-processes");
         assert!(has(cx, window, "chat-processes-overlay".into()));
-        assert_eq!(labels(cx, window, "sleep 30"), 1);
+        assert_eq!(labels(cx, window, CHILD), 1);
         press(cx, window, "escape");
         assert!(!has(cx, window, "chat-processes-overlay".into()));
         let _ = agent.kill();
         let _ = agent.wait();
     }
 
-    /// A window whose agent left `sleep 30` running, with every agent's
+    /// A window whose agent left [`CHILD`] running, with every agent's
     /// processes open over it.
     fn open_all(cx: &mut TestAppContext) -> (std::process::Child, AnyWindowHandle) {
         let agent = agent_with_a_child();
@@ -185,28 +201,24 @@ mod processes {
     fn the_search_waits_for_a_click_and_matches_commands(cx: &mut TestAppContext) {
         let (agent, window) = open_all(cx);
         type_text(cx, window, "wait");
-        assert_eq!(
-            labels(cx, window, "sleep 30"),
-            1,
-            "the search has no focus yet"
-        );
+        assert_eq!(labels(cx, window, CHILD), 1, "the search has no focus yet");
         click(cx, window, "processes-search");
         type_text(cx, window, "wait");
-        assert_eq!(labels(cx, window, "sleep 30"), 0, "only the shell matches");
+        assert_eq!(labels(cx, window, CHILD), 0, "only the shell matches");
         assert!(has(cx, window, format!("process-{}", agent.id())));
-        press(cx, window, "cmd-a");
+        press(cx, window, "secondary-a");
         press(cx, window, "backspace");
-        assert_eq!(labels(cx, window, "sleep 30"), 1);
+        assert_eq!(labels(cx, window, CHILD), 1);
         end(agent);
     }
 
     #[gpui_kit::test]
     fn details_close_by_button_second_click_or_escape(cx: &mut TestAppContext) {
         let (agent, window) = open_all(cx);
-        let row = row_of(cx, window, "sleep 30");
+        let row = row_of(cx, window, CHILD);
         click_id(cx, window, row.clone());
         assert!(has(cx, window, "process-detail".into()));
-        assert_eq!(labels(cx, window, "sleep"), 1, "named in the details");
+        assert_eq!(labels(cx, window, CHILD_NAME), 1, "named in the details");
         click(cx, window, "process-detail-close");
         assert!(!has(cx, window, "process-detail".into()));
         click_id(cx, window, row.clone());
@@ -228,7 +240,7 @@ mod processes {
     #[gpui_kit::test]
     fn a_row_stops_what_the_agent_started(cx: &mut TestAppContext) {
         let (mut agent, window) = open_all(cx);
-        let stop = row_of(cx, window, "sleep 30").replace("process-", "process-stop-");
+        let stop = row_of(cx, window, CHILD).replace("process-", "process-stop-");
         click_id(cx, window, stop);
         let status = agent.wait().expect("the shell ends");
         assert!(!status.success(), "its child was stopped: {status}");

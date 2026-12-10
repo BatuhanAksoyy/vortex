@@ -17,7 +17,7 @@ impl GitPage {
         cx: &Context<Self>,
     ) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
         let file = self.openable(change, cx);
-        let relative = change.path.to_string_lossy().into_owned();
+        let relative = vortex_sys::slashed(&change.path);
         let page = cx.weak_entity();
         let change = change.clone();
         move |menu, _, _| {

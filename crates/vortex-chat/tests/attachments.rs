@@ -27,7 +27,7 @@ mod attachments {
             entries: vec![entry],
         });
         harness.with_window(cx, |window, cx| window.click("chat-composer", cx));
-        harness.with_window(cx, |window, cx| window.press("cmd-v", cx));
+        harness.with_window(cx, |window, cx| window.press("secondary-v", cx));
     }
 
     #[gpui_kit::test]

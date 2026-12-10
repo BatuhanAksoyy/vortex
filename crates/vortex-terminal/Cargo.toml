@@ -11,6 +11,9 @@ alacritty_terminal.workspace = true
 anyhow.workspace = true
 async-channel.workspace = true
 
+[target.'cfg(windows)'.dependencies]
+sysinfo.workspace = true
+
 [dev-dependencies]
 futures.workspace = true
 tempfile.workspace = true

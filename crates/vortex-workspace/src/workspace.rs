@@ -353,7 +353,7 @@ impl Render for Workspace {
         let root = self.shown_root.clone().unwrap_or_default();
         let active_file = self.active_file(cx).map(|path| {
             let relative = path.strip_prefix(&root).unwrap_or(&path);
-            relative.display().to_string()
+            vortex_sys::slashed(relative)
         });
         let name = match &self.shown_root {
             Some(root) => folder_name(root),

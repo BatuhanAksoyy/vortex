@@ -79,7 +79,7 @@ mod git_page {
     #[gpui_kit::test]
     async fn the_git_page_is_walked_by_keyboard_into_a_file(cx: &mut TestAppContext) {
         let dir = changed_project();
-        let root = std::fs::canonicalize(dir.path()).expect("canonical root");
+        let root = vortex_sys::canonical(dir.path()).expect("canonical root");
         let (window, workspace) = open_workspace(cx, root.clone());
         let window = window.into();
         click(cx, window, "activity-git");

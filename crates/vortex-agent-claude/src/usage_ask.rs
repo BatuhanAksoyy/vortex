@@ -7,6 +7,7 @@
 //! once and is right, and the shared configuration is left alone.
 
 use std::path::PathBuf;
+use vortex_sys::NoConsole as _;
 
 use anyhow::{Context as _, bail};
 use async_process::{Command, Stdio};
@@ -62,6 +63,7 @@ impl Asked {
     /// The body of the reply to `request`, sent once the CLI is ready.
     pub async fn control(self, request: &Value, id: &str) -> anyhow::Result<Value> {
         let mut command = Command::new(&self.program);
+        command.no_console();
         command
             .args(self.args)
             .current_dir(&self.cwd)

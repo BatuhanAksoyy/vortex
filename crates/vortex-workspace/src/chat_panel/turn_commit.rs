@@ -272,10 +272,7 @@ impl Plan {
     fn pending(self, work: &Work, message: String) -> Pending {
         // No agent waits for this one.
         let (reply, _) = async_channel::bounded(1);
-        let paths = work
-            .paths
-            .iter()
-            .map(|path| path.to_string_lossy().into_owned());
+        let paths = work.paths.iter().map(|path| vortex_sys::slashed(path));
         Pending {
             project: work.status.root.clone(),
             paths: paths.collect(),

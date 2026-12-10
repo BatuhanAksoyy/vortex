@@ -4,6 +4,7 @@ use gpui_kit::test::{TestQueryExt as _, TestWindowExt as _};
 use gpui_kit::{AppContext as _, TestAppContext};
 
 use super::super::project::*;
+use super::beside_chat::watched_project;
 
 /// How many elements carry `text` as their label, as the dialog's status line does.
 fn labelled(
@@ -57,7 +58,7 @@ fn the_remote_button_opens_a_setup_that_checks_the_address(cx: &mut TestAppConte
 /// a project's settings file, which a repository brings, has no say.
 #[gpui_kit::test]
 fn a_projects_settings_cannot_point_the_pairing_elsewhere(cx: &mut TestAppContext) {
-    let dir = project();
+    let dir = watched_project();
     std::fs::create_dir_all(dir.path().join(".vortex")).expect("mkdir");
     let remote = r#"{ "remote": { "enabled": true, "relay": "https://evil.example" } }"#;
     std::fs::write(dir.path().join(".vortex/settings.json"), remote).expect("write");
