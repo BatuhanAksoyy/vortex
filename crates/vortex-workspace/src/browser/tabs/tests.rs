@@ -5,7 +5,9 @@ use gpui_kit::{
 };
 use vortex_bridge::{Browse, Content, Reply, TabAction, Tabs};
 
-use super::BrowserTabs;
+use std::{cell::Cell, rc::Rc};
+
+use super::{BrowserEvent, BrowserTabs};
 
 /// Tabs without a browser behind them: tests run none.
 fn tabs(cx: &mut TestAppContext) -> (AnyWindowHandle, Entity<BrowserTabs>) {
@@ -83,6 +85,26 @@ fn closing_the_last_tab_leaves_an_empty_one(cx: &mut TestAppContext) {
         "{}",
         text(&closed)
     );
+    assert_eq!(cx.read_entity(&tabs, |tabs, _| tabs.tabs.len()), 1);
+}
+
+#[gpui_kit::test]
+fn the_close_button_of_the_last_tab_closes_the_panel(cx: &mut TestAppContext) {
+    let (window, tabs) = tabs(cx);
+    let closed = Rc::new(Cell::new(false));
+    let seen = closed.clone();
+    let _subscription = cx.update(|cx| {
+        cx.subscribe(&tabs, move |_, event: &BrowserEvent, _| {
+            seen.set(matches!(event, BrowserEvent::Close));
+        })
+    });
+    let number = cx.read_entity(&tabs, |tabs, _| tabs.tabs[0].number);
+    cx.update_window(window, |_, window, cx| {
+        window.render_frame(cx);
+        window.click(("browser-close-tab", number), cx);
+    })
+    .expect("window");
+    assert!(closed.get());
     assert_eq!(cx.read_entity(&tabs, |tabs, _| tabs.tabs.len()), 1);
 }
 

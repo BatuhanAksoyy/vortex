@@ -307,8 +307,15 @@ fn tab_of(tab: &BrowserTab, cx: &mut Context<BrowserTabs>) -> Tab {
                 .tooltip("Close Tab")
                 .on_click(cx.listener(move |this, _, window, cx| {
                     cx.stop_propagation();
+                    // The last one leaves an empty tab for the agent's sake;
+                    // to the user, closing it is closing the panel.
+                    let last = this.tabs.len() == 1;
                     this.close(number, window, cx);
-                    this.focus_content(window, cx);
+                    if last {
+                        cx.emit(BrowserEvent::Close);
+                    } else {
+                        this.focus_content(window, cx);
+                    }
                 })),
         )
 }
