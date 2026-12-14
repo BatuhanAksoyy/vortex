@@ -168,12 +168,24 @@ impl Workspace {
         .detach();
     }
 
+    /// The recent folders, and the one chats without a folder work in once
+    /// it exists: it is not a project the user opened, so other projects
+    /// would push it out of the recent list and its conversations with it.
+    pub(super) fn folders_to_pick(&self) -> Vec<PathBuf> {
+        let mut folders = self.recent.folders();
+        let own = self.default_folder.as_ref();
+        if let Some(own) = own.filter(|own| own.is_dir() && !folders.contains(own)) {
+            folders.push(own.clone());
+        }
+        folders
+    }
+
     /// Shows the folders to work in over the active chat.
     pub(super) fn pick_project(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(panel) = self.active_chat.clone() else {
             return;
         };
-        let folders = self.recent.folders();
+        let folders = self.folders_to_pick();
         let default = self.default_folder.clone();
         panel.update(cx, |panel, cx| {
             panel.open_projects(folders, default, window, cx);
@@ -197,7 +209,7 @@ impl Workspace {
     }
 
     pub(super) fn show_start_page(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let folders = self.recent.folders();
+        let folders = self.folders_to_pick();
         let default = self.default_folder.clone();
         let page = cx.new(|cx| ProjectPicker::new(folders, None, cx).offering_default(default));
         let subscription =

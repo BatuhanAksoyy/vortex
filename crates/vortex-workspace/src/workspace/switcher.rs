@@ -2,7 +2,7 @@
 //! the window's sessions, the recent folders, opening a folder and a new
 //! window.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use gpui_kit::prelude::*;
 use gpui_kit::{
@@ -34,6 +34,16 @@ struct Shown {
 }
 
 impl Workspace {
+    /// The folders the switcher lists: the latest, and the one chats
+    /// without a folder work in even when it is further back.
+    fn switcher_folders(&self) -> Vec<PathBuf> {
+        let mut folders = self.folders_to_pick();
+        let own = self.default_folder.as_ref();
+        let cut = folders.split_off(RECENT_SHOWN.min(folders.len()));
+        folders.extend(cut.into_iter().find(|folder| Some(folder) == own));
+        folders
+    }
+
     pub(super) fn render_switcher(&self, name: String, cx: &Context<Self>) -> impl IntoElement {
         let sessions: Vec<Shown> = self
             .chats
@@ -48,8 +58,7 @@ impl Workspace {
                 }
             })
             .collect();
-        let mut recent = self.recent.folders();
-        recent.truncate(RECENT_SHOWN);
+        let recent = self.switcher_folders();
         let view = cx.entity().downgrade();
         Button::new("window-switcher")
             .ghost()
