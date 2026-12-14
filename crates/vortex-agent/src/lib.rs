@@ -111,6 +111,12 @@ pub trait AgentBackend {
         true
     }
 
+    /// For a harness that keeps its own accounts and signs them in only at
+    /// its terminal: the shell command that does it.
+    fn sign_in_command(&self) -> Option<String> {
+        None
+    }
+
     /// Whether the harness exposes this permission mode.
     fn supports_mode(&self, _mode: PermissionMode) -> bool {
         true

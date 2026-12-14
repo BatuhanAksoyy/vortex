@@ -321,8 +321,9 @@ impl Workspace {
                 self.save_layout(cx);
             }
             ChatEvent::ChoicesChanged => self.save_layout(cx),
-            ChatEvent::InstallAgent(agent) => self.install_cli(agent, cx),
-            ChatEvent::ChooseAgentPath(agent) => Self::choose_cli_path(agent, window, cx),
+            ChatEvent::InstallAgent(_)
+            | ChatEvent::ChooseAgentPath(_)
+            | ChatEvent::RunInTerminal(_) => self.on_cli_request(event, window, cx),
             ChatEvent::LookChanged(look) => self.keep_chat_look(look, window, cx),
             ChatEvent::OpenFile(path) => {
                 self.activate(Some(panel), window, cx);
@@ -333,6 +334,20 @@ impl Workspace {
                 self.pick_project(window, cx);
             }
             ChatEvent::TurnStarted | ChatEvent::TurnEnded { .. } | ChatEvent::PickConversation => {}
+        }
+    }
+
+    /// A chat asks for something to be done with its harness's CLI.
+    fn on_cli_request(&mut self, event: &ChatEvent, window: &mut Window, cx: &mut Context<Self>) {
+        match event {
+            ChatEvent::InstallAgent(agent) => self.install_cli(agent, cx),
+            ChatEvent::ChooseAgentPath(agent) => Self::choose_cli_path(agent, window, cx),
+            // The terminal belongs to a session; the chat asking has one,
+            // and a window without one has nowhere to show it.
+            ChatEvent::RunInTerminal(command) => {
+                let _ = self.run_in_terminal(command.clone(), window, cx);
+            }
+            _ => {}
         }
     }
 

@@ -80,12 +80,17 @@ pub struct Translator {
     pub(crate) models: Vec<ModelOption>,
     effort: Option<Effort>,
     pub(crate) calls: crate::updates::Calls,
+    /// The agent only knows plan and build, and asks what its own rules say
+    /// to ask. Bypass is its desktop app's "Auto-accept permissions": every
+    /// request is answered "once" as it arrives, which is Vortex's to do.
+    approval: PermissionMode,
 }
 
 impl Translator {
     #[must_use]
     pub fn new(start: Start) -> Self {
         Self {
+            approval: start.mode,
             start,
             next_id: 1,
             ..Self::default()
@@ -191,7 +196,12 @@ impl Translator {
         }
         let request = crate::updates::permission(&id, params);
         let options = params["options"].as_array().cloned().unwrap_or_default();
+        let may_allow = self.approval == PermissionMode::BypassPermissions
+            && options.iter().any(|option| option["kind"] == "allow_once");
         self.permissions.insert(request.id.clone(), (id, options));
+        if may_allow {
+            return self.decide(&request.id, &Decision::Allow);
+        }
         Step::event(AgentEvent::PermissionRequest(request))
     }
 
@@ -210,9 +220,11 @@ impl Translator {
             SessionCommand::SetEffort(effort) => self
                 .set_effort(effort)
                 .map_or_else(Step::default, Step::out),
-            SessionCommand::SetMode(mode) => self
-                .set_mode(mode, Asked::Mode(mode))
-                .map_or_else(Step::default, Step::out),
+            SessionCommand::SetMode(mode) => {
+                self.approval = mode;
+                self.set_mode(mode, Asked::Mode(mode))
+                    .map_or_else(Step::default, Step::out)
+            }
             command => self.answer(&command),
         }
     }

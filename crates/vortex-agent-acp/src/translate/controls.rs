@@ -59,7 +59,7 @@ impl Translator {
             step.out.extend(self.initial_effort(&model));
         }
         let mode = reported_mode(options);
-        if mode != self.start.mode {
+        if (mode == PermissionMode::Plan) != (self.start.mode == PermissionMode::Plan) {
             step.out
                 .extend(self.set_mode(self.start.mode, Asked::InitialMode(self.start.mode)));
         }
@@ -112,13 +112,12 @@ impl Translator {
     }
 
     /// The agent has a plan mode and a mode that works; how much the latter
-    /// asks first is set as the process starts.
+    /// asks first is Vortex's to answer (`allows_unasked`).
     pub(super) fn set_mode(&mut self, mode: PermissionMode, asked: Asked) -> Option<Value> {
         let session = self.session.clone()?;
         let value = match mode {
             PermissionMode::Plan => "plan",
-            PermissionMode::AskBeforeEdits => "build",
-            _ => return None,
+            _ => "build",
         };
         let params = json!({ "sessionId": session, "configId": "mode", "value": value });
         Some(self.ask("session/set_config_option", params, asked))

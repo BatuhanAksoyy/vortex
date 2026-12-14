@@ -84,9 +84,16 @@ impl AgentBackend for OpenCodeBackend {
         false
     }
 
+    fn sign_in_command(&self) -> Option<String> {
+        // Single quotes keep a path with spaces whole; none of the
+        // characters inside them is special to the shell.
+        let path = self.program.path().to_string_lossy().replace('\'', "'\\''");
+        Some(format!("'{path}' auth login"))
+    }
+
     fn supports_mode(&self, mode: vortex_agent::PermissionMode) -> bool {
-        use vortex_agent::PermissionMode::{AskBeforeEdits, Plan};
-        matches!(mode, AskBeforeEdits | Plan)
+        use vortex_agent::PermissionMode::{AskBeforeEdits, BypassPermissions, Plan};
+        matches!(mode, AskBeforeEdits | BypassPermissions | Plan)
     }
 
     fn shows_default_effort(&self) -> bool {

@@ -179,6 +179,41 @@ mod replay {
         }
     }
 
+    /// What a permission request makes the translator do in `mode`.
+    fn requested(mode: PermissionMode) -> Step {
+        let mut translator = Translator::new(Start {
+            mode,
+            ..Start::default()
+        });
+        let request = serde_json::json!({
+            "jsonrpc": "2.0", "id": 0, "method": "session/request_permission",
+            "params": {
+                "sessionId": "ses", "toolCall": { "toolCallId": "t", "title": "x", "kind": "execute",
+                    "rawInput": {} },
+                "options": [
+                    {"optionId": "once", "kind": "allow_once", "name": "Allow once"},
+                    {"optionId": "reject", "kind": "reject_once", "name": "Reject"}
+                ]
+            }
+        });
+        translator.on_line(&request.to_string())
+    }
+
+    /// Only Bypass, the desktop app's auto-accept, answers for the user.
+    #[test]
+    fn bypass_answers_what_the_agent_asks_and_other_modes_ask_the_user() {
+        for mode in [PermissionMode::AskBeforeEdits, PermissionMode::Plan] {
+            let step = requested(mode);
+            assert!(matches!(
+                step.events.as_slice(),
+                [AgentEvent::PermissionRequest(_)]
+            ));
+        }
+        let step = requested(PermissionMode::BypassPermissions);
+        assert_eq!(step.events, []);
+        assert_eq!(step.out[0]["result"]["outcome"]["optionId"], "once");
+    }
+
     #[test]
     fn always_allow_is_offered_for_the_project() {
         let events = replay(include_str!("fixtures/always.jsonl"));

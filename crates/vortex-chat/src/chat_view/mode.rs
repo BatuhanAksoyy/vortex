@@ -13,6 +13,11 @@ use super::ChatView;
 const WARNING: &str = "The agent will run commands, change and delete files, and use the network \
                        without asking. Use it only in a sandbox or where you can lose the data.";
 
+/// `OpenCode` asks little even in "Ask before edits" and has no sandbox, so the
+/// confirmation says what Bypass adds to a risk that is there already.
+const OPENCODE_RISK: &str = " OpenCode has no sandbox and asks for almost nothing in any mode, so it \
+                             can also delete files outside this project.";
+
 impl ChatView {
     pub(super) fn choose_mode(
         &mut self,
@@ -28,11 +33,16 @@ impl ChatView {
             return;
         }
         let view = cx.entity().downgrade();
+        let warning = if self.backend.name() == "opencode" {
+            format!("{WARNING}{OPENCODE_RISK}")
+        } else {
+            WARNING.to_owned()
+        };
         window.open_alert_dialog(cx, move |alert, _, _| {
             let view = view.clone();
             alert
                 .title("Bypass permissions in this chat?")
-                .description(WARNING)
+                .description(warning.clone())
                 .confirm()
                 .ok_text("Bypass Permissions")
                 .ok_variant(ButtonVariant::Danger)

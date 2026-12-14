@@ -25,7 +25,7 @@ mod rows;
 
 use rows::{Group, Row};
 
-use super::ChatView;
+use super::{ChatEvent, ChatView};
 use crate::{
     backends::title,
     scale::{ScaledButton as _, ScaledText as _},
@@ -43,6 +43,8 @@ struct Shown {
     /// `None` while the chat runs with the usual sign-in.
     current: Option<String>,
     supports_accounts: bool,
+    /// How a harness that keeps its own accounts signs one in, at a terminal.
+    sign_in_command: Option<String>,
     /// A turn is running; switching would cut it off.
     busy: bool,
     signing_in: bool,
@@ -130,6 +132,7 @@ impl ChatView {
             agent: self.backend.name(),
             current: self.account.clone(),
             supports_accounts: self.backend.supports_accounts(),
+            sign_in_command: self.backend.sign_in_command(),
             busy: self.status() == Status::Running,
             signing_in: panel.signing_in.is_some(),
             error: panel.error.clone(),
@@ -162,7 +165,7 @@ fn panel(shown: &Shown, view: &WeakEntity<ChatView>, cx: &App) -> impl IntoEleme
         .when(!shown.supports_accounts, |this| {
             this.child(message(
                 "chat-account-provider",
-                "Switch accounts in OpenCode, then reconnect this chat.",
+                "OpenCode keeps its own accounts. Add or switch one, then reconnect this chat.",
                 muted,
             ))
         })
@@ -189,7 +192,26 @@ fn panel(shown: &Shown, view: &WeakEntity<ChatView>, cx: &App) -> impl IntoEleme
                 .map(|text| message("chat-account-notice", text, muted)),
         )
         .child(add_control(shown, view, cx))
+        .children(terminal_sign_in(shown, view))
         .children((!shown.supports_accounts).then(|| reconnect_control(shown, view)))
+}
+
+/// Signing in at the harness's own terminal command, for one whose accounts
+/// Vortex cannot add itself.
+fn terminal_sign_in(shown: &Shown, view: &WeakEntity<ChatView>) -> Option<Button> {
+    let command = shown.sign_in_command.clone()?;
+    let view = view.clone();
+    Some(
+        Button::new("chat-account-add-in-terminal")
+            .ghost()
+            .row_labelled(Icon::new(IconName::Plus), "Add account in terminal")
+            .on_click(move |_, _, cx| {
+                let _ = view.update(cx, |view, cx| {
+                    view.set_accounts_open(false, cx);
+                    cx.emit(ChatEvent::RunInTerminal(command.clone()));
+                });
+            }),
+    )
 }
 
 fn reconnect_control(shown: &Shown, view: &WeakEntity<ChatView>) -> Button {

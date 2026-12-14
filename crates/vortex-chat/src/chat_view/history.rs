@@ -46,6 +46,9 @@ pub enum ChatEvent {
     OpenFile(PathBuf),
     /// The user asked to install the CLI of harness `agent`, missing here.
     InstallAgent(&'static str),
+    /// The user wants to sign an account in at `command`, which needs a
+    /// terminal they can answer in.
+    RunInTerminal(String),
     /// The user wants to say where the CLI of harness `agent` is, as it is
     /// not where Vortex looks.
     ChooseAgentPath(&'static str),

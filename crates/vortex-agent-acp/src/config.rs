@@ -24,27 +24,10 @@ pub fn prepare(spec: &mut SessionSpec) -> anyhow::Result<Option<NamedTempFile>> 
     if !config.is_object() {
         bail!("OPENCODE_CONFIG_CONTENT must be a JSON object");
     }
-    permissions(&mut config);
     tool_permissions(&mut config, spec.tools.as_ref())?;
     let file = instructions(&mut config, spec)?;
     spec.env.push((CONFIG.to_owned(), config.to_string()));
     Ok(file)
-}
-
-fn permissions(config: &mut Value) {
-    // Plan can switch to Build later, so its process starts with prompts enabled.
-    let rule = json!({"bash": "ask", "edit": "ask"});
-    match &mut config["permission"] {
-        Value::Object(existing) => {
-            for (name, setting) in rule.as_object().into_iter().flatten() {
-                existing
-                    .entry(name.clone())
-                    .or_insert_with(|| setting.clone());
-            }
-        }
-        permission @ Value::Null => *permission = rule,
-        _ => {}
-    }
 }
 
 fn tool_permissions(config: &mut Value, tools: Option<&ToolServer>) -> anyhow::Result<()> {
