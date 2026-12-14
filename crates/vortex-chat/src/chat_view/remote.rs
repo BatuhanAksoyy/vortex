@@ -85,6 +85,10 @@ const RESULT_CHARS: usize = 1_200;
 /// How much of a terminal's command goes to the phone, whole lines of it.
 const COMMAND_CHARS: usize = 1_200;
 
+/// Starts the request id of a question about a site, which the agent did
+/// not ask: its browser did.
+const SITE_REQUEST: &str = "site:";
+
 /// A request the agent waits on, worded as the prompt on the desktop is.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Ask {
@@ -204,10 +208,45 @@ impl ChatView {
         }
     }
 
+    /// Sets the site the agent's browser waits on the user's leave for, or
+    /// none once it is answered.
+    pub fn set_site_ask(&mut self, site: Option<String>, cx: &mut Context<Self>) {
+        if self.site_ask != site {
+            self.site_ask = site;
+            cx.notify();
+        }
+    }
+
+    /// The question about a site, worded as the browser panel words it.
+    fn site_question(&self) -> Option<Ask> {
+        let site = self.site_ask.as_ref()?;
+        let who = self.agent_short_name();
+        Some(Ask {
+            request: format!("{SITE_REQUEST}{site}"),
+            title: format!("Let {who} use {site}?"),
+            detail: format!(
+                "{who} wants to open and use pages on {site}. It would see \
+                 what you are signed in to there, until this chat is closed."
+            ),
+            questions: Vec::new(),
+        })
+    }
+
+    /// Whether `request` is the question about a site, which the browser
+    /// answers and not the agent.
+    #[must_use]
+    pub fn remote_asks_site(&self, request: &str) -> bool {
+        self.site_question()
+            .is_some_and(|ask| ask.request == request)
+            && self.transcript.pending_permission().is_none()
+    }
+
     /// The permission question, or the agent's questions, to answer next.
     #[must_use]
     pub fn remote_ask(&self) -> Option<Ask> {
-        let request = self.transcript.pending_permission()?;
+        let Some(request) = self.transcript.pending_permission() else {
+            return self.site_question();
+        };
         let agent = self.agent_short_name();
         if !request.questions.is_empty() {
             return Some(Ask {
@@ -229,7 +268,7 @@ impl ChatView {
     /// Whether the agent waits for an answer to something.
     #[must_use]
     pub fn remote_asking(&self) -> bool {
-        self.transcript.pending_permission().is_some()
+        self.transcript.pending_permission().is_some() || self.site_ask.is_some()
     }
 
     /// Whether a turn is running.
@@ -252,7 +291,7 @@ impl ChatView {
         let asked = self
             .remote_ask()
             .is_some_and(|ask| ask.request == request && ask.questions.is_empty());
-        if !asked {
+        if !asked || self.remote_asks_site(request) {
             return;
         }
         let decision = if allow {

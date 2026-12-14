@@ -225,6 +225,7 @@ impl Workspace {
             ChatPanelEvent::Activated
             | ChatPanelEvent::Removed
             | ChatPanelEvent::SettingsChanged
+            | ChatPanelEvent::SiteAnswer(_)
             | ChatPanelEvent::TerminalResized(_) => return,
             ChatPanelEvent::NewTab => Place::Tab,
             ChatPanelEvent::SplitRight => Place::Right,
@@ -247,6 +248,7 @@ impl Workspace {
             ChatPanelEvent::Removed => self.remove_chat(panel, window, cx),
             ChatPanelEvent::SettingsChanged => self.save_layout(cx),
             ChatPanelEvent::TerminalResized(height) => self.keep_terminal_height(*height, cx),
+            ChatPanelEvent::SiteAnswer(allow) => self.answer_site(panel, *allow, window, cx),
             _ => return false,
         }
         true

@@ -65,6 +65,7 @@ impl Workspace {
         let profile = self.data_dir.as_ref().map(|dir| dir.join("browser"));
         let browser = cx.new(|cx| BrowserTabs::new(profile, window, cx));
         let chat = chat.downgrade();
+        let asked_in = chat.clone();
         let events = cx.subscribe_in(
             &browser,
             window,
@@ -81,7 +82,33 @@ impl Workspace {
             },
         );
         events.detach();
+        // The chat tells a phone what the browser waits on, which the panel
+        // alone shows on the desktop.
+        cx.observe(&browser, move |_, tabs, cx| {
+            let site = tabs.read(cx).waiting_site(cx);
+            let Some(panel) = asked_in.upgrade() else {
+                return;
+            };
+            let chat = panel.read(cx).chat().clone();
+            chat.update(cx, |chat, cx| chat.set_site_ask(site, cx));
+        })
+        .detach();
         browser
+    }
+
+    /// Answers the question about a site the chat's browser asks.
+    pub(super) fn answer_site(
+        &mut self,
+        panel: &Entity<ChatPanel>,
+        allow: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let id = panel.entity_id();
+        let kept = self.browsers.iter().find(|(chat, _)| *chat == id);
+        if let Some((_, tabs)) = kept.cloned() {
+            tabs.update(cx, |tabs, cx| tabs.decide_site(allow, window, cx));
+        }
     }
 
     pub fn toggle_browser(&mut self, window: &mut Window, cx: &mut Context<Self>) {

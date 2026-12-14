@@ -167,6 +167,9 @@ pub struct ChatView {
     limit_timer: Option<Task<()>>,
     /// A usage limit cut the last turn off; another account carries it on.
     cut_by_limit: bool,
+    /// The site the agent's browser waits for the user's leave on, which the
+    /// browser panel asks about; the phone is asked too.
+    site_ask: Option<String>,
     /// Redraws the cache button when the prompt cache expires.
     cache_timer: Option<Task<()>>,
     usage_asks: usage_ask::UsageAsks,
@@ -236,6 +239,7 @@ impl ChatView {
             spinner: None,
             limit_timer: None,
             cut_by_limit: false,
+            site_ask: None,
             cache_timer: None,
             usage_asks: usage_ask::UsageAsks::new(cx),
             busy: while_running::Busy::default(),

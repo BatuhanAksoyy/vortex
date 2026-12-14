@@ -6,6 +6,7 @@ use vortex_agent::{Message, Picture};
 use vortex_remote::{FromPhone, ToPhone, uploads::Piece};
 
 use super::{Hub, sessions, theme};
+use crate::chat_panel::ChatPanelEvent;
 
 impl Hub {
     /// What the phone asked for, as the transport hands it over.
@@ -200,6 +201,16 @@ impl Hub {
         let Some((chat, window)) = self.chat_of(session, cx) else {
             return;
         };
+        // The browser asks about a site, not the agent: its panel answers.
+        if chat.read(cx).remote_asks_site(request) {
+            let panel = self
+                .find(session)
+                .and_then(|tracked| tracked.panel.upgrade());
+            if let Some(panel) = panel {
+                panel.update(cx, |_, cx| cx.emit(ChatPanelEvent::SiteAnswer(allow)));
+            }
+            return;
+        }
         let request = request.to_owned();
         let _ = window.update(cx, |_, window, cx| {
             chat.update(cx, |chat, cx| {

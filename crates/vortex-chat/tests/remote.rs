@@ -24,6 +24,33 @@ mod remote {
         })
     }
 
+    /// The browser's question about a site reaches the phone as a request
+    /// of its own, which a phone's allow never sends to the agent.
+    #[gpui_kit::test]
+    fn a_site_the_browser_asks_about_is_asked_of_the_phone(cx: &mut TestAppContext) {
+        let harness = Harness::new(cx);
+        let ask = |cx: &mut TestAppContext| harness.view.read_with(cx, |chat, _| chat.remote_ask());
+        assert_eq!(ask(cx), None);
+        let site = |cx: &mut TestAppContext, site: Option<&str>| {
+            harness.view.update(cx, |chat, cx| {
+                chat.set_site_ask(site.map(str::to_owned), cx);
+            });
+        };
+        site(cx, Some("https://example.com"));
+        let asked = ask(cx).expect("asked");
+        assert_eq!(asked.request, "site:https://example.com");
+        assert!(asked.title.ends_with("use https://example.com?"));
+        assert!(harness.view.read_with(cx, |chat, _| chat.remote_asking()));
+        assert!(
+            harness
+                .view
+                .read_with(cx, |chat, _| chat.remote_asks_site(&asked.request))
+        );
+        site(cx, None);
+        assert_eq!(ask(cx), None);
+        assert!(!harness.view.read_with(cx, |chat, _| chat.remote_asking()));
+    }
+
     fn deny(feedback: Option<&str>) -> SessionCommand {
         SessionCommand::Permission {
             request_id: "req-1".into(),

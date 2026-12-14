@@ -6,7 +6,7 @@ use std::{cell::RefCell, collections::HashSet, path::PathBuf, rc::Rc};
 use async_channel::Sender;
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    Context, Entity, EventEmitter, Focusable as _, SharedString, Subscription, TestSupportExt,
+    App, Context, Entity, EventEmitter, Focusable as _, SharedString, Subscription, TestSupportExt,
     Window,
     assets::IconName as Lucide,
     component::{
@@ -163,6 +163,29 @@ impl BrowserTabs {
         self.select(self.active, window, cx);
         if focused {
             self.focus_content(window, cx);
+        }
+    }
+
+    /// The site the agent waits for the user's leave on, in the first tab
+    /// that has one.
+    pub fn waiting_site(&self, cx: &App) -> Option<String> {
+        let mut sites = self
+            .tabs
+            .iter()
+            .map(|tab| tab.browser.read(cx).waiting_site());
+        sites.find_map(|site| site.map(str::to_owned))
+    }
+
+    /// Answers the question about the site `waiting_site` names, as the
+    /// panel's own buttons do.
+    pub fn decide_site(&mut self, allow: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let asking = self
+            .tabs
+            .iter()
+            .find(|tab| tab.browser.read(cx).waiting_site().is_some())
+            .map(|tab| tab.browser.clone());
+        if let Some(browser) = asking {
+            browser.update(cx, |browser, cx| browser.decide(allow, window, cx));
         }
     }
 

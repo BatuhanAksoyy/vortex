@@ -91,6 +91,11 @@ impl Browser {
         cx.notify();
     }
 
+    /// The site the user is asked about first.
+    pub(super) fn waiting_site(&self) -> Option<&str> {
+        self.agent.waiting.first().map(|first| first.site.as_str())
+    }
+
     /// The user's answer about the site asked about first.
     pub(super) fn decide(&mut self, allow: bool, window: &mut Window, cx: &mut Context<Self>) {
         let Some(site) = self.agent.waiting.first().map(|first| first.site.clone()) else {
