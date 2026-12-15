@@ -9,7 +9,7 @@ use gpui_kit::prelude::*;
 use gpui_kit::{
     Anchor, App, Context, FontWeight, Hsla, SharedString, TestSupportExt, WeakEntity,
     component::{
-        ActiveTheme, Disableable as _, Icon, IconName, Sizable,
+        ActiveTheme, Icon, IconName, Sizable,
         button::{Button, ButtonVariants},
         h_flex,
         popover::Popover,
@@ -22,6 +22,7 @@ use gpui_kit::{
 mod remove_menu;
 mod row_usage;
 mod rows;
+mod sign_ins;
 
 use rows::{Group, Row};
 
@@ -45,6 +46,8 @@ struct Shown {
     supports_accounts: bool,
     /// How a harness that keeps its own accounts signs one in, at a terminal.
     sign_in_command: Option<String>,
+    /// The providers it signs in to through the browser.
+    providers: Vec<vortex_agent::Provider>,
     /// A turn is running; switching would cut it off.
     busy: bool,
     signing_in: bool,
@@ -133,6 +136,7 @@ impl ChatView {
             current: self.account.clone(),
             supports_accounts: self.backend.supports_accounts(),
             sign_in_command: self.backend.sign_in_command(),
+            providers: panel.providers.clone(),
             busy: self.status() == Status::Running,
             signing_in: panel.signing_in.is_some(),
             error: panel.error.clone(),
@@ -192,38 +196,9 @@ fn panel(shown: &Shown, view: &WeakEntity<ChatView>, cx: &App) -> impl IntoEleme
                 .map(|text| message("chat-account-notice", text, muted)),
         )
         .child(add_control(shown, view, cx))
-        .children(terminal_sign_in(shown, view))
-        .children((!shown.supports_accounts).then(|| reconnect_control(shown, view)))
-}
-
-/// Signing in at the harness's own terminal command, for one whose accounts
-/// Vortex cannot add itself.
-fn terminal_sign_in(shown: &Shown, view: &WeakEntity<ChatView>) -> Option<Button> {
-    let command = shown.sign_in_command.clone()?;
-    let view = view.clone();
-    Some(
-        Button::new("chat-account-add-in-terminal")
-            .ghost()
-            .row_labelled(Icon::new(IconName::Plus), "Add account in terminal")
-            .on_click(move |_, _, cx| {
-                let _ = view.update(cx, |view, cx| {
-                    view.set_accounts_open(false, cx);
-                    cx.emit(ChatEvent::RunInTerminal(command.clone()));
-                });
-            }),
-    )
-}
-
-fn reconnect_control(shown: &Shown, view: &WeakEntity<ChatView>) -> Button {
-    let view = view.clone();
-    Button::new("chat-reconnect-provider")
-        .ghost()
-        .small()
-        .label("Reconnect OpenCode")
-        .disabled(shown.busy)
-        .on_click(move |_, window, cx| {
-            let _ = view.update(cx, |view, cx| view.reconnect_provider(window, cx));
-        })
+        .children(sign_ins::provider_buttons(shown, view))
+        .children(sign_ins::terminal_sign_in(shown, view))
+        .children((!shown.supports_accounts).then(|| sign_ins::reconnect_control(shown, view)))
 }
 
 /// A harness's accounts under its name, when there are several harnesses;

@@ -147,3 +147,79 @@ mod account_removal {
         assert!(shown(&harness, cx, "first@example.com"));
     }
 }
+
+/// A harness that keeps its own accounts, as `OpenCode` does: the panel offers
+/// its providers and the sign-in runs in the browser.
+#[cfg(test)]
+mod provider_sign_in {
+    use gpui_kit::TestAppContext;
+    use gpui_kit::test::{TestQueryExt, TestWindowExt};
+    use vortex_agent::{Account, Provider};
+
+    use super::common::Harness;
+
+    fn provider(id: &str, name: &str, method: &str) -> Provider {
+        Provider {
+            id: id.into(),
+            name: name.into(),
+            method: method.into(),
+        }
+    }
+
+    fn open_panel(cx: &mut TestAppContext, providers: Vec<Provider>) -> Harness {
+        let harness = Harness::new(cx);
+        harness.script.borrow_mut().own_accounts = Some(providers);
+        harness.with_window(cx, |window, cx| window.click("chat-account", cx));
+        cx.run_until_parked();
+        harness
+    }
+
+    fn shown(harness: &Harness, cx: &mut TestAppContext, label: &str) -> bool {
+        let label = label.to_owned();
+        harness.with_window(cx, move |window, _| {
+            !window.find_all_by_label(&label).is_empty()
+        })
+    }
+
+    #[gpui_kit::test]
+    fn a_provider_is_signed_in_to_in_the_browser_and_the_chat_is_told_to_reconnect(
+        cx: &mut TestAppContext,
+    ) {
+        let account = provider("opencode", "OpenCode", "device");
+        let harness = open_panel(cx, vec![account.clone()]);
+        assert!(shown(&harness, cx, "Sign in with OpenCode"));
+        harness.with_window(cx, |window, cx| {
+            window.click("chat-provider-opencode-device", cx);
+        });
+        assert_eq!(harness.script.borrow().connected, Some(account));
+        {
+            let script = harness.script.borrow();
+            let (page, done, _) = script.sign_in.as_ref().expect("a sign-in started");
+            page.try_send("https://example.com/sign-in".into())
+                .expect("page");
+            done.try_send(Ok(Account::default())).expect("finish");
+        }
+        cx.run_until_parked();
+        assert!(shown(
+            &harness,
+            cx,
+            "Signed in to OpenCode. Reconnect OpenCode to use it."
+        ));
+    }
+
+    #[gpui_kit::test]
+    fn a_failed_sign_in_says_why(cx: &mut TestAppContext) {
+        let harness = open_panel(cx, vec![provider("opencode", "OpenCode", "device")]);
+        harness.with_window(cx, |window, cx| {
+            window.click("chat-provider-opencode-device", cx);
+        });
+        {
+            let script = harness.script.borrow();
+            let (_, done, _) = script.sign_in.as_ref().expect("a sign-in started");
+            done.try_send(Err(anyhow::anyhow!("asks for a code")))
+                .expect("finish");
+        }
+        cx.run_until_parked();
+        assert!(shown(&harness, cx, "The sign-in failed: asks for a code"));
+    }
+}

@@ -4,6 +4,7 @@
 mod accounts;
 pub(crate) use accounts::first_added;
 mod accounts_panel;
+mod accounts_state;
 mod agent_switch;
 mod agents_dialog;
 mod agents_panel;
@@ -28,6 +29,7 @@ mod mode;
 mod native;
 mod picture_viewer;
 mod pinned;
+mod provider_sign_in;
 pub(crate) use pinned::RowGeometry;
 mod idle_compact;
 mod processes_page;
@@ -65,7 +67,7 @@ use crate::{
     spinner,
     transcript::{Change, Status, Transcript},
 };
-use accounts::AccountsPanel;
+use accounts_state::AccountsPanel;
 use history::Conversation;
 pub use history::{ChatEvent, Stored};
 use native::ModelPicker;

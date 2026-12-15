@@ -9,8 +9,8 @@ use gpui_kit::{
 };
 use vortex_accounts::Accounts;
 use vortex_agent::{
-    Account, AgentBackend, AgentEvent, PastMessage, PastSession, Pending, Session, SessionCommand,
-    SessionSpec, SignIn,
+    Account, AgentBackend, AgentEvent, PastMessage, PastSession, Pending, Provider, Session,
+    SessionCommand, SessionSpec, SignIn,
 };
 use vortex_chat::{ChatView, Status};
 
@@ -30,6 +30,11 @@ pub struct Script {
     pub usage_asks: Vec<Vec<(String, String)>>,
     /// What such an ask answers; `None` fails it.
     pub usage: Option<vortex_agent::Usage>,
+    /// The backend keeps its own accounts, as `OpenCode` does, and signs in to
+    /// these providers.
+    pub own_accounts: Option<Vec<Provider>>,
+    /// The provider the latest sign-in was started for.
+    pub connected: Option<Provider>,
 }
 
 /// The test's ends of the latest sign-in: the page to send, the result to
@@ -87,6 +92,20 @@ impl AgentBackend for FakeBackend {
             .find(|(id, _)| id == session_id)
             .map(|(_, messages)| messages.clone());
         Box::pin(async move { stored.ok_or_else(|| anyhow::anyhow!("no stored conversation")) })
+    }
+
+    fn supports_accounts(&self) -> bool {
+        self.0.borrow().own_accounts.is_none()
+    }
+
+    fn providers(&self) -> Pending<Vec<Provider>> {
+        let providers = self.0.borrow().own_accounts.clone().unwrap_or_default();
+        Box::pin(async move { Ok(providers) })
+    }
+
+    fn connect_provider(&self, provider: Provider) -> anyhow::Result<SignIn> {
+        self.0.borrow_mut().connected = Some(provider);
+        self.sign_in(Vec::new())
     }
 
     fn sign_in(&self, env: Vec<(String, String)>) -> anyhow::Result<SignIn> {

@@ -2,33 +2,17 @@
 //! account, and adding one by signing in through the browser.
 
 use gpui_kit::{
-    AppContext as _, Context, Subscription, Task, Window,
+    AppContext as _, Context, Subscription, Window,
     component::{WindowExt as _, button::ButtonVariant},
 };
 use vortex_accounts::{Account, Accounts, KnownUsage, UsualSignIn, usual_id};
 use vortex_agent::AgentEvent;
 
-use super::ChatView;
+use super::{ChatView, accounts_state::PendingSignIn};
 use crate::{
     transcript::Status,
     usage_share::{self, AccountKey},
 };
-
-/// A sign-in in progress; dropping it ends the CLI and with it the sign-in.
-pub(super) struct PendingSignIn {
-    id: String,
-    _url: Task<()>,
-    _done: Task<()>,
-}
-
-/// The header's accounts panel.
-#[derive(Default)]
-pub(super) struct AccountsPanel {
-    pub(super) open: bool,
-    pub(super) signing_in: Option<PendingSignIn>,
-    pub(super) error: Option<String>,
-    pub(super) notice: Option<String>,
-}
 
 impl ChatView {
     /// Whose session window the chat's requests count in.
@@ -133,6 +117,7 @@ impl ChatView {
             self.accounts_panel.error = None;
             self.accounts_panel.notice = None;
             self.ask_others_usage(cx);
+            self.read_providers(cx);
         }
         self.accounts_panel.open = open;
         cx.notify();
@@ -262,11 +247,7 @@ impl ChatView {
                 this.finish_sign_in(&finished, agent, result, cx);
             });
         });
-        Ok(PendingSignIn {
-            id,
-            _url: opener,
-            _done: done,
-        })
+        Ok(PendingSignIn::new(Some(id), opener, done))
     }
 
     fn finish_sign_in(
@@ -351,8 +332,13 @@ impl ChatView {
     }
 
     pub(super) fn cancel_sign_in(&mut self, cx: &mut Context<Self>) {
-        if let Some(pending) = self.accounts_panel.signing_in.take() {
-            self.accounts.read(cx).release(&pending.id);
+        if let Some(id) = self
+            .accounts_panel
+            .signing_in
+            .take()
+            .and_then(|pending| pending.id)
+        {
+            self.accounts.read(cx).release(&id);
         }
         cx.notify();
     }
