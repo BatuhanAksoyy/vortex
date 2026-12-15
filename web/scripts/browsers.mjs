@@ -332,8 +332,9 @@ async function controlsFlow(page, name) {
   await page.waitForSelector('#detail-sheet[open]', { timeout: 3000 }).catch(() => fail('a subagent row does not open'));
   if (!(await text('#detail-body')).includes('Report:')) fail('a subagent row does not show its report');
   await page.click('[data-close="detail-sheet"]');
-  // The usage chip says the plan and the context, and opens every meter.
-  const usage = page.locator('#usage-chip', { hasText: 'Session 42% Weekly 12%' });
+  // The usage chip says the plan's windows by their lengths, and opens every meter.
+  const usage = page.locator('#usage-chip', { hasText: '5h 42% 7d 12%' });
+  if ((await usage.getAttribute('aria-label')) !== 'Usage: Session 42%, Weekly 12%') fail('the usage chip does not name its windows to a screen reader');
   if (!(await usage.isVisible())) fail('no usage chip');
   await usage.click();
   await page.waitForSelector('#usage-sheet[open]', { timeout: 3000 }).catch(() => fail('the usage chip does not open its sheet'));
@@ -342,11 +343,19 @@ async function controlsFlow(page, name) {
   }
   await page.click('[data-close="usage-sheet"]');
   // The subagents have a chip of their own, not a place behind the usage.
-  // Every chip says its icon and its words: the end of the row is what the session does, as on the desktop.
+  // The end of the row is what the session does, as on the desktop, each chip its icon and its words.
   const endChips = await page.evaluate(() => Array.from(document.querySelectorAll('#chips-end .chip:not([hidden])')).map((chip) => chip.textContent?.trim()));
   if (endChips.join(' ') !== '0/1 2 main 25%') fail(`the chips at the end say ${JSON.stringify(endChips)}`);
-  const bare = await page.evaluate(() => Array.from(document.querySelectorAll('#chip-row .chip:not([hidden]):not(.skeleton)')).filter((chip) => !chip.querySelector('.icon') || !chip.textContent?.trim()).length);
-  if (bare) fail('a chip has no icon or no words');
+  const bare = await page.evaluate(() => Array.from(document.querySelectorAll('#chips-end .chip:not([hidden])')).filter((chip) => !chip.querySelector('.icon') || !chip.textContent?.trim()).length);
+  if (bare) fail('a chip at the end has no icon or no words');
+  // The settings are their icons alone, named for a screen reader, so the whole row is one line.
+  const settings = await page.evaluate(() => Array.from(document.querySelectorAll('#chips .chip')).map((chip) => ({ icon: Boolean(chip.querySelector('.icon')), words: chip.textContent?.trim() ?? '', label: chip.getAttribute('aria-label') ?? '' })));
+  if (settings.length !== 4 || settings.some((one) => !one.icon || one.words || !one.label.includes(': '))) fail(`the settings chips are not named icons: ${JSON.stringify(settings)}`);
+  const rowLines = await page.evaluate(() => {
+    const tops = new Set(Array.from(document.querySelectorAll('#chip-row .chip:not([hidden])')).map((chip) => Math.round(chip.getBoundingClientRect().top)));
+    return tops.size;
+  });
+  if (rowLines !== 1) fail(`the chips take ${rowLines} lines`);
   await page.locator('#agents-chip').click({ timeout: 3000 }).catch(() => fail('no subagents chip'));
   await page.waitForSelector('#details-sheet[open]', { timeout: 3000 }).catch(() => fail('the subagents chip does not open its sheet'));
   if (!(await text('#details-body')).includes('0 running of 1')) fail('the details sheet does not show the subagents');
@@ -358,23 +367,36 @@ async function controlsFlow(page, name) {
   if ((await text('#detail-status')) !== '') fail('a thought is given an outcome');
   await page.click('[data-close="detail-sheet"]');
   if ((await page.locator('.row.thought').count()) !== 2) fail('the thoughts are not both listed');
-  // A chip opens the settings at its own group: the account chip at the accounts, not the models.
-  await page.locator('.chip', { hasText: 'me@example.com' }).click();
+  // A "/" opens the agent's commands over the composer, as on the desktop; a capital the keyboard put in still finds them, and a tap writes the name as offered.
+  await page.fill('#message', '/Go');
+  await page.locator('#commands .command', { hasText: '/goal' }).waitFor({ timeout: 3000 }).catch(() => fail('no command menu for "/Go"'));
+  if ((await page.locator('#commands .command').count()) !== 1) fail('the command menu lists what does not match');
+  await page.locator('#commands .command').click();
+  if ((await page.inputValue('#message')) !== '/goal ' || !(await page.locator('#commands').isHidden())) fail('picking a command does not complete it');
+  // The usage is the phone's own sheet, as the desktop opens its panel: nothing is sent.
+  await page.fill('#message', '/usage');
+  await page.click('#send');
+  await page.waitForSelector('#usage-sheet[open]', { timeout: 3000 }).catch(() => fail('"/usage" does not open the usage sheet'));
+  if ((await page.inputValue('#message')) !== '') fail('"/usage" stays in the composer');
+  await page.click('[data-close="usage-sheet"]');
+  // Each chip opens a sheet of its own: the account chip shows the accounts, and no models.
+  await page.locator('#chips .chip:has(use[href$="#user-round"])').click();
   await page.waitForSelector('#controls-sheet[open]');
-  await page.waitForTimeout(300);
-  const landed = await page.evaluate(() => {
-    const sheet = document.getElementById('controls-sheet')?.getBoundingClientRect();
-    const group = document.querySelector('#controls-sheet input[name="account"]')?.closest('fieldset')?.getBoundingClientRect();
-    const focused = document.activeElement instanceof HTMLInputElement ? document.activeElement.name : '';
-    return Boolean(sheet && group && group.top >= sheet.top && group.bottom <= sheet.bottom) && focused === 'account';
-  });
-  if (!landed) fail('the account chip did not open the settings at the accounts');
+  const accountSheet = await page.evaluate(() => ({
+    title: document.getElementById('controls-sheet-title')?.textContent,
+    accounts: document.querySelectorAll('#controls-sheet input[name="account"]').length,
+    models: document.querySelectorAll('#controls-sheet input[name="model"]').length,
+  }));
+  if (accountSheet.title !== 'Account' || !accountSheet.accounts || accountSheet.models) fail(`the account chip opened ${JSON.stringify(accountSheet)}`);
   await page.click('[data-close="controls-sheet"]');
   await page.locator('#chips .chip:has(use[href$="#sparkles"])').click();
   await page.waitForSelector('#controls-sheet[open]');
+  if ((await text('#controls-sheet-title')) !== 'Model' || (await page.locator('#controls-sheet input[name="account"]').count())) fail('the model chip does not open the models alone');
   await page.locator('#controls-sheet label.option', { hasText: 'Sonnet 5.5' }).click();
-  await page.waitForFunction(() => document.getElementById('chips')?.textContent?.includes('Sonnet'), null, { timeout: 5000 });
-  if (!(await text('#chips')).includes('Sonnet')) fail('the model chip does not show the model chosen');
+  const modelNamed = () => page.locator('#chips .chip:has(use[href$="#sparkles"])').getAttribute('aria-label');
+  await page.waitForFunction(() => document.querySelector('#chips .chip:has(use[href$="#sparkles"])')?.getAttribute('aria-label')?.includes('Sonnet'), null, { timeout: 5000 });
+  if (!(await modelNamed())?.includes('Sonnet')) fail('the model chip does not name the model chosen');
+  await page.click('[data-close="controls-sheet"]');
   // The turn runs three seconds after watching; the account may not change then.
   await page.waitForSelector('#stop:not([hidden])', { timeout: 8000 });
   const stopBox = await page.locator('#stop').boundingBox();
@@ -393,11 +415,13 @@ async function controlsFlow(page, name) {
 
   // New meters change the usage chip's words in place; the settings chips are not drawn again.
   await page.locator('#usage-chip').evaluate((element) => element.setAttribute('data-seen', ''));
-  await page.waitForFunction(() => document.querySelector('#usage-chip[data-seen] .long')?.textContent === 'Session 42% Weekly 13%', null, { timeout: 8000 })
+  await page.waitForFunction(() => document.querySelector('#usage-chip[data-seen] .long')?.textContent === '5h 42% 7d 13%', null, { timeout: 8000 })
     .catch(() => fail('new meters did not change the usage chip in place'));
+  await page.locator('#chips .chip:has(use[href$="#user-round"])').click();
+  await page.waitForSelector('#controls-sheet[open]');
   await page.locator('#controls-sheet label.option', { hasText: 'work@example.com' }).click();
   await page.waitForSelector('#toast:not([hidden])', { timeout: 5000 });
-  if (!(await text('#chips')).includes('Sonnet') || (await page.locator('#controls-sheet input[name="account"]:checked').getAttribute('value')) !== 'me') {
+  if (!(await modelNamed())?.includes('Sonnet') || (await page.locator('#controls-sheet input[name="account"]:checked').getAttribute('value')) !== 'me') {
     fail('a refused choice was not given back');
   }
   await page.click('[data-close="controls-sheet"]');
@@ -562,7 +586,7 @@ async function controlsFlow(page, name) {
   await page.click('#back');
   await page.waitForSelector('#home:not([hidden]) .card');
   await page.locator('.card', { hasText: 'Write the changelog' }).click();
-  await page.locator('.chip', { hasText: 'Default account' }).click({ timeout: 5000 }).catch(() => fail('a chat with no account named has no account chip'));
+  await page.locator('#chips .chip[aria-label="Account: Default account"]').click({ timeout: 5000 }).catch(() => fail('a chat with no account named has no account chip'));
   if (await page.locator('#controls-sheet[open] input[name="account"]').count() < 2) fail('the settings of such a chat do not offer the accounts');
   // Another harness's account is offered too: choosing it asks first, then continues the chat there.
   const offered = await page.locator('#controls-sheet legend', { hasText: 'Continue in Codex' }).count();
@@ -570,7 +594,7 @@ async function controlsFlow(page, name) {
   page.once('dialog', (dialog) => dialog.accept());
   await page.locator('#controls-sheet label.option', { hasText: 'Default sign-in' }).first().click().catch(() => fail('Codex cannot be picked from a Claude chat'));
   await page.waitForFunction(() => !document.getElementById('controls-sheet')?.open, null, { timeout: 3000 }).catch(() => fail('the sheet stays open after continuing in another harness'));
-  await page.locator('.chip', { hasText: 'Default account' }).first().click({ timeout: 4000 }).catch(() => fail('the chat does not keep its chips after continuing elsewhere'));
+  await page.locator('#chips .chip[aria-label="Account: Default account"]').first().click({ timeout: 4000 }).catch(() => fail('the chat does not keep its chips after continuing elsewhere'));
   if (!(await page.locator('#controls-sheet legend', { hasText: 'Continue in Claude Code' }).count())) fail('after continuing in Codex the way back to Claude Code is not offered');
   await page.click('[data-close="controls-sheet"]').catch(() => {});
   // Files go with a message: one of text and a picture, in pieces Vortex puts together again.

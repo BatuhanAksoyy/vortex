@@ -167,10 +167,11 @@
   </main>
 
   <div id="dock" class="dock" hidden>
+    <!-- As the desktop's menu over its composer: the agent's commands matching the "/name" being typed. -->
+    <div id="commands" class="commands" role="group" aria-label="Commands" hidden></div>
     <!-- Said when Vortex says a usage limit stops this session's messages. -->
     <p id="limit" class="limit" role="status" hidden></p>
-    <!-- As on the desktop's composer strip: the settings at the start, which scroll
-         sideways, and what the session is doing at the end, which stays in sight. -->
+    <!-- One line with one gap: the settings, then what the session is doing; it scrolls sideways as a whole. -->
     <div id="chip-row" class="chip-row" hidden>
       <div id="chips" class="chips" role="group" aria-label="Session settings"></div>
       <div id="chips-end" class="chips-end" role="group" aria-label="Session">

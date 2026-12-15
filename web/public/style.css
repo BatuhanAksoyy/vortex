@@ -102,7 +102,7 @@ body {
 .bar {
   display: flex; align-items: center; gap: 0.25rem;
   min-block-size: calc(var(--bar) + env(safe-area-inset-top));
-  padding: env(safe-area-inset-top) 0.875rem 0 0.25rem;
+  padding: env(safe-area-inset-top) 0.5rem 0 0;
   background: var(--surface);
   border-block-end: 1px solid var(--border);
   container-type: inline-size;
@@ -116,8 +116,11 @@ body {
 /* A screen's name, in the page, since the bar is for a chat. */
 .page-head { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; margin-inline-end: -0.75rem; }
 .page-title { margin: 0; padding-block: 0.25rem 0.5rem; font-size: 1.25rem; font-weight: 600; line-height: 1.3; }
-.titles { flex: 1; min-inline-size: 0; padding-inline: 0.5rem; }
-.bar > .chip { flex: none; max-inline-size: none; margin-inline: 0.25rem; }
+.titles { flex: 1; min-inline-size: 0; padding-inline: 0 0.25rem; }
+/* The back control takes little of the bar, so the title has the room; its 44 px target reaches over the title's edge, which is not a control. */
+#back { position: relative; inline-size: 2rem; margin-inline-start: 0.25rem; }
+#back::before { content: ""; position: absolute; inset: 0 -0.5rem 0 -0.25rem; }
+.bar > .chip { flex: none; max-inline-size: none; margin-inline: 0; }
 .chip .short { display: none; }
 /* Narrow: the figures alone, so the title keeps its room. */
 @container (max-width: 22rem) {
@@ -329,25 +332,36 @@ main { position: relative; min-block-size: 0; overflow: clip; }
 .pinned.open .pinned-full { display: block; max-block-size: 40dvh; overflow-y: auto; }
 .pinned.open .pinned-more { align-self: flex-end; }
 
+/* The agent's commands over the composer, as the desktop's menu: one per row, a hairline apart. */
+.commands { display: grid; max-block-size: 14rem; overflow-y: auto; overscroll-behavior: contain; border-block-end: 1px solid var(--border); }
+.commands[hidden] { display: none; }
+.command {
+  display: grid; gap: 0.1rem; min-block-size: 2.75rem; padding: 0.375rem 1rem; text-align: start;
+  background: none; border: 0; border-radius: 0; border-block-end: 1px solid var(--border);
+}
+.command:last-child { border-block-end: 0; }
+.command .head { display: flex; align-items: baseline; gap: 0.5rem; min-inline-size: 0; }
+.command .name { flex: none; font-family: ui-monospace, monospace; font-size: 0.8125rem; font-weight: 600; }
+.command .hint { min-inline-size: 0; font-size: 0.75rem; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.command .meta { font-size: 0.75rem; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
 /* The composer rides up with the keyboard: the viewport resizes its content. */
 .dock { z-index: 2; background: var(--surface); border-block-start: 1px solid var(--border); padding-block-end: env(safe-area-inset-bottom); }
-.chip-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem 0.5rem; padding: 0.25rem 0.75rem 0; }
+/* One line, one rhythm: the settings and the session's state sit side by side with the same gap, and the line scrolls sideways as a whole when they do not fit. */
+.chip-row { display: flex; align-items: center; gap: 0.25rem; padding: 0.25rem 0.75rem 0; overflow-x: auto; overscroll-behavior: contain; scrollbar-width: none; }
+.chip-row::-webkit-scrollbar { display: none; }
 .chip-row[hidden] { display: none; }
-/* As the desktop's strip in a narrow chat: the settings keep their width, and the session's state goes under them, from the start, when both do not fit; settings wider than the row scroll sideways. */
-.chips {
-  flex: 1 0 auto; max-inline-size: 100%; display: flex; gap: 0.5rem; overflow-x: auto; overscroll-behavior: contain;
-  scrollbar-width: none;
-}
-.chips-end { flex: none; display: flex; gap: 0.35rem; }
+.chips, .chips-end { display: contents; }
 .chips-end .chip { padding-inline: 0.5rem; font-variant-numeric: tabular-nums; }
 .chips-end .chip > span { max-inline-size: 5rem; }
-.chips::-webkit-scrollbar { display: none; }
 .chip {
   position: relative; flex: none; min-block-size: 1.75rem; padding: 0 0.6rem; font-size: 0.75rem;
   max-inline-size: 70%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   background: var(--fill); border-color: transparent; border-radius: var(--radius-box);
 }
 .chip > .icon { inline-size: 1rem; block-size: 1rem; }
+.chip.icon-only { inline-size: 2rem; padding: 0; justify-content: center; }
+.chip.icon-only::before { inset: -0.5rem -0.125rem; }
 .chip:has(> .icon) { display: inline-flex; align-items: center; gap: 0.35rem; }
 .chip > span { overflow: hidden; text-overflow: ellipsis; }
 /* A small chip, a big target. */

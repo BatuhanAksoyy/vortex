@@ -202,7 +202,8 @@ a session's settings, its usage, a new session. They never navigate.
 
 ### App bar and the connection
 
-The bar is for a chat: top, `surface`, 44 px, a bottom hairline, with the back control, the title (14 px semibold,
+The bar is for a chat: top, `surface`, 44 px, a bottom hairline, with the back control (32 px wide near the
+edge, its 44 px target reaching over the title's edge, so the title has the room), the title (14 px semibold,
 one line, truncated) with the project, harness and model under it (12 px `muted`, separate words), and the usage at
 the end. The tabs have no bar: the screen's name is a 20 px heading at the top of its page, so the first thing
 there is the content.
@@ -216,20 +217,25 @@ screen reader hears a change; Settings always lists the state.
 
 ### Chips
 
-Above the composer, one row, scrolling sideways if it must: the model with its effort, the permission mode and
-the account, each a chip (12 px, `fill`, radius ×1.5, 44 px hit area through padding). A chip shows only what Vortex offered for this session in `controls`, so a
-Vortex that sends none shows no row. The settings chips open the one controls sheet, scrolled to the chip's own
-group with its choice focused: the account chip lands on the accounts, not on the models. The account group is
-followed by one "Continue in <harness>" group for each other harness (its accounts and its usual sign-in); a
-choice there asks first, then continues the chat in that harness, which starts a conversation told this one.
-A chat opened for the first time holds the row's place with three empty chips (`fill`, chip height, a slow pulse
+Above the composer, one row, never two: at its start the permission mode, the model, the effort and the account,
+each a chip of its icon alone (pencil, sparkles, brain, person; 32 px wide and 4 px apart, `fill`, radius ×1.5,
+a 36 × 48 px hit area (as wide as the icon and its gap, so neighbours never overlap) through an invisible `::before`) whose name for a screen reader is the setting and its value ("Model: Opus 5.5"); then, in the same line and with the same
+4 px gap, what the session does, each chip its icon and its few words. There is no left and right group: when
+the chips do not fit, the whole line scrolls sideways from its start, so no chip is out of reach. A chip shows only what Vortex offered for this session in `controls`, so a
+Vortex that sends none shows no row. Each settings chip opens a sheet of its own, titled with the setting, that
+lists only its choices: the model chip the models, the effort chip the efforts. The account sheet lists the
+harness's accounts, then one "Continue in <harness>" group for each other harness (its accounts and its usual
+sign-in); a choice there asks first, then continues the chat in that harness, which starts a conversation told this one.
+A chat opened for the first time holds the row's place with four empty chips (`fill`, chip height, a slow pulse
 where motion is allowed) until Vortex's `controls` comes, so nothing moves when it does; rows that come with no
 `controls` before them mean a Vortex that sends none, and the placeholders go. A chat opened again shows the chips it last had at once, and Vortex's next `controls` corrects them; a row
 that came a moment after the chat would move the whole chat up. Vortex answers `watch` at once, not after the
 pause that gathers streamed text.
 
-The **usage chip** has a place of its own at the end of the app bar, before the connection state, so the title and its caption keep the rest of the bar, and names the two figures the desktop keeps in sight, the plan's current session and
-how full the context is ("Plan 42% · Context 25%", or "Usage" when neither is known). It opens the usage sheet:
+The **usage chip** has a place of its own at the end of the app bar, before the connection state, so the title and its caption keep the rest of the bar, and gives the two figures the desktop keeps in sight, the plan's current session and
+its long window, marked by how long each is ("5h 42%" and "7d 12%"; "30d" for a monthly window, and a window of
+no known length keeps its name), or "Usage" when neither is known. A screen reader hears the windows' names
+("Session 42%, Weekly 12%"). It opens the usage sheet:
 each meter Vortex sent, in the desktop panels' own words (plan windows, context window, tokens spent, prompt
 cache, subagents), a 6 px bar for one that fills (`muted`, `accent` from 80%, `danger` when full) and its notes
 as captions. The phone words nothing itself. In a narrow bar the chip keeps only the figures ("42% · 25%"), and its label for a screen reader stays whole, so the title keeps its room.
@@ -250,6 +256,13 @@ as it is. Limits (10 files, 10 MB each, 25 MB together) are said in a toast when
 wait.
 It sits above the on-screen keyboard: the viewport declares `interactive-widget=resizes-content`, and the
 layout uses `dvh` so the composer rides up with the keyboard. Enter inserts a line; sending is the control.
+
+**Commands.** While the first word of the message is a `/name` being typed, the agent's commands that match it
+(Vortex's `commands`, ranked as the desktop's menu ranks them, in any case) are listed over the dock, one a row:
+the name in mono and semibold, what may follow it in `muted`, what it does under it. Tapping one writes its name as
+the agent offers it, then a space, and keeps the keyboard up. A command the desktop answers with a panel the phone
+answers with its sheet: `/usage` (`/cost`, `/stats`) and `/context` open the usage sheet, `/model` the model sheet;
+nothing is sent. The rest go to Vortex, which runs `/clear` and `/model <name>` as the desktop does.
 
 **Stop** is a button of the composer, between the field and Send (44 × 44 px, a square icon, `danger`), shown for as long
 as a turn runs and only when Vortex sent `controls` (an older Vortex would show a button that does nothing). It
@@ -314,8 +327,8 @@ Escape, the Android back gesture and focus return to what opened it.
 - A questions sheet shows each question with its options: a radio list, or checkboxes when several may be
   chosen, and a field for the person's own words, which wins when filled. **Send answers** is disabled until
   every question has one.
-- The controls sheet has a group for each of Model, Effort, Mode and Account that Vortex offered, as radio
-  lists with the description of each under its name. Choosing sends at once and the choice shows as chosen
+- A settings sheet (one for each of Model, Effort, Permission mode and Account that Vortex offered) is a radio
+  list with the description of each choice under its name. Choosing sends at once and the choice shows as chosen
   while Vortex has not confirmed it; Vortex's next `controls`, or a refusal, settles it.
 - The new session sheet is opened from a project's heading on Home: the harness, then the accounts of that
   harness, then **Start**. The phone then opens the first session that appears.

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { NOTIFY_NOTES, answerOf, groupByProject, mayInterrupt, meterParts, meterSummary, newSessionIn, notifyStatus, readKinds, shown } from '../public/state.js';
+import { NOTIFY_NOTES, answerOf, completeCommand, groupByProject, matchCommands, phoneCommand, typedCommand, mayInterrupt, meterParts, meterSummary, newSessionIn, notifyStatus, readKinds, shown } from '../public/state.js';
 
 const session = (id, status = 'idle') => ({ id, title: id, project: 'p', status });
 const controls = {
@@ -71,11 +71,60 @@ test('both kinds are wanted until the person says otherwise', () => {
   assert.deepEqual(readKinds('not json'), { ask: true, done: true });
 });
 
-test('the usage chip names the session and the long window, the two kept in sight', () => {
+test('the usage chip writes the session and the long window by their lengths, the two kept in sight', () => {
   assert.deepEqual(meterParts(undefined), ['Usage']);
   assert.deepEqual(meterParts([{ name: 'Tokens spent', value: '6.3k' }]), ['Usage']);
   assert.deepEqual(meterParts([{ name: 'Context window', value: '50k of 200k', percent: 25 }]), ['Usage'], 'the context has its own chip');
   const both = [{ name: 'Current session', value: '0% used', percent: 0 }, { name: 'Weekly', value: '', percent: 12 }];
-  assert.deepEqual(meterParts(both), ['Session 0%', 'Weekly 12%']);
-  assert.equal(meterSummary(both), 'Session 0%, Weekly 12%');
+  assert.deepEqual(meterParts(both), ['5h 0%', '7d 12%']);
+  assert.equal(meterSummary(both), 'Session 0%, Weekly 12%', 'a screen reader hears the names');
+  const monthly = [{ name: 'Monthly', value: '', percent: 3 }];
+  assert.deepEqual(meterParts(monthly), ['30d 3%']);
+  assert.equal(meterSummary(monthly), 'Monthly 3%');
+  assert.deepEqual(meterParts([{ name: 'Long', value: '', percent: 3 }]), ['Long 3%'], 'a window of no known length keeps its name');
+});
+
+test('a command name is typed only in the first word, as on the desktop', () => {
+  assert.equal(typedCommand('/go', 3), 'go');
+  assert.equal(typedCommand('/go', 2), 'g');
+  assert.equal(typedCommand('/', 1), '');
+  assert.equal(typedCommand('/goal ship it', 13), undefined);
+  assert.equal(typedCommand('hi /go', 6), undefined);
+  assert.equal(typedCommand('', 0), undefined);
+});
+
+test('commands match as the desktop ranks them, in any case', () => {
+  const commands = [
+    { name: 'context' },
+    { name: 'code-review', aliases: ['review'] },
+    { name: 'antigravity:review' },
+    { name: 'compact' },
+    { name: 'clear', aliases: ['reset', 'new'] },
+    { name: 'goal' },
+  ];
+  const names = (/** @type {{ name: string }[]} */ found) => found.map((one) => one.name);
+  assert.deepEqual(names(matchCommands(commands, 'review')), ['code-review', 'antigravity:review']);
+  assert.deepEqual(names(matchCommands(commands, 'co')), ['code-review', 'compact', 'context']);
+  assert.deepEqual(names(matchCommands(commands, 'RES')), ['clear']);
+  assert.deepEqual(names(matchCommands(commands, 'Goal')), ['goal'], 'a keyboard that capitalises still finds it');
+  assert.equal(matchCommands(commands, '').length, commands.length);
+  assert.deepEqual(matchCommands(commands, 'zzz'), []);
+});
+
+test('picking a command writes its name as offered and keeps what follows', () => {
+  assert.deepEqual(completeCommand('/Go', 'goal'), { text: '/goal ', cursor: 6 });
+  assert.deepEqual(completeCommand('/go ship it', 'goal'), { text: '/goal ship it', cursor: 6 });
+});
+
+test('the phone answers the usage, the context and the model list with its own sheets', () => {
+  assert.equal(phoneCommand('/usage'), 'usage');
+  assert.equal(phoneCommand(' /cost '), 'usage');
+  assert.equal(phoneCommand('/stats'), 'usage');
+  assert.equal(phoneCommand('/context'), 'context');
+  assert.equal(phoneCommand('/Usage'), 'usage', 'a keyboard that capitalises still opens it');
+  assert.equal(phoneCommand('/model'), 'model');
+  assert.equal(phoneCommand('/model sonnet'), undefined, 'a model named goes to Vortex');
+  assert.equal(phoneCommand('/clear'), undefined);
+  assert.equal(phoneCommand('/goal ship it'), undefined);
+  assert.equal(phoneCommand('usage'), undefined);
 });

@@ -12,6 +12,7 @@
  *   harnesses?: Harness[], limit?: string
  * }} Controls
  * @typedef {{ name: string, value: string, percent?: number, notes?: string[] }} Meter
+ * @typedef {{ name: string, description?: string, hint?: string, aliases?: string[] }} Command
  * @typedef {{ id: string, name: string, detail?: string, usual?: boolean, meters?: Meter[], limit?: string }} AccountUsage
  * @typedef {{ id: string, name: string, accounts?: AccountUsage[] }} HarnessAccounts
  * @typedef {{ header: string, text: string, multi_select?: boolean, options?: Choice[] }} Question
@@ -24,6 +25,7 @@
  *   | ({ type: 'permission' } & Permission)
  *   | ({ type: 'controls' } & Controls)
  *   | { type: 'meters', session: string, meters: Meter[] }
+ *   | { type: 'commands', session: string, commands: Command[] }
  *   | { type: 'accounts', harnesses: HarnessAccounts[] }
  *   | { type: 'themes', themes: { name: string, look: 'light' | 'dark', palette: Record<string, string> }[] }
  *   | { type: 'earlier', session: string, entries: Entry[], done: boolean }
@@ -317,11 +319,17 @@ export function contextPercent(/** @type {Meter[] | undefined} */ meters) {
 export function meterParts(meters, short = false) {
   const percent = (/** @type {string} */ name) => meters?.find((meter) => meter.name === name)?.percent;
   const named = (/** @type {string} */ name, /** @type {number | undefined} */ value) =>
-    value === undefined ? '' : short ? `${value}%` : `${name} ${value}%`;
+    value === undefined ? '' : short ? `${value}%` : `${WINDOW_MARKS[name] ?? name} ${value}%`;
   const long = LONG_WINDOWS.find((name) => percent(name) !== undefined);
   const parts = [named('Session', percent('Current session')), long ? named(long, percent(long)) : ''].filter(Boolean);
   return parts.length ? parts : ['Usage'];
 }
+
+/**
+ * How long each plan window is, as the chip writes it: the bar of a phone has
+ * no room for the names. "Long" is a window of no length the phone is told.
+ */
+const WINDOW_MARKS = /** @type {Record<string, string>} */ ({ Session: '5h', Weekly: '7d', Monthly: '30d' });
 
 /**
  * The meters that are not the plan's: Vortex sends them in the same list,
@@ -354,9 +362,88 @@ export function chipWord(meter) {
   return meter.value;
 }
 
-/** The usage chip's words for a screen reader. */
+/**
+ * The usage chip's words for a screen reader: the windows' names, which the
+ * chip itself writes as their lengths.
+ */
 export function meterSummary(/** @type {Meter[] | undefined} */ meters) {
-  return meterParts(meters).join(', ');
+  const percent = (/** @type {string} */ name) => meters?.find((meter) => meter.name === name)?.percent;
+  const session = percent('Current session');
+  const long = LONG_WINDOWS.find((name) => percent(name) !== undefined);
+  const parts = [session === undefined ? '' : `Session ${session}%`, long ? `${long} ${percent(long)}%` : ''].filter(Boolean);
+  return parts.length ? parts.join(', ') : 'Usage';
+}
+
+/**
+ * The command name being typed: what follows a leading `/` up to the cursor,
+ * while the cursor is still in the message's first word; as the desktop's
+ * menu reads it.
+ * @param {string} text
+ * @param {number} cursor
+ * @returns {string | undefined}
+ */
+export function typedCommand(text, cursor) {
+  const head = text.slice(0, cursor);
+  if (!head.startsWith('/') || /\s/.test(head)) return undefined;
+  return head.slice(1);
+}
+
+/**
+ * The commands matching `typed`, best first, as the desktop's menu ranks
+ * them: an exact name or alias, then names starting with it, aliases
+ * starting with it, and names containing it. Ties go alphabetically.
+ * @param {Command[]} commands
+ * @param {string} typed
+ */
+export function matchCommands(commands, typed) {
+  const want = typed.toLowerCase();
+  /** @param {Command} command */
+  const rank = (command) => {
+    const name = command.name.toLowerCase();
+    const aliases = (command.aliases ?? []).map((alias) => alias.toLowerCase());
+    if (name === want || aliases.includes(want)) return 0;
+    if (name.startsWith(want)) return 1;
+    if (aliases.some((alias) => alias.startsWith(want))) return 2;
+    if (name.includes(want)) return 3;
+    return -1;
+  };
+  return commands
+    .map((command) => ({ command, rank: rank(command) }))
+    .filter((one) => one.rank >= 0)
+    .sort((a, b) => a.rank - b.rank || a.command.name.toLowerCase().localeCompare(b.command.name.toLowerCase()))
+    .map((one) => one.command);
+}
+
+/**
+ * The message after picking command `name` while typing `text`: its first
+ * word becomes `/name`, the rest stays, and the cursor goes after the name
+ * and a space, ready for what follows.
+ * @param {string} text
+ * @param {string} name
+ */
+export function completeCommand(text, name) {
+  const end = text.search(/\s/);
+  const rest = end < 0 ? '' : text.slice(end).trimStart();
+  const head = `/${name} `;
+  return { text: head + rest, cursor: head.length };
+}
+
+/**
+ * A command the phone answers itself with a sheet of its own, as the
+ * desktop opens a panel for it: the usage, the context, or the model list.
+ * The rest, `/clear` and `/model <name>` among them, go to Vortex.
+ * @param {string} text
+ * @returns {'usage' | 'context' | 'model' | undefined}
+ */
+export function phoneCommand(text) {
+  const [typed, ...rest] = text.trim().split(/\s+/);
+  if (rest.length > 0) return undefined;
+  // A phone's keyboard writes `/Usage`.
+  const name = typed.toLowerCase();
+  if (name === '/usage' || name === '/cost' || name === '/stats') return 'usage';
+  if (name === '/context') return 'context';
+  if (name === '/model') return 'model';
+  return undefined;
 }
 
 /**

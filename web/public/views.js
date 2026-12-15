@@ -92,23 +92,6 @@ export function sessionCard(session, current, open) {
 }
 
 /**
- * A chip of the row above the composer; a list of words is drawn with room between them.
- * @param {string | string[]} label
- * @param {() => void} act
- * @param {string} [mark]  an id in icons.svg, which leads the words
- */
-export function chip(label, act, mark) {
-  const element = button('chip', '');
-  const text = make('span');
-  if (Array.isArray(label)) fillMeta(text, label);
-  else text.textContent = label;
-  if (mark) element.append(icon(mark));
-  element.append(text);
-  element.addEventListener('click', act);
-  return element;
-}
-
-/**
  * A commit's changes a line each, added lines, removed lines and the heads
  * of files and hunks marked apart.
  * @param {string} text

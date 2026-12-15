@@ -29,6 +29,10 @@ import {
   forgetDrafts,
   detailMeters,
   chipWord,
+  completeCommand,
+  matchCommands,
+  phoneCommand,
+  typedCommand,
   contextPercent,
   meterParts,
   meterSummary,
@@ -55,7 +59,7 @@ import { applyVars, CHOICE_KEY, keepVars, readChoice, readScheme, setScheme, SCH
 import { Pictures, MAX_PICTURE, keyOf } from './pictures.js';
 import { piecesOf, prepare, refusal, uploadId } from './uploads.js';
 import { commitList, processList, subagentList } from './pages.js';
-import { Log, button, choiceGroup, chip, diffLines, fillMeta, icon, make, meterView, sessionCard } from './views.js';
+import { Log, button, choiceGroup, diffLines, fillMeta, icon, make, meterView, sessionCard } from './views.js';
 
 /** @typedef {import('./state.js').Session} Session */
 /** @typedef {import('./state.js').Entry} Entry */
@@ -63,6 +67,7 @@ import { Log, button, choiceGroup, chip, diffLines, fillMeta, icon, make, meterV
 /** @typedef {import('./state.js').Controls} Controls */
 /** @typedef {import('./state.js').Choice} Choice */
 /** The detail meters the details sheet shows, one at a time. @typedef {'Subagents' | 'Resources' | 'Git'} DetailTopic */
+/** The chat's settings, each with a chip and a sheet of its own. @typedef {'model' | 'effort' | 'mode' | 'account'} ControlKind */
 
 const STORAGE = 'vortex-remote-pairing';
 const KINDS_KEY = 'vortex-remote-notify';
@@ -150,6 +155,7 @@ const ui = {
   scroll: find('scroll', HTMLElement),
   dock: find('dock', HTMLElement),
   chips: find('chips', HTMLElement),
+  commands: find('commands', HTMLElement),
   toast: find('toast', HTMLElement),
   composer: find('composer', HTMLFormElement),
   message: find('message', HTMLTextAreaElement),
@@ -174,6 +180,7 @@ const ui = {
   sendAnswers: find('send-answers', HTMLButtonElement),
   controlsSheet: find('controls-sheet', HTMLDialogElement),
   controlsBody: find('controls-body', HTMLElement),
+  controlsTitle: find('controls-sheet-title', HTMLElement),
   usageSheet: find('usage-sheet', HTMLDialogElement),
   usageBody: find('usage-body', HTMLElement),
   detailsSheet: find('details-sheet', HTMLDialogElement),
@@ -238,6 +245,10 @@ const state = {
   /** The detail meter the details sheet shows. @type {DetailTopic} */ detailsTopic: 'Subagents',
   /** The watched session's meters, from Vortex's `meters`. */
   /** @type {import('./state.js').Meter[]} */ meters: [],
+  /** The `/` commands each session's agent offers, from Vortex's `commands`. */
+  /** @type {Map<string, import('./state.js').Command[]>} */ commands: new Map(),
+  /** Which of the chat's settings the controls sheet shows: each chip opens its own. */
+  /** @type {ControlKind} */ controlsKind: 'model',
   /** What the phone chose that Vortex has not confirmed in its next `controls`. */
   /** @type {import('./state.js').Chosen} */ chosen: {},
   /** The sessions there were when a new one was asked for, until it appears. */
@@ -881,6 +892,7 @@ function enter(/** @type {string} */ id) {
   ui.message.value = knownSession ? readDraft(localStorage, id, draftOwner(knownSession)) : '';
   growComposer();
   drawSend();
+  drawCommands();
   send({ type: 'watch', session: id });
   show();
   drawChips();
@@ -1007,6 +1019,10 @@ function receive(message) {
       state.knownControls.set(message.session, message);
       state.chosen = {};
       settled();
+      break;
+    case 'commands':
+      state.commands.set(message.session, message.commands);
+      if (message.session === state.watching) drawCommands();
       break;
     case 'meters':
       if (message.session !== state.watching) break;
@@ -1280,8 +1296,8 @@ function continueIn(harness, account) {
   }
 }
 
-/** The widths of the placeholder chips, near those of a model, a mode and an account. */
-const SKELETON_WIDTHS = ['7.5rem', '6rem', '8.5rem'];
+/** The widths of the placeholder chips: those of the icon chips of a mode, a model, an effort and an account. */
+const SKELETON_WIDTHS = ['2rem', '2rem', '2rem', '2rem'];
 
 /** A chip's place, with nothing in it yet. */
 function skeletonChip(/** @type {string} */ width) {
@@ -1343,8 +1359,9 @@ function drawChips() {
 }
 
 /**
- * The chat's settings as the desktop's composer strip has them: the mode,
- * the model and the effort, then the account.
+ * The chat's settings as the desktop's composer strip has them in a narrow
+ * chat: the mode, the model and the effort, then the account, each its icon
+ * alone, its value said to a screen reader and shown in its own sheet.
  * @param {Controls} controls
  */
 function settingChips(controls) {
@@ -1353,12 +1370,29 @@ function settingChips(controls) {
   const nameOf = (list, id) => list?.find((one) => one.id === id)?.name ?? id;
   const model = controls.models?.find((one) => one.id === now.model);
   const chips = [];
-  if (controls.modes?.length) chips.push(chip(nameOf(controls.modes, now.mode), () => openControls('mode'), 'pencil'));
-  if (controls.models?.length) chips.push(chip(model?.name ?? now.model, () => openControls('model'), 'sparkles'));
-  if (model?.efforts?.length) chips.push(chip(nameOf(model.efforts, now.effort), () => openControls('effort'), 'brain'));
+  if (controls.modes?.length) chips.push(settingChip('mode', nameOf(controls.modes, now.mode)));
+  if (controls.models?.length) chips.push(settingChip('model', model?.name ?? now.model));
+  if (model?.efforts?.length) chips.push(settingChip('effort', nameOf(model.efforts, now.effort)));
   // A chat on the harness's own sign-in has no account named, and is the one that most needs the way to another.
-  if (controls.accounts?.length || otherHarnesses(controls).length) chips.push(chip(now.account ? nameOf(controls.accounts, now.account) : 'Default account', () => openControls('account'), 'user-round'));
+  if (controls.accounts?.length || otherHarnesses(controls).length) chips.push(settingChip('account', now.account ? nameOf(controls.accounts, now.account) : 'Default account'));
   return chips;
+}
+
+/** Each setting's name, as its sheet's title, and its icon, as the desktop's strip draws it. */
+const CONTROL_HEADS = /** @type {Record<ControlKind, [string, string]>} */ ({ mode: ['Permission mode', 'pencil'], model: ['Model', 'sparkles'], effort: ['Effort', 'brain'], account: ['Account', 'user-round'] });
+
+/**
+ * A setting's chip: its icon, which opens its sheet.
+ * @param {ControlKind} kind
+ * @param {string} value
+ */
+function settingChip(kind, value) {
+  const [name, mark] = CONTROL_HEADS[kind];
+  const element = button('chip icon-only', '');
+  element.setAttribute('aria-label', `${name}: ${value}`);
+  element.append(icon(mark));
+  element.addEventListener('click', () => openControls(kind));
+  return element;
 }
 
 /** The row shows while it holds a chip, at its start or its end. */
@@ -1465,41 +1499,38 @@ function drawDetails() {
 }
 
 /**
- * Opens the settings sheet at the group of the chip tapped, its choice
- * focused, so the account chip does not land on the model list.
- * @param {'model' | 'effort' | 'mode' | 'account'} kind
+ * Opens the sheet of the chip tapped: one setting's choices, so each chip
+ * has a sheet of its own.
+ * @param {ControlKind} kind
  */
 function openControls(kind) {
+  state.controlsKind = kind;
   drawControls();
   openSheet(ui.controlsSheet);
-  // A chat with no account of its own to pick still has the other harnesses' to continue in.
-  const names = kind === 'account' ? ['account', 'harness-'] : [kind];
-  const chosen = names.map((name) => ui.controlsBody.querySelector(`input[name^="${name}"]:checked`) ?? ui.controlsBody.querySelector(`input[name^="${name}"]`)).find(Boolean);
-  const group = chosen?.closest('fieldset');
-  if (!(group instanceof HTMLElement) || !(chosen instanceof HTMLElement)) return;
-  ui.controlsSheet.scrollTop = 0;
-  const sheetTop = ui.controlsSheet.getBoundingClientRect().top;
-  const head = ui.controlsSheet.querySelector('.sheet-head')?.getBoundingClientRect().height ?? 0;
-  ui.controlsSheet.scrollTop = group.getBoundingClientRect().top - sheetTop - head;
-  chosen.focus({ preventScroll: true });
 }
 
-/** The groups of the controls sheet, for what Vortex offered. */
+/** The choices of the setting the controls sheet is open on, for what Vortex offered. */
 function drawControls() {
   const controls = state.controls;
   if (!controls) return;
+  const kind = state.controlsKind;
   const now = shown(controls, state.chosen);
-  /** @param {string} legend @param {Choice[] | undefined} choices @param {'model' | 'effort' | 'mode' | 'account'} kind */
-  const group = (legend, choices, kind) =>
+  ui.controlsTitle.textContent = CONTROL_HEADS[kind][0];
+  /** @param {string} legend @param {Choice[] | undefined} choices */
+  const group = (legend, choices) =>
     choices?.length
       ? [choiceGroup(legend, choices, { name: kind, selected: new Set([now[kind]]), pick: (id, on) => on && choose(kind, id) })]
       : [];
-  const efforts = controls.models?.find((one) => one.id === now.model)?.efforts;
+  if (kind !== 'account') {
+    const choices = kind === 'model' ? controls.models : kind === 'effort' ? controls.models?.find((one) => one.id === now.model)?.efforts : controls.modes;
+    const groups = group(CONTROL_HEADS[kind][0], choices);
+    // The sheet's title names the list already.
+    for (const one of groups) one.querySelector('legend')?.classList.add('visually-hidden');
+    ui.controlsBody.replaceChildren(...groups);
+    return;
+  }
   ui.controlsBody.replaceChildren(
-    ...group('Model', controls.models, 'model'),
-    ...group('Effort', efforts, 'effort'),
-    ...group('Permission mode', controls.modes, 'mode'),
-    ...group('Account', controls.accounts, 'account'),
+    ...group(controls.harnesses?.find((one) => one.id === controls.harness)?.name ?? 'This harness', controls.accounts),
     ...otherHarnesses(controls).map((harness) =>
       choiceGroup(`Continue in ${harness.name}`, [{ id: '', name: 'Default sign-in' }, ...(harness.accounts ?? [])], {
         name: `harness-${harness.id}`,
@@ -1507,12 +1538,12 @@ function drawControls() {
         pick: (id, on) => on && continueIn(harness, id),
       })),
   );
-  if (controls.running && (controls.accounts?.length || otherHarnesses(controls).length)) {
+  if (controls.running) {
     ui.controlsBody.append(make('p', 'caption', 'The account can change once the running turn has ended.'));
   }
 }
 
-/** @param {'model' | 'effort' | 'mode' | 'account'} kind @param {string} id */
+/** @param {ControlKind} kind @param {string} id */
 function choose(kind, id) {
   const session = state.watching;
   if (!session) return;
@@ -2036,16 +2067,80 @@ async function upload(session, file) {
 }
 
 ui.message.addEventListener('input', () => {
-  const watched = sessionOf(state.watching);
-  if (watched) writeDraft(localStorage, watched.id, draftOwner(watched), ui.message.value);
+  saveDraft();
   drawSend();
   growComposer();
+  drawCommands();
 });
+// Moving the cursor out of the first word closes the menu, as on the desktop.
+ui.message.addEventListener('keyup', drawCommands);
+ui.message.addEventListener('click', drawCommands);
+
+function saveDraft() {
+  const watched = sessionOf(state.watching);
+  if (watched) writeDraft(localStorage, watched.id, draftOwner(watched), ui.message.value);
+}
+
+/**
+ * The menu of the agent's commands over the composer, while the first word
+ * of the message is a `/name` being typed: those that match it, best first.
+ */
+function drawCommands() {
+  const typed = state.view === 'chat' ? typedCommand(ui.message.value, ui.message.selectionStart ?? 0) : undefined;
+  const offered = state.watching ? (state.commands.get(state.watching) ?? []) : [];
+  const matches = typed === undefined ? [] : matchCommands(offered, typed);
+  ui.commands.hidden = matches.length === 0;
+  ui.commands.replaceChildren(...matches.map(commandRow));
+  if (matches.length > 0) ui.commands.scrollTop = 0;
+}
+
+/** A command in the menu: its name and what may follow it, then what it does. Tapping it completes it. */
+function commandRow(/** @type {import('./state.js').Command} */ command) {
+  const row = button('command', '');
+  const head = make('span', 'head');
+  head.append(make('span', 'name', `/${command.name}`));
+  if (command.hint) head.append(make('span', 'hint', command.hint));
+  row.append(head);
+  if (command.description) row.append(make('span', 'meta', command.description));
+  // The field keeps the focus, so the keyboard does not drop and the menu move from under the finger.
+  row.addEventListener('pointerdown', (event) => event.preventDefault());
+  row.addEventListener('click', () => {
+    const done = completeCommand(ui.message.value, command.name);
+    ui.message.value = done.text;
+    ui.message.focus();
+    ui.message.setSelectionRange(done.cursor, done.cursor);
+    saveDraft();
+    drawSend();
+    growComposer();
+    drawCommands();
+  });
+  return row;
+}
+
+/**
+ * Answers a command the phone has a sheet for, as the desktop opens its
+ * panel for it; `false` when `text` is no such command.
+ * @param {string} text
+ */
+function runOnPhone(text) {
+  const command = phoneCommand(text);
+  if (!command || state.attached.length > 0) return false;
+  if (command === 'model' && !state.controls?.models?.length) return false;
+  ui.message.value = '';
+  saveDraft();
+  drawSend();
+  growComposer();
+  drawCommands();
+  if (command === 'model') openControls('model');
+  else openUsage();
+  return true;
+}
 ui.composer.addEventListener('submit', async (event) => {
   event.preventDefault();
   const text = ui.message.value.trim();
   const session = state.watching;
   if ((!text && state.attached.length === 0) || !session || state.sending) return;
+  if (runOnPhone(text)) return;
   if (state.controls?.limit) {
     toast(`${state.controls.limit}. Switch account or wait for the reset.`);
     return;
@@ -2072,6 +2167,7 @@ ui.composer.addEventListener('submit', async (event) => {
     state.sending = false;
     drawAttachments();
     growComposer();
+    drawCommands();
   }
   toEnd(true);
 });

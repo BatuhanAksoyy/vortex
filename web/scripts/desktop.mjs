@@ -145,6 +145,19 @@ const controls = {
     { id: 'codex', name: 'Codex', accounts: [] },
   ],
 };
+// The agent's `/` commands, as `commands` carries them.
+const commands = {
+  type: 'commands', session: 'c1',
+  commands: [
+    { name: 'goal', description: 'Keep working until an objective is met', hint: '[pause|resume|clear]' },
+    { name: 'compact', description: 'Clear the conversation but keep a summary in context', hint: '<optional instructions>' },
+    { name: 'clear', description: 'Start a new conversation', aliases: ['new', 'reset'] },
+    { name: 'context', description: 'Show context usage' },
+    { name: 'model', description: 'Choose the model', hint: '<optional model>' },
+    { name: 'usage', description: 'Show plan usage', aliases: ['cost', 'stats'] },
+    { name: 'code-review', description: 'Review the current diff for correctness bugs', aliases: ['review'] },
+  ],
+};
 // The session's meters, as `meters` carries them.
 const meters = {
   type: 'meters', session: 'c1',
@@ -329,6 +342,7 @@ socket.addEventListener('message', async (event) => {
     if (message.session === 'c1') {
       await send(controls);
       await send(meters);
+      await send(commands);
       await send(permission);
       // Later, a turn runs (Stop shows) and the agent asks questions.
       // The turn began a minute and five seconds before it says so: the phone counts on from there.
