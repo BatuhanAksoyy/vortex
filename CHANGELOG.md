@@ -1,5 +1,30 @@
 # Changelog
 
+## 1.9.1 — 2026-12-15
+
+### Added
+
+- Sign in to your OpenCode account from the account menu, in the browser.
+  Other OpenCode providers are added in the terminal from the same menu.
+- Type a slash in the phone app to pick one of the commands the agent
+  offers, as in the desktop composer.
+- When the agent's browser asks to use a site, the question also reaches
+  the phone, and the phone's answer decides it.
+
+### Changed
+
+- OpenCode now asks only what OpenCode itself asks, as in its desktop app.
+  Its modes are Ask before edits, Plan and Bypass permissions. OpenCode
+  has no sandbox, so no mode keeps it from changing files outside the
+  project; Bypass permissions says so.
+- The phone's usage chip names each plan window by its length.
+
+### Fixed
+
+- A chat started without a project no longer disappears from the project
+  picker and the session switcher once there are many recent folders.
+- The close button of a browser panel's last tab closes the panel.
+
 ## 1.9.0 — 2026-12-08
 
 ### Added
