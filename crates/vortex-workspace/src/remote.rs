@@ -44,8 +44,8 @@ struct Tracked {
     sent: Sent,
     /// The permission request the phone was last told of.
     asked: Option<String>,
-    /// What the phone was last told the session is set to, and its meters.
-    controls: Option<(vortex_remote::Controls, Vec<vortex_remote::Meter>)>,
+    /// What the phone was last told of the session; `None` tells it again.
+    controls: Option<sessions::SessionTold>,
     /// What was last seen of the chat, for waking a phone that is not there.
     seen: wake::Seen,
     /// When the chat last did something a person would call activity, as a

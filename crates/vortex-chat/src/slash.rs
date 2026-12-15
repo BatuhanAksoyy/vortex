@@ -65,7 +65,9 @@ pub fn native(text: &str) -> Option<NativeCommand> {
     let (name, argument) = rest
         .split_once(char::is_whitespace)
         .map_or((rest, ""), |(name, argument)| (name, argument.trim()));
-    match name {
+    // A phone's keyboard writes `/Clear`; the agent's own commands are matched
+    // the same way.
+    match name.to_lowercase().as_str() {
         "usage" | "cost" | "stats" => Some(NativeCommand::Usage),
         "context" => Some(NativeCommand::Context),
         "hooks" => Some(NativeCommand::Hooks),
@@ -75,6 +77,28 @@ pub fn native(text: &str) -> Option<NativeCommand> {
         "clear" | "new" | "reset" => Some(NativeCommand::Clear),
         _ => None,
     }
+}
+
+/// `text` with its command's name written as the agent offers it, when
+/// only its case differs (a phone's keyboard writes `/Goal`); `None` when
+/// the text is no command of `commands` or is written right already. The
+/// desktop's menu does the same as it completes the name.
+pub fn canonical(text: &str, commands: &[SlashCommand]) -> Option<String> {
+    let rest = text.strip_prefix('/')?;
+    let end = rest.find(char::is_whitespace).unwrap_or(rest.len());
+    let (typed, after) = rest.split_at(end);
+    let offered = |name: &String| name == typed;
+    if commands
+        .iter()
+        .any(|command| offered(&command.name) || command.aliases.iter().any(offered))
+    {
+        return None;
+    }
+    let same = |name: &String| name.to_lowercase() == typed.to_lowercase();
+    commands
+        .iter()
+        .find(|command| same(&command.name) || command.aliases.iter().any(same))
+        .map(|command| format!("/{}{after}", command.name))
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -171,9 +195,26 @@ mod tests {
         assert_eq!(native("/new"), Some(NativeCommand::Clear));
         assert_eq!(native("/context"), Some(NativeCommand::Context));
         assert_eq!(native("/hooks"), Some(NativeCommand::Hooks));
+        assert_eq!(native("/Clear"), Some(NativeCommand::Clear));
+        assert_eq!(native("/USAGE"), Some(NativeCommand::Usage));
         assert_eq!(native("/compact"), None);
         assert_eq!(native("/usagex"), None);
         assert_eq!(native("usage"), None);
+    }
+
+    #[test]
+    fn a_command_written_in_another_case_is_written_as_offered() {
+        let commands = [command("goal", &[]), command("clear", &["reset"])];
+        assert_eq!(
+            canonical("/Goal ship it", &commands),
+            Some("/goal ship it".into())
+        );
+        assert_eq!(canonical("/RESET", &commands), Some("/clear".into()));
+        assert_eq!(canonical("/goal ship it", &commands), None);
+        assert_eq!(canonical("/reset", &commands), None);
+        assert_eq!(canonical("/Goals", &commands), None);
+        assert_eq!(canonical("Goal", &commands), None);
+        assert_eq!(canonical("/", &commands), None);
     }
 
     #[test]

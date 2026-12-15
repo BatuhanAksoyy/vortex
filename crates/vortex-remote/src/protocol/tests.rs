@@ -116,6 +116,30 @@ fn meters_and_subagent_rows_have_the_shape_the_phone_reads() {
 }
 
 #[test]
+fn commands_have_the_shape_the_phone_reads() {
+    let commands = ToPhone::Commands {
+        session: "c1".into(),
+        commands: vec![
+            crate::Command {
+                name: "goal".into(),
+                description: "Keep working until an objective is met".into(),
+                hint: "[pause|resume|clear]".into(),
+                aliases: Vec::new(),
+            },
+            crate::Command {
+                name: "clear".into(),
+                aliases: vec!["new".into()],
+                ..crate::Command::default()
+            },
+        ],
+    };
+    assert_eq!(
+        serde_json::to_string(&commands).unwrap(),
+        r#"{"type":"commands","session":"c1","commands":[{"name":"goal","description":"Keep working until an objective is met","hint":"[pause|resume|clear]"},{"name":"clear","aliases":["new"]}]}"#
+    );
+}
+
+#[test]
 fn accounts_and_a_limit_have_the_shape_the_phone_reads() {
     let accounts = ToPhone::Accounts {
         harnesses: vec![crate::HarnessAccounts {

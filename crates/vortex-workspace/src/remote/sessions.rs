@@ -9,6 +9,22 @@ use vortex_remote::{
 
 use super::{Hub, Tracked};
 
+/// What the phone was last told of the watched session beyond its rows.
+pub(super) struct SessionTold {
+    controls: vortex_remote::Controls,
+    meters: Vec<Meter>,
+    commands: Vec<vortex_remote::Command>,
+}
+
+impl SessionTold {
+    /// Has the settings and meters told again, as the phone may show a
+    /// choice Vortex did not take; the commands did not change.
+    pub(super) fn forget_settings(&mut self) {
+        self.controls = vortex_remote::Controls::default();
+        self.meters.clear();
+    }
+}
+
 /// The name the phone calls a chat by.
 pub(super) fn key(id: EntityId) -> String {
     format!("c{}", id.as_u64())
@@ -96,17 +112,28 @@ impl Tracked {
             .map(super::control::meter)
             .collect();
         meters.extend(self.git_meter(cx));
-        let (told, told_meters) = self.controls.take().unzip();
-        if told.as_ref() != Some(&controls) {
+        let commands = super::control::commands(chat.remote_commands());
+        let told = self.controls.take();
+        if told.as_ref().map(|told| &told.controls) != Some(&controls) {
             messages.push(ToPhone::Controls(Box::new(controls.clone())));
         }
-        if told_meters.as_ref() != Some(&meters) {
+        if told.as_ref().map(|told| &told.meters) != Some(&meters) {
             messages.push(ToPhone::Meters {
                 session: id.clone(),
                 meters: meters.clone(),
             });
         }
-        self.controls = Some((controls, meters));
+        if told.as_ref().map(|told| &told.commands) != Some(&commands) {
+            messages.push(ToPhone::Commands {
+                session: id.clone(),
+                commands: commands.clone(),
+            });
+        }
+        self.controls = Some(SessionTold {
+            controls,
+            meters,
+            commands,
+        });
         let entries = entries_of(chat);
         messages.extend(self.sent.changes(&id, &entries));
         messages

@@ -8,8 +8,8 @@ use vortex_chat::{
     RemoteChoice, RemoteControls, RemoteHarnessAccounts, RemoteMeter, RemoteQuestion,
 };
 use vortex_remote::{
-    AccountUsage, Choice, Controls, FromPhone, Harness, HarnessAccounts, Meter, ModelChoice,
-    Question, ToPhone,
+    AccountUsage, Choice, Command, Controls, FromPhone, Harness, HarnessAccounts, Meter,
+    ModelChoice, Question, ToPhone,
 };
 
 use super::Hub;
@@ -76,6 +76,19 @@ pub(super) fn controls(session: String, own: RemoteControls) -> Controls {
             })
             .collect(),
     }
+}
+
+/// The agent's `/` commands, as the phone's menu is told them.
+pub(super) fn commands(commands: Vec<vortex_agent::SlashCommand>) -> Vec<Command> {
+    commands
+        .into_iter()
+        .map(|command| Command {
+            name: command.name,
+            description: command.description,
+            hint: command.argument_hint,
+            aliases: command.aliases,
+        })
+        .collect()
 }
 
 /// Every harness's accounts with their usage, as the phone is told.
@@ -175,14 +188,19 @@ impl Hub {
             self.refuse(text);
         }
         // The chat's settings changed, or the phone should see them as they were.
-        if let Some(tracked) = self
+        self.forget_watched_settings();
+        self.changed(cx);
+    }
+
+    /// Has the watched chat's settings and meters told to the phone again.
+    fn forget_watched_settings(&mut self) {
+        let watched = self
             .chats
             .iter_mut()
-            .find(|tracked| Some(tracked.panel.entity_id()) == self.watching)
-        {
-            tracked.controls = None;
+            .find(|tracked| Some(tracked.panel.entity_id()) == self.watching);
+        if let Some(told) = watched.and_then(|tracked| tracked.controls.as_mut()) {
+            told.forget_settings();
         }
-        self.changed(cx);
     }
 
     /// Runs `change` on the chat `session` names, in its window.

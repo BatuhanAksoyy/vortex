@@ -202,7 +202,7 @@ mod usage {
                 chat.remote_send(vortex_agent::Message::from("hi".to_owned()), window, cx)
             })
         });
-        assert!(!sent, "refused, which the hub tells the phone");
+        assert_eq!(sent, Ok(false), "refused, which the hub tells the phone");
         assert_eq!(harness.commands(), []);
     }
 

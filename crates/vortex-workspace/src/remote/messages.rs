@@ -161,13 +161,12 @@ impl Hub {
         };
         let refused = window.update(cx, |_, window, cx| {
             chat.update(cx, |chat, cx| {
-                // The phone would otherwise wait on a message that was never sent.
                 let limit = chat.remote_limit();
-                (!chat.remote_send(message, window, cx) && !limit.is_empty()).then_some(limit)
+                refusal(chat.remote_send(message, window, cx), &limit)
             })
         });
-        if let Ok(Some(limit)) = refused {
-            self.refuse(format!("{limit}. Switch account or wait for the reset."));
+        if let Ok(Some(text)) = refused {
+            self.refuse(text);
         }
     }
 
@@ -217,5 +216,17 @@ impl Hub {
                 chat.remote_answer(&request, allow, window, cx);
             });
         });
+    }
+}
+
+/// What the phone is told of a message it sent that was not: it would
+/// otherwise wait on one that never went.
+fn refusal(sent: Result<bool, String>, limit: &str) -> Option<String> {
+    match sent {
+        Ok(false) if !limit.is_empty() => {
+            Some(format!("{limit}. Switch account or wait for the reset."))
+        }
+        Ok(_) => None,
+        Err(text) => Some(text),
     }
 }

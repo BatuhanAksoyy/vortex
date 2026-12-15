@@ -9,7 +9,7 @@ use vortex_agent::{Decision, Message};
 use super::ChatView;
 use crate::{
     permission_prompt::{self, Answered},
-    tool_format,
+    slash, tool_format,
     transcript::{Entry, Status, ToolResult},
 };
 
@@ -306,14 +306,22 @@ impl ChatView {
         self.answer(&answered, window, cx);
     }
 
-    /// Sends `message`, written on the phone, as the user's next one;
-    /// false when it is not sent.
+    /// Sends `message`, written on the phone, as the user's next one, or
+    /// runs it as the desktop's composer does when it is a command Vortex
+    /// answers itself; `Ok(false)` when it is not sent, `Err` saying why a
+    /// command was refused.
     pub fn remote_send(
         &mut self,
-        message: Message,
+        mut message: Message,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> bool {
-        self.submit(message, window, cx)
+    ) -> Result<bool, String> {
+        if let Some(command) = slash::native(&message.text) {
+            return self.remote_native(command, window, cx).map(|()| true);
+        }
+        if let Some(text) = slash::canonical(&message.text, self.agent.commands()) {
+            message.text = text;
+        }
+        Ok(self.submit(message, window, cx))
     }
 }

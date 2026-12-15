@@ -4,7 +4,7 @@
 use serde::{Deserialize, Serialize};
 
 pub use crate::controls::{
-    AccountUsage, Choice, Controls, Harness, HarnessAccounts, Meter, ModelChoice, Question,
+    AccountUsage, Choice, Command, Controls, Harness, HarnessAccounts, Meter, ModelChoice, Question,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -182,6 +182,13 @@ pub enum ToPhone {
     /// subagents. Apart from `Controls`, which a phone redraws its settings
     /// from: these change with every request.
     Meters { session: String, meters: Vec<Meter> },
+    /// The `/` commands the watched session's agent offers, for the phone's
+    /// command menu. Apart from `Controls`, which is told on every turn:
+    /// this list changes seldom and is long. An older phone ignores it.
+    Commands {
+        session: String,
+        commands: Vec<Command>,
+    },
     /// Every account of every harness with its usage and limit, whichever
     /// session is watched.
     Accounts { harnesses: Vec<HarnessAccounts> },

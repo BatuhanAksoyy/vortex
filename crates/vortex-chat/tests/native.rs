@@ -212,4 +212,74 @@ mod native {
             "one panel at a time"
         );
     }
+
+    /// Sends `text` as a phone does.
+    fn from_phone(harness: &Harness, cx: &mut TestAppContext, text: &str) -> Result<bool, String> {
+        harness.with_window(cx, |window, cx| {
+            harness.view.update(cx, |chat, cx| {
+                chat.remote_send(vortex_agent::Message::from(text.to_owned()), window, cx)
+            })
+        })
+    }
+
+    #[gpui_kit::test]
+    fn a_phone_clear_starts_a_new_conversation_mid_turn(cx: &mut TestAppContext) {
+        let harness = busy(cx);
+        let spawned = harness.script.borrow().spawned;
+        assert_eq!(from_phone(&harness, cx, "/Clear"), Ok(true));
+        assert_eq!(harness.script.borrow().spawned, spawned + 1);
+        assert_eq!(harness.status(cx), Status::Idle);
+        assert!(harness.commands().is_empty(), "nothing reaches the agent");
+    }
+
+    #[gpui_kit::test]
+    fn a_phone_names_a_model_in_any_case(cx: &mut TestAppContext) {
+        let harness = busy(cx);
+        assert_eq!(from_phone(&harness, cx, "/Model HAIKU"), Ok(true));
+        assert_eq!(
+            harness.commands(),
+            [SessionCommand::SetModel("haiku".into())]
+        );
+        assert!(from_phone(&harness, cx, "/model nonesuch").is_err());
+        assert_eq!(harness.commands(), [], "a model not offered is not sent");
+    }
+
+    #[gpui_kit::test]
+    fn a_phone_is_told_where_a_desktop_panel_is(cx: &mut TestAppContext) {
+        let harness = busy(cx);
+        for text in ["/usage", "/Usage", "/context", "/model", "/hooks"] {
+            assert!(from_phone(&harness, cx, text).is_err(), "{text}");
+        }
+        assert!(harness.commands().is_empty(), "nothing reaches the agent");
+        assert!(!shown(&harness, cx, "chat-usage-panel"));
+    }
+
+    #[gpui_kit::test]
+    fn a_command_a_phone_capitalised_reaches_the_agent_as_offered(cx: &mut TestAppContext) {
+        let harness = Harness::new(cx);
+        harness.emit(cx, ready());
+        assert_eq!(from_phone(&harness, cx, "/Compact keep the plan"), Ok(true));
+        let sent: Vec<String> = harness
+            .commands()
+            .into_iter()
+            .filter_map(|command| match command {
+                SessionCommand::Send(message) => Some(message.text),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(sent, ["/compact keep the plan"]);
+    }
+
+    #[gpui_kit::test]
+    fn a_phone_is_offered_the_agents_commands(cx: &mut TestAppContext) {
+        let harness = Harness::new(cx);
+        harness.emit(cx, ready());
+        let names: Vec<String> = harness
+            .view
+            .read_with(cx, |chat, _| chat.remote_commands())
+            .into_iter()
+            .map(|command| command.name)
+            .collect();
+        assert_eq!(names, ["usage", "model", "compact"]);
+    }
 }

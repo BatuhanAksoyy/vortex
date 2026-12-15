@@ -38,6 +38,7 @@ mod recap;
 pub mod remote;
 pub mod remote_accounts;
 mod remote_agents;
+mod remote_commands;
 pub mod remote_controls;
 pub mod remote_meters;
 mod remote_pages;

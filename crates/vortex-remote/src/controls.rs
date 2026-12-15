@@ -69,6 +69,20 @@ pub struct Controls {
     pub limit: String,
 }
 
+/// A `/` command the session's agent offers, for the phone's command menu:
+/// its name without the slash, what it does, what may follow it and its
+/// other names.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Command {
+    pub name: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub description: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub hint: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub aliases: Vec<String>,
+}
+
 /// A figure the desktop shows for a session, worded as it shows it.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Meter {
