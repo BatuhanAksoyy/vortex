@@ -13,6 +13,7 @@ mod one_shot;
 mod past;
 mod permission;
 mod program;
+mod provider;
 mod setup;
 mod skills;
 mod subagent;
@@ -31,6 +32,7 @@ pub use one_shot::OneShot;
 pub use past::{PastMessage, PastSession};
 pub use permission::{Decision, PermissionRequest, Question, QuestionOption, Remember, RuleScope};
 pub use program::Program;
+pub use provider::Provider;
 pub use setup::{install, install_command, is_installed, on_path};
 pub use skills::{Skill, SkillLock, SkillState};
 pub use subagent::{SubagentChange, SubagentEnd, SubagentEvent, SubagentUsage};
@@ -115,6 +117,18 @@ pub trait AgentBackend {
     /// its terminal: the shell command that does it.
     fn sign_in_command(&self) -> Option<String> {
         None
+    }
+
+    /// The sign-ins through the browser a harness that keeps its own accounts
+    /// offers; none for one that does not.
+    fn providers(&self) -> Pending<Vec<Provider>> {
+        Box::pin(async { Ok(Vec::new()) })
+    }
+
+    /// Signs in through the browser to `provider`, in the harness's own
+    /// store of accounts.
+    fn connect_provider(&self, _: Provider) -> anyhow::Result<SignIn> {
+        anyhow::bail!("This harness signs accounts in itself")
     }
 
     /// Whether the harness exposes this permission mode.
