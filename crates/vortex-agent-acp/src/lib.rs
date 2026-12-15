@@ -11,6 +11,7 @@ mod config;
 mod content;
 mod history;
 mod install;
+mod providers;
 mod rpc;
 mod session;
 mod translate;

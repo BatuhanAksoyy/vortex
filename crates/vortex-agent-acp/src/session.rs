@@ -4,13 +4,13 @@ use anyhow::{Context as _, bail};
 use async_process::{Child, ChildStdin, Stdio};
 use futures::{AsyncBufReadExt as _, AsyncReadExt as _, StreamExt as _, io::BufReader, stream};
 use vortex_agent::{
-    AgentBackend, AgentEvent, Features, PastMessage, PastSession, Pending, Program, Session,
-    SessionCommand, SessionSpec, SignIn,
+    AgentBackend, AgentEvent, Features, PastMessage, PastSession, Pending, Program, Provider,
+    Session, SessionCommand, SessionSpec, SignIn,
 };
 
 use crate::{
     client::{self, write},
-    config, history,
+    config, history, providers,
     translate::{Start, Step, Translator},
 };
 
@@ -82,6 +82,15 @@ impl AgentBackend for OpenCodeBackend {
 
     fn supports_accounts(&self) -> bool {
         false
+    }
+
+    fn providers(&self) -> Pending<Vec<Provider>> {
+        let program = self.program.path();
+        Box::pin(async move { providers::list(&program).await })
+    }
+
+    fn connect_provider(&self, provider: Provider) -> anyhow::Result<SignIn> {
+        Ok(providers::connect(self.program.path(), provider))
     }
 
     fn sign_in_command(&self) -> Option<String> {

@@ -8536,6 +8536,7 @@ version = "1.9.0"
 dependencies = [
  "anyhow",
  "async-channel",
+ "async-io",
  "async-process",
  "base64 0.22.1",
  "futures",

@@ -36,6 +36,7 @@ alacritty_terminal = { version = "0.26.0", default-features = false }
 aes-gcm = "0.10.3"
 anyhow = "1.0.104"
 async-channel = "2.5.0"
+async-io = "2.6.0"
 async-process = "2.5.0"
 base64 = "0.22.1"
 jiff = { version = "0.2.46", default-features = false, features = ["std", "tz-system", "tzdb-zoneinfo"] }
