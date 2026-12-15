@@ -27,13 +27,18 @@ const SHARED: [&str; 3] = ["/opt/homebrew/bin", "/usr/local/bin", "/opt/local/bi
 
 /// Under the home folder, where Node's package managers and version
 /// managers keep global installs, which both CLIs can be.
-const NODE_BINS: [&str; 6] = [
+const NODE_BINS: [&str; 10] = [
     ".volta/bin",
     "Library/pnpm",
     ".local/share/pnpm",
     ".yarn/bin",
     ".asdf/shims",
     ".local/share/mise/shims",
+    // Windows: npm's own global folder, pnpm's, Volta's and Scoop's.
+    "AppData/Roaming/npm",
+    "AppData/Local/pnpm",
+    "AppData/Local/Volta/bin",
+    "scoop/shims",
 ];
 
 /// Under the home folder, a folder per Node version and where in each the
@@ -65,7 +70,7 @@ impl Program {
         if let Some(chosen) = self.chosen() {
             return chosen;
         }
-        let home = std::env::var_os("HOME").map(PathBuf::from);
+        let home = std::env::home_dir();
         locate(&self.name)
             .or_else(|| found(&self.name, self.known, home.as_deref()))
             .unwrap_or_else(|| self.name.clone())
@@ -107,8 +112,8 @@ fn found(name: &Path, known: &[&str], home: Option<&Path>) -> Option<PathBuf> {
     let shared = SHARED.iter().map(PathBuf::from);
     let node = home.into_iter().flat_map(node_dirs);
     own.chain(shared.chain(node).map(|dir| dir.join(name)))
-        .find(|candidate| candidate.is_file())
-        .and_then(|candidate| std::fs::canonicalize(candidate).ok())
+        .find_map(|candidate| vortex_sys::find_program(&candidate))
+        .and_then(|candidate| vortex_sys::canonical(&candidate).ok())
 }
 
 /// Node's folders of global installs under `home`, the newest version's
@@ -166,7 +171,7 @@ mod tests {
         let newest = home
             .path()
             .join(".nvm/versions/node/v20.11.0/bin/vortex-no-such-cli");
-        assert_eq!(found, newest.canonicalize().ok());
+        assert_eq!(found, vortex_sys::canonical(&newest).ok());
     }
 
     #[test]
@@ -178,8 +183,8 @@ mod tests {
         let known = [".local/bin/claude", ".claude/local/claude"];
         let found = found(Path::new("vortex-no-such-cli"), &known, Some(home.path()));
         assert_eq!(
-            found.and_then(|path| path.canonicalize().ok()),
-            local.join("claude").canonicalize().ok()
+            found.and_then(|path| vortex_sys::canonical(&path).ok()),
+            vortex_sys::canonical(&local.join("claude")).ok()
         );
     }
 }

@@ -45,7 +45,7 @@ pub fn config_dir() -> Option<PathBuf> {
 #[must_use]
 pub fn project_dirs(config: &Path, cwd: &Path) -> Vec<PathBuf> {
     let projects = config.join("projects");
-    let mut dirs: Vec<PathBuf> = [Some(cwd.to_path_buf()), std::fs::canonicalize(cwd).ok()]
+    let mut dirs: Vec<PathBuf> = [Some(cwd.to_path_buf()), vortex_sys::canonical(cwd).ok()]
         .into_iter()
         .flatten()
         .filter_map(|path| project_dir(&projects, &path))

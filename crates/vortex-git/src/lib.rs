@@ -15,11 +15,12 @@ mod worktree;
 mod write;
 
 use std::{
-    path::{Path, PathBuf},
+    path::Path,
     process::{Command, Output},
 };
 
 use anyhow::{Context as _, bail};
+use vortex_sys::NoConsole as _;
 
 pub use branches::{Branch, branches, create_branch, switch};
 pub use counts::Counts;
@@ -51,8 +52,8 @@ const PLAIN_DIFF: [&str; 7] = [
 /// # Errors
 /// When `git` cannot run or `project` is not in a repository.
 pub fn status(project: &Path) -> anyhow::Result<Status> {
-    let root = PathBuf::from(line(project, "--show-toplevel")?);
-    let prefix = PathBuf::from(line(project, "--show-prefix")?);
+    let root = vortex_sys::native(&line(project, "--show-toplevel")?);
+    let prefix = vortex_sys::native(&line(project, "--show-prefix")?);
     let args = [
         "status",
         "--porcelain=v1",
@@ -107,6 +108,7 @@ fn line(project: &Path, option: &str) -> anyhow::Result<String> {
 /// Runs `git` in `folder`, accepting the exit codes in `ok`.
 fn git(folder: &Path, args: &[&str], ok: &[i32]) -> anyhow::Result<Output> {
     let output = Command::new("git")
+        .no_console()
         // Without optional locks a read never takes `index.lock`, which
         // would make an agent's own `git` call in the checkout fail.
         .args(["--no-optional-locks", "--literal-pathspecs"])

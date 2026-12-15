@@ -79,7 +79,7 @@ mod layouts {
         assert!(!start_page, "the folder, not the folder picker");
         assert_eq!(chats(cx, after).len(), 1);
         let cwd = backend.0.borrow().last().map(|spec| spec.cwd.clone());
-        assert_eq!(cwd, Some(folder.canonicalize().expect("folder")));
+        assert_eq!(cwd, Some(vortex_sys::canonical(&folder).expect("folder")));
     }
 
     #[gpui_kit::test]

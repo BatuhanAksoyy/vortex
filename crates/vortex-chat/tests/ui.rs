@@ -310,6 +310,12 @@ mod chat {
 
     #[gpui_kit::test]
     fn a_tools_file_opens_in_the_editor_and_its_row_stays_shut(cx: &mut TestAppContext) {
+        // Absolute on the system the test runs on.
+        let file = if cfg!(windows) {
+            r"C:\work\src\main.rs"
+        } else {
+            "/work/src/main.rs"
+        };
         let harness = Harness::new(cx);
         harness.type_and_send(cx, "read it");
         harness.emit(
@@ -318,7 +324,7 @@ mod chat {
                 id: "tool-1".into(),
                 parent: None,
                 name: "Read".into(),
-                input: json!({ "file_path": "/work/src/main.rs" }),
+                input: json!({ "file_path": file }),
             }),
         );
         harness.emit(
@@ -343,10 +349,7 @@ mod chat {
             .detach();
         });
         harness.with_window(cx, |window, cx| window.click(("tool-file", 2_u64), cx));
-        assert_eq!(
-            *opened.borrow(),
-            [std::path::PathBuf::from("/work/src/main.rs")]
-        );
+        assert_eq!(*opened.borrow(), [std::path::PathBuf::from(file)]);
         assert!(
             !harness.with_window(cx, |window, _| window
                 .try_find(("tool-output", 2_u64))

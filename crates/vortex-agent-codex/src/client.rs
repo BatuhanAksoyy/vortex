@@ -3,6 +3,7 @@
 //! in turn; server requests are turned down.
 
 use std::path::Path;
+use vortex_sys::NoConsole as _;
 
 use anyhow::{Context as _, bail};
 use async_process::{Child, ChildStdin, ChildStdout, Command, Stdio};
@@ -17,6 +18,7 @@ pub const ARGS: &[&str] = &["app-server"];
 /// parent Claude Code session would pass on.
 pub fn command(program: &Path, env: Vec<(String, String)>) -> Command {
     let mut command = Command::new(program);
+    command.no_console();
     command
         .args(ARGS)
         .envs(env)

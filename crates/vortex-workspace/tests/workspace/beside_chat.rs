@@ -139,9 +139,19 @@ fn panels_on_both_sides_leave_the_chats_their_room(cx: &mut TestAppContext) {
     assert!(chat.size.width >= gpui_kit::px(280.), "{chat:?}");
 }
 
+/// A project whose `.vortex` folder the window watches. Windows tells the
+/// watcher at once when the folder is removed, before the test has ended,
+/// which the test scheduler takes for a test that is not deterministic; so
+/// there the folder is left to the system's cleaning of its temp folder.
+pub(super) fn watched_project() -> tempfile::TempDir {
+    let mut dir = project();
+    dir.disable_cleanup(cfg!(windows));
+    dir
+}
+
 /// A project whose own settings set `layout`.
 pub(super) fn laid_out(layout: &str) -> tempfile::TempDir {
-    let dir = project();
+    let dir = watched_project();
     std::fs::create_dir_all(dir.path().join(".vortex")).expect("mkdir");
     let settings = format!("{{ \"layout\": {layout} }}");
     std::fs::write(dir.path().join(".vortex/settings.json"), settings).expect("write");

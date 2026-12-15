@@ -76,7 +76,7 @@ fn chosen(path: &str) -> Option<PathBuf> {
     if path.is_empty() {
         return None;
     }
-    let home = std::env::var_os("HOME").map(PathBuf::from);
+    let home = std::env::home_dir();
     Some(match (path.strip_prefix("~/"), home) {
         (Some(rest), Some(home)) => home.join(rest),
         _ => PathBuf::from(path),
@@ -91,7 +91,7 @@ mod tests {
     fn an_empty_path_looks_and_a_home_path_is_expanded() {
         assert_eq!(chosen("  "), None);
         assert_eq!(chosen("/opt/claude"), Some(PathBuf::from("/opt/claude")));
-        let home = std::env::var_os("HOME").map(PathBuf::from).unwrap();
+        let home = std::env::home_dir().unwrap();
         assert_eq!(chosen("~/bin/claude"), Some(home.join("bin/claude")));
     }
 }

@@ -4,6 +4,7 @@
 //! environment names. No terminal is involved.
 
 use std::path::Path;
+use vortex_sys::NoConsole as _;
 
 use anyhow::{Context as _, bail};
 use async_process::{ChildStdin, ChildStdout, Command, Stdio};
@@ -21,6 +22,7 @@ const COMPLETION_ID: &str = "vortex-sign-in-2";
 
 pub fn start(program: &Path, env: Vec<(String, String)>) -> anyhow::Result<SignIn> {
     let mut command = Command::new(program);
+    command.no_console();
     command
         .args(ARGS)
         .envs(env)

@@ -64,7 +64,7 @@ pub fn parse(output: &str) -> Vec<(PathBuf, Counts)> {
             path
         };
         if let (Ok(added), Ok(removed)) = (added.parse(), removed.parse()) {
-            found.push((PathBuf::from(path), Counts { added, removed }));
+            found.push((vortex_sys::native(path), Counts { added, removed }));
         }
     }
     found

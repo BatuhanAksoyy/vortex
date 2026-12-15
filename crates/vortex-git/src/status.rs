@@ -163,11 +163,11 @@ pub fn parse(output: &str) -> Status {
         let (Some(code), Some(path)) = (record.get(..2), record.get(3..)) else {
             continue;
         };
-        let path = PathBuf::from(path);
+        let path = vortex_sys::native(path);
         // A rename or copy is followed by the path it came from.
         let original = code
             .contains(['R', 'C'])
-            .then(|| records.next().map(PathBuf::from))
+            .then(|| records.next().map(vortex_sys::native))
             .flatten();
         status
             .changes

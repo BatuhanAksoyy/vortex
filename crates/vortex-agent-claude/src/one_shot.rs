@@ -6,6 +6,7 @@ use async_process::{Command, Stdio};
 use futures::AsyncWriteExt as _;
 use serde::Deserialize;
 use vortex_agent::OneShot;
+use vortex_sys::NoConsole as _;
 
 use crate::session::PARENT_SESSION_VARS;
 
@@ -33,6 +34,7 @@ pub struct Answer {
 
 pub async fn ask(program: std::path::PathBuf, ask: OneShot) -> anyhow::Result<String> {
     let mut command = Command::new(program);
+    command.no_console();
     command
         .args(ARGS)
         .args(["--system-prompt", &ask.system])

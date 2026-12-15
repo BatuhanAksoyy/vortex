@@ -4,12 +4,11 @@
 mod bridge {
     use std::{
         io::{BufRead as _, BufReader, Write as _},
-        os::unix::net::UnixStream,
         path::PathBuf,
     };
 
     use serde_json::{Value, json};
-    use vortex_bridge::{Bridge, Browse, Reply, Request};
+    use vortex_bridge::{Bridge, Browse, Reply, Request, Stream as UnixStream};
 
     fn connect(
         server: &vortex_agent::ToolServer,

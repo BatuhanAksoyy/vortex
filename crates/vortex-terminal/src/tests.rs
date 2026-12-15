@@ -3,6 +3,8 @@ use std::time::{Duration, Instant};
 use alacritty_terminal::vte::ansi::Processor;
 
 use super::*;
+#[cfg(unix)]
+use crate::job::runs_a_job;
 
 const SIZE: Size = Size {
     columns: 20,
@@ -84,6 +86,7 @@ fn pastes_are_bracketed_when_the_shell_asks() {
     assert_eq!(pasted("a\x1bb", true), b"\x1b[200~ab\x1b[201~");
 }
 
+#[cfg(unix)]
 #[test]
 fn a_shell_runs_in_its_folder_and_ends() {
     let folder = tempfile::tempdir().unwrap();
@@ -123,6 +126,7 @@ fn text_is_read_with_its_scrollback() {
     assert!(screen::text(&term, 100).starts_with("line 1\n"));
 }
 
+#[cfg(unix)]
 #[test]
 fn selected_text_is_read_back() {
     let folder = tempfile::tempdir().unwrap();
@@ -155,6 +159,7 @@ fn selected_text_is_read_back() {
     );
 }
 
+#[cfg(unix)]
 #[test]
 fn named_keys_reach_the_program_and_its_output_is_counted() {
     let folder = tempfile::tempdir().unwrap();
@@ -228,6 +233,7 @@ mod mouse {
         assert_eq!(release.as_deref(), Some(&b"\x1b[M#!!"[..]));
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_click_reaches_a_program_that_asked_for_the_mouse() {
         let folder = tempfile::tempdir().unwrap();
@@ -248,6 +254,7 @@ mod mouse {
     }
 }
 
+#[cfg(unix)]
 #[test]
 fn another_process_group_in_front_means_a_job_runs() {
     // Direct shell 10; login 20 with the shell 21 as its child.
@@ -269,6 +276,7 @@ fn another_process_group_in_front_means_a_job_runs() {
     assert!(!runs_a_job("gone", 10, false));
 }
 
+#[cfg(unix)]
 #[test]
 fn a_shell_is_busy_while_a_command_runs_in_front() {
     // The second case mirrors macOS's `login`: a parent that stays and
@@ -302,5 +310,50 @@ fn a_shell_is_busy_while_a_command_runs_in_front() {
             becomes(false),
             "the prompt is back after ctrl+c (wrapped: {wrapped})"
         );
+    }
+}
+
+#[cfg(windows)]
+mod windows {
+    use super::*;
+
+    fn cmd(args: &str) -> tty::Shell {
+        let args = ["/d"].into_iter().chain(args.split(' '));
+        tty::Shell::new("cmd.exe".to_owned(), args.map(str::to_owned).collect())
+    }
+
+    #[test]
+    fn a_shell_runs_in_its_folder_and_ends() {
+        let folder = tempfile::tempdir().unwrap();
+        std::fs::write(folder.path().join("marker"), "").unwrap();
+        let shell = cmd("/c dir /b");
+        let (terminal, events) = Terminal::spawn_shell(Some(shell), folder.path(), SIZE).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(10);
+        let mut exited = false;
+        while !exited && Instant::now() < deadline {
+            let event = futures::executor::block_on(events.recv()).unwrap();
+            exited = event == TerminalEvent::Exited;
+        }
+        assert!(exited, "the shell did not end");
+        let text = terminal.text(SIZE.lines.into());
+        assert!(text.contains("marker"), "{text:?}");
+    }
+
+    #[test]
+    fn a_shell_is_busy_while_a_command_runs() {
+        let folder = tempfile::tempdir().unwrap();
+        let (terminal, _events) =
+            Terminal::spawn_shell(Some(cmd("/q")), folder.path(), SIZE).unwrap();
+        let becomes = |busy: bool| {
+            let deadline = Instant::now() + Duration::from_secs(10);
+            while terminal.is_busy() != busy && Instant::now() < deadline {
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            terminal.is_busy() == busy
+        };
+        assert!(becomes(false), "a prompt is not a job");
+        terminal.write(b"ping -n 4 127.0.0.1\r".to_vec());
+        assert!(becomes(true), "ping holds the terminal");
+        assert!(becomes(false), "the prompt is back once ping ends");
     }
 }

@@ -214,7 +214,7 @@ impl GitPage {
         cx: &Context<Self>,
     ) -> AnyElement {
         let theme = cx.theme();
-        let path = change.path.to_string_lossy().into_owned();
+        let path = vortex_sys::slashed(&change.path);
         let (folder, name) = path.rsplit_once('/').unwrap_or(("", &path));
         let selected = self.selected.as_ref() == Some(change);
         let color = kind_color(change.kind, theme);

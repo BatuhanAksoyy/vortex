@@ -2,6 +2,7 @@
 //! after the credential store's path and outlives the store, so removing an
 //! account has to delete it too.
 
+use anyhow::Context as _;
 use sha2::{Digest as _, Sha256};
 
 /// The Keychain service Claude Code keeps the sign-in of the credential
@@ -13,13 +14,14 @@ pub(crate) fn service(store: &str) -> String {
 }
 
 /// Deletes the sign-in kept for the credential store at `store`. Nothing to
-/// delete is not an error.
-#[cfg(target_os = "macos")]
+/// delete is not an error. Elsewhere than on macOS the sign-in is a file in
+/// the store, which goes with it.
 pub(crate) fn delete(store: &str) -> anyhow::Result<()> {
-    use anyhow::Context as _;
-
     /// What `security` exits with when no item matches.
     const NOT_FOUND: i32 = 44;
+    if !cfg!(target_os = "macos") {
+        return Ok(());
+    }
     let service = service(store);
     // One service name can hold several items.
     loop {
@@ -36,9 +38,4 @@ pub(crate) fn delete(store: &str) -> anyhow::Result<()> {
             ),
         }
     }
-}
-
-#[cfg(not(target_os = "macos"))]
-pub(crate) fn delete(_store: &str) -> anyhow::Result<()> {
-    Ok(())
 }

@@ -56,10 +56,9 @@ pub fn detail(input: &Value, root: &Path) -> String {
         .find_map(|key| input.get(*key).and_then(Value::as_str))
         .unwrap_or_default();
     let first_line = value.lines().next().unwrap_or_default();
-    Path::new(first_line).strip_prefix(root).map_or_else(
-        |_| first_line.to_owned(),
-        |relative| relative.display().to_string(),
-    )
+    Path::new(first_line)
+        .strip_prefix(root)
+        .map_or_else(|_| first_line.to_owned(), vortex_sys::slashed)
 }
 
 /// A terminal's command in every line, cut to `limit` characters, for where

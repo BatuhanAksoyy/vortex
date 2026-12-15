@@ -259,6 +259,7 @@ fn listener(
 fn method_name(method: &Method) -> String {
     match method {
         Method::Homebrew { cask, .. } => format!("Homebrew ({cask})"),
+        Method::WinGet { package } => format!("WinGet ({package})"),
         Method::Native => "Native installer".to_owned(),
         Method::Npm => "npm".to_owned(),
         Method::Unknown => "Unknown".to_owned(),

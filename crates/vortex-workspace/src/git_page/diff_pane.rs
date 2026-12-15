@@ -74,7 +74,7 @@ impl GitPage {
     fn toolbar(&self, change: &Change, cx: &Context<Self>) -> impl IntoElement {
         let theme = cx.theme();
         let counts = self.repo.read(cx).status().and_then(|s| s.counts(change));
-        let path = change.path.to_string_lossy().into_owned();
+        let path = vortex_sys::slashed(&change.path);
         let state = match change.area {
             Area::Staged => format!("{}, staged", change.kind.label()),
             _ => change.kind.label().to_owned(),

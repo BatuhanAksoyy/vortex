@@ -8,6 +8,7 @@
 //! could put a file of its own in the link's place.
 
 use std::path::{Path, PathBuf};
+use vortex_sys::NoConsole as _;
 
 use anyhow::Context as _;
 use serde_json::{Map, Value, json};
@@ -56,6 +57,7 @@ async fn schema(program: &Path) -> anyhow::Result<Map<String, Value>> {
         .map_or(0, |since| since.as_nanos());
     let dir = std::env::temp_dir().join(format!("vortex-codex-schema-{nanos}"));
     let made = async_process::Command::new(program)
+        .no_console()
         .args(["app-server", "generate-json-schema", "--out"])
         .arg(&dir)
         .output()

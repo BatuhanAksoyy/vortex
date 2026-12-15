@@ -135,7 +135,7 @@ impl FilesPage {
 
     /// Selects `relative` in the tree, opening the folders above it.
     pub fn reveal(&mut self, relative: &Path, cx: &mut Context<Self>) {
-        let id = SharedString::from(relative.to_string_lossy().into_owned());
+        let id = path_id(relative);
         let listed = self.tree.update(cx, |tree, cx| {
             tree.reveal_item(&id, ScrollStrategy::Nearest, cx);
             let index = tree.index_of(&id);
@@ -181,7 +181,7 @@ impl FilesPage {
         };
         let keystroke = &event.keystroke;
         match keystroke.key.as_str() {
-            "enter" if !self.is_folder(&selected.to_string_lossy()) => {
+            "enter" if !self.is_folder(&path_id(&selected)) => {
                 self.open(&selected, window, cx);
             }
             "f2" => self.ask_rename(&selected, window, cx),
@@ -285,7 +285,13 @@ fn collect_folders(nodes: &[TreeNode], folders: &mut HashSet<SharedString>) {
 }
 
 fn node_id(node: &TreeNode) -> SharedString {
-    node.path.to_string_lossy().into_owned().into()
+    path_id(&node.path)
+}
+
+/// A project-relative path as the tree knows it: with `/` between its parts
+/// on every system, so it reads back with [`PathBuf::from`] everywhere.
+pub(super) fn path_id(relative: &Path) -> SharedString {
+    vortex_sys::slashed(relative).into()
 }
 
 impl Render for FilesPage {

@@ -10,6 +10,7 @@ license.workspace = true
 anyhow.workspace = true
 regex.workspace = true
 similar.workspace = true
+vortex-sys.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true

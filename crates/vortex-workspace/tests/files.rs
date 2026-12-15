@@ -42,11 +42,7 @@ mod files {
         })
         .expect("window");
         cx.run_until_parked();
-        let guide = dir
-            .path()
-            .join("docs/guide.md")
-            .canonicalize()
-            .expect("real path");
+        let guide = vortex_sys::canonical(&dir.path().join("docs/guide.md")).expect("real path");
         for _ in 0..100 {
             if cx.update(|cx| workspace.read(cx).active_file(cx)).as_ref() == Some(&guide) {
                 break;
@@ -150,7 +146,7 @@ mod files {
     #[gpui_kit::test]
     async fn the_tree_creates_files_and_collapses(cx: &mut TestAppContext) {
         let dir = project();
-        let root = std::fs::canonicalize(dir.path()).expect("canonical root");
+        let root = vortex_sys::canonical(dir.path()).expect("canonical root");
         let (window, workspace) = open_workspace(cx, root.clone());
         let window = window.into();
         let active = |cx: &mut TestAppContext| cx.update(|cx| workspace.read(cx).active_file(cx));

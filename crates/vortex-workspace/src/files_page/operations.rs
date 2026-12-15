@@ -18,7 +18,7 @@ impl FilesPage {
     }
 
     pub(super) fn folder_of(&self, relative: &Path) -> PathBuf {
-        if self.is_folder(&relative.to_string_lossy()) {
+        if self.is_folder(&super::path_id(relative)) {
             return relative.to_path_buf();
         }
         relative.parent().map_or_default(Path::to_path_buf)
@@ -70,7 +70,7 @@ impl FilesPage {
         if relative.as_os_str().is_empty() {
             return what.to_owned().into();
         }
-        format!("{what} in {}", relative.display()).into()
+        format!("{what} in {}", vortex_sys::slashed(relative)).into()
     }
 
     fn created(&mut self, path: &Path, window: &mut Window, cx: &mut Context<Self>) {
@@ -120,7 +120,7 @@ impl FilesPage {
     ) {
         let page = cx.entity().downgrade();
         let path = self.root.join(relative);
-        let shown = relative.display().to_string();
+        let shown = vortex_sys::slashed(relative);
         window.open_alert_dialog(cx, move |alert, _, _| {
             let (page, path) = (page.clone(), path.clone());
             alert

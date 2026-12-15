@@ -217,7 +217,7 @@ impl Project {
     /// Opens `path` in the editor and selects it in the tree.
     pub fn open(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
         // Git names files by the repository's real path.
-        let path = match self.root.canonicalize() {
+        let path = match vortex_sys::canonical(&self.root) {
             Ok(real) => path
                 .strip_prefix(real)
                 .map_or_else(|_| path.clone(), |relative| self.root.join(relative)),

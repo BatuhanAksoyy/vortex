@@ -3,6 +3,7 @@
 //! keeps the files' format and checks the edit, so Vortex never writes them.
 
 use std::path::PathBuf;
+use vortex_sys::NoConsole as _;
 
 use async_process::{Command, Stdio};
 use futures::AsyncWriteExt as _;
@@ -26,6 +27,7 @@ impl CliEditor {
     /// the CLI's own message, ready to show.
     pub async fn run(&self, subcommand: &str, edit: &Value) -> Result<(), String> {
         let mut command = Command::new(&self.program);
+        command.no_console();
         command
             .args([subcommand, "--json"])
             .current_dir(&self.cwd)

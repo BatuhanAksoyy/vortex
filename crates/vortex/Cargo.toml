@@ -11,9 +11,13 @@ env_logger.workspace = true
 gpui-kit.workspace = true
 vortex-accounts.workspace = true
 vortex-bridge.workspace = true
+vortex-sys.workspace = true
 vortex-update.workspace = true
 vortex-workspace.workspace = true
 log.workspace = true
+
+[build-dependencies]
+embed-resource.workspace = true
 
 [lints]
 workspace = true

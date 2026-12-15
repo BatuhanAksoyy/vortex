@@ -61,7 +61,7 @@ pub(super) fn render(
             .into_any_element();
     };
     let process = row.process;
-    let name = program(&process.command);
+    let name = program(&process.command, process.exe.as_deref());
     let action = if row.is_agent() {
         div()
             .text_caption()
@@ -175,12 +175,33 @@ fn command(text: &str, cx: &App) -> impl IntoElement {
 }
 
 /// The program's name: the command's first word, without its directory.
-pub(super) fn program(command: &str) -> String {
-    let first = command.split_whitespace().next().unwrap_or(command);
-    Path::new(first).file_name().map_or_else(
-        || first.to_owned(),
-        |name| name.to_string_lossy().into_owned(),
-    )
+/// A program file whose path has spaces, as under `C:Program Files`, is
+/// that path rather than its first word, and Windows' `.exe` is left off,
+/// so `node` reads the same on every system.
+pub(super) fn program(command: &str, exe: Option<&Path>) -> String {
+    let first = exe
+        .map(|exe| exe.to_string_lossy())
+        .filter(|exe| command.starts_with(exe.as_ref()))
+        .map_or_else(
+            || {
+                command
+                    .split_whitespace()
+                    .next()
+                    .unwrap_or(command)
+                    .to_owned()
+            },
+            std::borrow::Cow::into_owned,
+        );
+    let path = Path::new(&first);
+    let exe = path
+        .extension()
+        .is_some_and(|extension| extension.eq_ignore_ascii_case("exe"));
+    let name = if exe {
+        path.file_stem()
+    } else {
+        path.file_name()
+    };
+    name.map_or(first.clone(), |name| name.to_string_lossy().into_owned())
 }
 
 /// "2026-11-24 14:05:09", local time.
@@ -201,8 +222,17 @@ mod tests {
 
     #[test]
     fn a_program_is_named_without_its_directory() {
-        assert_eq!(program("/usr/local/bin/node server.js --port 3000"), "node");
-        assert_eq!(program("sleep 30"), "sleep");
-        assert_eq!(program(""), "");
+        assert_eq!(
+            program("/usr/local/bin/node server.js --port 3000", None),
+            "node"
+        );
+        assert_eq!(program("sleep 30", None), "sleep");
+        assert_eq!(program("", None), "");
+        let node = Path::new("/opt/my tools/node.exe");
+        assert_eq!(
+            program("/opt/my tools/node.exe server.js", Some(node)),
+            "node"
+        );
+        assert_eq!(program("PING.EXE -n 3", None), "PING");
     }
 }

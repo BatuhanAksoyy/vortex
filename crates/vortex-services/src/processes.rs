@@ -90,7 +90,8 @@ impl Monitor {
     }
 
     /// Asks `pid` and every process under it to end, the deepest first, so
-    /// none is left behind reparented; whether any was asked.
+    /// none is left behind reparented; whether any was asked. Windows has
+    /// no signal to ask with, so there each one is ended outright.
     #[must_use]
     pub fn stop(&self, pid: u32) -> bool {
         let mut tree = self.tree(pid);
@@ -98,7 +99,11 @@ impl Monitor {
         // Every one is asked, so no short-circuiting `any`.
         tree.iter()
             .filter_map(|process| self.system.process(Pid::from_u32(process.pid)))
-            .filter(|process| process.kill_with(Signal::Term).unwrap_or(false))
+            .filter(|process| {
+                process
+                    .kill_with(Signal::Term)
+                    .unwrap_or_else(|| process.kill())
+            })
             .count()
             > 0
     }
@@ -196,8 +201,18 @@ mod tests {
 
     #[test]
     fn a_child_shows_under_this_process_until_stopped() {
-        let mut child = std::process::Command::new("sleep")
-            .arg("30")
+        let (program, args, command) = if cfg!(windows) {
+            (
+                "ping",
+                ["-n", "30", "127.0.0.1"].as_slice(),
+                "ping -n 30 127.0.0.1",
+            )
+        } else {
+            ("sleep", ["30"].as_slice(), "sleep 30")
+        };
+        let mut child = std::process::Command::new(program)
+            .args(args)
+            .stdout(std::process::Stdio::null())
             .spawn()
             .unwrap();
         let mut monitor = Monitor::new().unwrap();
@@ -207,7 +222,7 @@ mod tests {
             .iter()
             .find(|process| process.pid == child.id())
             .unwrap();
-        assert_eq!((shown.depth, shown.command.as_str()), (1, "sleep 30"));
+        assert_eq!((shown.depth, shown.command.as_str()), (1, command));
         assert!(tree[0].memory > 0, "{tree:?}");
         assert_eq!(shown.parent, Some(std::process::id()));
         assert!(shown.started_at <= SystemTime::now());

@@ -41,8 +41,8 @@ pub fn create_worktree(
     path: &Path,
     name: &str,
 ) -> anyhow::Result<(Worktree, PathBuf)> {
-    let main = PathBuf::from(line(project, "--show-toplevel")?);
-    let prefix = PathBuf::from(line(project, "--show-prefix")?);
+    let main = vortex_sys::native(&line(project, "--show-toplevel")?);
+    let prefix = vortex_sys::native(&line(project, "--show-prefix")?);
     let Ok(base) = current_branch(&main) else {
         bail!("Check out a branch first; a worktree starts from one.");
     };
@@ -73,8 +73,8 @@ pub fn worktree_of(folder: &Path) -> anyhow::Result<Option<Worktree>> {
     let Ok(path) = line(folder, "--show-toplevel") else {
         return Ok(None);
     };
-    let path = PathBuf::from(path);
-    let git_dir = PathBuf::from(line(&path, "--absolute-git-dir")?);
+    let path = vortex_sys::native(&path);
+    let git_dir = vortex_sys::native(&line(&path, "--absolute-git-dir")?);
     let common = common_dir(&path)?;
     // The main checkout's git folder is the common one; a linked
     // worktree's is a folder inside it.
@@ -153,7 +153,7 @@ pub fn same_repository(project: &Path, folder: &Path) -> anyhow::Result<bool> {
     let (Ok(ours), Ok(theirs)) = (common_dir(project), common_dir(folder)) else {
         return Ok(false);
     };
-    Ok(ours.canonicalize()? == theirs.canonicalize()?)
+    Ok(vortex_sys::canonical(&ours)? == vortex_sys::canonical(&theirs)?)
 }
 
 /// The other checkouts of the repository `project` is in that lie inside
@@ -164,15 +164,15 @@ pub fn same_repository(project: &Path, folder: &Path) -> anyhow::Result<bool> {
 /// # Errors
 /// When `git` cannot run or `project` is not in a repository.
 pub fn nested_checkouts(project: &Path) -> anyhow::Result<Vec<PathBuf>> {
-    let inside = project.canonicalize()?;
+    let inside = vortex_sys::canonical(project)?;
     let listed = git(project, &["worktree", "list", "--porcelain"], &[0])?;
     let listed = String::from_utf8_lossy(&listed.stdout);
     let checkouts = (listed.lines())
         .filter_map(|line| line.strip_prefix("worktree "))
-        .map(PathBuf::from)
+        .map(vortex_sys::native)
         .filter(|path| {
             // A worktree whose folder is gone is still listed until pruned.
-            let found = path.canonicalize().ok();
+            let found = vortex_sys::canonical(path).ok();
             found.is_some_and(|found| found != inside && found.starts_with(&inside))
         });
     Ok(checkouts.collect())
@@ -185,7 +185,7 @@ fn common_dir(folder: &Path) -> anyhow::Result<PathBuf> {
         &["rev-parse", "--path-format=absolute", "--git-common-dir"],
         &[0],
     )?;
-    Ok(PathBuf::from(
+    Ok(vortex_sys::native(
         String::from_utf8_lossy(&common.stdout).trim(),
     ))
 }

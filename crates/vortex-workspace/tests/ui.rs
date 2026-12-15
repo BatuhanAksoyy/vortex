@@ -25,7 +25,7 @@ mod workspace {
     #[gpui_kit::test]
     async fn ctrl_p_opens_quick_open_and_enter_opens_the_file(cx: &mut TestAppContext) {
         let dir = project();
-        let root = std::fs::canonicalize(dir.path()).expect("canonical root");
+        let root = vortex_sys::canonical(dir.path()).expect("canonical root");
         let (window, workspace) = open_workspace(cx, root.clone());
         let any_window = window.into();
 
@@ -78,7 +78,7 @@ mod workspace {
     #[gpui_kit::test]
     fn clicking_the_close_button_of_the_last_tab_closes_it(cx: &mut TestAppContext) {
         let dir = project();
-        let root = std::fs::canonicalize(dir.path()).expect("canonical root");
+        let root = vortex_sys::canonical(dir.path()).expect("canonical root");
         let (window, workspace) = open_workspace(cx, root.clone());
         let window = window.into();
         press(cx, window, &primary("p"));
@@ -103,7 +103,7 @@ mod workspace {
     #[gpui_kit::test]
     fn close_editor_keeps_a_tab_with_unsaved_changes(cx: &mut TestAppContext) {
         let dir = project();
-        let root = std::fs::canonicalize(dir.path()).expect("canonical root");
+        let root = vortex_sys::canonical(dir.path()).expect("canonical root");
         let (window, workspace) = open_workspace(cx, root.clone());
         let window = window.into();
         let active = |cx: &mut TestAppContext| cx.update(|cx| workspace.read(cx).active_file(cx));
@@ -176,7 +176,7 @@ mod workspace {
     #[gpui_kit::test]
     fn the_file_tree_opens_a_file(cx: &mut TestAppContext) {
         let dir = project();
-        let root = std::fs::canonicalize(dir.path()).expect("canonical root");
+        let root = vortex_sys::canonical(dir.path()).expect("canonical root");
         let (window, workspace) = open_workspace(cx, root.clone());
         let window = window.into();
         press(cx, window, &primary("shift-e"));
@@ -308,7 +308,7 @@ mod workspace {
     #[gpui_kit::test]
     fn split_editor_moves_the_file_beside_the_editor(cx: &mut TestAppContext) {
         let dir = project();
-        let root = std::fs::canonicalize(dir.path()).expect("canonical root");
+        let root = vortex_sys::canonical(dir.path()).expect("canonical root");
         let (window, workspace) = open_workspace(cx, root.clone());
         let window = window.into();
         press(cx, window, &primary("shift-e"));

@@ -99,7 +99,7 @@ impl SearchPage {
 
     fn file_row(&self, at: usize, first: usize, count: usize, cx: &Context<Self>) -> AnyElement {
         let theme = cx.theme();
-        let path = self.found.hits[first].path.to_string_lossy().into_owned();
+        let path = vortex_sys::slashed(&self.found.hits[first].path);
         let (folder, name) = path.rsplit_once('/').unwrap_or(("", &path));
         h_flex()
             .id(("search-file", at))

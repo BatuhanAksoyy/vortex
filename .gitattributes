@@ -1,0 +1,6 @@
+# Sources and the fixtures tests compare byte for byte stay LF on every
+# platform, also in a Windows checkout.
+* text=auto eol=lf
+*.ico binary
+*.icns binary
+*.png binary
