@@ -199,6 +199,31 @@ mod replay {
         translator.on_line(&request.to_string())
     }
 
+    /// A model picked before the agent has a session is asked for once it has
+    /// one, not lost with the old model staying.
+    #[test]
+    fn a_model_picked_while_starting_is_applied_when_ready() {
+        let mut translator = Translator::new(Start::default());
+        let begin = translator.begin();
+        assert_eq!(begin["method"], "initialize");
+        let picked = translator.on_command(SessionCommand::SetModel("opencode/other".into()));
+        assert_eq!(picked.out, Vec::<Value>::new());
+        let initialized = serde_json::json!({
+            "jsonrpc": "2.0", "id": begin["id"], "result": { "agentInfo": { "version": "2" } }
+        });
+        let new_session = translator.on_line(&initialized.to_string());
+        let created = serde_json::json!({
+            "jsonrpc": "2.0", "id": new_session.out[0]["id"],
+            "result": { "sessionId": "ses", "configOptions": [{
+                "id": "model", "currentValue": "opencode/first",
+                "options": [{"value": "opencode/first"}, {"value": "opencode/other"}]
+            }] }
+        });
+        let ready = translator.on_line(&created.to_string());
+        assert_eq!(ready.out[0]["method"], "session/set_config_option");
+        assert_eq!(ready.out[0]["params"]["value"], "opencode/other");
+    }
+
     /// Only Bypass, the desktop app's auto-accept, answers for the user.
     #[test]
     fn bypass_answers_what_the_agent_asks_and_other_modes_ask_the_user() {

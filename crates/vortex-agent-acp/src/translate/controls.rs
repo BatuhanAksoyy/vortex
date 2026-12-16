@@ -100,7 +100,12 @@ impl Translator {
     }
 
     pub(super) fn set_model(&mut self, model: String) -> Option<Value> {
-        let session = self.session.clone()?;
+        let Some(session) = self.session.clone() else {
+            // Picked while the agent is still starting: `session_ready`
+            // applies it, else the pick would be lost and the old model stay.
+            self.start.model = Some(model);
+            return None;
+        };
         let params = json!({ "sessionId": session, "configId": "model", "value": model });
         Some(self.ask("session/set_config_option", params, Asked::Model(model)))
     }
