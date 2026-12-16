@@ -9,7 +9,7 @@ use crate::{attributes, complexity, workspace};
 pub const MAX_CYCLOMATIC_COMPLEXITY: usize = 10;
 pub const MAX_FILE_LINES: usize = 400;
 pub const EXPECT_BASELINE: &str = "quality/expect-baseline.txt";
-const UNSAFE_CRATE: &str = "crates/kiln-sys/";
+const UNSAFE_CRATE: &str = "crates/vortex-sys/";
 
 pub fn check(root: &Path) -> anyhow::Result<()> {
     let mut violations = Vec::new();
@@ -61,7 +61,7 @@ pub fn check_source(path: &str, source: &str) -> Vec<String> {
     if !path.starts_with(UNSAFE_CRATE) {
         violations.extend(at(
             &facts.unsafe_suppressions,
-            "unsafe code outside crates/kiln-sys",
+            "unsafe code outside crates/vortex-sys",
         ));
     }
     violations.extend(
@@ -162,7 +162,7 @@ mod tests {
     fn unsafe_expectation_is_only_allowed_in_sys_crate() {
         let line = "#[expect(unsafe_code, reason = \"ffi\")]\nfn f() {}\n";
         assert_eq!(
-            check_source("crates/kiln-sys/src/lib.rs", line),
+            check_source("crates/vortex-sys/src/lib.rs", line),
             Vec::<String>::new()
         );
         assert_eq!(check_source("crates/kiln/src/main.rs", line).len(), 1);
