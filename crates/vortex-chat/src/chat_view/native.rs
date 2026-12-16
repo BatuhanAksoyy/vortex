@@ -19,6 +19,14 @@ use crate::{
     slash::NativeCommand,
 };
 
+/// The two ways to change the model besides the `/model` argument: the
+/// picker `/model` opens, and the search of the strip's model panel.
+#[derive(Default)]
+pub(super) struct ModelChoice {
+    pub(super) picker: Option<ModelPicker>,
+    pub(super) search: Option<super::model_panel::ModelSearch>,
+}
+
 /// The model picker's chosen row.
 #[derive(Default)]
 pub(super) struct ModelPicker {
@@ -108,14 +116,14 @@ impl ChatView {
             scroll: ScrollHandle::new(),
         };
         picker.scroll.scroll_to_item(selected);
-        self.model_picker = Some(picker);
+        self.models.picker = Some(picker);
         cx.notify();
     }
 
     /// `false` when the picker is closed.
     pub(super) fn move_model_choice(&mut self, step: isize, cx: &mut Context<Self>) -> bool {
         let count = self.agent.models().len();
-        let Some(picker) = &mut self.model_picker else {
+        let Some(picker) = &mut self.models.picker else {
             return false;
         };
         picker.selected = wrap(picker.selected, step, count);
@@ -126,7 +134,7 @@ impl ChatView {
 
     /// Switches to the chosen model; `false` when the picker is closed.
     pub(super) fn pick_model_choice(&mut self, cx: &mut Context<Self>) -> bool {
-        let Some(picker) = self.model_picker.take() else {
+        let Some(picker) = self.models.picker.take() else {
             return false;
         };
         if let Some(option) = self.agent.models().get(picker.selected) {
@@ -139,7 +147,7 @@ impl ChatView {
 
     /// `false` when the picker is already closed.
     pub(super) fn close_model_picker(&mut self, cx: &mut Context<Self>) -> bool {
-        let was_open = self.model_picker.take().is_some();
+        let was_open = self.models.picker.take().is_some();
         if was_open {
             cx.notify();
         }
@@ -147,7 +155,7 @@ impl ChatView {
     }
 
     pub(super) fn render_model_picker(&self, cx: &Context<Self>) -> Option<AnyElement> {
-        let picker = self.model_picker.as_ref()?;
+        let picker = self.models.picker.as_ref()?;
         let current = self.agent.selected_model().map(|option| option.id.clone());
         let rows = self
             .agent
@@ -198,7 +206,7 @@ impl ChatView {
                 this.child(Icon::new(IconName::Check).in_row())
             })
             .on_click(cx.listener(move |this, _, _, cx| {
-                this.model_picker = None;
+                this.models.picker = None;
                 this.set_model(&model, cx);
             }))
     }

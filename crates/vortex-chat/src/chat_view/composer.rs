@@ -17,7 +17,7 @@ use gpui_kit::{
     },
     div, px,
 };
-use vortex_agent::{Effort, ModelOption, PermissionMode};
+use vortex_agent::{Effort, PermissionMode};
 
 use super::ChatView;
 use crate::look::Spot;
@@ -143,30 +143,6 @@ impl ChatView {
             })
     }
 
-    pub(super) fn model_menu(&self, view: &WeakEntity<Self>) -> Option<impl IntoElement> {
-        let label = self.agent.model_label()?;
-        let selected = self.agent.selected_model().map(|option| option.id.clone());
-        let options = self.agent.models().to_vec();
-        let view = view.clone();
-        Some(
-            Button::new("chat-model")
-                .ghost()
-                .control_fitted(
-                    Icon::new(gpui_kit::assets::IconName::Sparkles),
-                    label.clone(),
-                    self.fit.is_compact(),
-                )
-                .tooltip(self.said_when_compact(&label, "Change model"))
-                .dropdown_menu_with_anchor(Anchor::BottomLeft, move |menu, _, _| {
-                    let menu = menu.min_w(px(MENU_WIDTH)).max_h(px(420.)).scrollable(true);
-                    options.iter().fold(menu, |menu, option| {
-                        let checked = selected.as_deref() == Some(option.id.as_str());
-                        menu.item(model_item(option, checked, &view))
-                    })
-                }),
-        )
-    }
-
     /// Shown once the agent names the effort, for a model that takes one.
     pub(super) fn effort_menu(&self, view: &WeakEntity<Self>) -> Option<impl IntoElement> {
         let current = self.agent.effort();
@@ -265,26 +241,6 @@ fn mode_item(mode: PermissionMode, checked: bool, view: &WeakEntity<ChatView>) -
     .checked(checked)
     .on_click(move |_, window, cx| {
         let _ = view.update(cx, |view, cx| view.choose_mode(mode, window, cx));
-    })
-}
-
-fn model_item(option: &ModelOption, checked: bool, view: &WeakEntity<ChatView>) -> PopupMenuItem {
-    let view = view.clone();
-    let model = option.id.clone();
-    let id = SharedString::from(format!("chat-model-{model}"));
-    let name = SharedString::from(option.name.clone());
-    let description = SharedString::from(option.description.clone());
-    PopupMenuItem::element(move |_, cx| {
-        option_row(
-            id.clone(),
-            name.clone(),
-            description.clone(),
-            cx.theme().muted_foreground,
-        )
-    })
-    .checked(checked)
-    .on_click(move |_, _, cx| {
-        let _ = view.update(cx, |view, cx| view.set_model(&model, cx));
     })
 }
 

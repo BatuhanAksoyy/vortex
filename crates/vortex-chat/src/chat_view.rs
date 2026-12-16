@@ -26,6 +26,7 @@ mod install_card;
 mod layout;
 mod menu_keys;
 mod mode;
+mod model_panel;
 mod native;
 mod picture_viewer;
 mod pinned;
@@ -71,7 +72,6 @@ use crate::{
 use accounts_state::AccountsPanel;
 use history::Conversation;
 pub use history::{ChatEvent, Stored};
-use native::ModelPicker;
 use slash_menu::SlashMenu;
 
 /// A running agent process. Dropping it stops the process.
@@ -100,6 +100,7 @@ enum StripPanel {
     Cache,
     Skills,
     Hooks,
+    Models,
 }
 
 pub struct ChatView {
@@ -151,7 +152,7 @@ pub struct ChatView {
     /// newest, while the box still holds it unchanged.
     recalled: Option<(usize, String)>,
     slash: SlashMenu,
-    model_picker: Option<ModelPicker>,
+    models: native::ModelChoice,
     open_panel: Option<StripPanel>,
     prompt: Option<ShownPrompt>,
     skill_menu: SkillMenu,
@@ -229,7 +230,7 @@ impl ChatView {
             find: None,
             recalled: None,
             slash: SlashMenu::default(),
-            model_picker: None,
+            models: native::ModelChoice::default(),
             open_panel: None,
             prompt: None,
             skill_menu: SkillMenu::default(),

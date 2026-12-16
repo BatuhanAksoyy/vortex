@@ -145,7 +145,7 @@ impl ChatView {
             Item::Hooks if skills_and_hooks => self.hooks_button(cx).into_any_element(),
             Item::Skills | Item::Hooks => return None,
             Item::Mode => self.mode_menu(&view).into_any_element(),
-            Item::Model => self.model_menu(&view)?.into_any_element(),
+            Item::Model => self.model_menu(cx)?.into_any_element(),
             Item::Effort => self.effort_menu(&view)?.into_any_element(),
             _ => Self::attach_button(cx).into_any_element(),
         })
