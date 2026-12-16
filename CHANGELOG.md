@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.9.2 — 2026-12-16
+
+### Added
+
+- Search the models in the composer's model menu: type part of a name, and
+  Enter picks the first match.
+- Vortex source builds on Windows; the release still ships macOS builds only.
+
+### Fixed
+
+- A model picked before the OpenCode session had started is applied once it
+  has, instead of the old model staying.
+- The usage percent in the title bar is no longer clipped when the
+  conversation's title is long.
+
 ## 1.9.1 — 2026-12-15
 
 ### Added
