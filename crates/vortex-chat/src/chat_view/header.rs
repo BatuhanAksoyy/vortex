@@ -80,20 +80,24 @@ impl ChatView {
     }
 
     fn usage_element(&self, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
-        usage_meter(
-            self.agent.usage(),
-            UsageTimes {
-                updated: self.agent.usage_updated_at(),
-                refused_until: self.usage_refused_until(cx),
-                this_chat: self.this_chat(cx),
-            },
-            Shown {
-                open: self.is_open(StripPanel::Usage),
-            },
-            cx.entity().downgrade(),
-            cx,
-        )
-        .into_any_element()
+        // A row that shrinks under a long title squeezes a flexible meter
+        // until its percent is clipped; the meter keeps its own width.
+        div()
+            .flex_none()
+            .child(usage_meter(
+                self.agent.usage(),
+                UsageTimes {
+                    updated: self.agent.usage_updated_at(),
+                    refused_until: self.usage_refused_until(cx),
+                    this_chat: self.this_chat(cx),
+                },
+                Shown {
+                    open: self.is_open(StripPanel::Usage),
+                },
+                cx.entity().downgrade(),
+                cx,
+            ))
+            .into_any_element()
     }
 }
 
