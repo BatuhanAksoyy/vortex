@@ -19,6 +19,7 @@ mod native {
 
     fn ready() -> AgentEvent {
         let option = |id: &str, resolved: &str, name: &str| ModelOption {
+            fast: false,
             id: id.into(),
             resolved: resolved.into(),
             name: name.into(),

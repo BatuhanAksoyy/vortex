@@ -80,6 +80,35 @@ impl ClaudeBackend {
             .as_deref()
             .map_or_else(Vec::new, |config| history::project_dirs(config, cwd))
     }
+
+    /// The CLI as `spec` starts it.
+    fn command(&self, spec: &SessionSpec) -> Command {
+        let mut command = Command::new(self.program.path());
+        command.no_console();
+        command.args(ARGS);
+        // Lets the user switch to bypassing permissions later; it does not
+        // turn it on. The CLI refuses the switch without it.
+        command.arg("--allow-dangerously-skip-permissions");
+        if let Some(model) = &spec.model {
+            command.args(["--model", model]);
+        }
+        if let Some(mode) = spec.mode {
+            command.args(["--permission-mode", control::mode_name(mode)]);
+        }
+        if let Some(effort) = spec.effort {
+            command.args(["--effort", control::effort_name(effort)]);
+        }
+        if let Some(session_id) = &spec.resume {
+            command.args(["--resume", session_id]);
+            if spec.fork {
+                command.arg("--fork-session");
+            }
+        }
+        let mut extra = extra_args(spec);
+        control::add_boosts(&mut extra, spec.boosts);
+        command.args(extra);
+        command
+    }
 }
 
 /// Vortex's tools and what another harness handed over, as arguments.
@@ -104,28 +133,7 @@ impl AgentBackend for ClaudeBackend {
     }
 
     fn spawn(&self, spec: SessionSpec) -> anyhow::Result<Session> {
-        let mut command = Command::new(self.program.path());
-        command.no_console();
-        command.args(ARGS);
-        // Lets the user switch to bypassing permissions later; it does not
-        // turn it on. The CLI refuses the switch without it.
-        command.arg("--allow-dangerously-skip-permissions");
-        if let Some(model) = &spec.model {
-            command.args(["--model", model]);
-        }
-        if let Some(mode) = spec.mode {
-            command.args(["--permission-mode", control::mode_name(mode)]);
-        }
-        if let Some(effort) = spec.effort {
-            command.args(["--effort", control::effort_name(effort)]);
-        }
-        if let Some(session_id) = &spec.resume {
-            command.args(["--resume", session_id]);
-            if spec.fork {
-                command.arg("--fork-session");
-            }
-        }
-        command.args(extra_args(&spec));
+        let mut command = self.command(&spec);
         let resumed = spec
             .resume
             .clone()

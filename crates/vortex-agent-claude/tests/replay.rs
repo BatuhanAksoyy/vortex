@@ -225,6 +225,7 @@ mod replay {
         let backend = ClaudeBackend::new(env!("CARGO_BIN_EXE_fake-claude"));
         backend
             .spawn(SessionSpec {
+                boosts: vortex_agent::Boosts::default(),
                 cwd: std::env::temp_dir(),
                 env: vec![(
                     "VORTEX_FAKE_CLAUDE_FIXTURE".into(),
@@ -340,6 +341,7 @@ mod live {
         let dir = std::env::temp_dir().join(format!("vortex-live-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let spec = SessionSpec {
+            boosts: vortex_agent::Boosts::default(),
             cwd: dir.clone(),
             env: Vec::new(),
             model: Some("haiku".into()),

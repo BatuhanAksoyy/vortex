@@ -21,6 +21,7 @@ mod composer {
 
     fn ready() -> AgentEvent {
         let option = |id: &str, resolved: &str, name: &str| ModelOption {
+            fast: false,
             id: id.into(),
             resolved: resolved.into(),
             name: name.into(),
@@ -362,5 +363,35 @@ mod composer {
                 Some(Effort::Low)
             )
         );
+    }
+
+    #[gpui_kit::test]
+    fn fast_mode_and_ultracode_start_a_process_that_has_them(cx: &mut TestAppContext) {
+        let harness = Harness::new(cx);
+        let AgentEvent::Ready(mut info) = ready() else {
+            unreachable!("ready")
+        };
+        for model in &mut info.models {
+            model.fast = true;
+            model.efforts.push(Effort::Xhigh);
+        }
+        harness.emit(cx, AgentEvent::Ready(info));
+        harness.emit(cx, started());
+        harness.emit(cx, AgentEvent::EffortChanged(Some(Effort::High)));
+        let spawned = |harness: &Harness| {
+            let script = harness.script.borrow();
+            let spec = script.last_spec.as_ref().expect("spawned");
+            (spec.boosts.fast, spec.boosts.ultracode, spec.effort)
+        };
+        assert_eq!(spawned(&harness), (false, false, None));
+
+        harness.with_window(cx, |window, cx| window.click("chat-effort", cx));
+        harness.with_window(cx, |window, cx| window.click("chat-fast-mode", cx));
+        assert_eq!(spawned(&harness), (true, false, Some(Effort::High)));
+
+        harness.emit(cx, AgentEvent::EffortChanged(Some(Effort::High)));
+        harness.with_window(cx, |window, cx| window.click("chat-effort", cx));
+        harness.with_window(cx, |window, cx| window.click("chat-effort-ultracode", cx));
+        assert_eq!(spawned(&harness), (true, true, Some(Effort::Xhigh)));
     }
 }

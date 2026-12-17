@@ -27,6 +27,7 @@ const DEFAULT_MODEL: &str = "default";
 
 #[derive(Default)]
 pub struct AgentState {
+    pub boosts: vortex_agent::Boosts,
     models: Vec<ModelOption>,
     /// The concrete model id in use, as the agent last reported it.
     model: Option<String>,

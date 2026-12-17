@@ -5,7 +5,7 @@ use async_process::{Child, ChildStdin, Stdio};
 use futures::{AsyncBufReadExt as _, AsyncReadExt as _, StreamExt as _, io::BufReader, stream};
 use serde_json::Value;
 use vortex_agent::{
-    AgentBackend, AgentEvent, Features, HarnessSettings, OneShot, PastMessage, PastSession,
+    AgentBackend, AgentEvent, Boosts, Features, HarnessSettings, OneShot, PastMessage, PastSession,
     Pending, Session, SessionCommand, SessionSpec, SignIn,
 };
 
@@ -20,6 +20,16 @@ const STDERR_TAIL_BYTES: usize = 4096;
 
 pub struct CodexBackend {
     program: vortex_agent::Program,
+}
+
+/// A resumed thread keeps the tier it last ran on, so with fast mode off it
+/// is told to go back, or it would go on costing more unseen.
+fn service_tier(boosts: Boosts, resumed: bool) -> Option<&'static str> {
+    if boosts.fast {
+        Some(crate::report::FAST_TIER)
+    } else {
+        resumed.then_some("default")
+    }
 }
 
 impl CodexBackend {
@@ -50,6 +60,7 @@ impl AgentBackend for CodexBackend {
             model: spec.model,
             mode: spec.mode.unwrap_or_default(),
             effort: spec.effort,
+            service_tier: service_tier(spec.boosts, spec.resume.is_some()),
             resume: spec.resume,
             instructions: spec.handoff,
             tools: spec.tools,
@@ -83,6 +94,7 @@ impl AgentBackend for CodexBackend {
         // Vortex does not read Codex's skills and hooks yet, and its prompt
         // cache is not one Vortex can time.
         Features {
+            ultracode: false,
             skills_and_hooks: false,
             prompt_cache: false,
         }

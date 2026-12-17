@@ -123,6 +123,7 @@ mod live {
     fn live_claude_saves_a_skill_state() {
         let dir = project();
         let spec = SessionSpec {
+            boosts: vortex_agent::Boosts::default(),
             cwd: dir.clone(),
             env: Vec::new(),
             model: None,

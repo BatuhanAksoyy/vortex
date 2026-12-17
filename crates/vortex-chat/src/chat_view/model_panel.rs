@@ -215,6 +215,7 @@ mod tests {
 
     fn model(id: &str, name: &str) -> ModelOption {
         ModelOption {
+            fast: false,
             id: id.into(),
             resolved: id.into(),
             name: name.into(),

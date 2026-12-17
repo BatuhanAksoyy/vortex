@@ -4,7 +4,7 @@ directions as JSONL, one `{"dir": "in"|"out", "msg": ...}` per line.
 
 usage: capture.py <case> <out.jsonl>
   case: controls | turn | command | deny | edit | interrupt | resume | history
-        | picture | view | thinking | subagent | mcp | mcp_approval | mcp_auto_review
+        | picture | view | fast | thinking | subagent | mcp | mcp_approval | mcp_auto_review
         | steer | aside | login | slash | config
 
 "controls" sends no prompt, so it spends no usage: it lists the models and
@@ -21,6 +21,7 @@ record holds the first thread's id.
 "history" runs a tiny turn, then lists the stored threads and reads that one
 with its turns, as a reopened chat does.
 "picture" sends a red square as a local image beside the text.
+"fast" sends no prompt: it lists the models and starts a thread on the fast tier.
 "view" has the model open a red square from disk with its image viewer.
 "thinking" asks a puzzle at high effort with summaries, so the turn has
 several reasoning items around a command.
@@ -306,6 +307,10 @@ def run():
         items = text("What color is this square? Reply with the color alone.")
         items.append({"type": "localImage", "path": os.path.abspath("square.png")})
         turn(server, thread(server), items)
+    elif case == "fast":
+        # No prompt, so no usage; needs an account whose models list a fast tier.
+        server.request("model/list", {})
+        thread(server, serviceTier="priority")
     elif case == "view":
         square_png("square.png")
         thread_id = thread(server, approvalPolicy="never", sandbox="read-only")

@@ -5,7 +5,7 @@
 use serde::Deserialize;
 use serde_json::Value;
 use vortex_agent::{
-    Account, AgentEvent, ContextCategory, ContextKind, ContextUsage, Effort, ModelOption,
+    Account, AgentEvent, Boosts, ContextCategory, ContextKind, ContextUsage, Effort, ModelOption,
     PermissionMode, SessionInfo, SlashCommand,
 };
 
@@ -116,6 +116,8 @@ struct WireModel {
     description: String,
     #[serde(default)]
     supported_effort_levels: Vec<String>,
+    #[serde(default)]
+    supports_fast_mode: bool,
 }
 
 /// The `get_settings` reply's values in use, after the CLI resolved each
@@ -240,6 +242,33 @@ fn category(category: WireCategory) -> ContextCategory {
     }
 }
 
+/// Adds what `boosts` needs to the arguments' `--settings`. The CLI turns
+/// fast mode on for a program only this way, and ultracode needs its
+/// workflows. They join the settings already there: of two `--settings` one
+/// would be lost, maybe the one that refuses the agent's own commits.
+pub fn add_boosts(args: &mut Vec<String>, boosts: Boosts) {
+    if boosts == Boosts::default() {
+        return;
+    }
+    let given = args.iter().position(|arg| arg == "--settings");
+    let mut settings = given
+        .and_then(|flag| args.get(flag + 1))
+        .and_then(|text| serde_json::from_str::<serde_json::Map<String, Value>>(text).ok())
+        .unwrap_or_default();
+    if boosts.fast {
+        settings.insert("fastMode".into(), true.into());
+    }
+    if boosts.ultracode {
+        settings.insert("ultracode".into(), true.into());
+        settings.insert("enableWorkflows".into(), true.into());
+    }
+    let settings = Value::Object(settings).to_string();
+    match given.and_then(|flag| args.get_mut(flag + 1)) {
+        Some(value) => *value = settings,
+        None => args.extend(["--settings".to_owned(), settings]),
+    }
+}
+
 fn model_option(model: WireModel) -> ModelOption {
     let name = if model.display_name.is_empty() {
         model.value.clone()
@@ -247,6 +276,7 @@ fn model_option(model: WireModel) -> ModelOption {
         model.display_name
     };
     ModelOption {
+        fast: model.supports_fast_mode,
         resolved: if model.resolved_model.is_empty() {
             model.value.clone()
         } else {
@@ -321,5 +351,37 @@ mod tests {
         .map(|command| command.name)
         .collect();
         assert_eq!(names, ["compact", "antigravity:delegate"]);
+    }
+
+    #[test]
+    fn boosts_join_the_settings_already_given() {
+        let both = Boosts {
+            fast: true,
+            ultracode: true,
+        };
+        let mut args = vec![
+            "--settings".to_owned(),
+            r#"{"permissions":{"deny":["Bash(git push:*)"]}}"#.to_owned(),
+        ];
+        add_boosts(&mut args, both);
+        assert_eq!(args.len(), 2, "one --settings");
+        let settings: Value = serde_json::from_str(&args[1]).unwrap();
+        assert_eq!(settings["fastMode"], true);
+        assert_eq!(settings["ultracode"], true);
+        assert_eq!(settings["permissions"]["deny"][0], "Bash(git push:*)");
+
+        let mut alone = Vec::new();
+        add_boosts(&mut alone, Boosts::default());
+        assert_eq!(alone, Vec::<String>::new());
+        add_boosts(&mut alone, both);
+        assert_eq!(alone[0], "--settings");
+    }
+
+    #[test]
+    fn a_model_says_whether_it_has_a_fast_mode() {
+        let listed = |json| model_option(serde_json::from_value(json).unwrap());
+        let fast = serde_json::json!({"value": "opus", "supportsFastMode": true});
+        assert!(listed(fast).fast);
+        assert!(!listed(serde_json::json!({"value": "haiku"})).fast);
     }
 }

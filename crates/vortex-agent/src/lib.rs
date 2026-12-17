@@ -23,7 +23,7 @@ mod usage;
 
 pub use command::{PermissionMode, SessionCommand};
 pub use effort::{Effort, PromptTokens, SpentTokens};
-pub use features::Features;
+pub use features::{Boosts, Features};
 pub use harness_settings::{FieldKind, HarnessField, HarnessSettings, scalars, set_at, value_at};
 pub use hooks::{Hook, HookEdit, HookEvent, HookScope, Hooks, StoredHook};
 pub use install::{Cli, Install, Method, fetch, is_newer, parse_version};
@@ -77,6 +77,7 @@ pub struct SessionSpec {
     pub mode: Option<PermissionMode>,
     /// Effort to start with; `None` keeps the agent's default.
     pub effort: Option<Effort>,
+    pub boosts: Boosts,
     /// A session to continue, by the id `AgentEvent::Started` reported;
     /// `None` starts a new conversation.
     pub resume: Option<String>,
@@ -204,6 +205,8 @@ pub struct Session {
 /// A model the agent offers, as it names and describes it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ModelOption {
+    /// Whether the model has a fast mode.
+    pub fast: bool,
     /// What to pass to [`SessionCommand::SetModel`], e.g. `sonnet`.
     pub id: String,
     /// The concrete model the id currently means.

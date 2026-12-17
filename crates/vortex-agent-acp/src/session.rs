@@ -111,6 +111,7 @@ impl AgentBackend for OpenCodeBackend {
 
     fn features(&self) -> Features {
         Features {
+            ultracode: false,
             skills_and_hooks: false,
             prompt_cache: false,
         }

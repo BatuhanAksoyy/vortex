@@ -157,6 +157,7 @@ pub fn models(options: &[Value]) -> Vec<ModelOption> {
                 Vec::new()
             };
             Some(ModelOption {
+                fast: false,
                 resolved: id.clone(),
                 id,
                 name: owned(&option["name"]),

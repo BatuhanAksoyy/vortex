@@ -17,7 +17,7 @@ use gpui_kit::{
     },
     div, px,
 };
-use vortex_agent::{Effort, PermissionMode};
+use vortex_agent::PermissionMode;
 
 use super::ChatView;
 use crate::look::Spot;
@@ -28,7 +28,7 @@ use crate::{
     spinner,
 };
 
-const MENU_WIDTH: f32 = 280.;
+pub(super) const MENU_WIDTH: f32 = 280.;
 
 impl ChatView {
     pub(super) fn render_composer(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
@@ -143,34 +143,6 @@ impl ChatView {
             })
     }
 
-    /// Shown once the agent names the effort, for a model that takes one.
-    pub(super) fn effort_menu(&self, view: &WeakEntity<Self>) -> Option<impl IntoElement> {
-        let current = self.agent.effort();
-        let label = current.map_or("Default effort", agent_state::effort_label);
-        let efforts = self.agent.efforts().to_vec();
-        if efforts.is_empty() || (current.is_none() && !self.backend.shows_default_effort()) {
-            return None;
-        }
-        let view = view.clone();
-        Some(
-            Button::new("chat-effort")
-                .ghost()
-                .control_fitted(
-                    Icon::new(gpui_kit::assets::IconName::Brain),
-                    label,
-                    self.fit.is_compact(),
-                )
-                .tooltip(self.said_when_compact(label, "Change effort"))
-                .dropdown_menu_with_anchor(Anchor::BottomLeft, move |menu, _, _| {
-                    efforts
-                        .iter()
-                        .fold(menu.min_w(px(MENU_WIDTH)), |menu, effort| {
-                            menu.item(effort_item(*effort, Some(*effort) == current, &view))
-                        })
-                }),
-        )
-    }
-
     fn action_button(&self, cx: &mut Context<Self>) -> AnyElement {
         if self.can_stop(cx) {
             round_button(
@@ -241,27 +213,6 @@ fn mode_item(mode: PermissionMode, checked: bool, view: &WeakEntity<ChatView>) -
     .checked(checked)
     .on_click(move |_, window, cx| {
         let _ = view.update(cx, |view, cx| view.choose_mode(mode, window, cx));
-    })
-}
-
-fn effort_item(effort: Effort, checked: bool, view: &WeakEntity<ChatView>) -> PopupMenuItem {
-    let view = view.clone();
-    let id = SharedString::from(format!("chat-effort-{effort:?}"));
-    let (name, description) = (
-        agent_state::effort_label(effort),
-        agent_state::effort_description(effort),
-    );
-    PopupMenuItem::element(move |_, cx| {
-        option_row(
-            id.clone(),
-            name.into(),
-            description.into(),
-            cx.theme().muted_foreground,
-        )
-    })
-    .checked(checked)
-    .on_click(move |_, _, cx| {
-        let _ = view.update(cx, |view, cx| view.set_effort(effort, cx));
     })
 }
 

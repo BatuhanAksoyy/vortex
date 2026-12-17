@@ -181,6 +181,7 @@ mod customize {
     /// an account with a long address.
     fn ready() -> AgentEvent {
         let model = ModelOption {
+            fast: false,
             id: "default".into(),
             resolved: "claude-opus-5-5".into(),
             name: "Default (recommended)".into(),

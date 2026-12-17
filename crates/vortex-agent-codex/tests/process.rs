@@ -14,6 +14,7 @@ mod process {
         let fixture = format!("{}/tests/fixtures/{name}.jsonl", env!("CARGO_MANIFEST_DIR"));
         let session = CodexBackend::new(env!("CARGO_BIN_EXE_fake-codex"))
             .spawn(SessionSpec {
+                boosts: vortex_agent::Boosts::default(),
                 cwd: std::env::temp_dir(),
                 env: vec![("VORTEX_FAKE_CODEX_FIXTURE".into(), fixture)],
                 model: None,

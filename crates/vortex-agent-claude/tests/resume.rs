@@ -31,6 +31,7 @@ mod resume {
             driver,
         } = backend
             .spawn(SessionSpec {
+                boosts: vortex_agent::Boosts::default(),
                 cwd: std::env::temp_dir(),
                 env: vec![(
                     "VORTEX_FAKE_CLAUDE_FIXTURE".into(),

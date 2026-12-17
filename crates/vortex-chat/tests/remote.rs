@@ -205,6 +205,7 @@ mod remote {
 
     fn model(id: &str, efforts: Vec<vortex_agent::Effort>) -> vortex_agent::ModelOption {
         vortex_agent::ModelOption {
+            fast: false,
             id: id.into(),
             resolved: id.into(),
             name: id.to_uppercase(),

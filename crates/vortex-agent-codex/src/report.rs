@@ -120,6 +120,9 @@ pub fn effort_name(effort: Effort) -> &'static str {
     }
 }
 
+/// The service tier Codex's apps call Fast.
+pub const FAST_TIER: &str = "priority";
+
 /// The models the user may pick, the default one first.
 pub fn models(listed: &[protocol::Model]) -> Vec<ModelOption> {
     let mut shown: Vec<&protocol::Model> = listed.iter().filter(|model| !model.hidden).collect();
@@ -127,6 +130,7 @@ pub fn models(listed: &[protocol::Model]) -> Vec<ModelOption> {
     shown
         .into_iter()
         .map(|model| ModelOption {
+            fast: (model.service_tiers.iter().flatten()).any(|tier| tier.id == FAST_TIER),
             id: model.id.clone(),
             resolved: model.model.clone(),
             name: model.display_name.clone(),
@@ -207,5 +211,22 @@ mod tests {
         assert_eq!(usage.session, None);
         assert_eq!(usage.weekly.map(|w| w.percent), Some(100));
         assert_eq!(usage.limited.and_then(|l| l.until), Some(super::at(1000)));
+    }
+
+    #[test]
+    fn a_model_listing_the_fast_tier_has_a_fast_mode() {
+        use crate::{protocol, report::models};
+
+        let listed = include_str!("../tests/fixtures/fast.jsonl")
+            .lines()
+            .find_map(|line| {
+                let record: serde_json::Value = serde_json::from_str(line).unwrap();
+                let data = record["msg"]["result"]["data"].clone();
+                serde_json::from_value::<Vec<protocol::Model>>(data).ok()
+            })
+            .unwrap();
+        let shown = models(&listed);
+        assert_ne!(shown.len(), 0);
+        assert!(shown.iter().all(|model| model.fast), "{shown:?}");
     }
 }

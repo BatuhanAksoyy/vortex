@@ -5,7 +5,9 @@ use gpui_kit::prelude::*;
 use std::time::SystemTime;
 
 use gpui_kit::{Context, Window};
-use vortex_agent::{AgentEvent, Effort, PermissionMode, SessionCommand, SessionSpec, ToolServer};
+use vortex_agent::{
+    AgentEvent, Boosts, Effort, PermissionMode, SessionCommand, SessionSpec, ToolServer,
+};
 
 use super::{ChatView, LiveSession};
 
@@ -140,7 +142,12 @@ impl ChatView {
                 .map_or_else(Vec::new, |id| self.accounts.read(cx).env(id)),
             model: self.agent.chosen_model().map(str::to_owned),
             mode: self.agent.start_mode(),
-            effort: self.agent.start_effort(),
+            effort: if self.agent.boosts.ultracode {
+                Some(Effort::Xhigh)
+            } else {
+                self.agent.start_effort()
+            },
+            boosts: self.agent.boosts,
             resume: self.conversation.as_ref().map(|stored| stored.id.clone()),
             fork: self.conversation.as_ref().is_some_and(|stored| stored.fork),
             tools: self.agent.tools.clone(),
@@ -357,6 +364,26 @@ impl ChatView {
         {
             self.restart_process("Reconnecting with OpenCode’s active account", window, cx);
         }
+    }
+
+    /// Turns fast mode or ultracode on or off. A process takes them when it
+    /// starts, so a running one is replaced and resumes the conversation;
+    /// not while a turn runs, which that would cut off.
+    pub fn set_boosts(&mut self, boosts: Boosts, window: &mut Window, cx: &mut Context<Self>) {
+        if self.agent.boosts == boosts || self.status() == crate::transcript::Status::Running {
+            return;
+        }
+        self.agent.boosts = boosts;
+        if self.session.is_some() {
+            let notice = match (boosts.fast, boosts.ultracode) {
+                (true, true) => "Fast mode and ultracode on",
+                (true, false) => "Fast mode on",
+                (false, true) => "Ultracode on",
+                (false, false) => "Fast mode and ultracode off",
+            };
+            self.restart_process(notice, window, cx);
+        }
+        cx.notify();
     }
 
     fn restart_process(&mut self, notice: &str, window: &mut Window, cx: &mut Context<Self>) {

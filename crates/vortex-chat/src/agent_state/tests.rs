@@ -5,6 +5,7 @@ use vortex_agent::SessionInfo;
 
 fn option(id: &str, resolved: &str, name: &str) -> ModelOption {
     ModelOption {
+        fast: false,
         id: id.into(),
         resolved: resolved.into(),
         name: name.into(),

@@ -26,6 +26,8 @@ pub struct Start {
     pub model: Option<String>,
     pub mode: PermissionMode,
     pub effort: Option<Effort>,
+    /// The speed tier asked for; `None` leaves it to the user's config.
+    pub service_tier: Option<&'static str>,
     /// A thread to continue instead of starting one.
     pub resume: Option<String>,
     /// Told to the model before the conversation, as Vortex's own guidance.
@@ -232,6 +234,9 @@ impl Translator {
         });
         if let Some(model) = &self.start.model {
             params["model"] = json!(model);
+        }
+        if let Some(tier) = self.start.service_tier {
+            params["serviceTier"] = json!(tier);
         }
         let instructions = crate::tools::instructions(
             self.start.tools.as_ref(),

@@ -14,6 +14,7 @@ mod cache_panel;
 mod composer;
 mod composer_box;
 mod context_panel;
+mod effort_menu;
 mod find;
 mod fit;
 mod handoff;
