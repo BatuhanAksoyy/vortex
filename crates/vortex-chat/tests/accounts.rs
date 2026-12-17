@@ -50,7 +50,8 @@ mod accounts {
         let harness = ready(cx);
         assert_eq!(last_env(&harness), Vec::new());
         assert!(
-            shown(&harness, cx, "dev@example.com") && !shown(&harness, cx, "dev@example.com · Pro"),
+            shown(&harness, cx, "Claude · dev@example.com")
+                && !shown(&harness, cx, "dev@example.com · Pro"),
             "the header names it, without its plan"
         );
         click(&harness, cx, "chat-account");
@@ -168,7 +169,11 @@ mod accounts {
         let first = add(&harness, cx, "first@example.com");
         let second = add(&harness, cx, "second@example.com");
         harness.emit(cx, limited());
-        assert!(shown(&harness, cx, "Continue with second@example.com"));
+        assert!(shown(
+            &harness,
+            cx,
+            "Continue with Claude · second@example.com"
+        ));
         click(&harness, cx, "chat-limit-continue");
         assert!(store_of(&last_env(&harness)).ends_with(&second));
         assert!(harness.with_window(cx, |window, _| window.try_find("chat-limit").is_none()));
@@ -259,7 +264,11 @@ mod accounts {
         let rows = harness.with_window(cx, |window, _| {
             window.find_all_by_label("second@example.com").len()
         });
-        assert_eq!(rows, 2, "the header's and one row");
+        assert_eq!(rows, 1, "one row");
+        assert!(
+            shown(&harness, cx, "Claude · second@example.com"),
+            "the header's"
+        );
     }
 
     #[gpui_kit::test]

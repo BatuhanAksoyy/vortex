@@ -34,7 +34,12 @@ use crate::{
 };
 
 const PANEL_WIDTH: f32 = 280.;
-const TRIGGER_MAX_WIDTH: f32 = 240.;
+const TRIGGER_MAX_WIDTH: f32 = 300.;
+
+/// The harness's name where room is short.
+fn short_title(agent: &str) -> &str {
+    title(agent).trim_end_matches(" Code")
+}
 
 /// What the panel shows, copied out of the view each render.
 struct Shown {
@@ -81,10 +86,11 @@ impl ChatView {
             .content(move |_, _, cx| panel(&shown, &view, cx))
     }
 
-    /// The account in use, e.g. "dev@example.com"; its plan shows in the
-    /// panel. An added account is named as its sign-in reported it: every
-    /// account shares one Claude Code profile, whose account details
-    /// describe whichever account signed in last.
+    /// The harness and the account in use, e.g. "Codex · dev@example.com";
+    /// its plan shows in the panel. The harness is named since one person's
+    /// accounts on two of them often share an address. An added account is
+    /// named as its sign-in reported it: every account shares one Claude Code
+    /// profile, whose account details describe whichever signed in last.
     fn current_account_label(&self, cx: &App) -> String {
         let email = match &self.account {
             Some(id) => (self.accounts.read(cx).find(id))
@@ -93,10 +99,11 @@ impl ChatView {
                 (self.agent.account()).map_or_else(String::new, |account| account.email.clone())
             }
         };
+        let harness = short_title(self.backend.name());
         if email.is_empty() {
-            "Account".to_owned()
+            format!("{harness} account")
         } else {
-            email
+            format!("{harness} · {email}")
         }
     }
 
@@ -110,7 +117,8 @@ impl ChatView {
                 && self.agent.left_limit_at(&account.id, now).is_none()
         });
         let (agent, id, label) = if let Some(account) = other {
-            let label = format!("Continue with {}", account.email);
+            let harness = short_title(self.backend.name());
+            let label = format!("Continue with {harness} · {}", account.email);
             (self.backend.name(), Some(account.id.clone()), label)
         } else {
             let agent = *self.offered_agents(cx).get(1)?;

@@ -110,7 +110,7 @@ mod usage {
         assert!(harness.commands().contains(&SessionCommand::RefreshUsage));
         harness.emit(cx, usage(42, None));
         harness.with_window(cx, |window, _| {
-            assert!(window.find_by_label("dev@example.com").visible());
+            assert!(window.find_by_label("Claude · dev@example.com").visible());
             assert!(window.find_by_label("Session 42%").visible());
         });
         harness.commands();
