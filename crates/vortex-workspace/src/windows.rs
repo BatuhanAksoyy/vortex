@@ -1,6 +1,7 @@
-//! Vortex's windows, as editors have them: the first one reopens what was left
-//! open, each further one ("New Window") starts on the folders to choose
-//! from, recent ones first. Vortex quits when its last window closes.
+//! Vortex's windows, as editors have them: a start reopens the ones left open,
+//! each where it was with its chats; a new one ("New Window") starts on the
+//! folders to choose from, recent ones first. Vortex quits when its last
+//! window closes.
 
 use std::{path::PathBuf, rc::Rc, sync::Arc};
 
@@ -15,7 +16,11 @@ use vortex_agent_codex::{CodexBackend, CodexCli};
 use vortex_chat::Backends;
 
 use crate::{
-    cli_version::CliVersion, commands::ActiveWorkspace, programs::Programs, workspace::Workspace,
+    cli_version::CliVersion,
+    commands::ActiveWorkspace,
+    kept_windows::{FIRST, KeptWindows, Place},
+    programs::Programs,
+    workspace::Workspace,
 };
 
 /// What every window shares.
@@ -33,8 +38,24 @@ struct OpenWindows(usize);
 
 impl Global for OpenWindows {}
 
-/// Opens the first window: in `folder` if given, with the layout left at the
-/// last quit.
+/// What a window opens with.
+struct Opening {
+    folder: Option<PathBuf>,
+    /// The key it is kept under.
+    key: String,
+    /// Where it was; `None` for a new one.
+    place: Option<Place>,
+    /// What changed since the last run, which a notice's button shows.
+    notes: Option<String>,
+}
+
+/// Set once Vortex quits, so the windows it closes then stay kept.
+struct Quitting;
+
+impl Global for Quitting {}
+
+/// Opens the windows left at the last quit, each with its chats where it was;
+/// `folder`, if given, is opened in the first of them.
 pub fn open_first(
     folder: Option<PathBuf>,
     accounts: Entity<Accounts>,
@@ -44,11 +65,47 @@ pub fn open_first(
     if let Some(dir) = &data_dir {
         cx.set_global(vortex_chat::LastModels::load(dir.join("models.json")));
     }
-    let notes = data_dir.as_deref().and_then(whats_new);
+    let mut notes = data_dir.as_deref().and_then(whats_new);
+    let kept = data_dir.as_deref().map_or_default(kept_windows);
     cx.set_global(Windows { accounts, data_dir });
-    if !open(folder, true, notes, cx) {
+    cx.on_app_quit(|cx| {
+        cx.set_global(Quitting);
+        async {}
+    })
+    .detach();
+    let mut kept: Vec<_> = kept
+        .into_iter()
+        .map(|(key, place)| (key, Some(place)))
+        .collect();
+    if kept.is_empty() {
+        kept.push((FIRST.to_owned(), None));
+    }
+    let first = kept.remove(0);
+    let mut opened = false;
+    for (key, place) in kept {
+        let opening = Opening {
+            folder: None,
+            key,
+            place,
+            notes: None,
+        };
+        opened |= open(opening, cx);
+    }
+    // Last, so it is the one in front.
+    let (key, place) = first;
+    let opening = Opening {
+        folder,
+        key,
+        place,
+        notes: notes.take(),
+    };
+    if !open(opening, cx) && !opened {
         cx.quit();
     }
+}
+
+fn kept_windows(dir: &std::path::Path) -> std::collections::BTreeMap<String, Place> {
+    KeptWindows::beside(&dir.join("layouts.json")).load()
 }
 
 /// What changed since the Vortex that last ran with the data in `dir`.
@@ -62,22 +119,33 @@ fn whats_new(dir: &std::path::Path) -> Option<String> {
         .flatten()
 }
 
-/// Opens another window on the folders to choose from. The layout stays
-/// the first window's.
+/// Opens another window on the folders to choose from.
 pub fn open_another(cx: &mut App) {
-    open(None, false, None, cx);
+    let shared = cx.try_global::<Windows>();
+    let data_dir = shared.and_then(|shared| shared.data_dir.clone());
+    let key = data_dir.map_or_else(String::new, |dir| {
+        KeptWindows::beside(&dir.join("layouts.json")).unused_key()
+    });
+    let opening = Opening {
+        folder: None,
+        key,
+        place: None,
+        notes: None,
+    };
+    open(opening, cx);
 }
 
-/// Opens a window, with a notice of what changed since the last run, whose
-/// button shows `notes`.
-fn open(folder: Option<PathBuf>, first: bool, notes: Option<String>, cx: &mut App) -> bool {
+fn open(opening: Opening, cx: &mut App) -> bool {
     let Some(shared) = cx.try_global::<Windows>() else {
         return false;
     };
     let (accounts, data_dir) = (shared.accounts.clone(), shared.data_dir.clone());
-    let bounds = Bounds::centered(None, size(px(1440.), px(900.)), cx);
+    let options = options(opening.place.as_ref(), cx);
     let programs = crate::programs::programs(cx);
-    let opened = gpui_kit::open_window(options(bounds), cx, move |window, cx| {
+    let Opening {
+        folder, key, notes, ..
+    } = opening;
+    let opened = gpui_kit::open_window(options, cx, move |window, cx| {
         let Programs {
             claude,
             codex,
@@ -114,12 +182,7 @@ fn open(folder: Option<PathBuf>, first: bool, notes: Option<String>, cx: &mut Ap
             let Some(dir) = data_dir else {
                 return workspace;
             };
-            let layouts = dir.join("layouts.json");
-            if first {
-                workspace.keeping_layouts_in(layouts)
-            } else {
-                workspace.keeping_data_beside(&layouts)
-            }
+            workspace.keeping_window(&dir.join("layouts.json"), key, window, cx)
         })
     });
     if let Err(error) = &opened {
@@ -128,14 +191,35 @@ fn open(folder: Option<PathBuf>, first: bool, notes: Option<String>, cx: &mut Ap
     opened.is_ok()
 }
 
-fn options(bounds: Bounds<gpui_kit::Pixels>) -> WindowOptions {
+/// Where `place` says, on its display while that is still there; a window
+/// never placed, or one whose display is gone, is centred.
+fn options(place: Option<&Place>, cx: &App) -> WindowOptions {
+    let display = place.and_then(Place::display).and_then(|kept| {
+        let mut displays = cx.displays().into_iter();
+        displays.find(|display| display.uuid().is_ok_and(|uuid| uuid.to_string() == kept))
+    });
+    let there = place.filter(|place| place.display().is_none() || display.is_some());
+    let bounds = there.map_or_else(
+        || WindowBounds::Windowed(Bounds::centered(None, size(px(1440.), px(900.)), cx)),
+        Place::bounds,
+    );
     WindowOptions {
-        window_bounds: Some(WindowBounds::Windowed(bounds)),
+        window_bounds: Some(bounds),
+        display_id: display.map(|display| display.id()),
         window_min_size: Some(size(px(640.), px(400.))),
         #[cfg(target_os = "linux")]
         window_decorations: Some(gpui_kit::WindowDecorations::Client),
         ..TitleBar::window_options()
     }
+}
+
+/// Whether the window being released was closed by the user while Vortex
+/// goes on: others are still open, and it is not quitting.
+pub(crate) fn closed_by_the_user(cx: &App) -> bool {
+    let others = cx
+        .try_global::<OpenWindows>()
+        .is_some_and(|open| open.0 > 0);
+    others && !cx.has_global::<Quitting>()
 }
 
 /// Counts `workspace`'s window as open until it is released, and makes it

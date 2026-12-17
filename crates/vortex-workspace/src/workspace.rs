@@ -45,6 +45,7 @@ mod chat_look;
 mod chats;
 mod cli_update;
 mod config_watch;
+mod kept;
 mod layout;
 mod processes;
 mod projects;
@@ -111,6 +112,8 @@ pub struct Workspace {
     active_chat: Option<Entity<ChatPanel>>,
     /// Where the chat layout is kept; `None` keeps none.
     layouts: Option<LayoutFile>,
+    /// How the window is opened again at the next start; `None` keeps it not.
+    kept: Option<kept::Kept>,
     /// The kept layout, until its conversations are listed.
     pending_layout: Option<Pane>,
     /// The last reading of the agents' processes, which chats show.
@@ -199,6 +202,7 @@ impl Workspace {
             chats: Vec::new(),
             active_chat: None,
             layouts: None,
+            kept: None,
             pending_layout: None,
             processes,
             _process_watch: Self::watch_processes(cx),
@@ -243,17 +247,20 @@ impl Workspace {
 
     #[must_use]
     pub fn keeping_layouts_in(self, path: PathBuf) -> Self {
+        self.keeping_layouts_under(path, crate::kept_windows::FIRST)
+    }
+
+    fn keeping_layouts_under(self, path: PathBuf, key: &str) -> Self {
         let mut this = self.keeping_data_beside(&path);
         let projects = path.with_file_name("projects.json");
-        let layouts = LayoutFile::new(path);
+        let layouts = LayoutFile::new(path).for_window(key);
         this.recent = RecentProjects::load(projects, || layouts.projects());
         this.layouts = Some(layouts);
         this
     }
 
-    /// For a further window: the recent projects, side panel and browser
-    /// data beside `path`, but not the layout there, which is the first
-    /// window's.
+    /// The recent projects, side panel and browser data beside `path`,
+    /// without keeping the chats.
     #[must_use]
     pub fn keeping_data_beside(mut self, path: &Path) -> Self {
         let side_panel = path.with_file_name("side-panel.json");

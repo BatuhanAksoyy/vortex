@@ -128,19 +128,32 @@ impl Pane {
     }
 }
 
-/// The key the window's layout is kept under. Files written while each
-/// project had a window of its own have one layout per project folder.
-const WINDOW: &str = "window";
+/// The first window's key, which every other window's starts with. Files
+/// written while each project had a window of its own have one layout per
+/// project folder.
+const WINDOW: &str = crate::kept_windows::FIRST;
 
 #[derive(Debug)]
 pub struct LayoutFile {
     path: PathBuf,
+    /// The window whose layout this reads and writes.
+    key: String,
 }
 
 impl LayoutFile {
     #[must_use]
     pub fn new(path: PathBuf) -> Self {
-        Self { path }
+        Self {
+            path,
+            key: WINDOW.to_owned(),
+        }
+    }
+
+    /// For the window kept under `key` rather than the first one.
+    #[must_use]
+    pub fn for_window(mut self, key: &str) -> Self {
+        key.clone_into(&mut self.key);
+        self
     }
 
     /// The layout kept for the window, or else the one kept for `project`
@@ -148,8 +161,8 @@ impl LayoutFile {
     #[must_use]
     pub fn load(&self, project: Option<&Path>) -> Option<Pane> {
         let mut layouts = self.read();
-        layouts.remove(WINDOW).or_else(|| {
-            let project = project?;
+        layouts.remove(&self.key).or_else(|| {
+            let project = project.filter(|_| self.key == WINDOW)?;
             let pane = layouts.remove(&*project.to_string_lossy())?;
             Some(pane.in_folder(project))
         })
@@ -158,18 +171,22 @@ impl LayoutFile {
     /// The folders with a layout of their own.
     pub fn projects(&self) -> Vec<PathBuf> {
         let keys = self.read().into_keys();
-        keys.filter(|key| key != WINDOW)
+        keys.filter(|key| !key.starts_with(WINDOW))
             .map(PathBuf::from)
             .collect()
     }
 
-    /// Keeps `pane`, or forgets the layout.
+    /// Keeps `pane`, or forgets the layout; other windows' stay.
     pub fn save(&self, pane: Option<Pane>) -> anyhow::Result<()> {
-        let layouts: BTreeMap<String, Pane> = pane
-            .map(|pane| (WINDOW.to_owned(), pane))
-            .into_iter()
-            .collect();
-        if self.read() == layouts {
+        let mut layouts = self.read();
+        let before = layouts.clone();
+        // What was kept by project is in a window's layout by now.
+        layouts.retain(|key, _| key.starts_with(WINDOW));
+        match pane {
+            Some(pane) => layouts.insert(self.key.clone(), pane),
+            None => layouts.remove(&self.key),
+        };
+        if before == layouts {
             return Ok(());
         }
         if let Some(dir) = self.path.parent() {
@@ -251,6 +268,21 @@ mod tests {
         assert_eq!(file.load(Some(Path::new("/b"))), None);
         let opened = file.load(Some(Path::new("/a")));
         assert_eq!(opened, Some(tabs(0, &["s-1"]).in_folder(Path::new("/a"))));
+    }
+
+    #[test]
+    fn each_window_keeps_its_own_layout() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("layouts.json");
+        let first = LayoutFile::new(path.clone());
+        let second = LayoutFile::new(path).for_window("window-2");
+        first.save(Some(tabs(0, &["s-1"]))).unwrap();
+        second.save(Some(tabs(0, &["s-2"]))).unwrap();
+        assert_eq!(first.load(None), Some(tabs(0, &["s-1"])));
+        second.save(None).unwrap();
+        assert_eq!(second.load(None), None);
+        assert_eq!(first.load(None), Some(tabs(0, &["s-1"])));
+        assert_eq!(first.projects(), [] as [PathBuf; 0]);
     }
 
     #[test]
