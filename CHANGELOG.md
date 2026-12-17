@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.10.0 — 2026-12-17
+
+### Added
+
+- Fast mode in the effort menu, for the Claude and Codex models that have
+  one. It costs more: Claude bills it as extra usage, and Codex counts it
+  against the plan faster.
+- Ultracode in the effort menu, for Claude.
+- A setting to stop the agent's browser asking before it uses a site. A
+  project's settings cannot turn the question off.
+
 ## 1.9.3 — 2026-12-17
 
 ### Fixed
