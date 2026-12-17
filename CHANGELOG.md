@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.9.3 — 2026-12-17
+
+### Fixed
+
+- A picture Codex looks at shows in the chat and in the phone app.
+- With several windows open on different projects, each keeps its own
+  layout instead of taking the other's when you switch. The theme, colors
+  and keybindings follow the front window's project.
+- The recent projects include those opened in another window.
+
 ## 1.9.2 — 2026-12-16
 
 ### Added
