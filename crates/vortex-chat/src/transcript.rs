@@ -8,12 +8,14 @@ mod entry;
 mod running;
 mod subagent;
 mod thinking;
+mod times;
 mod turn_end;
 
 use conversation::{CompactionCause, Dating};
 pub use entry::{Entry, ToolResult};
 use subagent::{Holder, Place};
 pub use subagent::{Step, StopAttempt, Subagent, Subagents};
+pub use times::Times;
 
 use vortex_agent::{AgentEvent, BlockKey, Message, PermissionRequest, ToolCall, TurnOutcome};
 
@@ -63,6 +65,7 @@ pub struct Transcript {
     running_since: Option<std::time::SystemTime>,
     /// How the texts coming in are dated.
     dating: Dating,
+    times: times::Timeline,
 }
 
 impl Transcript {
@@ -257,6 +260,7 @@ impl Transcript {
     fn clear(&mut self) {
         self.entries.clear();
         self.tools.clear();
+        self.times.clear();
         self.agents.clear();
         self.pending.clear();
         self.unclaimed_thinking = 0;
@@ -264,6 +268,7 @@ impl Transcript {
 
     fn push(&mut self, entry: Entry) -> Change {
         self.next_id += 1;
+        self.date(self.next_id, &entry);
         self.entries.push((self.next_id, entry));
         Change {
             updated: None,
@@ -334,10 +339,11 @@ impl Transcript {
     }
 
     fn finish_row(&mut self, row: usize, result: ToolResult) -> bool {
-        let Some((_, Entry::Tool { result: slot, .. })) = self.entries.get_mut(row) else {
+        let Some((id, Entry::Tool { result: slot, .. })) = self.entries.get_mut(row) else {
             return false;
         };
         *slot = Some(result);
+        self.times.end(*id, self.dating.next());
         true
     }
 

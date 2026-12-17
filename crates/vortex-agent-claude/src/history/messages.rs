@@ -193,7 +193,7 @@ fn field<'a>(line: &'a Value, key: &str) -> Option<&'a str> {
 }
 
 /// The messages on `line` with the time the line was written: the user's
-/// carry it, and the agent's texts are told it.
+/// carry it, and what the agent wrote and did is told it.
 fn stamped(mut messages: Vec<PastMessage>, line: &Value) -> Vec<PastMessage> {
     let at = field(line, "timestamp")
         .and_then(|stamp| stamp.parse::<jiff::Timestamp>().ok())
@@ -206,11 +206,16 @@ fn stamped(mut messages: Vec<PastMessage>, line: &Value) -> Vec<PastMessage> {
     let Some(at) = at else {
         return messages;
     };
-    // Each of the agent's texts is told when it was written.
+    // What the agent wrote and did is each told when.
     messages
         .into_iter()
         .flat_map(|message| match message {
-            PastMessage::Agent(AgentEvent::TextDelta { .. }) => {
+            PastMessage::Agent(
+                AgentEvent::TextDelta { .. }
+                | AgentEvent::ThinkingDelta { .. }
+                | AgentEvent::ToolCall(_)
+                | AgentEvent::ToolResult { .. },
+            ) => {
                 vec![PastMessage::Agent(AgentEvent::Stamp(at)), message]
             }
             other => vec![other],

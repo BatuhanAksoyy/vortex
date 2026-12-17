@@ -4,8 +4,11 @@
 mod copy_menu;
 pub(crate) mod links;
 mod sent;
+mod stamp;
 pub(crate) mod thinking;
 mod tool_body;
+
+pub(crate) use stamp::stamped;
 
 use std::{collections::HashSet, path::Path};
 

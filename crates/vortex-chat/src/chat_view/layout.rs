@@ -170,6 +170,7 @@ impl ChatView {
             found_text: self.found_text(id),
         };
         let row = entry_view::render(entry, &context, cx);
+        let row = entry_view::stamped(id, entry, self.transcript.times(id), row, cx);
         let row = match self.row_mark(id, cx) {
             Some(mark) => marked(id, mark, row, cx),
             None => row,

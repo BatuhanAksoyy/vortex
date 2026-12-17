@@ -32,6 +32,18 @@ pub fn sent_label(at: SystemTime, now: SystemTime) -> String {
     at.strftime(format).to_string()
 }
 
+/// When an entry began, to the second: "14:32:05" today, with the day
+/// before.
+pub fn stamp_label(at: SystemTime, now: SystemTime) -> String {
+    let (at, now) = (local(at), local(now));
+    let format = if at.date() == now.date() {
+        "%H:%M:%S"
+    } else {
+        "%-d %b %H:%M:%S"
+    };
+    at.strftime(format).to_string()
+}
+
 /// "Saturday, 28 November 2026 at 14:32:05", for a tooltip.
 pub fn full_label(at: SystemTime) -> String {
     local(at).strftime("%A, %-d %B %Y at %H:%M:%S").to_string()
