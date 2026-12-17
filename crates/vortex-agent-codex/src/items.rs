@@ -4,6 +4,8 @@
 //! the names the chat already draws cards for, with the input those cards
 //! read (`command`, `file_path`).
 
+use std::{io::Read as _, path::Path};
+
 use serde_json::{Value, json};
 use vortex_agent::{AgentEvent, ToolCall};
 
@@ -53,6 +55,9 @@ pub fn started(item: &ThreadItem) -> Vec<AgentEvent> {
                 json!({ "query": search.query }),
             )]
         }
+        ThreadItem::ImageView(view) => {
+            vec![call(&view.id, "Read", json!({ "file_path": view.path }))]
+        }
         _ => Vec::new(),
     }
 }
@@ -64,6 +69,7 @@ pub fn completed(item: &ThreadItem) -> Vec<AgentEvent> {
         ThreadItem::FileChange(change) => file_results(change),
         ThreadItem::McpToolCall(tool) => vec![tool_result(tool)],
         ThreadItem::WebSearch(search) => vec![result(&search.id, String::new(), false)],
+        ThreadItem::ImageView(view) => vec![view_result(&view.id, Path::new(&view.path))],
         _ => Vec::new(),
     }
 }
@@ -143,6 +149,72 @@ fn file_patch(file: &FileUpdateChange) -> Vec<vortex_agent::Hunk> {
     }
 }
 
+/// The largest file read in as a picture, so a huge one is not held in
+/// memory for as long as the chat is.
+const PICTURE_LIMIT: u64 = 10 * 1024 * 1024;
+
+/// Codex names the file the model looked at, not what was in it, so the
+/// picture is read here, as it was when the model saw it.
+fn view_result(id: &str, path: &Path) -> AgentEvent {
+    let picture = file_picture(path);
+    AgentEvent::ToolResult {
+        id: id.to_owned(),
+        output: match picture {
+            Some(_) => String::new(),
+            None => "The picture could not be read.".to_owned(),
+        },
+        pictures: picture.into_iter().collect(),
+        is_error: false,
+        patch: Vec::new(),
+    }
+}
+
+fn file_picture(path: &Path) -> Option<vortex_agent::Picture> {
+    let mut data = Vec::new();
+    // Only a plain file: reading a pipe or a device could never end.
+    if !path.metadata().ok()?.is_file() {
+        return None;
+    }
+    std::fs::File::open(path)
+        .ok()?
+        .take(PICTURE_LIMIT + 1)
+        .read_to_end(&mut data)
+        .ok()?;
+    if data.len() as u64 > PICTURE_LIMIT {
+        return None;
+    }
+    Some(vortex_agent::Picture {
+        media_type: media_type(&data)?.to_owned(),
+        data: data.into(),
+    })
+}
+
+/// The type by the file's first bytes, whatever its name says; `None` for
+/// what is not a picture the chat draws.
+fn media_type(data: &[u8]) -> Option<&'static str> {
+    match data {
+        [0x89, b'P', b'N', b'G', ..] => Some("image/png"),
+        [0xff, 0xd8, 0xff, ..] => Some("image/jpeg"),
+        [b'G', b'I', b'F', b'8', ..] => Some("image/gif"),
+        [
+            b'R',
+            b'I',
+            b'F',
+            b'F',
+            _,
+            _,
+            _,
+            _,
+            b'W',
+            b'E',
+            b'B',
+            b'P',
+            ..,
+        ] => Some("image/webp"),
+        _ => None,
+    }
+}
+
 /// An MCP result's text, and its pictures, such as a browser screenshot.
 fn tool_result(tool: &ThreadItemMcpToolCall) -> AgentEvent {
     if let Some(error) = &tool.error {
@@ -174,4 +246,22 @@ fn picture(block: &Value) -> Option<vortex_agent::Picture> {
         media_type: block.get("mimeType")?.as_str()?.to_owned(),
         data: data.into(),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_viewed_file_is_a_picture_only_when_it_holds_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let picture = dir.path().join("shot.dat");
+        std::fs::write(&picture, b"\x89PNG\r\n\x1a\nrest").unwrap();
+        let other = dir.path().join("note.png");
+        std::fs::write(&other, "not a picture").unwrap();
+        assert_eq!(file_picture(&picture).unwrap().media_type, "image/png");
+        assert_eq!(file_picture(&other), None);
+        assert_eq!(file_picture(dir.path()), None);
+        assert_eq!(file_picture(&dir.path().join("gone.png")), None);
+    }
 }

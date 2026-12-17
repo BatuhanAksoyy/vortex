@@ -25,6 +25,7 @@ mod replay {
         "resume",
         "history",
         "picture",
+        "view",
         "subagent",
         "thinking",
         "mcp",
