@@ -41,6 +41,50 @@ mod conversations {
     }
 
     #[gpui_kit::test]
+    fn a_tab_not_in_front_is_gone_to_before_its_name_opens_anything(cx: &mut TestAppContext) {
+        let window = open(cx, Stored::default());
+        pick(cx, window, "s-new");
+        click(cx, window, "chat-split-right");
+        let other = cx
+            .update_window(window, |_, window, cx| {
+                window.render_frame(cx);
+                let tabs = window.find_all("chat-tab-title");
+                let leftmost = tabs.iter().map(gpui_kit::test::ElementSnapshot::bounds);
+                let leftmost = leftmost
+                    .min_by(|a, b| f32::from(a.origin.x).total_cmp(&f32::from(b.origin.x)))
+                    .expect("tabs");
+                // Past the project, on the conversation's name.
+                gpui_kit::point(leftmost.right() - gpui_kit::px(8.), leftmost.center().y)
+            })
+            .expect("window");
+        let mut visual = gpui_kit::VisualTestContext::from_window(window, cx);
+        visual.simulate_click(other, gpui_kit::Modifiers::default());
+        visual.run_until_parked();
+        assert!(!has(cx, window, "conversations-overlay"), "only gone to");
+        let front = cx
+            .update_window(window, |_, window, cx| {
+                window.render_frame(cx);
+                window.find("chat-title").bounds()
+            })
+            .expect("window");
+        assert!(front.contains(&other), "the clicked tab is in front now");
+        for part in ["chat-project", "chat-title"] {
+            cx.update_window(window, |_, window, cx| {
+                window.render_frame(cx);
+                window.right_click(part, cx);
+            })
+            .expect("window");
+            cx.run_until_parked();
+            assert!(has(cx, window, "popup-menu"), "the tab's menu on {part}");
+            cx.update_window(window, |_, window, cx| window.press("escape", cx))
+                .expect("window");
+            cx.run_until_parked();
+        }
+        click(cx, window, "chat-title");
+        assert!(has(cx, window, "conversations-overlay"));
+    }
+
+    #[gpui_kit::test]
     fn the_chats_name_opens_its_conversations_and_switches_to_one(cx: &mut TestAppContext) {
         let backend = Stored::default();
         let window = open(cx, backend.clone());

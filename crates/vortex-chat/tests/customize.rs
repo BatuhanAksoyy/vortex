@@ -153,22 +153,14 @@ mod customize {
         assert_ne!(harness.commands(), [] as [vortex_agent::SessionCommand; 0]);
     }
 
-    const CONTROLS: [&str; 5] = [
-        "chat-project",
-        "chat-usage",
-        "chat-new",
-        "chat-customize",
-        "chat-composer",
-    ];
+    const CONTROLS: [&str; 4] = ["chat-usage", "chat-new", "chat-customize", "chat-composer"];
 
     #[gpui_kit::test]
-    fn the_header_keeps_its_title_and_its_buttons_in_a_narrow_chat(cx: &mut TestAppContext) {
+    fn the_header_keeps_its_buttons_in_a_narrow_chat(cx: &mut TestAppContext) {
         let harness = Harness::new(cx);
         for width in [360., 280., 220.] {
             cx.simulate_window_resize(harness.window, size(px(width), px(700.)));
             harness.with_window(cx, |window, _| {
-                let title = window.find("chat-title").bounds().size.width;
-                assert!(title >= px(96.), "the title is {title:?} wide at {width}");
                 for id in CONTROLS {
                     let right = window.find(id).bounds().right();
                     assert!(right <= px(width), "{id} reaches {right:?} in {width}");
@@ -254,11 +246,9 @@ mod customize {
         harness
     }
 
-    const PARTS: [&str; 16] = [
-        "chat-project",
+    const PARTS: [&str; 14] = [
         "chat-account",
         "chat-agents",
-        "chat-title",
         "chat-usage",
         "chat-new",
         "chat-customize",

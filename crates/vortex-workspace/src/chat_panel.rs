@@ -41,6 +41,9 @@ use crate::{
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum ChatPanelEvent {
+    /// The tab's project name was clicked: the user wants to work in
+    /// another folder.
+    PickProject,
     /// The user clicked in the tab or focused it: a new chat goes beside
     /// it.
     Activated,
@@ -89,6 +92,8 @@ pub struct ChatPanel {
     session: serde_json::Value,
     /// Whether it is the only tab, which then offers its own close button.
     alone: bool,
+    /// Whether this is the chat the user is in.
+    front: title::Front,
     /// The dock tracks the active panel's handle on the group around it, so
     /// it must not be the chat's own, which the composer tracks too: one
     /// focus reported by two elements panics GPUI's accessibility tree.
@@ -113,9 +118,6 @@ impl ChatPanel {
             // The tab title and its running mark come from the chat.
             cx.observe(&chat, |_, _, cx| cx.notify()),
             cx.subscribe_in(&chat, window, |this, _, event: &ChatEvent, window, cx| {
-                if matches!(event, ChatEvent::PickConversation) {
-                    this.open_picker(window, cx);
-                }
                 this.follow_turn(event, window, cx);
             }),
             cx.on_focus_in(&focus, window, |_, _, cx| {
@@ -137,6 +139,7 @@ impl ChatPanel {
             session: serde_json::Value::Object(serde_json::Map::new()),
             projects: None,
             alone: false,
+            front: title::Front::default(),
             focus,
             terminals: None,
             terminal_under: None,
@@ -217,19 +220,16 @@ impl Panel for ChatPanel {
     fn title(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let chat = self.chat.read(cx);
         let running = chat.status() == Status::Running;
-        let title = format!(
-            "{} · {}",
-            self.project.read(cx).name(),
-            tab_title(chat.title())
-        );
         let terminals = self
             .terminals
             .as_ref()
             .is_some_and(|(tabs, _)| tabs.read(cx).count() > 0);
         let (panel, chat) = (cx.entity().downgrade(), self.chat.clone());
+        let name = self.name_parts(cx);
         h_flex()
             .id("chat-tab-title")
             .test_support()
+            .on_mouse_down(MouseButton::Left, cx.listener(Self::go_to))
             .on_mouse_up(
                 MouseButton::Middle,
                 cx.listener(|_, _, _, cx| cx.emit(ChatPanelEvent::Close)),
@@ -238,7 +238,7 @@ impl Panel for ChatPanel {
             .when(running, |this| {
                 this.child(div().size_1p5().rounded_full().bg(cx.theme().primary))
             })
-            .child(title)
+            .children(name)
             .when(terminals, |this| {
                 this.child(
                     div()

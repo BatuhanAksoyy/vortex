@@ -1,15 +1,12 @@
-//! The title bar: the conversation's name, the account the agent is signed
-//! in with, and how much of the subscription's usage is spent.
+//! The bar over the transcript: the account the agent is signed in with, how
+//! much of the subscription's usage is spent, and what else sits there. The
+//! conversation's name and project are in the chat's tab.
 
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    Context, TestSupportExt,
-    component::{
-        ActiveTheme, Icon,
-        button::{Button, ButtonVariants},
-        h_flex,
-    },
-    div, px,
+    Context,
+    component::{ActiveTheme, h_flex},
+    div,
 };
 
 mod customize;
@@ -19,62 +16,22 @@ use usage::{Shown, ThisChat, UsageTimes, usage_meter};
 pub(in crate::chat_view) use usage::{level_color, long_name};
 
 use super::{ChatView, StripPanel};
-use crate::{
-    look::Spot,
-    scale::{ScaledButton as _, ScaledIcon as _},
-    tool_format,
-    transcript::Entry,
-};
-
-/// The conversation's title keeps this much of the header; the buttons wrap
-/// under it before it gets less.
-const TITLE_LEAST: f32 = 96.;
+use crate::{look::Spot, tool_format, transcript::Entry};
 
 impl ChatView {
     pub(super) fn render_header(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme();
-        let title = self.title().unwrap_or("New conversation").to_owned();
         h_flex()
-            // In a narrow chat the buttons move under the title, rather than
-            // squeeze it to nothing or run out of the window.
+            // In a narrow chat the buttons wrap rather than run out of the
+            // window.
             .flex_wrap()
             .gap_1()
-            // So the project's icon starts where the transcript does.
+            .justify_end()
             .pl_5()
             .pr_3()
             .py_1p5()
             .border_b_1()
             .border_color(theme.border)
-            .child(self.project_button(cx))
-            .child(
-                div().flex_1().min_w(px(TITLE_LEAST)).child(
-                    h_flex()
-                        .id("chat-title")
-                        .test_support()
-                        .aria_label(gpui_kit::SharedString::from(format!(
-                            "Conversation: {title}"
-                        )))
-                        .max_w_full()
-                        .gap_1()
-                        .px_1()
-                        .rounded(theme.radius)
-                        .cursor_pointer()
-                        .hover(|style| style.bg(gpui_kit::black().opacity(0.08)))
-                        .tooltip(|window, cx| {
-                            gpui_kit::component::tooltip::Tooltip::new("Switch conversation")
-                                .build(window, cx)
-                        })
-                        .on_click(cx.listener(|_, _, _, cx| {
-                            cx.emit(super::ChatEvent::PickConversation);
-                        }))
-                        .child(div().min_w_0().truncate().child(title))
-                        .child(
-                            Icon::new(gpui_kit::assets::IconName::ChevronDown)
-                                .in_row()
-                                .text_color(theme.muted_foreground),
-                        ),
-                ),
-            )
             .child(self.render_spot(Spot::Top, cx))
             .child(Self::customize_button(cx))
     }
@@ -123,20 +80,5 @@ impl ChatView {
             tokens: self.agent.spent(),
             files: files.len(),
         }
-    }
-
-    /// The folder the agent works in, which opens the projects page.
-    fn project_button(&self, cx: &Context<Self>) -> impl IntoElement + use<> {
-        let name = self.cwd.file_name().unwrap_or(self.cwd.as_os_str());
-        Button::new("chat-project")
-            .ghost()
-            .control_fitted(
-                gpui_kit::assets::IconName::FolderOpen,
-                name.to_string_lossy().into_owned(),
-                self.fit.is_compact(),
-            )
-            .flex_none()
-            .tooltip(self.cwd.display().to_string())
-            .on_click(cx.listener(|_, _, _, cx| cx.emit(super::ChatEvent::PickProject)))
     }
 }

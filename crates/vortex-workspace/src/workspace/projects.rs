@@ -91,6 +91,7 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         self.active_chat = panel;
+        self.sync_front(cx);
         self.sync_brand(cx);
         self.sync_aside(window, cx);
         let root = self.project(cx).map(|p| p.read(cx).root().to_owned());
@@ -100,6 +101,14 @@ impl Workspace {
         self.shown_root = root;
         self.load_project(window, cx);
         cx.notify();
+    }
+
+    /// Tells the tabs which chat the user is in.
+    pub(super) fn sync_front(&self, cx: &mut Context<Self>) {
+        for tab in &self.chats {
+            let front = self.active_chat.as_ref() == Some(&tab.panel);
+            tab.panel.update(cx, |panel, cx| panel.set_front(front, cx));
+        }
     }
 
     /// Colors Vortex after the active chat's harness, and in its own

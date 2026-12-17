@@ -219,6 +219,10 @@ impl Workspace {
                 return self.switch_conversation(id, *open_elsewhere, window, cx);
             }
             ChatPanelEvent::OpenProject(folder) => return self.open_folder(folder, window, cx),
+            ChatPanelEvent::PickProject => {
+                self.activate(Some(panel.clone()), window, cx);
+                return self.pick_project(window, cx);
+            }
             ChatPanelEvent::BrowseProjects => return self.prompt_open_folder(window, cx),
             ChatPanelEvent::NewWorktree => return self.new_worktree_chat(panel, window, cx),
             ChatPanelEvent::Close => return self.close_chat(panel, window, cx),
@@ -329,11 +333,7 @@ impl Workspace {
                 self.activate(Some(panel), window, cx);
                 self.open_absolute(path.clone(), window, cx);
             }
-            ChatEvent::PickProject => {
-                self.activate(Some(panel), window, cx);
-                self.pick_project(window, cx);
-            }
-            ChatEvent::TurnStarted | ChatEvent::TurnEnded { .. } | ChatEvent::PickConversation => {}
+            ChatEvent::TurnStarted | ChatEvent::TurnEnded { .. } => {}
         }
     }
 

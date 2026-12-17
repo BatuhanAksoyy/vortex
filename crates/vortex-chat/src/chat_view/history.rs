@@ -36,12 +36,6 @@ pub enum ChatEvent {
     /// The permission mode or effort a new process would start with
     /// changed.
     ChoicesChanged,
-    /// The conversation's name was clicked: the user wants to switch to
-    /// another conversation.
-    PickConversation,
-    /// The project's name was clicked: the user wants to work in another
-    /// folder.
-    PickProject,
     /// A file a tool worked on was clicked, to be shown in the editor.
     OpenFile(PathBuf),
     /// The user asked to install the CLI of harness `agent`, missing here.
