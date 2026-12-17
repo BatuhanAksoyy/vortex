@@ -148,10 +148,11 @@ impl Workspace {
             browser
         };
         let active = self.active_chat.as_ref() == Some(panel);
-        if active && !self.side_panel.is_open(Aside::Browser) {
+        let detached = browser.read(cx).is_detached();
+        if active && !detached && !self.side_panel.is_open(Aside::Browser) {
             // So the user sees what the agent does; the keyboard stays put.
             self.side_panel.set_open(Aside::Browser, true);
-            self.uncover_chats();
+            self.uncover_chats(cx);
             self.save_side_panel(cx);
             self.sync_aside(window, cx);
         }

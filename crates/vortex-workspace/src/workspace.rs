@@ -39,6 +39,7 @@ mod agent_check;
 mod agent_tools;
 mod asides;
 mod body;
+mod browser_window;
 mod browsers;
 mod chat_look;
 mod chats;
@@ -85,6 +86,7 @@ pub struct Workspace {
     side_panel: SidePanel,
     /// The sessions' browsers, by chat.
     browsers: Vec<(EntityId, Entity<BrowserTabs>)>,
+    browser_windows: browser_window::BrowserWindows,
     /// The sessions' terminals, by chat.
     terminals: Vec<(EntityId, Entity<TerminalTabs>)>,
     /// Whether each shown chat has its terminal under it.
@@ -163,6 +165,9 @@ impl Workspace {
             }),
         ];
         subscriptions.extend(Self::watch_window(window, cx));
+        // Their browsers go with the window that owns their chats.
+        cx.on_release(|this, cx| this.browser_windows.close_all(cx))
+            .detach();
         subscriptions.extend(Self::follow_updates(window, cx));
         subscriptions.extend(Self::follow_remote(window, cx));
         // Deferred: notifications need the window's Root, which exists only
@@ -181,6 +186,7 @@ impl Workspace {
             cli_versions: Vec::new(),
             side_panel: SidePanel::default(),
             browsers: Vec::new(),
+            browser_windows: browser_window::BrowserWindows::default(),
             terminals: Vec::new(),
             terminal_split: terminals::TerminalSplit::default(),
             data_dir: None,

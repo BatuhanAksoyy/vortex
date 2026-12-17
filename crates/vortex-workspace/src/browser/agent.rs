@@ -176,7 +176,7 @@ impl Browser {
         self.show_url(window, cx);
         let page = self.page().cloned();
         if page.is_none() {
-            self.open(url, window, cx);
+            self.open(url, cx);
         }
         cx.notify();
         page
@@ -230,11 +230,11 @@ fn site(url: &str) -> Option<String> {
 async fn page(this: &WeakEntity<Browser>, cx: &mut AsyncWindowContext) -> anyhow::Result<Page> {
     let polls = PATIENCE.as_millis() / POLL.as_millis();
     for _ in 0..polls {
-        let page = this.update_in(cx, |this, window, cx| match &this.state {
+        let page = this.update(cx, |this, cx| match &this.state {
             State::Open(open) => Ok(Some(open.page.clone())),
             State::Opening => Ok(None),
             State::PutAway => {
-                this.open(this.url.clone(), window, cx);
+                this.open(this.url.clone(), cx);
                 Ok(None)
             }
             State::Blank => Err(anyhow::anyhow!(

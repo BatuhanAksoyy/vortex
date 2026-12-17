@@ -50,6 +50,7 @@ gpui_kit::assets::icon_assets!(
         PanelsTopLeft,
         Paperclip,
         PenLine,
+        PictureInPicture2,
         Pencil,
         Puzzle,
         RefreshCw,

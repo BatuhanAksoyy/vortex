@@ -50,6 +50,10 @@ impl Workspace {
         }
         let shown = self.browser().filter(|_| open).map(Entity::entity_id);
         for (_, browser) in &self.browsers {
+            // A window of their own shows them whatever chat is in front.
+            if browser.read(cx).is_detached() {
+                continue;
+            }
             let show = Some(browser.entity_id()) == shown;
             browser.update(cx, |tabs, cx| tabs.set_shown(show, window, cx));
         }
@@ -66,21 +70,28 @@ impl Workspace {
         let browser = cx.new(|cx| BrowserTabs::new(profile, window, cx));
         let chat = chat.downgrade();
         let asked_in = chat.clone();
-        let events = cx.subscribe_in(
-            &browser,
-            window,
-            move |this, _, event, window, cx| match event {
-                BrowserEvent::Close => this.toggle_browser(window, cx),
-                BrowserEvent::Attach(attachments) => {
-                    let Some(panel) = chat.upgrade() else {
-                        return;
-                    };
-                    let chat = panel.read(cx).chat().clone();
-                    chat.update(cx, |chat, cx| chat.attach(attachments.clone(), cx));
-                    chats::focus(&chat, window, cx);
-                }
-            },
-        );
+        let events =
+            cx.subscribe_in(
+                &browser,
+                window,
+                move |this, tabs, event, window, cx| match event {
+                    BrowserEvent::Close if tabs.read(cx).is_detached() => {
+                        this.close_browser_window(tabs.entity_id(), window, cx);
+                    }
+                    BrowserEvent::Close => this.toggle_browser(window, cx),
+                    BrowserEvent::Maximize => this.toggle_browser_maximized(window, cx),
+                    BrowserEvent::Detach => this.detach_browser(tabs, window, cx),
+                    BrowserEvent::Attach(attachments) => {
+                        let Some(panel) = chat.upgrade() else {
+                            return;
+                        };
+                        let chat = panel.read(cx).chat().clone();
+                        chat.update(cx, |chat, cx| chat.attach(attachments.clone(), cx));
+                        window.activate_window();
+                        chats::focus(&chat, window, cx);
+                    }
+                },
+            );
         events.detach();
         // The chat tells a phone what the browser waits on, which the panel
         // alone shows on the desktop.
@@ -116,10 +127,13 @@ impl Workspace {
             Self::needs_project(window, cx);
             return;
         }
+        if self.front_detached_browser(cx) {
+            return;
+        }
         let open = !self.side_panel.is_open(Aside::Browser);
         self.side_panel.set_open(Aside::Browser, open);
         // Opened while the side panel fills the window, it would not show.
-        self.uncover_chats();
+        self.uncover_chats(cx);
         self.save_side_panel(cx);
         self.sync_aside(window, cx);
         if open {
@@ -129,7 +143,7 @@ impl Workspace {
         }
     }
 
-    fn focus_browser(&self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn focus_browser(&self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(browser) = self.browser().cloned() {
             browser.update(cx, |tabs, cx| tabs.focus_content(window, cx));
         }

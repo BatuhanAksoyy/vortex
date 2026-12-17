@@ -5,12 +5,12 @@ use std::{path::Path, sync::Arc, time::Duration};
 use async_channel::Receiver;
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AsyncWindowContext, BackgroundExecutor, Context, Image, ImageFormat, Task, WeakEntity, Window,
+    AsyncApp, BackgroundExecutor, Context, Image, ImageFormat, Task, WeakEntity, Window,
     component::{WindowExt, notification::Notification},
 };
 use vortex_browser::{Chrome, Frame, Page, PageEvent};
 
-use super::{Browser, host};
+use super::{Browser, frame::at_home, host};
 
 /// How long a page nobody sees stays open.
 const KEEP_HIDDEN: Duration = Duration::from_mins(10);
@@ -59,19 +59,20 @@ impl Browser {
         if let Some(page) = self.page().cloned() {
             self.navigation = cx.background_spawn(navigate(page, url));
         } else {
-            self.open(url, window, cx);
+            self.open(url, cx);
         }
         self.focus.focus(window, cx);
         cx.notify();
     }
 
-    pub(super) fn open(&mut self, url: String, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn open(&mut self, url: String, cx: &mut Context<Self>) {
         let Some(profile) = self.profile.clone() else {
             self.fail("There is no folder to keep the browser's data in.", cx);
             return;
         };
         self.state = State::Opening;
-        self.follow = cx.spawn_in(window, async move |this, cx| {
+        // Not bound to `window`: the browser may move to another one.
+        self.follow = cx.spawn(async move |this, cx| {
             let (open, events) = match connect(&this, &profile, cx).await {
                 Ok(connected) => connected,
                 Err(error) => {
@@ -79,13 +80,13 @@ impl Browser {
                     return;
                 }
             };
-            let shown = this.update_in(cx, |this, window, cx| this.opened(open, url, window, cx));
+            let shown = at_home(&this, cx, |this, window, cx| {
+                this.opened(open, url, window, cx);
+            });
             if shown.is_err() {
                 return;
             }
-            while let Ok(event) = events.recv().await
-                && handle(&this, event, cx).await.is_ok()
-            {}
+            follow(&this, &events, cx).await;
             let _ = this.update(cx, |this, cx| this.fail(CLOSED, cx));
         });
         cx.notify();
@@ -139,7 +140,7 @@ impl Browser {
         } else if self.page().is_some() {
             self.show(cx);
         } else if matches!(self.state, State::PutAway) {
-            self.open(self.url.clone(), window, cx);
+            self.open(self.url.clone(), cx);
         }
     }
 
@@ -251,11 +252,11 @@ const CONNECT_AGAIN: Duration = Duration::from_millis(500);
 async fn connect(
     this: &WeakEntity<Browser>,
     profile: &Path,
-    cx: &mut AsyncWindowContext,
+    cx: &mut AsyncApp,
 ) -> anyhow::Result<(Open, Receiver<PageEvent>)> {
     for _ in 0..CONNECT_ATTEMPTS {
         let (scale, viewport) = this.read_with(cx, |this, _| (this.scale, this.viewport))?;
-        let chrome = cx.update(|_, cx| host::chrome(profile, scale, cx))??;
+        let chrome = cx.update(|cx| host::chrome(profile, scale, cx))?;
         match chrome.open_page(viewport).await {
             Ok((page, events)) => return Ok((Open { chrome, page }, events)),
             Err(error) if !chrome.ended() => return Err(error),
@@ -282,15 +283,28 @@ async fn navigate(page: Page, url: String) {
     }
 }
 
+/// Takes the page's events until it, or the browser, is gone.
+async fn follow(this: &WeakEntity<Browser>, events: &Receiver<PageEvent>, cx: &mut AsyncApp) {
+    while let Ok(event) = events.recv().await {
+        // An event that falls between one window closing and the browser
+        // moving to the next is skipped; the page goes on.
+        if handle(this, event, cx).await.is_err() && this.upgrade().is_none() {
+            break;
+        }
+    }
+}
+
 async fn handle(
     this: &WeakEntity<Browser>,
     event: PageEvent,
-    cx: &mut AsyncWindowContext,
+    cx: &mut AsyncApp,
 ) -> anyhow::Result<()> {
     let PageEvent::Frame(frame) = event else {
-        return this.update_in(cx, |this, window, cx| this.on_event(event, window, cx));
+        return at_home(this, cx, |this, window, cx| {
+            this.on_event(event, window, cx);
+        });
     };
-    let svg = cx.update(|_, cx| cx.svg_renderer())?;
+    let svg = cx.update(|cx| cx.svg_renderer());
     let (frame, image) = cx
         .background_executor()
         .spawn(async move {
@@ -306,5 +320,7 @@ async fn handle(
             return this.update(cx, |this, _| this.unpainted.push(frame));
         }
     };
-    this.update_in(cx, |this, window, cx| this.draw(frame, image, window, cx))
+    at_home(this, cx, |this, window, cx| {
+        this.draw(frame, image, window, cx);
+    })
 }

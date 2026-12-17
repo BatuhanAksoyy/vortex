@@ -8,6 +8,7 @@ mod console_panel;
 mod device_prompt;
 mod dialog;
 mod downloads;
+mod frame;
 mod hardware;
 mod host;
 mod keyboard;
@@ -27,14 +28,16 @@ mod toolbar;
 mod tools_panel;
 mod usage_panel;
 
+pub use frame::Frame as BrowserFrame;
 pub use tabs::BrowserTabs;
 
 use std::{cell::RefCell, collections::HashSet, path::PathBuf, rc::Rc, sync::Arc};
 
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyElement, Bounds, Context, CursorStyle, Entity, EventEmitter, FocusHandle, Focusable, Pixels,
-    Point, RenderImage, SharedString, Subscription, Task, TestSupportExt, Window,
+    AnyElement, AnyWindowHandle, Bounds, Context, CursorStyle, Entity, EventEmitter, FocusHandle,
+    Focusable, Pixels, Point, RenderImage, SharedString, Subscription, Task, TestSupportExt,
+    Window,
     component::{
         ActiveTheme, WindowExt,
         input::{InputEvent, InputState},
@@ -61,12 +64,18 @@ enum Device {
 #[derive(Clone)]
 pub enum BrowserEvent {
     Close,
+    /// To fill the window's work area, or stop filling it.
+    Maximize,
+    /// To move to a window of their own.
+    Detach,
     /// To go with the next message.
     Attach(Vec<Attachment>),
 }
 
 pub struct Browser {
     address: Entity<InputState>,
+    /// The window the browser lives in.
+    home: AnyWindowHandle,
     device: Device,
     /// Where the browser keeps cookies and the like; `None` runs no browser.
     profile: Option<PathBuf>,
@@ -114,7 +123,7 @@ pub struct Browser {
     reading: Task<()>,
     showing: Task<()>,
     close_later: Task<()>,
-    _address: Subscription,
+    address_events: Subscription,
 }
 
 impl EventEmitter<BrowserEvent> for Browser {}
@@ -132,14 +141,10 @@ impl Browser {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let address = cx.new(|cx| InputState::new(window, cx).placeholder("Enter an address"));
-        let enter = cx.subscribe_in(&address, window, |this, _, event, window, cx| match event {
-            InputEvent::PressEnter { .. } => this.go_to_address(window, cx),
-            InputEvent::Blur => this.show_url(window, cx),
-            InputEvent::Change | InputEvent::Focus => {}
-        });
+        let (address, enter) = Self::address_field(window, cx);
         Self {
             address,
+            home: window.window_handle(),
             device: Device::Desktop,
             profile,
             state: State::Blank,
@@ -181,8 +186,21 @@ impl Browser {
             reading: Task::ready(()),
             showing: Task::ready(()),
             close_later: Task::ready(()),
-            _address: enter,
+            address_events: enter,
         }
+    }
+
+    fn address_field(
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> (Entity<InputState>, Subscription) {
+        let address = cx.new(|cx| InputState::new(window, cx).placeholder("Enter an address"));
+        let enter = cx.subscribe_in(&address, window, |this, _, event, window, cx| match event {
+            InputEvent::PressEnter { .. } => this.go_to_address(window, cx),
+            InputEvent::Blur => this.show_url(window, cx),
+            InputEvent::Change | InputEvent::Focus => {}
+        });
+        (address, enter)
     }
 
     /// The page's address as a tab names it, without the scheme.

@@ -181,7 +181,7 @@ impl Workspace {
         tabs.update(cx, |tabs, cx| tabs.run_visible(command, window, cx));
         self.terminal_split.hidden.remove(&chat.entity_id());
         self.side_panel.set_open(Aside::Terminal, true);
-        self.uncover_chats();
+        self.uncover_chats(cx);
         self.save_side_panel(cx);
         self.sync_aside(window, cx);
         Ok(())
@@ -215,7 +215,7 @@ impl Workspace {
         let open = !self.side_panel.is_open(Aside::Terminal) || self.terminal_split.on;
         self.side_panel.set_open(Aside::Terminal, open);
         // Opened while the side panel fills the window, it would not show.
-        self.uncover_chats();
+        self.uncover_chats(cx);
         self.save_side_panel(cx);
         self.sync_aside(window, cx);
         match self.terminal().filter(|_| open) {

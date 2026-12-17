@@ -30,6 +30,29 @@ fn the_browser_opens_on_the_chats_right(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn the_browser_fills_the_work_area_and_moves_to_a_window_of_its_own(cx: &mut TestAppContext) {
+    let dir = laid_out(r#"{ "browser": "right" }"#);
+    let (window, _) = open_workspace(cx, dir.path().to_path_buf());
+    let window = window.into();
+    click(cx, window, "toggle-browser");
+    click(cx, window, "browser-maximize");
+    assert!(!has(cx, window, "chat"), "it covers the chats");
+    click(cx, window, "browser-maximize");
+    assert!(has(cx, window, "chat"));
+
+    click(cx, window, "browser-detach");
+    assert!(!has(cx, window, "browser"), "it left the window");
+    let own = cx.windows().into_iter().find(|other| *other != window);
+    let own = own.expect("a window of its own");
+    assert!(has(cx, own, "browser"));
+    assert!(!has(cx, own, "browser-detach"), "it is out already");
+
+    click(cx, own, "browser-close");
+    assert_eq!(cx.windows(), [window]);
+    assert!(has(cx, window, "browser"), "back beside the chat");
+}
+
+#[gpui_kit::test]
 fn ctrl_backtick_puts_the_terminal_where_the_settings_put_it(cx: &mut TestAppContext) {
     let dir = laid_out(r#"{ "browser": "right", "terminal": "right" }"#);
     let (window, _) = open_workspace(cx, dir.path().to_path_buf());

@@ -80,14 +80,15 @@ impl Workspace {
 
     /// Focuses the chat, making room for it when the panel covers it.
     pub fn show_chat(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.uncover_chats();
+        self.uncover_chats(cx);
         self.focus_active_chat(window, cx);
         cx.notify();
     }
 
     /// Makes room beside the panel if it fills the window. A closed one
     /// covers nothing and reopens as it was.
-    pub(super) fn uncover_chats(&mut self) {
+    pub(super) fn uncover_chats(&mut self, cx: &mut Context<Self>) {
+        self.set_browser_maximized(false, cx);
         if self.side_open() {
             self.side_maximized = false;
         }
@@ -115,6 +116,7 @@ impl Workspace {
 
     fn toggle_maximized(&mut self, cx: &mut Context<Self>) {
         self.side_maximized = !self.side_maximized;
+        self.set_browser_maximized(false, cx);
         cx.notify();
     }
 
@@ -206,6 +208,9 @@ impl Workspace {
     pub(super) fn render_work(&self, window: &Window, cx: &Context<Self>) -> AnyElement {
         if let Some(start) = self.render_start_page(cx) {
             return start;
+        }
+        if let Some(browser) = self.maximized_browser() {
+            return browser.into_any_element();
         }
         let Some(project) = self.project(cx).filter(|_| self.side_open()) else {
             return self.render_chats(window, cx);

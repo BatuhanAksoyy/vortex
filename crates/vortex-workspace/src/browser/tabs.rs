@@ -6,8 +6,8 @@ use std::{cell::RefCell, collections::HashSet, path::PathBuf, rc::Rc};
 use async_channel::Sender;
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    App, Context, Entity, EventEmitter, Focusable as _, SharedString, Subscription, TestSupportExt,
-    Window,
+    AnyWindowHandle, App, Context, Entity, EventEmitter, Focusable as _, SharedString,
+    Subscription, TestSupportExt, Window,
     assets::IconName as Lucide,
     component::{
         IconName,
@@ -22,10 +22,12 @@ use gpui_kit::{
 use vortex_bridge::{Browse, Reply, TabAction, Tabs};
 use vortex_chat::scale::ScaledButton as _;
 
-use super::{Browser, BrowserEvent};
+use super::{Browser, BrowserEvent, frame::Frame};
 
 /// Every tab is this wide, so a long address does not crowd the others out.
 const TAB_WIDTH: f32 = 160.;
+
+mod moving;
 
 struct BrowserTab {
     /// Its number, which the agent names it by. A number is not used again
@@ -51,6 +53,10 @@ pub struct BrowserTabs {
     shown: bool,
     /// The harness the chat's agent runs on, as the tabs' pages name it.
     agent: &'static str,
+    /// Where the tabs are shown.
+    frame: Frame,
+    /// The window they live in.
+    home: AnyWindowHandle,
 }
 
 /// What the tabs say of their browsers, so the panel's owner hears of them.
@@ -68,6 +74,8 @@ impl BrowserTabs {
             next: 1,
             shown: false,
             agent: "",
+            frame: Frame::default(),
+            home: window.window_handle(),
         };
         tabs.open(window, cx);
         tabs
@@ -198,6 +206,10 @@ impl BrowserTabs {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if let Some(home) = self.elsewhere(window) {
+            Self::serve_in(home, request, reply, cx);
+            return;
+        }
         let Browse::Tabs(tabs) = request else {
             self.serve_open(request, reply, window, cx);
             return;
@@ -311,7 +323,13 @@ impl BrowserTabs {
                 this.focus_content(window, cx);
             }))
             .children(tabs)
-            .suffix(h_flex().px_2().child(new))
+            .suffix(
+                h_flex()
+                    .px_2()
+                    .gap_1()
+                    .child(new)
+                    .child(self.frame_buttons(cx)),
+            )
     }
 }
 

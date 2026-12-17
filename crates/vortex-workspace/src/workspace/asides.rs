@@ -43,6 +43,8 @@ impl Workspace {
             return None;
         }
         match aside {
+            // Drawn in its own window.
+            Aside::Browser if self.browser_detached() => None,
             Aside::Browser => self.browser().cloned().map(IntoElement::into_any_element),
             // Drawn under each chat instead; a view drawn twice would
             // report its focus twice.
@@ -66,6 +68,7 @@ impl Workspace {
         [Aside::Browser, Aside::Terminal]
             .into_iter()
             .filter(|aside| self.side_panel.is_open(*aside))
+            .filter(|aside| *aside != Aside::Browser || !self.browser_detached())
             .filter(|aside| self.place_of(*aside, cx) != BrowserPlace::Bottom)
             .map(|_| 1)
             .sum()
