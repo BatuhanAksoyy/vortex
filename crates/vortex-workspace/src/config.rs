@@ -17,6 +17,8 @@ pub struct ConfigState {
     /// Each open project's settings: the user's file, then the project's.
     /// A chat's own settings go over its project's.
     projects: HashMap<PathBuf, Rc<LoadedSettings>>,
+    /// The project whose settings `settings` holds: the front window's.
+    applied_root: Option<PathBuf>,
     zoom: f32,
     /// Bindings registered by gpui-kit components, kept so the keymap can be
     /// rebuilt from scratch when the user's file changes.
@@ -39,6 +41,7 @@ pub fn init(cx: &mut App) {
     cx.set_global(ConfigState {
         settings,
         projects: HashMap::new(),
+        applied_root: None,
         zoom: 0.0,
         component_bindings,
         default_fonts,
@@ -47,6 +50,19 @@ pub fn init(cx: &mut App) {
 
 pub fn settings(cx: &App) -> &Settings {
     &cx.global::<ConfigState>().settings
+}
+
+/// What a window showing `root` lays itself out by: its project's settings,
+/// kept apart from the front window's; the app's before those were read.
+pub fn window_settings<'a>(root: Option<&Path>, cx: &'a App) -> &'a Settings {
+    let state = cx.global::<ConfigState>();
+    let project = root.and_then(|root| state.projects.get(root));
+    project.map_or(&state.settings, |it| &it.settings)
+}
+
+/// The project the app-wide settings were last read for.
+pub fn applied_root(cx: &App) -> Option<PathBuf> {
+    cx.global::<ConfigState>().applied_root.clone()
 }
 
 /// The settings of the project at `root`, once [`load_project`] read them.
@@ -100,6 +116,7 @@ fn project_layers(project_root: Option<&Path>) -> impl Iterator<Item = PathBuf> 
 /// for any file that failed.
 pub fn reload(project_root: Option<&Path>, cx: &mut App) -> Vec<String> {
     let mut diagnostics = Vec::new();
+    cx.global_mut::<ConfigState>().applied_root = project_root.map(Path::to_path_buf);
     let mut layers: Vec<PathBuf> = vortex_settings::user_settings_path().into_iter().collect();
     layers.extend(project_layers(project_root));
     match vortex_settings::load(&SettingsSources { layers }) {

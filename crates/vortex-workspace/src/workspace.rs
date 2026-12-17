@@ -9,11 +9,9 @@ use gpui_kit::prelude::*;
 use gpui_kit::{
     Context, Entity, EntityId, FocusHandle, Focusable, Subscription, Task, Window,
     component::{
-        ActiveTheme, TitleBar, WindowExt,
+        ActiveTheme, TitleBar,
         dock::{DockArea, DockEvent},
-        h_flex,
-        notification::Notification,
-        v_flex,
+        h_flex, v_flex,
     },
 };
 use vortex_accounts::Accounts;
@@ -28,7 +26,6 @@ use crate::{
     project::{Project, folder_name},
     project_picker::ProjectPicker,
     recent_projects::RecentProjects,
-    remote,
     saved_layout::{LayoutFile, Pane},
     settings_page::SettingsPage,
     shortcuts_page::ShortcutsPage,
@@ -216,6 +213,7 @@ impl Workspace {
                 if window.is_window_active() {
                     crate::windows::make_active(window, cx);
                     this.sync_brand(cx);
+                    this.follow_settings(window, cx);
                     this.refresh_project(window, cx);
                 }
             }),
@@ -320,26 +318,6 @@ impl Workspace {
         }
         self.refresh_project(window, cx);
     }
-
-    fn reload_config(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        for message in config::reload(self.shown_root.as_deref(), cx) {
-            window.push_notification(Notification::warning(message), cx);
-        }
-        for (project, _) in &self.projects {
-            for editor in project.read(cx).editors(cx) {
-                editor.update(cx, |pane, cx| pane.apply_settings(window, cx));
-            }
-        }
-        for tab in &self.chats {
-            tab.panel.update(cx, ChatPanel::settings_changed);
-        }
-        remote::hub(cx).read(cx).theme_changed(cx);
-        // The terminal may have moved to or from under the chats.
-        self.sync_terminal(window, cx);
-        self.reread_settings_page(cx);
-        self.reread_shortcuts_page(cx);
-        cx.notify();
-    }
 }
 
 impl Focusable for Workspace {
@@ -359,7 +337,7 @@ impl Render for Workspace {
             Some(root) => folder_name(root),
             None => "Vortex".to_owned(),
         };
-        let side_right = Self::side_on_right(cx);
+        let side_right = self.side_on_right(cx);
         v_flex()
             .id("workspace")
             .track_focus(&self.focus_handle)
@@ -391,8 +369,11 @@ impl Render for Workspace {
             )
             .child(self.render_body(window, cx))
             .children(self.render_processes(window, cx))
-            .when(config::settings(cx).layout.status_bar, |this| {
-                this.child(self.render_status_bar(&root, active_file, cx))
-            })
+            .when(
+                config::window_settings(self.shown_root.as_deref(), cx)
+                    .layout
+                    .status_bar,
+                |this| this.child(self.render_status_bar(&root, active_file, cx)),
+            )
     }
 }

@@ -76,7 +76,7 @@ impl Workspace {
         cx: &Context<Self>,
     ) -> Option<impl IntoElement + use<>> {
         self.project(cx)?;
-        let layout = &config::settings(cx).layout;
+        let layout = &config::window_settings(self.shown_root.as_deref(), cx).layout;
         if !layout.title_bar_buttons {
             return None;
         }
@@ -109,7 +109,9 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let mut pages = config::settings(cx).layout.activity_pages();
+        let mut pages = config::window_settings(self.shown_root.as_deref(), cx)
+            .layout
+            .activity_pages();
         let (Some(from), Some(to)) = (
             pages.iter().position(|page| *page == moved),
             pages.iter().position(|page| *page == onto),
@@ -136,7 +138,7 @@ impl Workspace {
         window: &Window,
         cx: &Context<Self>,
     ) -> Option<impl IntoElement + use<>> {
-        let layout = &config::settings(cx).layout;
+        let layout = &config::window_settings(self.shown_root.as_deref(), cx).layout;
         // Without a project the pages have nothing to show; the start page
         // offers the gear's settings and updates itself.
         if self.side_panel.hidden || !layout.activity_bar || self.project(cx).is_none() {

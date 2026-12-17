@@ -20,7 +20,10 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
-        let right = config::settings(cx).layout.side_panel == vortex_settings::Side::Right;
+        let right = config::window_settings(self.shown_root.as_deref(), cx)
+            .layout
+            .side_panel
+            == vortex_settings::Side::Right;
         let bar = self.render_activity_bar(window, cx);
         let main = gpui_kit::div()
             .flex_1()
@@ -46,7 +49,7 @@ impl Workspace {
         // The panels' buttons at the end under the chats, away from the
         // side panel.
         let toggles = self.render_aside_toggles(Slot::Status, cx);
-        let (first, last) = if Self::side_on_right(cx) {
+        let (first, last) = if self.side_on_right(cx) {
             (toggles.map(IntoElement::into_any_element), None)
         } else {
             (None, toggles.map(IntoElement::into_any_element))

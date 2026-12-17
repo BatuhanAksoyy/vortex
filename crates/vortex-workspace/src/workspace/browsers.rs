@@ -189,10 +189,16 @@ impl Workspace {
     /// Which bar the toggle of the panel that opens at `place` is in: beside
     /// the chats on the side it opens, and for the bottom in the status bar
     /// under the chats, or in the title bar when that is hidden.
-    fn slot(place: BrowserPlace, cx: &App) -> Slot {
+    fn slot(&self, place: BrowserPlace, cx: &App) -> Slot {
         match place {
             BrowserPlace::Left => Slot::TitleLeft,
-            BrowserPlace::Bottom if config::settings(cx).layout.status_bar => Slot::Status,
+            BrowserPlace::Bottom
+                if config::window_settings(self.shown_root.as_deref(), cx)
+                    .layout
+                    .status_bar =>
+            {
+                Slot::Status
+            }
             BrowserPlace::Right | BrowserPlace::Bottom => Slot::TitleRight,
         }
     }
@@ -204,13 +210,13 @@ impl Workspace {
         cx: &Context<Self>,
     ) -> Option<impl IntoElement + use<>> {
         self.project(cx)?;
-        let layout = &config::settings(cx).layout;
+        let layout = &config::window_settings(self.shown_root.as_deref(), cx).layout;
         if !layout.title_bar_buttons {
             return None;
         }
-        let browser = (Self::slot(layout.browser, cx) == slot)
+        let browser = (self.slot(layout.browser, cx) == slot)
             .then(|| Self::browser_toggle(self.side_panel.is_open(Aside::Browser), slot, cx));
-        let terminal = (Self::slot(layout.terminal, cx) == slot)
+        let terminal = (self.slot(layout.terminal, cx) == slot)
             .then(|| self.terminal_toggle(self.side_panel.is_open(Aside::Terminal), slot, cx));
         if browser.is_none() && terminal.is_none() {
             return None;

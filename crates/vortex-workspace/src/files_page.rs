@@ -244,7 +244,10 @@ impl FilesPage {
     }
 
     fn side(&self, cx: &Context<Self>) -> impl IntoElement {
-        let right = crate::config::settings(cx).layout.file_tree == vortex_settings::Side::Right;
+        let right = crate::config::window_settings(Some(&self.root), cx)
+            .layout
+            .file_tree
+            == vortex_settings::Side::Right;
         v_flex()
             .id("files-tree")
             .test_support()
@@ -318,7 +321,11 @@ impl Render for FilesPage {
             .visible(!self.tree_hidden)
             .children(side);
         let editor = resizable_panel().child(editor);
-        if crate::config::settings(cx).layout.file_tree == vortex_settings::Side::Right {
+        if crate::config::window_settings(Some(&self.root), cx)
+            .layout
+            .file_tree
+            == vortex_settings::Side::Right
+        {
             // A split of its own: the sizes are kept by their order.
             return h_resizable("files-page-tree-right")
                 .with_state(&self.split_right)

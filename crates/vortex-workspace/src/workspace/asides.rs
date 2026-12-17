@@ -29,8 +29,8 @@ const MIN_HEIGHT: f32 = 200.;
 
 impl Workspace {
     /// Where `aside` sits.
-    fn place_of(aside: Aside, cx: &App) -> BrowserPlace {
-        let layout = &config::settings(cx).layout;
+    fn place_of(&self, aside: Aside, cx: &App) -> BrowserPlace {
+        let layout = &config::window_settings(self.shown_root.as_deref(), cx).layout;
         match aside {
             Aside::Browser => layout.browser,
             Aside::Terminal => layout.terminal,
@@ -55,7 +55,7 @@ impl Workspace {
     fn open_in(&self, place: BrowserPlace, cx: &App) -> Vec<AnyElement> {
         [Aside::Browser, Aside::Terminal]
             .into_iter()
-            .filter(|aside| Self::place_of(*aside, cx) == place)
+            .filter(|aside| self.place_of(*aside, cx) == place)
             .filter_map(|aside| self.view_of(aside))
             .collect()
     }
@@ -66,7 +66,7 @@ impl Workspace {
         [Aside::Browser, Aside::Terminal]
             .into_iter()
             .filter(|aside| self.side_panel.is_open(*aside))
-            .filter(|aside| Self::place_of(*aside, cx) != BrowserPlace::Bottom)
+            .filter(|aside| self.place_of(*aside, cx) != BrowserPlace::Bottom)
             .map(|_| 1)
             .sum()
     }

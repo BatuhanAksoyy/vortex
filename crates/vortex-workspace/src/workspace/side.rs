@@ -215,7 +215,7 @@ impl Workspace {
             return side.into_any_element();
         }
         let chats = self.render_chats(window, cx);
-        let right = Self::side_on_right(cx);
+        let right = self.side_on_right(cx);
         let this = cx.entity().downgrade();
         let resized = move |state: &Entity<ResizableState>, _: &mut Window, cx: &mut App| {
             let sizes = state.read(cx).sizes();
@@ -250,8 +250,11 @@ impl Workspace {
             .into_any_element()
     }
 
-    pub(super) fn side_on_right(cx: &App) -> bool {
-        crate::config::settings(cx).layout.side_panel == vortex_settings::Side::Right
+    pub(super) fn side_on_right(&self, cx: &App) -> bool {
+        crate::config::window_settings(self.shown_root.as_deref(), cx)
+            .layout
+            .side_panel
+            == vortex_settings::Side::Right
     }
 
     /// Kept from a wider window, a panel may leave the chat no room, so both
@@ -273,7 +276,7 @@ impl Workspace {
             Page::Git => shown.git_page().clone().into_any_element(),
             Page::Search => shown.search_page().clone().into_any_element(),
         };
-        let right = Self::side_on_right(cx);
+        let right = self.side_on_right(cx);
         v_flex()
             .id("side-panel")
             .test_support()

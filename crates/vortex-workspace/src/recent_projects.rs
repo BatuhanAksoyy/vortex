@@ -24,9 +24,11 @@ impl RecentProjects {
         }
     }
 
-    /// The folders that still exist.
+    /// The folders that still exist, with those another window added.
     pub fn folders(&self) -> Vec<PathBuf> {
-        let existing = self.folders.iter().filter(|folder| folder.is_dir());
+        let kept = self.file.as_deref().and_then(read);
+        let folders = kept.as_ref().unwrap_or(&self.folders);
+        let existing = folders.iter().filter(|folder| folder.is_dir());
         existing.cloned().collect()
     }
 

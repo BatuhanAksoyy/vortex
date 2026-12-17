@@ -105,6 +105,9 @@ impl Workspace {
     /// Colors Vortex after the active chat's harness, and in its own
     /// neutral colors without one.
     pub(super) fn sync_brand(&self, cx: &mut Context<Self>) {
+        if !crate::windows::is_front(cx) {
+            return;
+        }
         let brand = self
             .active_chat
             .as_ref()

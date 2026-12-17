@@ -61,7 +61,10 @@ impl Workspace {
     pub(super) fn sync_terminal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let open = self.side_panel.is_open(Aside::Terminal);
         let shown = self.shown_chats(cx);
-        let below = config::settings(cx).layout.terminal == BrowserPlace::Bottom;
+        let below = config::window_settings(self.shown_root.as_deref(), cx)
+            .layout
+            .terminal
+            == BrowserPlace::Bottom;
         self.terminal_split.on = open && below && shown.len() > 1;
         if !self.terminal_split.on {
             self.terminal_split.hidden.clear();

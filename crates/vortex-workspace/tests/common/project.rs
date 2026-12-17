@@ -9,7 +9,7 @@ use gpui_kit::{
 use vortex_workspace::Workspace;
 
 /// The chat starts its agent when it opens; these tests need none.
-struct NoAgent;
+pub struct NoAgent;
 
 impl vortex_agent::AgentBackend for NoAgent {
     fn name(&self) -> &'static str {
@@ -41,7 +41,7 @@ impl vortex_agent::AgentBackend for NoAgent {
 }
 
 /// Workspace tests add no account, so the list is never written.
-fn no_accounts(cx: &mut gpui_kit::App) -> Entity<vortex_accounts::Accounts> {
+pub fn no_accounts(cx: &mut gpui_kit::App) -> Entity<vortex_accounts::Accounts> {
     let dir = std::env::temp_dir().join("vortex-workspace-tests");
     cx.new(|_| vortex_accounts::Accounts::empty(dir))
 }

@@ -161,3 +161,12 @@ pub(crate) fn make_active(window: &gpui_kit::Window, cx: &mut Context<Workspace>
         workspace,
     });
 }
+
+/// Whether the workspace of `cx` is the one the user works in, whose project
+/// and chat the app-wide settings and color follow. With that window closed
+/// and no other activated yet, any is.
+pub(crate) fn is_front(cx: &Context<Workspace>) -> bool {
+    cx.try_global::<ActiveWorkspace>()
+        .and_then(|active| active.workspace.upgrade())
+        .is_none_or(|active| active.entity_id() == cx.entity_id())
+}
