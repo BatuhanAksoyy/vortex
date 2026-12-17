@@ -1,5 +1,27 @@
 # Changelog
 
+## 1.11.0 — 2026-12-17
+
+### Added
+
+- The browser can fill the window's work area and go back, or move with its
+  tabs to a window of its own.
+- Hover an entry of the agent's to see when it began, and how long a tool
+  ran or has been running. Stored Codex conversations have no such times.
+
+### Changed
+
+- Vortex reopens every window left open, each where it was with its chats
+  and side panel. A window closed while others are open stays closed.
+- The project and the conversation are switched from the chat's tab. A tab
+  not in front is gone to first.
+- The account button names the harness, such as `Codex`, beside the address.
+
+### Fixed
+
+- The file tree shows the files and folders git ignores, dimmed. Quick Open
+  and search still leave them out.
+
 ## 1.10.0 — 2026-12-17
 
 ### Added
