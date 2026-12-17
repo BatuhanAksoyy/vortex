@@ -18,7 +18,7 @@ use gpui_kit::{
 use vortex_chat::scale::{ScaledIcon as _, ScaledText as _};
 use vortex_git::Kind;
 
-use super::FilesPage;
+use super::{FilesPage, ignored::is_stand_in};
 use crate::{file_icon, repo_status::kind_color};
 
 /// How far each level of the tree is indented.
@@ -29,14 +29,17 @@ impl FilesPage {
         let page = cx.entity().downgrade();
         let menu_page = page.clone();
         let repo = self.repo.clone();
-        let folders = self.folders.clone();
+        let kinds = self.kinds.clone();
         tree(&self.tree, move |_, entry, _, _, cx| {
             let item = entry.item();
             let relative = PathBuf::from(item.id.as_ref());
             let mark = repo.read(cx).mark(&relative);
-            let folder = folders.contains(&item.id);
-            let row = row(entry, folder, mark, cx);
-            if folder {
+            let kind = RowKind {
+                folder: kinds.folders.contains(&item.id),
+                ignored: kinds.ignored.contains(&item.id) || is_stand_in(&item.id),
+            };
+            let row = row(entry, kind, mark, cx);
+            if kind.folder || is_stand_in(&item.id) {
                 return row;
             }
             let page = page.clone();
@@ -45,6 +48,9 @@ impl FilesPage {
             })
         })
         .context_menu(move |_, entry, menu, _, _| {
+            if is_stand_in(&entry.item().id) {
+                return menu;
+            }
             let relative = PathBuf::from(entry.item().id.as_ref());
             Self::menu(&relative, &menu_page, menu)
         })
@@ -91,13 +97,21 @@ fn copy(text: String, cx: &App) {
     cx.write_to_clipboard(ClipboardItem::new_string(text));
 }
 
-fn row(entry: &TreeEntry, folder: bool, mark: Option<Kind>, cx: &App) -> ListItem {
+#[derive(Clone, Copy)]
+struct RowKind {
+    folder: bool,
+    /// Git ignores it, so it shows dimmed.
+    ignored: bool,
+}
+
+fn row(entry: &TreeEntry, kind: RowKind, mark: Option<Kind>, cx: &App) -> ListItem {
+    let RowKind { folder, ignored } = kind;
     let item = entry.item();
     let color = mark.map(|kind| kind_color(kind, cx.theme()));
     let icon = if folder {
-        file_icon::folder(&item.label, entry.is_expanded(), cx)
+        Some(file_icon::folder(&item.label, entry.is_expanded(), cx))
     } else {
-        file_icon::file(&item.label, cx)
+        (!is_stand_in(&item.id)).then(|| file_icon::file(&item.label, cx))
     };
     let chevron = match (folder, entry.is_expanded()) {
         (true, true) => Some(Lucide::ChevronDown),
@@ -118,11 +132,12 @@ fn row(entry: &TreeEntry, folder: bool, mark: Option<Kind>, cx: &App) -> ListIte
                         chevron.map(|chevron| Icon::new(chevron).in_row().text_color(muted)),
                     ),
                 )
-                .child(icon)
+                .children(icon)
                 .child(
                     div()
                         .min_w_0()
                         .truncate()
+                        .when(ignored, |this| this.text_color(muted))
                         .when_some(color, Styled::text_color)
                         .child(item.label.clone()),
                 ),

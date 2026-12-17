@@ -1,6 +1,7 @@
 //! The Files page, which the side panel shows beside the chats: the
 //! project's files as a tree beside the editor.
 
+mod ignored;
 mod operations;
 mod split;
 mod tree;
@@ -21,7 +22,7 @@ use gpui_kit::{
         button::{Button, ButtonVariants as _},
         h_flex,
         resizable::{ResizableState, h_resizable, resizable_panel},
-        tree::{TreeEvent, TreeItem, TreeState},
+        tree::{TreeEvent, TreeState},
         v_flex,
     },
     div,
@@ -45,7 +46,9 @@ pub struct FilesPage {
     repo: Entity<RepoStatus>,
     /// What the tree shows, so the same listing leaves it alone.
     nodes: Vec<TreeNode>,
-    folders: Rc<HashSet<SharedString>>,
+    kinds: Rc<ignored::Kinds>,
+    /// The ignored folders read so far.
+    loaded: ignored::Loaded,
     /// The folders open, kept when the files are listed again.
     expanded: HashSet<SharedString>,
     /// A file to select that the tree did not list yet.
@@ -73,8 +76,11 @@ impl FilesPage {
         let subscriptions = [
             cx.observe(&editor, |this, _, cx| this.follow_editor(cx)),
             cx.observe(&repo, |_, _, cx| cx.notify()),
-            cx.subscribe(&tree, |this, _, event: &TreeEvent, _| match event {
-                TreeEvent::Expanded(id) => drop(this.expanded.insert(id.clone())),
+            cx.subscribe(&tree, |this, _, event: &TreeEvent, cx| match event {
+                TreeEvent::Expanded(id) => {
+                    this.expanded.insert(id.clone());
+                    this.read_ignored(id.clone(), cx);
+                }
                 TreeEvent::Collapsed(id) => drop(this.expanded.remove(id)),
             }),
         ];
@@ -84,7 +90,8 @@ impl FilesPage {
             editor,
             repo,
             nodes: Vec::new(),
-            folders: Rc::default(),
+            kinds: Rc::default(),
+            loaded: ignored::Loaded::new(),
             expanded: HashSet::new(),
             pending: None,
             followed: None,
@@ -98,19 +105,26 @@ impl FilesPage {
 
     pub fn set_files(&mut self, nodes: Vec<TreeNode>, cx: &mut Context<Self>) {
         if self.nodes != nodes {
-            let mut folders = HashSet::new();
-            collect_folders(&nodes, &mut folders);
-            self.folders = Rc::new(folders);
             self.nodes = nodes;
-            self.show_nodes(cx);
+            self.show_listing(cx);
+        }
+        // What an ignored folder holds changes without the listing doing so.
+        for id in self.loaded.keys() {
+            self.read_ignored(id.clone(), cx);
         }
         if let Some(pending) = self.pending.take() {
             self.reveal(&pending, cx);
         }
     }
 
+    /// Shows the tree for entries that changed.
+    fn show_listing(&mut self, cx: &mut Context<Self>) {
+        self.kinds = Rc::new(ignored::Kinds::of(&self.nodes, &self.loaded));
+        self.show_nodes(cx);
+    }
+
     fn show_nodes(&self, cx: &mut Context<Self>) {
-        let items = items(&self.nodes, &self.expanded);
+        let items = ignored::items(&self.nodes, &self.expanded, &self.loaded);
         self.tree.update(cx, |tree, cx| {
             let selected = tree.selected_item().map(|item| item.id.clone());
             tree.set_items(items, cx);
@@ -167,11 +181,14 @@ impl FilesPage {
     }
 
     fn is_folder(&self, id: &str) -> bool {
-        self.folders.contains(id)
+        self.kinds.folders.contains(id)
     }
 
     fn selected(&self, cx: &Context<Self>) -> Option<PathBuf> {
         let item = self.tree.read(cx).selected_item()?;
+        if ignored::is_stand_in(&item.id) {
+            return None;
+        }
         Some(PathBuf::from(item.id.as_ref()))
     }
 
@@ -264,31 +281,6 @@ impl FilesPage {
             .child(self.header(cx))
             .child(div().flex_1().min_h_0().py_1().child(self.render_tree(cx)))
     }
-}
-
-/// The tree's items, keyed by path.
-fn items(nodes: &[TreeNode], expanded: &HashSet<SharedString>) -> Vec<TreeItem> {
-    nodes
-        .iter()
-        .map(|node| {
-            let id = node_id(node);
-            let open = expanded.contains(&id);
-            TreeItem::new(id, node.name.clone())
-                .children(items(&node.children, expanded))
-                .expanded(open)
-        })
-        .collect()
-}
-
-fn collect_folders(nodes: &[TreeNode], folders: &mut HashSet<SharedString>) {
-    for node in nodes.iter().filter(|node| node.is_dir) {
-        folders.insert(node_id(node));
-        collect_folders(&node.children, folders);
-    }
-}
-
-fn node_id(node: &TreeNode) -> SharedString {
-    path_id(&node.path)
 }
 
 /// A project-relative path as the tree knows it: with `/` between its parts

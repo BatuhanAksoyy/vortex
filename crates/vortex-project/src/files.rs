@@ -1,7 +1,15 @@
-use std::path::{Path, PathBuf};
+use std::{
+    collections::HashSet,
+    path::{Path, PathBuf},
+};
 
 use anyhow::Context as _;
-use ignore::{WalkBuilder, overrides::OverrideBuilder};
+use ignore::{
+    WalkBuilder,
+    overrides::{Override, OverrideBuilder},
+};
+
+use crate::tree::{TreeNode, leaves};
 
 #[derive(Debug, Clone)]
 pub struct ListOptions {
@@ -22,30 +30,30 @@ pub struct FileList {
 pub struct FileEntry {
     pub path: PathBuf,
     pub is_dir: bool,
+    /// Hidden from git by an ignore rule: listed to be seen and opened, and
+    /// left out of [`FileList::files`].
+    pub ignored: bool,
 }
 
 impl FileList {
     pub fn files(&self) -> impl Iterator<Item = &Path> {
         self.entries
             .iter()
-            .filter(|e| !e.is_dir)
+            .filter(|e| !e.is_dir && !e.ignored)
             .map(|e| e.path.as_path())
     }
 }
 
 /// Lists the project honoring `.gitignore`, `.ignore` and global git excludes.
-/// Dotfiles are shown (as in VSCode); `options.exclude` hides more.
+/// Dotfiles are shown (as in VSCode); `options.exclude` hides more. What git
+/// ignores is listed too, marked so, but an ignored folder is not walked into:
+/// a build folder alone would pass any limit. [`list_folder`] reads one.
 pub fn list_files(root: &Path, options: &ListOptions) -> anyhow::Result<FileList> {
-    let mut overrides = OverrideBuilder::new(root);
-    for pattern in &options.exclude {
-        overrides
-            .add(&format!("!{pattern}"))
-            .with_context(|| format!("invalid exclude pattern `{pattern}`"))?;
-    }
+    let excluded = overrides(root, &options.exclude)?;
     let walker = WalkBuilder::new(root)
         .hidden(false)
         .require_git(false)
-        .overrides(overrides.build().context("invalid exclude patterns")?)
+        .overrides(excluded.clone())
         .build();
 
     let mut list = FileList::default();
@@ -63,10 +71,78 @@ pub fn list_files(root: &Path, options: &ListOptions) -> anyhow::Result<FileList
         list.entries.push(FileEntry {
             path: relative.to_path_buf(),
             is_dir: entry.file_type().is_some_and(|t| t.is_dir()),
+            ignored: false,
         });
     }
+    add_ignored(root, &excluded, options.limit, &mut list);
     list.entries.sort_by(|a, b| a.path.cmp(&b.path));
     Ok(list)
+}
+
+/// What is directly in the ignored folder `folder` of the project, folders
+/// first, as the tree lists them.
+pub fn list_folder(
+    root: &Path,
+    folder: &Path,
+    options: &ListOptions,
+) -> anyhow::Result<Vec<TreeNode>> {
+    let excluded = overrides(root, &options.exclude)?;
+    let entries = children(root, folder, &excluded).take(options.limit);
+    Ok(leaves(entries.collect()))
+}
+
+fn overrides(root: &Path, exclude: &[String]) -> anyhow::Result<Override> {
+    let mut overrides = OverrideBuilder::new(root);
+    for pattern in exclude {
+        overrides
+            .add(&format!("!{pattern}"))
+            .with_context(|| format!("invalid exclude pattern `{pattern}`"))?;
+    }
+    overrides.build().context("invalid exclude patterns")
+}
+
+/// Adds what the walk skipped as ignored beside what it listed.
+fn add_ignored(root: &Path, excluded: &Override, limit: usize, list: &mut FileList) {
+    let listed: HashSet<PathBuf> = list.entries.iter().map(|e| e.path.clone()).collect();
+    let folders = list.entries.iter().filter(|e| e.is_dir);
+    let folders: Vec<PathBuf> = std::iter::once(PathBuf::new())
+        .chain(folders.map(|e| e.path.clone()))
+        .collect();
+    let skipped = folders
+        .iter()
+        .flat_map(|folder| children(root, folder, excluded))
+        .filter(|entry| !listed.contains(&entry.path));
+    for entry in skipped {
+        if list.entries.len() >= limit {
+            list.truncated = true;
+            break;
+        }
+        list.entries.push(entry);
+    }
+}
+
+/// The entries directly in `folder` that are not excluded, as ignored ones.
+fn children<'a>(
+    root: &'a Path,
+    folder: &Path,
+    excluded: &'a Override,
+) -> impl Iterator<Item = FileEntry> + use<'a> {
+    let read = std::fs::read_dir(root.join(folder));
+    read.into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(move |entry| {
+            let path = entry.path();
+            let is_dir = entry.file_type().is_ok_and(|t| t.is_dir());
+            if excluded.matched(&path, is_dir).is_ignore() {
+                return None;
+            }
+            Some(FileEntry {
+                path: path.strip_prefix(root).ok()?.to_path_buf(),
+                is_dir,
+                ignored: true,
+            })
+        })
 }
 
 #[cfg(test)]
@@ -105,6 +181,26 @@ mod tests {
             [".env.example", ".gitignore", "src/main.rs"].map(PathBuf::from)
         );
         assert!(!list.truncated);
+    }
+
+    #[test]
+    fn what_git_ignores_is_listed_as_ignored_and_not_walked_into() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        touch(root, "src/.env");
+        touch(root, "target/debug/app");
+        touch(root, ".git/HEAD");
+        std::fs::write(root.join(".gitignore"), "target/\n.env\n").unwrap();
+
+        let options = options(&[".git"], 100);
+        let list = list_files(root, &options).unwrap();
+        let ignored: Vec<PathBuf> = (list.entries.iter().filter(|entry| entry.ignored))
+            .map(|entry| entry.path.clone())
+            .collect();
+        assert_eq!(ignored, ["src/.env", "target"].map(PathBuf::from));
+        let target = super::list_folder(root, Path::new("target"), &options).unwrap();
+        assert_eq!(target.len(), 1);
+        assert!(target[0].is_dir && target[0].ignored);
     }
 
     #[test]

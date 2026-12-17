@@ -3,7 +3,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use crate::files::FileList;
+use crate::files::{FileEntry, FileList};
 
 /// A file tree node. Children are sorted directories first, then by name,
 /// case-insensitively.
@@ -12,12 +12,14 @@ pub struct TreeNode {
     pub name: String,
     pub path: PathBuf,
     pub is_dir: bool,
+    pub ignored: bool,
     pub children: Vec<TreeNode>,
 }
 
 #[derive(Default)]
 struct Builder {
     is_dir: bool,
+    ignored: bool,
     children: BTreeMap<String, Builder>,
 }
 
@@ -35,6 +37,7 @@ pub fn build_tree(list: &FileList) -> Vec<TreeNode> {
         for (index, name) in components.into_iter().enumerate() {
             node = node.children.entry(name).or_default();
             node.is_dir |= index < last_index || entry.is_dir;
+            node.ignored |= index == last_index && entry.ignored;
         }
     }
     finish(root.children, Path::new(""))
@@ -48,17 +51,41 @@ fn finish(children: BTreeMap<String, Builder>, parent: &Path) -> Vec<TreeNode> {
             TreeNode {
                 children: finish(builder.children, &path),
                 is_dir: builder.is_dir,
+                ignored: builder.ignored,
                 name,
                 path,
             }
         })
         .collect();
+    sort(&mut nodes);
+    nodes
+}
+
+/// The nodes of one folder's `entries`, none with children read yet.
+pub(crate) fn leaves(entries: Vec<FileEntry>) -> Vec<TreeNode> {
+    let mut nodes: Vec<TreeNode> = entries
+        .into_iter()
+        .map(|entry| TreeNode {
+            name: entry
+                .path
+                .file_name()
+                .map_or_else(String::new, |name| name.to_string_lossy().into_owned()),
+            is_dir: entry.is_dir,
+            ignored: entry.ignored,
+            path: entry.path,
+            children: Vec::new(),
+        })
+        .collect();
+    sort(&mut nodes);
+    nodes
+}
+
+fn sort(nodes: &mut [TreeNode]) {
     nodes.sort_by(|a, b| {
         b.is_dir
             .cmp(&a.is_dir)
             .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
     });
-    nodes
 }
 
 #[cfg(test)]
@@ -74,6 +101,7 @@ mod tests {
                 .map(|(path, is_dir)| FileEntry {
                     path: PathBuf::from(path),
                     is_dir: *is_dir,
+                    ignored: false,
                 })
                 .collect(),
             truncated: false,

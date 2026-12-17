@@ -24,7 +24,7 @@ use crate::{
     session_list::{SessionList, SessionListEvent},
 };
 
-const MAX_ENTRIES: usize = 100_000;
+pub(crate) const MAX_ENTRIES: usize = 100_000;
 
 /// The files, as a list and as a tree, and whether the listing hit the
 /// entry limit.

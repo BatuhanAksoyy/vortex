@@ -8,7 +8,7 @@ mod operations;
 mod search;
 mod tree;
 
-pub use files::{FileList, ListOptions, list_files};
+pub use files::{FileList, ListOptions, list_files, list_folder};
 pub use fuzzy::{PathMatch, fuzzy_match};
 pub use language::language_for_path;
 pub use operations::{create_file, create_folder, rename, trash};
