@@ -87,7 +87,10 @@
     // folder). Empty looks on PATH, then where their installers put them.
     "claude_path": "",
     "codex_path": "",
-    "opencode_path": ""
+    "opencode_path": "",
+    // Ask before an agent uses a site off this machine in the browser.
+    // A project's settings cannot turn this off.
+    "ask_before_browsing": true
   },
   "update": {
     // Look for a newer Vortex on GitHub at start and every few hours.

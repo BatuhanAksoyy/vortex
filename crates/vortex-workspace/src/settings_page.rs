@@ -186,6 +186,11 @@ impl SettingsPage {
                 let items = CATALOG
                     .iter()
                     .filter(|entry| entry.section == *section)
+                    // A project's file has no say in these, so its tab
+                    // offers no switch that would do nothing.
+                    .filter(|entry| {
+                        self.scope == Scope::Global || entry.key != crate::config::USERS_ALONE
+                    })
                     .map(|entry| fields::item(entry, self, &page, cx));
                 let mut group = SettingGroup::new();
                 if let Some(id) = preview_of(*section) {

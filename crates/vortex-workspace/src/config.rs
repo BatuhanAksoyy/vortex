@@ -20,6 +20,9 @@ pub struct ConfigState {
     /// The project whose settings `settings` holds: the front window's.
     applied_root: Option<PathBuf>,
     zoom: f32,
+    /// From the user's settings alone, so that a project an agent works in
+    /// cannot switch the question off.
+    ask_before_browsing: bool,
     /// Bindings registered by gpui-kit components, kept so the keymap can be
     /// rebuilt from scratch when the user's file changes.
     component_bindings: Vec<KeyBinding>,
@@ -43,6 +46,7 @@ pub fn init(cx: &mut App) {
         projects: HashMap::new(),
         applied_root: None,
         zoom: 0.0,
+        ask_before_browsing: user_asks_before_browsing(),
         component_bindings,
         default_fonts,
     });
@@ -58,6 +62,22 @@ pub fn window_settings<'a>(root: Option<&Path>, cx: &'a App) -> &'a Settings {
     let state = cx.global::<ConfigState>();
     let project = root.and_then(|root| state.projects.get(root));
     project.map_or(&state.settings, |it| &it.settings)
+}
+
+/// The setting read from the user's own file only.
+pub const USERS_ALONE: &str = "agents.ask_before_browsing";
+
+/// Whether the agent's browser asks before it uses a site.
+pub fn asks_before_browsing(cx: &App) -> bool {
+    cx.try_global::<ConfigState>()
+        .is_none_or(|state| state.ask_before_browsing)
+}
+
+/// Asks when the user's file cannot be read.
+fn user_asks_before_browsing() -> bool {
+    let layers = vortex_settings::user_settings_path().into_iter().collect();
+    vortex_settings::load(&SettingsSources { layers })
+        .map_or(true, |loaded| loaded.settings.agents.ask_before_browsing)
 }
 
 /// The project the app-wide settings were last read for.
@@ -131,6 +151,7 @@ pub fn reload(project_root: Option<&Path>, cx: &mut App) -> Vec<String> {
         }
         Err(error) => diagnostics.push(format!("{error:#}")),
     }
+    cx.global_mut::<ConfigState>().ask_before_browsing = user_asks_before_browsing();
     let roots: Vec<PathBuf> = cx
         .global::<ConfigState>()
         .projects

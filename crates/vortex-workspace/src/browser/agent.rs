@@ -79,7 +79,9 @@ impl Browser {
             },
             request => (request, self.url.clone()),
         };
-        let site = site(&url).filter(|site| !self.agent.approved.borrow().contains(site));
+        let site = site(&url)
+            .filter(|_| crate::config::asks_before_browsing(cx))
+            .filter(|site| !self.agent.approved.borrow().contains(site));
         let Some(site) = site else {
             return self.run(request, reply, window, cx);
         };

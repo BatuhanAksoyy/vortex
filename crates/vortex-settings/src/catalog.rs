@@ -277,6 +277,14 @@ pub const CATALOG: &[Entry] = &[
     ),
     entry(
         Chat,
+        "agents.ask_before_browsing",
+        "Ask before browsing a site",
+        "The agent's browser asks before it uses a site off this machine. \
+         Set for yourself only; a project cannot turn it off.",
+        Toggle,
+    ),
+    entry(
+        Chat,
         "agents.claude_path",
         "Claude Code program",
         "The claude program to run, as a path. Empty looks on PATH and where \
