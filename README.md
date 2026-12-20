@@ -59,11 +59,12 @@ There is no API key, no Electron and no bundled Chromium.
 
 ### Windows
 
-1. Download `Vortex-<version>-windows-x86_64.zip` from the
-   [latest release](https://github.com/BatuhanAksoyy/vortex/releases/latest).
-2. Unzip `vortex.exe` into a folder of your own, such as
-   `%LOCALAPPDATA%\Programs\Vortex`, and start it from there. Vortex updates
-   itself in that folder, so pick one you can write to.
+1. Download `Vortex-<version>-windows-x86_64-setup.exe` from the
+   [latest release](https://github.com/BatuhanAksoyy/vortex/releases/latest)
+   and run it. It installs Vortex for your user into
+   `%LOCALAPPDATA%\Programs\Vortex` without asking for administrator rights.
+2. Or download `Vortex-<version>-windows-x86_64.zip` and unzip `vortex.exe`
+   into a folder you can write to. Vortex updates itself in its folder.
 3. The program is not signed yet. The first time, Windows SmartScreen asks;
    choose **More info**, then **Run anyway**.
 
