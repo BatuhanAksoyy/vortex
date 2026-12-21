@@ -207,6 +207,8 @@ pub struct AgentSettings {
     pub codex_path: String,
     #[serde(default)]
     pub opencode_path: String,
+    #[serde(default)]
+    pub antigravity_path: String,
     /// Whether the agent's browser asks before it uses a site off this
     /// machine. Only the user's own settings count.
     pub ask_before_browsing: bool,

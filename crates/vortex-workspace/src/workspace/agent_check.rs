@@ -28,6 +28,7 @@ impl Workspace {
             ("claude", "Claude Code", programs.claude.path()),
             ("codex", "Codex", programs.codex.path()),
             ("opencode", "OpenCode", programs.opencode.path()),
+            ("antigravity", "Antigravity", programs.antigravity.path()),
         ];
         v_flex()
             .id("start-agents")

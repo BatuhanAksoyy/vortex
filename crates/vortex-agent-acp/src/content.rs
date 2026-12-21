@@ -29,11 +29,15 @@ pub fn prompt(message: &Message) -> Vec<Value> {
 #[must_use]
 pub fn tool_call(update: &Value) -> ToolCall {
     let input = update["rawInput"].clone();
-    let (name, input) = match update["kind"].as_str() {
-        Some("execute") if input.get("command").is_some() => {
-            ("Bash".to_owned(), json!({ "command": input["command"] }))
-        }
-        _ => (tool_name(update), input),
+    // Each agent keeps the command of a shell call under its own key.
+    let command = ["command", "CommandLine"]
+        .into_iter()
+        .find_map(|key| input.get(key))
+        .filter(|_| update["kind"] == "execute");
+    let (name, input) = match (command, mcp_call(&input)) {
+        (Some(command), _) => ("Bash".to_owned(), json!({ "command": command })),
+        (None, Some((name, arguments))) => (name, arguments),
+        (None, None) => (tool_name(update), input),
     };
     ToolCall {
         id: update["toolCallId"].as_str().unwrap_or_default().to_owned(),
@@ -41,6 +45,15 @@ pub fn tool_call(update: &Value) -> ToolCall {
         name,
         input,
     }
+}
+
+/// Antigravity calls an MCP server's tool through one tool of its own, naming
+/// the server and tool in its input; Vortex draws it as the tool itself, as
+/// Claude Code names it.
+fn mcp_call(input: &Value) -> Option<(String, Value)> {
+    let server = input["ServerName"].as_str()?;
+    let tool = input["ToolName"].as_str()?;
+    Some((format!("mcp__{server}__{tool}"), input["Arguments"].clone()))
 }
 
 fn tool_name(update: &Value) -> String {
@@ -103,5 +116,18 @@ mod tests {
             "rawInput": { "code": "x" } }),
         );
         assert_eq!(other.name, "execute");
+        let antigravity = tool_call(
+            &json!({ "toolCallId": "c3", "name": "run_command", "kind": "execute",
+            "rawInput": { "CommandLine": "ls", "WaitMsBeforeAsync": 5000 } }),
+        );
+        assert_eq!(antigravity.input, json!({ "command": "ls" }));
+        let mcp = tool_call(
+            &json!({ "toolCallId": "c4", "name": "call_mcp_tool", "kind": "execute",
+            "rawInput": { "ServerName": "vortex", "ToolName": "page_title", "Arguments": { "a": 1 } } }),
+        );
+        assert_eq!(
+            (mcp.name.as_str(), &mcp.input),
+            ("mcp__vortex__page_title", &json!({ "a": 1 }))
+        );
     }
 }

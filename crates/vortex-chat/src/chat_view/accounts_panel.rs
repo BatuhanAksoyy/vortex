@@ -177,7 +177,10 @@ fn panel(shown: &Shown, view: &WeakEntity<ChatView>, cx: &App) -> impl IntoEleme
         .when(!shown.supports_accounts, |this| {
             this.child(message(
                 "chat-account-provider",
-                "OpenCode keeps its own accounts. Add or switch one, then reconnect this chat.",
+                &format!(
+                    "{} keeps its own accounts. Add or switch one, then reconnect this chat.",
+                    title(shown.agent)
+                ),
                 muted,
             ))
         })

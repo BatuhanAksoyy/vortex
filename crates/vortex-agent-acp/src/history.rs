@@ -5,13 +5,14 @@ use serde_json::{Value, json};
 use vortex_agent::{Message, PastMessage, PastSession};
 
 use crate::{
+    Agent,
     client::Client,
     content,
     updates::{self, Calls},
 };
 
-pub async fn list(program: &Path, cwd: &Path) -> anyhow::Result<Vec<PastSession>> {
-    let mut client = Client::start(program, cwd).await?;
+pub async fn list(agent: Agent, program: &Path, cwd: &Path) -> anyhow::Result<Vec<PastSession>> {
+    let mut client = Client::start(agent, program, cwd).await?;
     let mut sessions = Vec::new();
     let mut cursor = Value::Null;
     loop {
@@ -23,7 +24,7 @@ pub async fn list(program: &Path, cwd: &Path) -> anyhow::Result<Vec<PastSession>
         sessions.extend(
             updates::array(&result["sessions"])
                 .iter()
-                .filter_map(session),
+                .filter_map(|value| session(agent, value)),
         );
         let next = result["nextCursor"].clone();
         if next.is_null() || next == cursor {
@@ -35,7 +36,7 @@ pub async fn list(program: &Path, cwd: &Path) -> anyhow::Result<Vec<PastSession>
     Ok(sessions)
 }
 
-fn session(value: &Value) -> Option<PastSession> {
+fn session(agent: Agent, value: &Value) -> Option<PastSession> {
     Some(PastSession {
         id: value["sessionId"].as_str()?.to_owned(),
         title: value["title"].as_str().unwrap_or("Untitled").to_owned(),
@@ -44,7 +45,7 @@ fn session(value: &Value) -> Option<PastSession> {
             .and_then(|value| value.parse::<Timestamp>().ok())
             .map_or(SystemTime::UNIX_EPOCH, SystemTime::from),
         open_elsewhere: false,
-        agent: "opencode",
+        agent: agent.name(),
     })
 }
 
@@ -89,8 +90,13 @@ impl Replay {
     }
 }
 
-pub async fn read(program: &Path, cwd: &Path, id: &str) -> anyhow::Result<Vec<PastMessage>> {
-    let mut client = Client::start(program, cwd).await?;
+pub async fn read(
+    agent: Agent,
+    program: &Path,
+    cwd: &Path,
+    id: &str,
+) -> anyhow::Result<Vec<PastMessage>> {
+    let mut client = Client::start(agent, program, cwd).await?;
     let mut replay = Replay::default();
     client
         .request(
@@ -107,11 +113,11 @@ mod tests {
     use super::*;
     use vortex_agent::AgentEvent;
 
-    #[test]
-    fn lists_and_loads_the_stored_conversation() {
+    /// What a captured `session/list` and `session/load` give.
+    fn read_capture(agent: Agent, capture: &str) -> (Vec<PastSession>, Replay) {
         let mut replay = Replay::default();
         let mut listed = Vec::new();
-        for line in include_str!("../tests/fixtures/history.jsonl").lines() {
+        for line in capture.lines() {
             let record: Value = serde_json::from_str(line).unwrap();
             if record["dir"] != "out" {
                 continue;
@@ -120,20 +126,40 @@ mod tests {
             listed.extend(
                 updates::array(&msg["result"]["sessions"])
                     .iter()
-                    .filter_map(session),
+                    .filter_map(|value| session(agent, value)),
             );
             if msg["method"] == "session/update" {
                 replay.update(&msg["params"]["update"]);
             }
         }
-        assert_eq!(listed[0].title, "Marigold memory test");
-        assert!(listed[0].updated_at > SystemTime::UNIX_EPOCH);
-        assert_eq!(listed[0].agent, "opencode");
+        (listed, replay)
+    }
+
+    fn assert_conversation(replay: &Replay, word: &str) {
         assert!(
-            matches!(&replay.messages[0], PastMessage::User(message) if message.text.contains("marigold"))
+            matches!(&replay.messages[0], PastMessage::User(message) if message.text.contains(word))
         );
         assert!(
             matches!(&replay.messages[1], PastMessage::Agent(AgentEvent::TextDelta { text, .. }) if text == "ok")
         );
+    }
+
+    #[test]
+    fn lists_and_loads_the_stored_conversation() {
+        let capture = include_str!("../tests/fixtures/history.jsonl");
+        let (listed, replay) = read_capture(Agent::OpenCode, capture);
+        assert_eq!(listed[0].title, "Marigold memory test");
+        assert!(listed[0].updated_at > SystemTime::UNIX_EPOCH);
+        assert_eq!(listed[0].agent, "opencode");
+        assert_conversation(&replay, "marigold");
+    }
+
+    #[test]
+    fn antigravity_lists_and_loads_the_stored_conversation() {
+        let capture = include_str!("../tests/fixtures/antigravity/history.jsonl");
+        let (listed, replay) = read_capture(Agent::Antigravity, capture);
+        assert_eq!(listed[0].agent, "antigravity");
+        assert!(listed[0].updated_at > SystemTime::UNIX_EPOCH);
+        assert_conversation(&replay, "marigold");
     }
 }

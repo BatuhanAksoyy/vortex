@@ -9,7 +9,10 @@ use futures::{
 };
 use serde_json::{Value, json};
 
-use crate::rpc::{self, Incoming};
+use crate::{
+    Agent,
+    rpc::{self, Incoming},
+};
 
 pub fn command(program: &Path, cwd: &Path, env: Vec<(String, String)>) -> Command {
     let mut command = Command::new(program);
@@ -28,6 +31,7 @@ pub fn command(program: &Path, cwd: &Path, env: Vec<(String, String)>) -> Comman
 }
 
 pub struct Client {
+    title: &'static str,
     _child: Child,
     stdin: ChildStdin,
     lines: Lines<BufReader<ChildStdout>>,
@@ -35,15 +39,16 @@ pub struct Client {
 }
 
 impl Client {
-    pub async fn start(program: &Path, cwd: &Path) -> anyhow::Result<Self> {
+    pub async fn start(agent: Agent, program: &Path, cwd: &Path) -> anyhow::Result<Self> {
         let mut child = command(program, cwd, Vec::new())
             .stderr(Stdio::null())
             .spawn()
             .with_context(|| format!("cannot start {}", program.display()))?;
         let (Some(stdin), Some(stdout)) = (child.stdin.take(), child.stdout.take()) else {
-            bail!("cannot open OpenCode's stdio");
+            bail!("cannot open {}'s stdio", agent.title());
         };
         let mut client = Self {
+            title: agent.title(),
             _child: child,
             stdin,
             lines: BufReader::new(stdout).lines(),
@@ -72,7 +77,7 @@ impl Client {
                 }) if id == answered => {
                     return result
                         .map_err(anyhow::Error::msg)
-                        .with_context(|| format!("OpenCode refused {method}"));
+                        .with_context(|| format!("{} refused {method}", self.title));
                 }
                 Some(Incoming::Notification { method, mut params })
                     if method == "session/update" =>
@@ -89,7 +94,7 @@ impl Client {
                 _ => {}
             }
         }
-        bail!("OpenCode ended before answering {method}")
+        bail!("{} ended before answering {method}", self.title)
     }
 }
 

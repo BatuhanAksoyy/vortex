@@ -7,7 +7,7 @@ use vortex_agent::{
 };
 
 use crate::{
-    content,
+    Agent, content,
     translate::{Step, Translator},
 };
 
@@ -141,12 +141,12 @@ fn usage(update: &Value) -> Option<ContextUsage> {
     })
 }
 
-pub fn models(options: &[Value]) -> Vec<ModelOption> {
+pub fn models(agent: Agent, options: &[Value]) -> Vec<ModelOption> {
     let Some(model) = options.iter().find(|option| option["id"] == "model") else {
         return Vec::new();
     };
     let selected = model["currentValue"].as_str();
-    let efforts = efforts(options);
+    let efforts = efforts(agent, options);
     array(&model["options"])
         .iter()
         .filter_map(|option| {
@@ -168,14 +168,14 @@ pub fn models(options: &[Value]) -> Vec<ModelOption> {
         .collect()
 }
 
-pub fn effort(options: &[Value]) -> Option<Effort> {
-    serde_json::from_value(Value::String(current(options, "effort")?)).ok()
+pub fn effort(agent: Agent, options: &[Value]) -> Option<Effort> {
+    serde_json::from_value(Value::String(current(options, agent.effort_option())?)).ok()
 }
 
-fn efforts(options: &[Value]) -> Vec<Effort> {
+fn efforts(agent: Agent, options: &[Value]) -> Vec<Effort> {
     options
         .iter()
-        .find(|option| option["id"] == "effort")
+        .find(|option| option["id"] == agent.effort_option())
         .map_or_else(Vec::new, |option| {
             let mut efforts: Vec<Effort> = array(&option["options"])
                 .iter()

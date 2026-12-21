@@ -5,12 +5,33 @@ use serde_json::{Value, json};
 use tempfile::NamedTempFile;
 use vortex_agent::{SessionSpec, ToolServer};
 
+use crate::Agent;
+
 const CONFIG: &str = "OPENCODE_CONFIG_CONTENT";
 
-pub fn prepare(spec: &mut SessionSpec) -> anyhow::Result<Option<NamedTempFile>> {
+/// What a session needs beyond the spec: a file the agent reads its
+/// instructions from, kept until it ends, or the instructions themselves
+/// for an agent that takes them in its session request.
+#[derive(Default)]
+pub struct Prepared {
+    pub file: Option<NamedTempFile>,
+    pub instructions: Option<String>,
+}
+
+pub fn prepare(agent: Agent, spec: &mut SessionSpec) -> anyhow::Result<Prepared> {
     if spec.fork {
-        bail!("OpenCode sessions cannot be forked from Vortex");
+        bail!("{} sessions cannot be forked from Vortex", agent.title());
     }
+    match agent {
+        Agent::OpenCode => opencode(spec),
+        Agent::Antigravity => Ok(Prepared {
+            file: None,
+            instructions: instruction_text(spec, |server| format!("{server} MCP tool ")),
+        }),
+    }
+}
+
+fn opencode(spec: &mut SessionSpec) -> anyhow::Result<Prepared> {
     let previous = spec
         .env
         .iter()
@@ -27,7 +48,10 @@ pub fn prepare(spec: &mut SessionSpec) -> anyhow::Result<Option<NamedTempFile>> 
     tool_permissions(&mut config, spec.tools.as_ref())?;
     let file = instructions(&mut config, spec)?;
     spec.env.push((CONFIG.to_owned(), config.to_string()));
-    Ok(file)
+    Ok(Prepared {
+        file,
+        instructions: None,
+    })
 }
 
 fn tool_permissions(config: &mut Value, tools: Option<&ToolServer>) -> anyhow::Result<()> {
@@ -63,18 +87,22 @@ fn tool_name(name: &str) -> String {
         .collect()
 }
 
-fn instructions(config: &mut Value, spec: &SessionSpec) -> anyhow::Result<Option<NamedTempFile>> {
+/// Vortex's own instructions for the agent: how to use its tools, and what
+/// the conversation was before it was handed over.
+fn instruction_text(spec: &SessionSpec, naming: fn(&str) -> String) -> Option<String> {
     let tools = spec.tools.as_ref().map(|tools| {
-        tools.instructions().replace(
-            &format!("mcp__{}__", tools.name),
-            &format!("tools.{}.", tools.name),
-        )
+        tools
+            .instructions()
+            .replace(&format!("mcp__{}__", tools.name), &naming(&tools.name))
     });
-    let Some(text) = tools
+    tools
         .into_iter()
         .chain(spec.handoff.clone())
         .reduce(|first, second| format!("{first}\n\n{second}"))
-    else {
+}
+
+fn instructions(config: &mut Value, spec: &SessionSpec) -> anyhow::Result<Option<NamedTempFile>> {
+    let Some(text) = instruction_text(spec, |server| format!("tools.{server}.")) else {
         return Ok(None);
     };
     let mut file = tempfile::Builder::new().suffix(".md").tempfile()?;

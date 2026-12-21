@@ -55,6 +55,7 @@ fn running(entry: &Entry, cx: &App) -> Option<String> {
         "agents.claude_path" => programs.claude,
         "agents.codex_path" => programs.codex,
         "agents.opencode_path" => programs.opencode,
+        "agents.antigravity_path" => programs.antigravity,
         _ => return None,
     };
     let path = program.path();

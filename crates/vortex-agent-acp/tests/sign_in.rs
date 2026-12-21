@@ -3,12 +3,14 @@ mod sign_in {
     use std::path::PathBuf;
 
     use vortex_agent::{AgentBackend, Program};
-    use vortex_agent_acp::OpenCodeBackend;
+    use vortex_agent_acp::{AcpBackend, Agent};
 
     fn command_for(path: &str) -> String {
         let program = Program::new("opencode", &[]);
         program.choose(Some(PathBuf::from(path)));
-        OpenCodeBackend::new(program).sign_in_command().unwrap()
+        AcpBackend::new(Agent::OpenCode, program)
+            .sign_in_command()
+            .unwrap()
     }
 
     /// `OpenCode` signs accounts in only at a terminal, so the command is

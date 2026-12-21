@@ -48,9 +48,14 @@ pub type ScriptedSignIn = (
 pub struct FakeBackend(pub Rc<RefCell<Script>>);
 
 impl AgentBackend for FakeBackend {
-    // Stands in for Claude Code, whose accounts the tests add.
+    // Stands in for Claude Code, whose accounts the tests add, or for
+    // OpenCode when the script says the backend keeps its own.
     fn name(&self) -> &'static str {
-        "claude"
+        if self.0.borrow().own_accounts.is_some() {
+            "opencode"
+        } else {
+            "claude"
+        }
     }
 
     fn spawn(&self, spec: SessionSpec) -> anyhow::Result<Session> {

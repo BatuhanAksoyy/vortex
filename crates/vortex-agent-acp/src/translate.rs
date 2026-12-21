@@ -9,13 +9,15 @@ use vortex_agent::{
     SessionCommand, ToolServer, TurnOutcome,
 };
 
-use crate::{content, rpc, rpc::Incoming};
+use crate::{Agent, content, rpc, rpc::Incoming};
 
+mod approval;
 mod controls;
 
 /// How the session starts.
 #[derive(Clone, Debug, Default)]
 pub struct Start {
+    pub agent: Agent,
     pub cwd: String,
     pub model: Option<String>,
     pub effort: Option<Effort>,
@@ -23,6 +25,9 @@ pub struct Start {
     /// A stored session to continue.
     pub resume: Option<String>,
     pub tools: Option<ToolServer>,
+    /// Text for the agent's system prompt, for one that takes it in the
+    /// session request and not from its configuration.
+    pub instructions: Option<String>,
 }
 
 /// What one input makes: events for the chat and messages for the agent.
@@ -161,6 +166,9 @@ impl Translator {
             "cwd": self.start.cwd,
             "mcpServers": mcp_servers(self.start.tools.as_ref()),
         });
+        if let Some(text) = &self.start.instructions {
+            params["_meta"] = json!({ "antigravity": { "systemPrompt": { "append": text } } });
+        }
         let method = match &self.start.resume {
             Some(id) => {
                 params["sessionId"] = json!(id);
@@ -196,7 +204,8 @@ impl Translator {
         }
         let request = crate::updates::permission(&id, params);
         let options = params["options"].as_array().cloned().unwrap_or_default();
-        let may_allow = self.approval == PermissionMode::BypassPermissions
+        let may_allow = (self.approval == PermissionMode::BypassPermissions
+            || self.unasked(&request.tool))
             && options.iter().any(|option| option["kind"] == "allow_once");
         self.permissions.insert(request.id.clone(), (id, options));
         if may_allow {

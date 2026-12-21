@@ -1,11 +1,12 @@
 //! Agents spoken to over the Agent Client Protocol (ACP): JSON-RPC 2.0 on
-//! the agent's stdio, translated into `vortex-agent`'s session model. The
-//! first is `OpenCode` (`opencode acp`).
+//! the agent's stdio, translated into `vortex-agent`'s session model. They
+//! are `OpenCode` (`opencode acp`) and Antigravity (`agy acp`).
 //!
 //! The protocol's extensions differ between agents and are not stable.
 //! Every shape read here is covered by a captured fixture under
 //! `tests/fixtures/`.
 
+mod agent;
 mod client;
 mod config;
 mod content;
@@ -17,6 +18,7 @@ mod session;
 mod translate;
 mod updates;
 
-pub use install::OpenCodeCli;
-pub use session::OpenCodeBackend;
+pub use agent::Agent;
+pub use install::AcpCli;
+pub use session::AcpBackend;
 pub use translate::{Start, Step, Translator};

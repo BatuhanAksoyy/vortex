@@ -313,7 +313,9 @@ fn method(path: &Path) -> Option<Method> {
 
 fn cask_version(body: &str) -> Option<String> {
     let cask: serde_json::Value = serde_json::from_str(body).ok()?;
-    parse_version(cask.get("version")?.as_str()?)
+    // A cask may add its build after a comma, as `1.6.0,6289397793030144`.
+    let version = cask.get("version")?.as_str()?;
+    parse_version(version.split(',').next()?)
 }
 
 fn last_lines(said: &str) -> String {
@@ -376,6 +378,8 @@ mod tests {
         let body = r#"{"token":"claude-code","version":"2.1.326","url":"x"}"#;
         assert_eq!(cask_version(body).as_deref(), Some("2.1.326"));
         assert_eq!(cask_version("{}"), None);
+        let with_build = r#"{"version":"1.6.0,6289397793030144"}"#;
+        assert_eq!(cask_version(with_build).as_deref(), Some("1.6.0"));
     }
 
     #[test]

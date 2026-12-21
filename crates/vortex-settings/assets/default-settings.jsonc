@@ -88,6 +88,7 @@
     "claude_path": "",
     "codex_path": "",
     "opencode_path": "",
+    "antigravity_path": "",
     // Ask before an agent uses a site off this machine in the browser.
     // A project's settings cannot turn this off.
     "ask_before_browsing": true

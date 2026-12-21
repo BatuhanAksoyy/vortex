@@ -29,11 +29,14 @@ const OPENCODE_KNOWN: &[&str] = &[
     ".bun/bin/opencode",
 ];
 
+const ANTIGRAVITY_KNOWN: &[&str] = &[".local/bin/agy"];
+
 #[derive(Clone)]
 pub struct Programs {
     pub claude: Program,
     pub codex: Program,
     pub opencode: Program,
+    pub antigravity: Program,
 }
 
 impl Global for Programs {}
@@ -44,6 +47,7 @@ impl Default for Programs {
             claude: Program::new("claude", CLAUDE_KNOWN),
             codex: Program::new("codex", CODEX_KNOWN),
             opencode: Program::new("opencode", OPENCODE_KNOWN),
+            antigravity: Program::new("agy", ANTIGRAVITY_KNOWN),
         }
     }
 }
@@ -65,7 +69,10 @@ pub fn apply(agents: &AgentSettings, cx: &mut App) {
     let claude = programs.claude.choose(chosen(&agents.claude_path));
     let codex = programs.codex.choose(chosen(&agents.codex_path));
     let opencode = programs.opencode.choose(chosen(&agents.opencode_path));
-    if claude || codex || opencode {
+    let antigravity = programs
+        .antigravity
+        .choose(chosen(&agents.antigravity_path));
+    if claude || codex || opencode || antigravity {
         cx.update_global::<Programs, _>(|_, _| {});
     }
 }

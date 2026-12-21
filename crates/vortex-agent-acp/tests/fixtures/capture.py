@@ -1,10 +1,14 @@
 #!/usr/bin/env python3
-"""Drive `opencode acp` over the Agent Client Protocol (JSON-RPC 2.0 on
+"""Drive `opencode acp` (or `agy acp`, with AGENT=antigravity) over the Agent Client Protocol (JSON-RPC 2.0 on
 stdio) and record both directions as JSONL, one
 `{"dir": "in"|"out"|"note", "msg": ...}` per line.
 
-usage: capture.py <case> <out.jsonl>
-  case: controls | effort | turn | allow | always | deny | cancel | steer | resume | history | mcp | mcp_permission
+usage: [AGENT=antigravity] capture.py <case> <out.jsonl>
+  case: controls | effort | turn | allow | always | deny | cancel | steer | resume | history | mcp | mcp_permission | command
+
+Antigravity offers no "always" choice and no steering, so those two are
+skipped for it. "command" runs a tiny turn, then the slash command
+`/compact`, as the chat sends one.
 
 "controls" sends no prompt: it starts a session, then sets the model and
 the mode with session/set_config_option.
@@ -30,14 +34,18 @@ into a fixture with scrub.py.
 import json, os, subprocess, sys, threading
 
 STRIP = {"CLAUDECODE", "CLAUDE_CODE_SESSION_ID", "CLAUDE_CODE_ENTRYPOINT"}
-MODEL = "opencode/big-pickle"
-REASONING_MODEL = "opencode/deepseek-v4.1-flash-free"
+ANTIGRAVITY = os.environ.get("AGENT") == "antigravity"
+PROGRAM = os.path.expanduser("~/.local/bin/agy") if ANTIGRAVITY else "opencode"
+# The cheapest model each agent offers, and one with other effort options.
+MODEL = "gemini-4-hydrogen" if ANTIGRAVITY else "opencode/big-pickle"
+REASONING_MODEL = "claude-sonnet-5-5" if ANTIGRAVITY else "opencode/deepseek-v4.1-flash-free"
+EFFORT = "thought_level" if ANTIGRAVITY else "effort"
 
 case, out_path = sys.argv[1], sys.argv[2]
 env = {k: v for k, v in os.environ.items() if k not in STRIP}
-if case in ("allow", "always", "deny", "steer"):
+if not ANTIGRAVITY and case in ("allow", "always", "deny", "steer"):
     env["OPENCODE_CONFIG_CONTENT"] = json.dumps({"permission": {"bash": "ask", "edit": "ask"}})
-if case == "mcp_permission":
+if case == "mcp_permission" and not ANTIGRAVITY:
     env["OPENCODE_CONFIG_CONTENT"] = json.dumps({
         "permissions": [{"action": "vortex_page_title", "resource": "*", "effect": "ask"}]})
 log = open(out_path, "w")
@@ -46,7 +54,7 @@ lock = threading.Lock()
 
 class Agent:
     def __init__(self, recorded=True):
-        self.proc = subprocess.Popen(["opencode", "acp"], stdin=subprocess.PIPE,
+        self.proc = subprocess.Popen([PROGRAM, "acp"], stdin=subprocess.PIPE,
                                      stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                                      env=env, text=True, bufsize=1)
         self.recorded = recorded
@@ -66,7 +74,7 @@ class Agent:
     def read(self):
         line = self.proc.stdout.readline()
         if not line:
-            raise SystemExit("opencode closed its output")
+            raise SystemExit("the agent closed its output")
         msg = json.loads(line)
         self.record("out", msg)
         return msg
@@ -192,13 +200,16 @@ def run():
     elif case == "effort":
         result = agent.request("session/set_config_option",
                                {"sessionId": session, "configId": "model", "value": REASONING_MODEL})
-        effort = next(option for option in result["configOptions"] if option["id"] == "effort")
+        effort = next(option for option in result["configOptions"] if option["id"] == EFFORT)
         value = next(option["value"] for option in effort["options"]
                      if option["value"] in ("low", "medium", "high"))
         agent.request("session/set_config_option",
-                      {"sessionId": session, "configId": "effort", "value": value})
+                      {"sessionId": session, "configId": EFFORT, "value": value})
     elif case == "turn":
         agent.prompt(session, "Reply with the single word hello.")
+    elif case == "command":
+        agent.prompt(session, "Reply with the single word hello.")
+        agent.prompt(session, "/compact")
     elif case in ("allow", "always", "deny"):
         kind = {"allow": "allow_once", "always": "allow_always", "deny": "reject_once"}[case]
         agent.prompt(session, "Run the shell command `echo vortex`, then reply with the single word done.",

@@ -60,7 +60,8 @@ impl ChatView {
         match result {
             Ok(_) => {
                 self.accounts_panel.notice = Some(format!(
-                    "Signed in to {name}. Reconnect OpenCode to use it."
+                    "Signed in to {name}. Reconnect {} to use it.",
+                    crate::backends::title(self.backend.name())
                 ));
             }
             Err(error) => {

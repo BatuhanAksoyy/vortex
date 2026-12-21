@@ -362,7 +362,9 @@ impl ChatView {
     pub(super) fn reconnect_provider(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !self.backend.supports_accounts() && self.status() != crate::transcript::Status::Running
         {
-            self.restart_process("Reconnecting with OpenCode’s active account", window, cx);
+            let title = crate::backends::title(self.backend.name());
+            let reason = format!("Reconnecting with {title}’s active account");
+            self.restart_process(&reason, window, cx);
         }
     }
 

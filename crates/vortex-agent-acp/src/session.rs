@@ -9,6 +9,7 @@ use vortex_agent::{
 };
 
 use crate::{
+    Agent,
     client::{self, write},
     config, history, providers,
     translate::{Start, Step, Translator},
@@ -16,33 +17,37 @@ use crate::{
 
 const STDERR_TAIL_BYTES: usize = 4096;
 
-pub struct OpenCodeBackend {
+pub struct AcpBackend {
+    agent: Agent,
     program: Program,
 }
 
-impl OpenCodeBackend {
+impl AcpBackend {
     #[must_use]
-    pub fn new(program: impl Into<Program>) -> Self {
+    pub fn new(agent: Agent, program: impl Into<Program>) -> Self {
         Self {
+            agent,
             program: program.into(),
         }
     }
 }
 
-impl AgentBackend for OpenCodeBackend {
+impl AgentBackend for AcpBackend {
     fn name(&self) -> &'static str {
-        "opencode"
+        self.agent.name()
     }
 
     fn spawn(&self, mut spec: SessionSpec) -> anyhow::Result<Session> {
         spec.mode = spec.mode.filter(|mode| self.supports_mode(*mode));
-        let instructions = config::prepare(&mut spec)?;
+        let prepared = config::prepare(self.agent, &mut spec)?;
         let program = self.program.path();
         let child = client::command(&program, &spec.cwd, spec.env)
             .stderr(Stdio::piped())
             .spawn()
             .with_context(|| format!("cannot start {}", program.display()))?;
         let start = Start {
+            agent: self.agent,
+            instructions: prepared.instructions,
             cwd: spec.cwd.to_string_lossy().into_owned(),
             model: spec.model,
             effort: spec.effort,
@@ -59,7 +64,7 @@ impl AgentBackend for OpenCodeBackend {
             commands,
             driver: Box::pin(drive(
                 child,
-                (Translator::new(start), instructions),
+                (Translator::new(start), prepared.file),
                 event_tx,
                 command_rx,
             )),
@@ -67,17 +72,21 @@ impl AgentBackend for OpenCodeBackend {
     }
 
     fn sign_in(&self, _: Vec<(String, String)>) -> anyhow::Result<SignIn> {
-        bail!("Connect a provider in OpenCode before starting a session")
+        bail!(
+            "Sign in to {} before starting a session",
+            self.agent.title()
+        )
     }
 
     fn past_sessions(&self, cwd: &Path) -> Pending<Vec<PastSession>> {
-        let (program, cwd) = (self.program.path(), cwd.to_owned());
-        Box::pin(async move { history::list(&program, &cwd).await })
+        let (agent, program, cwd) = (self.agent, self.program.path(), cwd.to_owned());
+        Box::pin(async move { history::list(agent, &program, &cwd).await })
     }
 
     fn past_messages(&self, cwd: &Path, id: &str) -> Pending<Vec<PastMessage>> {
-        let (program, cwd, id) = (self.program.path(), cwd.to_owned(), id.to_owned());
-        Box::pin(async move { history::read(&program, &cwd, &id).await })
+        let (agent, program) = (self.agent, self.program.path());
+        let (cwd, id) = (cwd.to_owned(), id.to_owned());
+        Box::pin(async move { history::read(agent, &program, &cwd, &id).await })
     }
 
     fn supports_accounts(&self) -> bool {
@@ -86,10 +95,16 @@ impl AgentBackend for OpenCodeBackend {
 
     fn providers(&self) -> Pending<Vec<Provider>> {
         let program = self.program.path();
+        if self.agent == Agent::Antigravity {
+            return Box::pin(async { Ok(Vec::new()) });
+        }
         Box::pin(async move { providers::list(&program).await })
     }
 
     fn connect_provider(&self, provider: Provider) -> anyhow::Result<SignIn> {
+        if self.agent == Agent::Antigravity {
+            bail!("Antigravity signs in with its own command");
+        }
         Ok(providers::connect(self.program.path(), provider))
     }
 
@@ -97,12 +112,15 @@ impl AgentBackend for OpenCodeBackend {
         // Single quotes keep a path with spaces whole; none of the
         // characters inside them is special to the shell.
         let path = self.program.path().to_string_lossy().replace('\'', "'\\''");
-        Some(format!("'{path}' auth login"))
+        let login = match self.agent {
+            Agent::OpenCode => "auth login",
+            Agent::Antigravity => "acp --login",
+        };
+        Some(format!("'{path}' {login}"))
     }
 
     fn supports_mode(&self, mode: vortex_agent::PermissionMode) -> bool {
-        use vortex_agent::PermissionMode::{AskBeforeEdits, BypassPermissions, Plan};
-        matches!(mode, AskBeforeEdits | BypassPermissions | Plan)
+        self.agent.supports_mode(mode)
     }
 
     fn shows_default_effort(&self) -> bool {
@@ -134,6 +152,7 @@ async fn drive(
     commands: async_channel::Receiver<SessionCommand>,
 ) {
     let (mut translator, _instructions) = launch;
+    let title = translator.start.agent.title();
     let (Some(mut stdin), Some(stdout), Some(stderr)) =
         (child.stdin.take(), child.stdout.take(), child.stderr.take())
     else {
@@ -178,7 +197,7 @@ async fn drive(
     let error = match refused {
         Some(error) => Some(error),
         None if left => None,
-        None => exit_error(&mut child, &stderr_tail).await,
+        None => exit_error(&mut child, title, &stderr_tail).await,
     };
     let _ = events.send(AgentEvent::Exited { error }).await;
 }
@@ -208,7 +227,7 @@ async fn read_tail(stderr: async_process::ChildStderr) -> String {
 }
 
 /// `None` for a clean exit.
-async fn exit_error(child: &mut Child, stderr_tail: &str) -> Option<String> {
+async fn exit_error(child: &mut Child, title: &str, stderr_tail: &str) -> Option<String> {
     let status = match child.status().await {
         Ok(status) => status,
         Err(error) => return Some(format!("cannot read exit status: {error}")),
@@ -217,7 +236,7 @@ async fn exit_error(child: &mut Child, stderr_tail: &str) -> Option<String> {
         return None;
     }
     if stderr_tail.is_empty() {
-        Some(format!("OpenCode exited with {status}"))
+        Some(format!("{title} exited with {status}"))
     } else {
         Some(stderr_tail.to_owned())
     }

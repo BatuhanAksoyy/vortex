@@ -10,7 +10,7 @@ use gpui_kit::{
     component::TitleBar, px, size,
 };
 use vortex_accounts::Accounts;
-use vortex_agent_acp::{OpenCodeBackend, OpenCodeCli};
+use vortex_agent_acp::{AcpBackend, AcpCli, Agent};
 use vortex_agent_claude::{ClaudeBackend, ClaudeCli};
 use vortex_agent_codex::{CodexBackend, CodexCli};
 use vortex_chat::Backends;
@@ -150,20 +150,26 @@ fn open(opening: Opening, cx: &mut App) -> bool {
             claude,
             codex,
             opencode,
+            antigravity,
         } = programs;
         let backend: Rc<dyn vortex_agent::AgentBackend> =
             Rc::new(ClaudeBackend::new(claude.clone()));
         let codex_backend: Rc<dyn vortex_agent::AgentBackend> =
             Rc::new(CodexBackend::new(codex.clone()));
         let opencode_backend: Rc<dyn vortex_agent::AgentBackend> =
-            Rc::new(OpenCodeBackend::new(opencode.clone()));
-        let backends = Backends::new(backend.clone(), vec![codex_backend, opencode_backend]);
+            Rc::new(AcpBackend::new(Agent::OpenCode, opencode.clone()));
+        let antigravity_backend: Rc<dyn vortex_agent::AgentBackend> =
+            Rc::new(AcpBackend::new(Agent::Antigravity, antigravity.clone()));
+        let others = vec![codex_backend, opencode_backend, antigravity_backend];
+        let backends = Backends::new(backend.clone(), others);
         let claude_cli = Arc::new(ClaudeCli::new(claude));
         let claude_version = cx.new(|cx| CliVersion::new(claude_cli, cx));
         let codex_cli = Arc::new(CodexCli::new(codex));
         let codex_version = cx.new(|cx| CliVersion::new(codex_cli, cx));
-        let opencode_cli = Arc::new(OpenCodeCli::new(opencode));
+        let opencode_cli = Arc::new(AcpCli::new(Agent::OpenCode, opencode));
         let opencode_version = cx.new(|cx| CliVersion::new(opencode_cli, cx));
+        let antigravity_cli = Arc::new(AcpCli::new(Agent::Antigravity, antigravity));
+        let antigravity_version = cx.new(|cx| CliVersion::new(antigravity_cli, cx));
         // Deferred: the notice needs the window's Root, made once this returns.
         if let Some(notes) = notes {
             window.defer(cx, move |window, cx| {
@@ -175,7 +181,8 @@ fn open(opening: Opening, cx: &mut App) -> bool {
                 .offering(backends)
                 .showing_cli_version("claude", claude_version, window, cx)
                 .showing_cli_version("codex", codex_version, window, cx)
-                .showing_cli_version("opencode", opencode_version, window, cx);
+                .showing_cli_version("opencode", opencode_version, window, cx)
+                .showing_cli_version("antigravity", antigravity_version, window, cx);
             if let Some(home) = std::env::home_dir() {
                 workspace = workspace.chatting_by_default_in(home.join("Vortex"));
             }

@@ -25,7 +25,10 @@ impl Translator {
             .or_else(|| self.start.resume.clone())
         else {
             return Step {
-                exit: Some("OpenCode returned no session ID".to_owned()),
+                exit: Some(format!(
+                    "{} returned no session ID",
+                    self.start.agent.title()
+                )),
                 ..Step::default()
             };
         };
@@ -33,8 +36,9 @@ impl Translator {
         let options = result["configOptions"]
             .as_array()
             .map_or(&[][..], Vec::as_slice);
-        self.models = updates::models(options);
-        self.effort = updates::effort(options);
+        let agent = self.start.agent;
+        self.models = updates::models(agent, options);
+        self.effort = updates::effort(agent, options);
         let model = updates::current(options, "model").unwrap_or_default();
         let mut step = Step {
             events: vec![
@@ -45,7 +49,7 @@ impl Translator {
                 },
                 AgentEvent::Ready(SessionInfo {
                     models: self.models.clone(),
-                    mode: reported_mode(options),
+                    mode: agent.mode_of(updates::current(options, "mode").as_deref()),
                     account: None,
                     commands: Vec::new(),
                 }),
@@ -58,8 +62,9 @@ impl Translator {
         } else {
             step.out.extend(self.initial_effort(&model));
         }
-        let mode = reported_mode(options);
-        if (mode == PermissionMode::Plan) != (self.start.mode == PermissionMode::Plan) {
+        let reported = agent.mode_of(updates::current(options, "mode").as_deref());
+        let wanted = agent.mode_of(Some(agent.mode_value(self.start.mode)));
+        if reported != wanted {
             step.out
                 .extend(self.set_mode(self.start.mode, Asked::InitialMode(self.start.mode)));
         }
@@ -69,8 +74,8 @@ impl Translator {
     fn model_changed(&mut self, requested: String, result: &Value) -> Step {
         let options = updates::array(&result["configOptions"]);
         let model = updates::current(options, "model").unwrap_or(requested);
-        self.models = updates::models(options);
-        self.effort = updates::effort(options);
+        self.models = updates::models(self.start.agent, options);
+        self.effort = updates::effort(self.start.agent, options);
         Step {
             events: vec![
                 AgentEvent::ModelChanged(model.clone()),
@@ -95,7 +100,8 @@ impl Translator {
     }
 
     fn effort_changed(&mut self, result: &Value) -> Step {
-        self.effort = updates::effort(updates::array(&result["configOptions"]));
+        let options = updates::array(&result["configOptions"]);
+        self.effort = updates::effort(self.start.agent, options);
         Step::event(AgentEvent::EffortChanged(self.effort))
     }
 
@@ -112,7 +118,8 @@ impl Translator {
 
     pub(super) fn set_effort(&mut self, effort: Effort) -> Option<Value> {
         let session = self.session.clone()?;
-        let params = json!({ "sessionId": session, "configId": "effort", "value": effort });
+        let option = self.start.agent.effort_option();
+        let params = json!({ "sessionId": session, "configId": option, "value": effort });
         Some(self.ask("session/set_config_option", params, Asked::Effort))
     }
 
@@ -120,19 +127,8 @@ impl Translator {
     /// asks first is Vortex's to answer (`allows_unasked`).
     pub(super) fn set_mode(&mut self, mode: PermissionMode, asked: Asked) -> Option<Value> {
         let session = self.session.clone()?;
-        let value = match mode {
-            PermissionMode::Plan => "plan",
-            _ => "build",
-        };
+        let value = self.start.agent.mode_value(mode);
         let params = json!({ "sessionId": session, "configId": "mode", "value": value });
         Some(self.ask("session/set_config_option", params, asked))
-    }
-}
-
-fn reported_mode(options: &[Value]) -> PermissionMode {
-    if updates::current(options, "mode").as_deref() == Some("plan") {
-        PermissionMode::Plan
-    } else {
-        PermissionMode::AskBeforeEdits
     }
 }

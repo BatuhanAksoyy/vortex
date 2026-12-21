@@ -307,6 +307,14 @@ pub const CATALOG: &[Entry] = &[
         Text,
     ),
     entry(
+        Chat,
+        "agents.antigravity_path",
+        "Antigravity program",
+        "The agy program to run, as a path. Empty looks on PATH and where \
+         its installer puts it.",
+        Text,
+    ),
+    entry(
         Git,
         "git.commit.enabled",
         "Commit a chat's work",

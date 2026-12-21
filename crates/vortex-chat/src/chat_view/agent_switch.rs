@@ -133,6 +133,7 @@ pub(super) fn short_name(name: &str) -> &'static str {
     match name {
         "codex" => "Codex",
         "opencode" => "OpenCode",
+        "antigravity" => "Antigravity",
         _ => "Claude",
     }
 }
