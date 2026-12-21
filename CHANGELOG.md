@@ -1,5 +1,24 @@
 # Changelog
 
+## 1.12.1 — 2026-12-21
+
+### Added
+
+- Start or resume Antigravity chats with `agy`. See five-hour and weekly
+  usage for the selected model group.
+- Sign in to Antigravity or OpenCode from any chat's account panel.
+  After a successful sign-in, matching chats in the window reconnect
+  automatically once their running turns finish.
+
+### Fixed
+
+- Switching agents now respects the account you pick. Continue skips
+  accounts known to be at their limit. If the new session ends during
+  startup, select the same account again to retry with the conversation.
+- The process list includes all open windows. Changes to the CLI path
+  trigger a fresh check in each window.
+- The Linux and Windows packaging scripts are executable in release builds.
+
 ## 1.12.0 — 2026-12-20
 
 ### Added
