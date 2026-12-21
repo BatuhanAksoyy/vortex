@@ -45,6 +45,128 @@ mod handoff {
         (harness, codex)
     }
 
+    fn add_claude(harness: &Harness, cx: &mut TestAppContext, email: &str) {
+        click(harness, cx, "chat-account-add");
+        harness
+            .script
+            .borrow()
+            .sign_in
+            .as_ref()
+            .unwrap()
+            .1
+            .try_send(Ok(vortex_agent::Account {
+                email: email.into(),
+                ..vortex_agent::Account::default()
+            }))
+            .unwrap();
+        cx.run_until_parked();
+    }
+
+    fn limited() -> AgentEvent {
+        AgentEvent::Usage(vortex_agent::Usage {
+            limited: Some(vortex_agent::Limited { until: None }),
+            ..vortex_agent::Usage::default()
+        })
+    }
+
+    #[gpui_kit::test]
+    fn continuing_skips_the_other_harnesses_limited_first_account(cx: &mut TestAppContext) {
+        let (harness, codex) = answered(cx);
+        click(&harness, cx, "chat-account");
+        add_claude(&harness, cx, "limited@example.com");
+        add_claude(&harness, cx, "available@example.com");
+        harness.emit(cx, limited());
+        let first = harness
+            .script
+            .borrow()
+            .last_spec
+            .as_ref()
+            .unwrap()
+            .env
+            .clone();
+        click(&harness, cx, "chat-account-usual-codex");
+        codex
+            .borrow()
+            .events
+            .as_ref()
+            .unwrap()
+            .try_send(limited())
+            .unwrap();
+        cx.run_until_parked();
+        click(&harness, cx, "chat-limit-continue");
+        assert_eq!(agent(&harness, cx), "claude");
+        let script = harness.script.borrow();
+        let target = script.last_spec.as_ref().unwrap();
+        assert_eq!(target.env[0].0, "CLAUDE_SECURESTORAGE_CONFIG_DIR");
+        assert_ne!(target.env, first);
+        assert!(!cx.update(|cx| harness.view.read(cx).is_limited()));
+    }
+
+    #[gpui_kit::test]
+    fn a_failed_handoff_can_retry_the_selected_account_in_place(cx: &mut TestAppContext) {
+        let (harness, codex) = answered(cx);
+        click(&harness, cx, "chat-account");
+        click(&harness, cx, "chat-account-usual-codex");
+        let send = |event, cx: &mut TestAppContext| {
+            codex
+                .borrow()
+                .events
+                .as_ref()
+                .unwrap()
+                .try_send(event)
+                .unwrap();
+            cx.run_until_parked();
+        };
+        send(
+            AgentEvent::Exited {
+                error: Some("startup failed".into()),
+            },
+            cx,
+        );
+        assert_eq!(harness.status(cx), Status::Ended);
+        click(&harness, cx, "chat-account");
+        click(&harness, cx, "chat-account-usual-codex");
+        assert_eq!(codex.borrow().spawned, 2);
+        assert!(
+            codex
+                .borrow()
+                .last_spec
+                .as_ref()
+                .unwrap()
+                .handoff
+                .as_ref()
+                .unwrap()
+                .contains("User: hello")
+        );
+        send(
+            AgentEvent::Started {
+                session_id: "t-2".into(),
+                model: "gpt-6".into(),
+                cli_version: None,
+            },
+            cx,
+        );
+        assert_eq!(harness.status(cx), Status::Idle);
+    }
+
+    #[gpui_kit::test]
+    fn a_handoff_to_the_usual_sign_in_leaves_the_added_accounts_limit_behind(
+        cx: &mut TestAppContext,
+    ) {
+        let (harness, _) = answered(cx);
+        click(&harness, cx, "chat-account");
+        add_claude(&harness, cx, "added@example.com");
+        harness.emit(cx, limited());
+        assert!(cx.update(|cx| harness.view.read(cx).is_limited()));
+        click(&harness, cx, "chat-account-usual-codex");
+        click(&harness, cx, "chat-account");
+        click(&harness, cx, "chat-account-usual-claude");
+        assert!(cx.update(|cx| harness.view.read(cx).account().is_none()));
+        assert!(!cx.update(|cx| harness.view.read(cx).is_limited()));
+        harness.emit(cx, AgentEvent::Ready(vortex_agent::SessionInfo::default()));
+        assert!(cx.update(|cx| harness.view.read(cx).account().is_none()));
+    }
+
     #[gpui_kit::test]
     fn both_agents_accounts_show_in_one_panel(cx: &mut TestAppContext) {
         let (harness, _codex) = offering_codex(cx);

@@ -66,13 +66,12 @@ impl ChatView {
 
     fn ask_usage_apart(&mut self, env: Vec<(String, String)>, cx: &mut Context<Self>) {
         let asked = self.backend.ask_usage(env);
-        let account = self.account.clone();
         let id = self.usage_id();
         self.usage_asks.apart = Some(cx.spawn(async move |this, cx| {
             let usage = asked.await;
             let _ = this.update(cx, |this, cx| match usage {
                 // The chat may have moved to another account meanwhile.
-                Ok(usage) if this.account == account => {
+                Ok(usage) if this.usage_id() == id => {
                     // The session's own reports may name another account, so
                     // the usual sign-in's usage is kept from this answer.
                     this.keep_usage(&id, usage, cx);

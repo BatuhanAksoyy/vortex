@@ -174,6 +174,7 @@ impl ChatView {
         if self.account.as_deref() == id || self.status() == Status::Running {
             return;
         }
+        self.prefer_usual = id.is_none() && self.has_added_accounts(cx);
         let left = std::mem::replace(&mut self.account, id.map(str::to_owned));
         self.agent.change_account(left, id);
         self.recall_usage(cx);
@@ -189,6 +190,14 @@ impl ChatView {
         cx.notify();
     }
 
+    pub(super) fn has_added_accounts(&self, cx: &Context<Self>) -> bool {
+        self.accounts
+            .read(cx)
+            .added_for(self.backend.name())
+            .next()
+            .is_some()
+    }
+
     /// Leaves the usual sign-in for the first added account once there is
     /// one, between turns.
     pub(super) fn adopt_added_account(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -196,7 +205,12 @@ impl ChatView {
             return;
         }
         let first = first_added(self.accounts.read(cx), self.backend.name());
-        if let Some(id) = first {
+        if first.is_none() {
+            self.prefer_usual = false;
+        }
+        if let Some(id) = first
+            && !self.prefer_usual
+        {
             let agent = self.backend.name();
             self.pick_account(agent, Some(id), window, cx);
         }

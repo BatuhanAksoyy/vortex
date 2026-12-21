@@ -52,6 +52,17 @@ impl ChatView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
+        let account = super::first_added(self.accounts.read(cx), name);
+        self.switch_to_account(name, account, window, cx)
+    }
+
+    pub(super) fn switch_to_account(
+        &mut self,
+        name: &str,
+        account: Option<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
         let Some(backend) = self.backends.as_ref().map(|backends| backends.get(name)) else {
             return false;
         };
@@ -64,7 +75,8 @@ impl ChatView {
         let tools = self.agent.tools.take();
         self.agent = fresh_agent(self.backend.name(), cx);
         self.agent.tools = tools;
-        self.account = super::first_added(self.accounts.read(cx), self.backend.name());
+        self.prefer_usual = account.is_none() && self.has_added_accounts(cx);
+        self.account = account;
         self.recall_usage(cx);
         self.name_agent_in_composer(window, cx);
         true

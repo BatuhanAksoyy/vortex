@@ -2,9 +2,30 @@
 
 use std::time::SystemTime;
 
-use super::{Status, Transcript};
+use super::{Change, Status, Transcript};
+use vortex_agent::AgentEvent;
 
 impl Transcript {
+    pub(super) fn apply_session_event(&mut self, event: AgentEvent) -> Change {
+        match event {
+            // The agent went on by itself, e.g. to take a subagent's report
+            // after the turn that started it ended. Only the main
+            // conversation's requests are reported.
+            AgentEvent::PromptTokens(_) if self.status == Status::Idle => {
+                self.start_running();
+                Change::default()
+            }
+            AgentEvent::TurnTook { .. } | AgentEvent::Recap(_) => self.sum_up(event),
+            AgentEvent::TurnEnded(outcome) => self.end_turn(outcome),
+            AgentEvent::Ready(_) | AgentEvent::Started { .. } if self.status == Status::Ended => {
+                self.status = Status::Idle;
+                Change::default()
+            }
+            AgentEvent::Exited { error } => self.exit(error),
+            _ => Change::default(),
+        }
+    }
+
     /// Marks a turn as running; one already running keeps the time it began.
     pub(super) fn start_running(&mut self) {
         if self.status != Status::Running {

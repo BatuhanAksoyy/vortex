@@ -170,17 +170,17 @@ mod account_usage {
     }
 
     #[gpui_kit::test]
-    fn the_usual_sign_in_of_the_chats_own_harness_only_tells_its_usage(cx: &mut TestAppContext) {
+    fn an_explicit_choice_of_the_usual_sign_in_survives_turn_end(cx: &mut TestAppContext) {
         let harness = ready(cx);
         click(&harness, cx, "chat-account");
-        let added = add(&harness, cx, "second@example.com");
+        add(&harness, cx, "second@example.com");
         harness.emit(cx, AgentEvent::TurnEnded(TurnOutcome::Completed));
         click(&harness, cx, "chat-account-usual-claude");
         harness.emit(cx, AgentEvent::TurnEnded(TurnOutcome::Completed));
         let account = harness
             .view
             .read_with(cx, |chat, _| chat.account().map(str::to_owned));
-        assert_eq!(account, Some(added), "added accounts are used instead");
+        assert_eq!(account, None, "keep the sign-in the user chose");
     }
 
     #[gpui_kit::test]

@@ -114,8 +114,10 @@ pub struct ChatView {
     /// Shared by every chat; added accounts show in all of them.
     accounts: Entity<Accounts>,
     /// The added account the chat runs with, by id; `None` is the user's
-    /// usual sign-in, used only while no account is added.
+    /// usual sign-in.
     account: Option<String>,
+    /// A deliberate choice of the usual sign-in survives account refreshes.
+    prefer_usual: bool,
     accounts_panel: AccountsPanel,
     cwd: PathBuf,
     transcript: Transcript,
@@ -198,11 +200,10 @@ impl ChatView {
         cx: &mut Context<Self>,
     ) -> Self {
         let composer = composer_box::new_composer(backend.name(), window, cx);
-        let subscription = Self::follow_composer(&composer, window, cx);
-        let [accounts_changed, closed] = Self::follow_accounts(&accounts, window, cx);
-        let activation = cx.observe_window_activation(window, Self::watch_for_recap);
+        let subscriptions = Self::subscriptions(&composer, &accounts, window, cx);
         let (process_meter, meter_opened) = Self::new_meter(window, cx);
         let mut view = Self {
+            prefer_usual: false,
             account: accounts::first_added(accounts.read(cx), backend.name()),
             agent: agent_switch::fresh_agent(backend.name(), cx),
             backends: None,
@@ -249,10 +250,7 @@ impl ChatView {
             usage_asks: usage_ask::UsageAsks::new(cx),
             busy: while_running::Busy::default(),
             backend,
-            _subscriptions: [subscription, accounts_changed, closed, activation]
-                .into_iter()
-                .chain(meter_opened)
-                .collect(),
+            _subscriptions: subscriptions.into_iter().chain(meter_opened).collect(),
         };
         // Started now, not on the first message: the composer shows the
         // models, mode and context the agent reports when it starts.
@@ -261,6 +259,18 @@ impl ChatView {
         cx.defer_in(window, Self::start_first_session);
         view.recall_usage(cx);
         view
+    }
+
+    fn subscriptions(
+        composer: &Entity<TextareaState>,
+        accounts: &Entity<Accounts>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> [Subscription; 4] {
+        let subscription = Self::follow_composer(composer, window, cx);
+        let [accounts_changed, closed] = Self::follow_accounts(accounts, window, cx);
+        let activation = cx.observe_window_activation(window, Self::watch_for_recap);
+        [subscription, accounts_changed, closed, activation]
     }
 
     fn start_first_session(&mut self, window: &mut Window, cx: &mut Context<Self>) {

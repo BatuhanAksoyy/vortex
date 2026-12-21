@@ -207,17 +207,7 @@ impl Transcript {
             | AgentEvent::Compacted(_)
             | AgentEvent::CompactFailed
             | AgentEvent::Stamp(_) => self.reshape(&event),
-            // The agent went on by itself, e.g. to take a subagent's report
-            // after the turn that started it ended. Only the main
-            // conversation's requests are reported.
-            AgentEvent::PromptTokens(_) if self.status == Status::Idle => {
-                self.start_running();
-                Change::default()
-            }
-            AgentEvent::TurnTook { .. } | AgentEvent::Recap(_) => self.sum_up(event),
-            AgentEvent::TurnEnded(outcome) => self.end_turn(outcome),
-            AgentEvent::Exited { error } => self.exit(error),
-            _ => Change::default(),
+            event => self.apply_session_event(event),
         }
     }
 

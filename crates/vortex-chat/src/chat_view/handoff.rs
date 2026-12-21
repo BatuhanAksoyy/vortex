@@ -36,12 +36,8 @@ impl ChatView {
         let from = self.backend.name();
         let told = told(&self.transcript, title(from));
         let (mode, effort) = (self.agent.start_mode(), self.agent.start_effort());
-        if !self.switch_backend(agent, window, cx) {
+        if !self.switch_to_account(agent, account, window, cx) {
             return;
-        }
-        if let Some(id) = account {
-            self.account = Some(id);
-            self.recall_usage(cx);
         }
         if let Some(mode) = mode {
             self.start_in_mode(mode, cx);
@@ -80,6 +76,11 @@ impl ChatView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.status() == Status::Ended && agent == self.backend.name() && self.account == id {
+            self.ensure_session(window, cx);
+            cx.notify();
+            return;
+        }
         let cut = std::mem::take(&mut self.cut_by_limit);
         self.continue_with(agent, id, window, cx);
         self.cut_by_limit |= cut;
