@@ -41,3 +41,31 @@ test('only https links are links, and markup stays text', () => {
   }
   assert.deepEqual(parseInline('<img src=x onerror=alert(1)>'), [{ t: 'text', v: '<img src=x onerror=alert(1)>' }]);
 });
+
+test('a table keeps its header, alignment and rows, and a pipe in code stays', () => {
+  const [table] = parseMarkdown('| Name | Qty |\n|:--|--:|\n| `a|b` | 2 |\n| x | 3 |');
+  assert.equal(table.type, 'table');
+  if (table.type !== 'table') return;
+  assert.deepEqual(table.align, ['left', 'right']);
+  assert.equal(table.header.length, 2);
+  assert.equal(table.rows.length, 2);
+  assert.deepEqual(table.rows[0][0], [{ t: 'code', v: 'a|b' }]);
+});
+
+test('quotes, rules, strikethrough and nested lists are read', () => {
+  const blocks = parseMarkdown('> quoted\n> more\n\n---\n\n- a\n  - b');
+  assert.deepEqual(blocks.map((b) => b.type), ['quote', 'rule', 'list']);
+  assert.deepEqual(blocks[2].type === 'list' && blocks[2].items.map((i) => i.depth), [0, 1]);
+  assert.deepEqual(parseInline('~~gone~~'), [{ t: 'del', c: [{ t: 'text', v: 'gone' }] }]);
+});
+
+test('a lone pipe line is not a table', () => {
+  assert.deepEqual(parseMarkdown('a | b\nplain').map((b) => b.type), ['paragraph']);
+});
+
+test('numbered items keep their own numbers', () => {
+  const [list] = parseMarkdown('1. a\n\n```\nx\n```\n\n2. b');
+  assert.equal(list.type, 'list');
+  const [, , second] = parseMarkdown('1. a\n\n```\nx\n```\n\n2. b');
+  assert.equal(second.type === 'list' && second.items[0].number, 2);
+});

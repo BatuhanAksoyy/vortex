@@ -9,6 +9,7 @@ import { describeParts, stampWords } from './state.js';
 /** @typedef {import('./state.js').Session} Session */
 /** @typedef {import('./state.js').Entry} Entry */
 /** @typedef {import('./md.js').Inline} Inline */
+/** @typedef {import('./md.js').Block} Block */
 
 const SVG = 'http://www.w3.org/2000/svg';
 /** What a session is doing, said to a screen reader, and the mark that shows it. */
@@ -149,6 +150,11 @@ function inlineNodes(inline) {
         element.append(...inlineNodes(part.c));
         return element;
       }
+      case 'del': {
+        const element = make('del');
+        element.append(...inlineNodes(part.c));
+        return element;
+      }
       case 'link': {
         const element = make('a');
         element.setAttribute('href', part.href);
@@ -193,25 +199,81 @@ function codeBlock(text, index, opened) {
  */
 export function markdown(text, opened = new Set()) {
   const body = make('div', 'md');
-  let codes = 0;
-  for (const block of parseMarkdown(text)) {
-    if (block.type === 'code') {
-      body.append(codeBlock(block.text, codes++, opened));
-    } else if (block.type === 'list') {
-      const list = make(block.ordered ? 'ol' : 'ul');
-      for (const item of block.items) {
-        const entry = make('li');
-        entry.append(...inlineNodes(item));
-        list.append(entry);
-      }
-      body.append(list);
-    } else {
-      const element = make(block.type === 'heading' ? `h${Math.min(block.level + 2, 6)}` : 'p');
-      element.append(...inlineNodes(block.inline));
-      body.append(element);
-    }
-  }
+  body.append(...blockNodes(parseMarkdown(text), opened, { codes: 0 }));
   return body;
+}
+
+/**
+ * @param {Block[]} blocks
+ * @param {Set<number>} opened
+ * @param {{ codes: number }} count  code blocks seen so far in the message, so each keeps its own "show all"
+ */
+function blockNodes(blocks, opened, count) {
+  return blocks.map((block) => {
+    switch (block.type) {
+      case 'code':
+        return codeBlock(block.text, count.codes++, opened);
+      case 'list':
+        return listBlock(block);
+      case 'table':
+        return tableBlock(block);
+      case 'rule':
+        return make('hr');
+      case 'quote': {
+        const quote = make('blockquote');
+        quote.append(...blockNodes(block.blocks, opened, count));
+        return quote;
+      }
+      default: {
+        const element = make(block.type === 'heading' ? `h${Math.min(block.level + 2, 6)}` : 'p');
+        element.append(...inlineNodes(block.inline));
+        return element;
+      }
+    }
+  });
+}
+
+/** @param {Extract<Block, { type: 'list' }>} block */
+function listBlock(block) {
+  const list = make(block.ordered ? 'ol' : 'ul');
+  for (const item of block.items) {
+    const entry = make('li');
+    entry.dataset.depth = String(item.depth);
+    if (item.number !== undefined) entry.setAttribute('value', String(item.number));
+    entry.append(...inlineNodes(item.inline));
+    list.append(entry);
+  }
+  return list;
+}
+
+/**
+ * A table scrolls sideways inside its own box, so a wide one never widens the
+ * message or the page.
+ * @param {Extract<Block, { type: 'table' }>} block
+ */
+function tableBlock(block) {
+  const cell = (/** @type {'th' | 'td'} */ tag, /** @type {Inline[]} */ inline, /** @type {number} */ column) => {
+    const element = make(tag);
+    const align = block.align[column];
+    if (align) element.style.textAlign = align;
+    element.append(...inlineNodes(inline));
+    return element;
+  };
+  const table = make('table');
+  const head = make('tr');
+  head.append(...block.header.map((inline, column) => cell('th', inline, column)));
+  const thead = make('thead');
+  thead.append(head);
+  const tbody = make('tbody');
+  for (const row of block.rows) {
+    const line = make('tr');
+    line.append(...block.header.map((_, column) => cell('td', row[column] ?? [], column)));
+    tbody.append(line);
+  }
+  table.append(thead, tbody);
+  const scroll = make('div', 'table');
+  scroll.append(table);
+  return scroll;
 }
 
 /** @param {string} text */

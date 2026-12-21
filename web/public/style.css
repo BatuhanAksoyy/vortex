@@ -301,6 +301,16 @@ main { position: relative; min-block-size: 0; overflow: clip; }
 .md h3, .md h4, .md h5, .md h6 { margin: 0.75rem 0 0.25rem; font-size: 0.875rem; font-weight: 600; }
 .md code { padding: 0.05rem 0.25rem; font: 0.8125rem/1.4 ui-monospace, monospace; background: var(--fill); border-radius: var(--radius); }
 .md a { color: var(--accent); }
+.md li[data-depth="1"] { margin-inline-start: 1rem; }
+.md li[data-depth="2"] { margin-inline-start: 2rem; }
+.md li[data-depth="3"] { margin-inline-start: 3rem; }
+.md del { color: var(--muted); }
+.md hr { margin: 0.75rem 0; border: 0; border-block-start: 1px solid var(--border); }
+.md blockquote { margin: 0 0 0.5rem; padding-inline-start: 0.75rem; border-inline-start: 2px solid var(--border); color: var(--muted); }
+.md .table { margin: 0 0 0.5rem; overflow-x: auto; }
+.md table { border-collapse: collapse; font-size: 0.8125rem; }
+.md th, .md td { padding: 0.25rem 0.5rem; border: 1px solid var(--border); text-align: start; vertical-align: top; }
+.md th { background: var(--fill); font-weight: 600; white-space: nowrap; }
 .code { margin: 0 0 0.5rem; background: var(--fill); border-radius: var(--radius-box); }
 .code pre { margin: 0; padding: 0.5rem; overflow-x: auto; font: 0.8125rem/1.4 ui-monospace, monospace; }
 .code.cut pre { max-block-size: calc(12 * 1.4 * 0.8125rem + 1rem); overflow-y: hidden; }

@@ -8,17 +8,26 @@
  *   | { t: 'code', v: string }
  *   | { t: 'strong', c: Inline[] }
  *   | { t: 'em', c: Inline[] }
+ *   | { t: 'del', c: Inline[] }
  *   | { t: 'link', href: string, c: Inline[] }} Inline
  * @typedef {{ type: 'paragraph', inline: Inline[] }
  *   | { type: 'heading', level: number, inline: Inline[] }
- *   | { type: 'list', ordered: boolean, items: Inline[][] }
+ *   | { type: 'list', ordered: boolean, items: { inline: Inline[], depth: number, number?: number }[] }
+ *   | { type: 'quote', blocks: Block[] }
+ *   | { type: 'rule' }
+ *   | { type: 'table', align: ('left' | 'center' | 'right' | null)[], header: Inline[][], rows: Inline[][][] }
  *   | { type: 'code', lang: string, text: string }} Block
  */
 
 const FENCE = /^\s*```(.*)$/;
 const HEADING = /^(#{1,6})\s+(.*)$/;
-const BULLET = /^\s*[-*+]\s+(.*)$/;
-const NUMBERED = /^\s*\d+[.)]\s+(.*)$/;
+const BULLET = /^(\s*)[-*+]\s+(.*)$/;
+const NUMBERED = /^(\s*)(\d+)[.)]\s+(.*)$/;
+const RULE = /^\s{0,3}([-*_])(?:\s*\1){2,}\s*$/;
+const QUOTE = /^\s{0,3}>\s?(.*)$/;
+const TABLE_RULE = /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/;
+/** A list is nested one level for every two spaces (or a tab) of indent. */
+const depthOf = (/** @type {string} */ indent) => Math.min(3, Math.floor(indent.replace(/\t/g, '  ').length / 2));
 /** Only https links are ever made clickable. */
 const SAFE_LINK = /^https:\/\/[^\s<>"']+$/;
 
@@ -53,13 +62,42 @@ export function parseMarkdown(text) {
       blocks.push({ type: 'heading', level: heading[1].length, inline: parseInline(heading[2]) });
       continue;
     }
+    if (RULE.test(line)) {
+      endParagraph();
+      blocks.push({ type: 'rule' });
+      continue;
+    }
+    if (QUOTE.test(line)) {
+      endParagraph();
+      const inner = [];
+      for (let match; at < lines.length && (match = QUOTE.exec(lines[at])); at++) inner.push(match[1]);
+      at -= 1;
+      blocks.push({ type: 'quote', blocks: parseMarkdown(inner.join('\n')) });
+      continue;
+    }
+    if (line.includes('|') && TABLE_RULE.test(lines[at + 1] ?? '') && lines[at + 1].includes('-')) {
+      endParagraph();
+      const header = splitRow(line);
+      const align = splitCells(lines[at + 1]).map(alignOf);
+      const rows = [];
+      for (at += 2; at < lines.length && lines[at].includes('|') && lines[at].trim() !== ''; at++) rows.push(splitRow(lines[at]));
+      at -= 1;
+      blocks.push({ type: 'table', align, header, rows });
+      continue;
+    }
     const item = BULLET.exec(line) ?? NUMBERED.exec(line);
     if (item) {
       endParagraph();
-      const ordered = !BULLET.test(line);
+      const numbered = NUMBERED.exec(line);
+      const ordered = numbered !== null && !BULLET.test(line);
+      const entry = {
+        inline: parseInline(numbered ? numbered[3] : item[2]),
+        depth: depthOf(item[1]),
+        ...(numbered && ordered ? { number: Number(numbered[2]) } : {}),
+      };
       const last = blocks[blocks.length - 1];
-      if (last?.type === 'list' && last.ordered === ordered) last.items.push(parseInline(item[1]));
-      else blocks.push({ type: 'list', ordered, items: [parseInline(item[1])] });
+      if (last?.type === 'list' && last.ordered === ordered) last.items.push(entry);
+      else blocks.push({ type: 'list', ordered, items: [entry] });
       continue;
     }
     if (line.trim() === '') {
@@ -70,6 +108,50 @@ export function parseMarkdown(text) {
   }
   endParagraph();
   return blocks;
+}
+
+/**
+ * The cells of one table row, with the outer pipes dropped. A pipe inside a
+ * code span or after a backslash belongs to the cell.
+ * @param {string} line
+ */
+function splitCells(line) {
+  const cells = [];
+  let cell = '';
+  let code = false;
+  for (let at = 0; at < line.length; at++) {
+    const ch = line[at];
+    if (ch === '\\' && line[at + 1] === '|') {
+      cell += '|';
+      at += 1;
+    } else if (ch === '`') {
+      code = !code;
+      cell += ch;
+    } else if (ch === '|' && !code) {
+      cells.push(cell);
+      cell = '';
+    } else {
+      cell += ch;
+    }
+  }
+  cells.push(cell);
+  const trimmed = cells.map((c) => c.trim());
+  if (trimmed[0] === '') trimmed.shift();
+  if (trimmed.length > 0 && trimmed[trimmed.length - 1] === '') trimmed.pop();
+  return trimmed;
+}
+
+/** @param {string} line */
+function splitRow(line) {
+  return splitCells(line).map(parseInline);
+}
+
+/** @param {string} cell */
+function alignOf(cell) {
+  const left = cell.startsWith(':');
+  const right = cell.endsWith(':');
+  if (left && right) return 'center';
+  return right ? 'right' : left ? 'left' : null;
 }
 
 /**
@@ -94,6 +176,9 @@ export function parseInline(text) {
     } else if ((match = /^\*\*([^*\n]+)\*\*/.exec(rest))) {
       flush();
       out.push({ t: 'strong', c: parseInline(match[1]) });
+    } else if ((match = /^~~([^~\n]+)~~/.exec(rest))) {
+      flush();
+      out.push({ t: 'del', c: parseInline(match[1]) });
     } else if ((match = /^(?:\*([^*\s][^*\n]*)\*|_([^_\s][^_\n]*)_)/.exec(rest)) && emphasisStart(text, at)) {
       flush();
       out.push({ t: 'em', c: parseInline(match[1] ?? match[2]) });
