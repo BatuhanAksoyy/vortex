@@ -32,6 +32,13 @@ pub struct CliVersion {
     _checks: Task<()>,
     /// Checks again when the settings choose another program.
     _programs: gpui_kit::Subscription,
+    /// The program the last check ran, to tell when the settings chose
+    /// another since: one window applying a path leaves the others' own
+    /// observers unmoved, as the program is shared and already changed.
+    checked_path: std::path::PathBuf,
+    /// The check made after the program changed; a newer one replaces it, so
+    /// the answer for an older program never lands last.
+    rechecking: Option<Task<()>>,
     updating: Option<Task<()>>,
     /// How many open chats run a version other than the one given.
     behind: Option<CountBehind>,
@@ -97,6 +104,15 @@ impl CliVersion {
             _programs: cx.observe_global::<crate::programs::Programs>(Self::check_again),
             updating: None,
             behind: None,
+            checked_path: std::path::PathBuf::new(),
+            rechecking: None,
+        }
+    }
+
+    /// Checks again when the program to run is not the one last checked.
+    pub fn recheck_if_moved(&mut self, cx: &mut Context<Self>) {
+        if self.cli.program() != self.checked_path {
+            self.check_again(cx);
         }
     }
 
@@ -127,7 +143,8 @@ impl CliVersion {
         cx.emit(CliVersionEvent::RestartChats);
     }
 
-    fn check(&self, cx: &Context<Self>) -> Task<Checked> {
+    fn check(&mut self, cx: &Context<Self>) -> Task<Checked> {
+        self.checked_path = self.cli.program();
         let cli = self.cli.clone();
         cx.background_spawn(async move { checked(cli) })
     }
@@ -159,11 +176,10 @@ impl CliVersion {
 
     fn check_again(&mut self, cx: &mut Context<Self>) {
         let check = self.check(cx);
-        cx.spawn(async move |this, cx| {
+        self.rechecking = Some(cx.spawn(async move |this, cx| {
             let checked = check.await;
             let _ = this.update(cx, |this, cx| this.show(checked, cx));
-        })
-        .detach();
+        }));
     }
 
     fn start_update(&mut self, cx: &mut Context<Self>) {

@@ -102,9 +102,9 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if vortex_chat::AgentSetup::of(agent, cx) == setup {
-            return;
-        }
+        // Not skipped when the answer is the one kept: it is shared by the
+        // windows, so another window's check may have kept it, and this
+        // window's chats still wait to hear.
         vortex_chat::AgentSetup::set(agent, setup, cx);
         let chats: Vec<_> = (self.chats.iter())
             .map(|tab| tab.panel.read(cx).chat().clone())
@@ -113,6 +113,13 @@ impl Workspace {
             chat.update(cx, |chat, cx| chat.cli_checked(agent, window, cx));
         }
         cx.notify();
+    }
+
+    /// Reads the CLIs again where the settings now choose another program.
+    pub(super) fn recheck_clis(&self, cx: &mut Context<Self>) {
+        for shown in &self.cli_versions {
+            shown.view.update(cx, CliVersion::recheck_if_moved);
+        }
     }
 
     /// Moves the chats of harness `agent` left on an older CLI onto the

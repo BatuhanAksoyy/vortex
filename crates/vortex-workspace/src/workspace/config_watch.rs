@@ -45,6 +45,7 @@ impl Workspace {
             window.push_notification(Notification::warning(message), cx);
         }
         self.apply_settings(window, cx);
+        self.recheck_clis(cx);
     }
 
     /// Takes the app's settings back for this window's project, after a
@@ -56,6 +57,7 @@ impl Workspace {
         }
         config::reload(self.shown_root.as_deref(), cx);
         self.apply_settings(window, cx);
+        self.recheck_clis(cx);
     }
 
     /// Passes the app's settings on to this window's editors and chats.
