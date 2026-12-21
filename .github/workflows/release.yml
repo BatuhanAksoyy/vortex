@@ -1,8 +1,9 @@
 name: Release
 
-# Pushing a v* tag builds the app for both kinds of Mac and publishes the
-# release with its CHANGELOG.md section; nothing is released from a
-# developer's machine. Vortex offers the update from the published release.
+# Pushing a v* tag builds the app for macOS (both kinds of Mac), Linux and
+# Windows, then publishes the release with its CHANGELOG.md section and every
+# archive; nothing is released from a developer's machine. Vortex offers the
+# update from the published release, each system its own archive.
 on:
   push:
     tags: ["v*"]
@@ -14,22 +15,30 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  macos:
-    runs-on: macos-15
+  version:
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.version.outputs.version }}
     steps:
       - uses: actions/checkout@v4
-        with:
-          # The whole history, for the notes when CHANGELOG.md has none.
-          fetch-depth: 0
+      - name: Check the tag against the version
+        id: version
+        run: |
+          version="$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[] | select(.name == "vortex") | .version')"
+          [ "v$version" = "$GITHUB_REF_NAME" ] || { echo "$GITHUB_REF_NAME is not v$version"; exit 1; }
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+  macos:
+    needs: version
+    runs-on: macos-15
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@1.100.0
         with:
           targets: aarch64-apple-darwin, x86_64-apple-darwin
       - uses: Swatinem/rust-cache@v2
-      - name: Check the tag against the version
-        run: |
-          version="$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[] | select(.name == "vortex") | .version')"
-          [ "v$version" = "$GITHUB_REF_NAME" ] || { echo "$GITHUB_REF_NAME is not v$version"; exit 1; }
-          echo "VERSION=$version" >> "$GITHUB_ENV"
       - name: Build
         run: |
           cargo build --release --locked -p vortex --target aarch64-apple-darwin
@@ -38,10 +47,75 @@ jobs:
         run: |
           scripts/bundle-macos.sh aarch64-apple-darwin "$VERSION" dist
           scripts/bundle-macos.sh x86_64-apple-darwin "$VERSION" dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos
+          path: dist/*
+
+  linux:
+    needs: version
+    runs-on: ubuntu-24.04
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libxkbcommon-x11-dev libwayland-dev libfontconfig-dev \
+            libx11-xcb-dev libxcb1-dev libvulkan-dev libasound2-dev libzstd-dev
+      - uses: dtolnay/rust-toolchain@1.100.0
+      - uses: Swatinem/rust-cache@v2
+      - name: Build
+        run: cargo build --release --locked -p vortex --target x86_64-unknown-linux-gnu
+      - name: Bundle
+        run: scripts/bundle-linux.sh x86_64-unknown-linux-gnu "$VERSION" dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux
+          path: dist/*
+
+  windows:
+    needs: version
+    runs-on: windows-2025
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.100.0
+      - uses: Swatinem/rust-cache@v2
+      - name: Install Inno Setup
+        run: choco install innosetup --no-progress -y
+      - name: Build
+        run: cargo build --release --locked -p vortex --target x86_64-pc-windows-msvc
+      - name: Bundle
+        run: scripts/bundle-windows.sh x86_64-pc-windows-msvc "$VERSION" dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: dist/*
+
+  publish:
+    needs: [version, macos, linux, windows]
+    runs-on: ubuntu-24.04
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # The whole history, for the notes when CHANGELOG.md has none.
+          fetch-depth: 0
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           scripts/release-notes.sh "$VERSION" > notes.md
           [ -s notes.md ] || git log --no-merges --format='- %s' "$(git describe --tags --abbrev=0 HEAD^ 2>/dev/null || git rev-list --max-parents=0 HEAD)..HEAD" > notes.md
-          gh release create "$GITHUB_REF_NAME" dist/*.zip --title "Vortex $VERSION" --notes-file notes.md
+          gh release create "$GITHUB_REF_NAME" dist/* --title "Vortex $VERSION" --notes-file notes.md

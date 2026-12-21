@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.12.0 — 2026-12-20
+
+### Added
+
+- Vortex is released for Windows. Download the installer
+  (`Vortex-1.12.0-windows-x86_64-setup.exe`), which installs for your user
+  without administrator rights, or the zip with `vortex.exe`. Vortex updates
+  itself on Windows as on macOS.
+- Vortex is released for Linux as a `tar.gz` archive and updates itself there.
+
 ## 1.11.0 — 2026-12-17
 
 ### Added
