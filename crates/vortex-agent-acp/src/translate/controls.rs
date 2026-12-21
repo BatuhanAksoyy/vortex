@@ -40,6 +40,7 @@ impl Translator {
         self.models = updates::models(agent, options);
         self.effort = updates::effort(agent, options);
         let model = updates::current(options, "model").unwrap_or_default();
+        self.model.clone_from(&model);
         let mut step = Step {
             events: vec![
                 AgentEvent::Started {
@@ -74,6 +75,7 @@ impl Translator {
     fn model_changed(&mut self, requested: String, result: &Value) -> Step {
         let options = updates::array(&result["configOptions"]);
         let model = updates::current(options, "model").unwrap_or(requested);
+        self.model.clone_from(&model);
         self.models = updates::models(self.start.agent, options);
         self.effort = updates::effort(self.start.agent, options);
         Step {

@@ -54,7 +54,7 @@ struct Shown {
     /// The providers it signs in to through the browser.
     providers: Vec<vortex_agent::Provider>,
     /// A turn is running; switching would cut it off.
-    busy: bool,
+    status: Status,
     signing_in: bool,
     error: Option<String>,
     notice: Option<String>,
@@ -115,14 +115,18 @@ impl ChatView {
         let other = added.find(|account| {
             self.account.as_deref() != Some(account.id.as_str())
                 && self.agent.left_limit_at(&account.id, now).is_none()
+                && available(accounts, &account.id, now)
         });
         let (agent, id, label) = if let Some(account) = other {
             let harness = short_title(self.backend.name());
             let label = format!("Continue with {harness} · {}", account.email);
             (self.backend.name(), Some(account.id.clone()), label)
         } else {
-            let agent = *self.offered_agents(cx).get(1)?;
-            let id = super::first_added(accounts, agent);
+            let (agent, id) = self
+                .offered_agents(cx)
+                .into_iter()
+                .skip(1)
+                .find_map(|agent| available_sign_in(accounts, agent, now))?;
             (agent, id, format!("Continue in {}", title(agent)))
         };
         Some(
@@ -145,7 +149,7 @@ impl ChatView {
             supports_accounts: self.backend.supports_accounts(),
             sign_in_command: self.backend.sign_in_command(),
             providers: panel.providers.clone(),
-            busy: self.status() == Status::Running,
+            status: self.status(),
             signing_in: panel.signing_in.is_some(),
             error: panel.error.clone(),
             notice: panel.notice.clone(),
@@ -169,16 +173,6 @@ fn panel(shown: &Shown, view: &WeakEntity<ChatView>, cx: &App) -> impl IntoEleme
                 "chat-account-usual",
                 &format!(
                     "Using your default {} sign-in. Accounts you add here are used instead.",
-                    title(shown.agent)
-                ),
-                muted,
-            ))
-        })
-        .when(!shown.supports_accounts, |this| {
-            this.child(message(
-                "chat-account-provider",
-                &format!(
-                    "{} keeps its own accounts. Add or switch one, then reconnect this chat.",
                     title(shown.agent)
                 ),
                 muted,
@@ -209,7 +203,6 @@ fn panel(shown: &Shown, view: &WeakEntity<ChatView>, cx: &App) -> impl IntoEleme
         .child(add_control(shown, view, cx))
         .children(sign_ins::provider_buttons(shown, view))
         .children(sign_ins::terminal_sign_in(shown, view))
-        .children((!shown.supports_accounts).then(|| sign_ins::reconnect_control(shown, view)))
 }
 
 /// A harness's accounts under its name, when there are several harnesses;
@@ -238,6 +231,7 @@ fn render_group(
                 .iter()
                 .map(|row| account_row(row, shown, view, cx)),
         )
+        .children(sign_ins::group_sign_in(group, view))
 }
 
 fn account_row(
@@ -250,9 +244,9 @@ fn account_row(
     let current = row.agent == shown.agent && shown.current == row.account;
     // The default row can switch a chat away from an added account; another
     // harness's rows can also start a handoff.
-    let switchable = !current;
+    let switchable = !current || shown.status == Status::Ended;
     let (agent, account) = (row.agent, row.account.clone());
-    let (view, busy) = (view.clone(), shown.busy);
+    let (view, busy) = (view.clone(), shown.status == Status::Running);
     h_flex()
         .id(SharedString::from(format!("chat-account-{}", row.id)))
         .test_support()
@@ -270,7 +264,7 @@ fn account_row(
             this.relative()
                 .child(remove_menu::cover(&row.id, current, &view))
         })
-        .when(switchable && !current && !busy, |this| {
+        .when(switchable && !busy, |this| {
             this.cursor_pointer()
                 .hover(|style| style.bg(theme.accent))
                 .on_click(move |_, window, cx| {
@@ -280,7 +274,7 @@ fn account_row(
                     });
                 })
         })
-        .when(switchable && !current && busy, |this| {
+        .when(switchable && busy, |this| {
             this.text_color(theme.muted_foreground)
                 .tooltip(|window, cx| {
                     Tooltip::new("Switch when the agent has finished").build(window, cx)
@@ -376,4 +370,27 @@ fn message(id: &'static str, text: &str, color: Hsla) -> impl IntoElement + use<
         .text_caption()
         .text_color(color)
         .child(text.to_owned())
+}
+
+fn available(accounts: &vortex_accounts::Accounts, id: &str, now: SystemTime) -> bool {
+    accounts
+        .usage(id)
+        .and_then(|known| known.usage.limited)
+        .is_none_or(|limit| limit.until.is_some_and(|until| until <= now))
+}
+
+/// Only use the CLI's own sign-in by default when no accounts have been added.
+fn available_sign_in(
+    accounts: &vortex_accounts::Accounts,
+    agent: &'static str,
+    now: SystemTime,
+) -> Option<(&'static str, Option<String>)> {
+    let mut added = accounts.added_for(agent).peekable();
+    if added.peek().is_none() {
+        return available(accounts, &vortex_accounts::usual_id(agent), now)
+            .then_some((agent, None));
+    }
+    added
+        .find(|account| available(accounts, &account.id, now))
+        .map(|account| (agent, Some(account.id.clone())))
 }

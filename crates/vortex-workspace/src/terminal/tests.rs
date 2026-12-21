@@ -213,3 +213,15 @@ fn a_split_keeps_both_shells_in_view_until_one_closes(cx: &mut TestAppContext) {
     });
     assert_eq!(split_shown(cx, &tabs), (3, None));
 }
+
+#[cfg(unix)]
+#[test]
+fn the_shell_reports_the_login_exit_status() {
+    for (command, result) in [("true", super::SUCCESS), ("false", super::FAILURE)] {
+        let output = std::process::Command::new("/bin/sh")
+            .args(["-c", &super::tracked_command(command)])
+            .output()
+            .unwrap();
+        assert_eq!(output.stdout, format!("\x1b]2;{result}\x07").as_bytes());
+    }
+}

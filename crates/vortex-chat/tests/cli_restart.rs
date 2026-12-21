@@ -25,6 +25,23 @@ mod cli_restart {
         );
     }
 
+    #[gpui_kit::test]
+    fn sign_in_waits_for_the_matching_chat_to_finish(cx: &mut TestAppContext) {
+        let harness = Harness::new(cx);
+        harness.script.borrow_mut().own_accounts = Some(Vec::new());
+        started(&harness, cx);
+        let (before, _) = spawned(&harness);
+        let view = harness.view.clone();
+        harness.with_window(cx, move |window, cx| {
+            view.update(cx, |chat, cx| {
+                chat.provider_signed_in("opencode", window, cx);
+            });
+        });
+        assert_eq!(spawned(&harness).0, before);
+        harness.emit(cx, AgentEvent::TurnEnded(TurnOutcome::Completed));
+        assert_eq!(spawned(&harness), (before + 1, Some("s-1".into())));
+    }
+
     fn restart(harness: &Harness, cx: &mut TestAppContext) {
         let view = harness.view.clone();
         harness.with_window(cx, move |window, cx| {

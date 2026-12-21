@@ -17,6 +17,7 @@ mod rpc;
 mod session;
 mod translate;
 mod updates;
+mod usage;
 
 pub use agent::Agent;
 pub use install::AcpCli;

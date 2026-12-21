@@ -171,6 +171,7 @@ impl Workspace {
     pub(crate) fn run_in_terminal(
         &mut self,
         command: String,
+        finished: Option<async_channel::Sender<()>>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Result<(), &'static str> {
@@ -178,13 +179,54 @@ impl Workspace {
             return Err("Open a session first: the terminal belongs to it.");
         };
         let tabs = self.chat_terminals(&chat, window, cx);
-        tabs.update(cx, |tabs, cx| tabs.run_visible(command, window, cx));
+        tabs.update(cx, |tabs, cx| {
+            tabs.run_visible(command, finished, window, cx);
+        });
         self.terminal_split.hidden.remove(&chat.entity_id());
         self.side_panel.set_open(Aside::Terminal, true);
         self.uncover_chats(cx);
         self.save_side_panel(cx);
         self.sync_aside(window, cx);
         Ok(())
+    }
+
+    pub(super) fn sign_in_terminal(
+        &mut self,
+        agent: &'static str,
+        command: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let (done, result) = async_channel::bounded(1);
+        if self
+            .run_in_terminal(command.to_owned(), Some(done), window, cx)
+            .is_err()
+        {
+            return;
+        }
+        cx.spawn_in(window, async move |this, cx| {
+            if result.recv().await.is_err() {
+                return;
+            }
+            let _ = this.update_in(cx, |this, window, cx| {
+                this.provider_signed_in(agent, window, cx);
+            });
+        })
+        .detach();
+    }
+
+    pub(super) fn provider_signed_in(
+        &self,
+        agent: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        for tab in &self.chats {
+            let chat = tab.panel.read(cx).chat().clone();
+            if chat.read(cx).agent_name() == agent {
+                chat.update(cx, |chat, cx| chat.provider_signed_in(agent, window, cx));
+            }
+        }
     }
 
     /// Marks the agent's work in `chat`'s terminals seen when the user sees

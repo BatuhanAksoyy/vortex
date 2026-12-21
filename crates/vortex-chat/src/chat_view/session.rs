@@ -308,8 +308,8 @@ impl ChatView {
         if let Some(model) = model.filter(|id| turn_ran && id != "default") {
             crate::LastModels::remember(self.backend.name(), &model, cx);
         }
-        if self.cli.restart_due {
-            self.restart_process("Restarted on the updated CLI", window, cx);
+        if let Some(reason) = self.cli.restart_due.take() {
+            self.restart_process(reason, window, cx);
         }
         self.recap_due(turn_ran, window, cx);
         self.watch_for_idle_compact(window, cx);
@@ -336,7 +336,7 @@ fn write_kept(path: &std::path::Path, contents: &[u8]) {
 pub(super) struct CliRun {
     version: Option<String>,
     /// Asked to move while a turn ran; it moves once the turn ends.
-    restart_due: bool,
+    restart_due: Option<&'static str>,
 }
 
 impl ChatView {
@@ -349,23 +349,23 @@ impl ChatView {
     /// Moves the conversation onto the CLI installed now: the process
     /// restarts and resumes it, at once or when the turn under way ends.
     pub fn restart_on_new_cli(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.restart_when_idle("Restarted on the updated CLI", window, cx);
+    }
+
+    pub(super) fn restart_when_idle(
+        &mut self,
+        reason: &'static str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if self.session.is_none() {
             return;
         }
         if self.status() == crate::transcript::Status::Running {
-            self.cli.restart_due = true;
+            self.cli.restart_due = Some(reason);
             return;
         }
-        self.restart_process("Restarted on the updated CLI", window, cx);
-    }
-
-    pub(super) fn reconnect_provider(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.backend.supports_accounts() && self.status() != crate::transcript::Status::Running
-        {
-            let title = crate::backends::title(self.backend.name());
-            let reason = format!("Reconnecting with {title}’s active account");
-            self.restart_process(&reason, window, cx);
-        }
+        self.restart_process(reason, window, cx);
     }
 
     /// Turns fast mode or ultracode on or off. A process takes them when it
@@ -389,7 +389,7 @@ impl ChatView {
     }
 
     fn restart_process(&mut self, notice: &str, window: &mut Window, cx: &mut Context<Self>) {
-        self.cli.restart_due = false;
+        self.cli.restart_due = None;
         self.session = None;
         let change = self.transcript.push_notice(notice.to_owned());
         self.apply_change(change, cx);

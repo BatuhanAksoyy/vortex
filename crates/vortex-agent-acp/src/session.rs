@@ -13,6 +13,7 @@ use crate::{
     client::{self, write},
     config, history, providers,
     translate::{Start, Step, Translator},
+    usage,
 };
 
 const STDERR_TAIL_BYTES: usize = 4096;
@@ -64,7 +65,11 @@ impl AgentBackend for AcpBackend {
             commands,
             driver: Box::pin(drive(
                 child,
-                (Translator::new(start), prepared.file),
+                Launch {
+                    translator: Translator::new(start),
+                    instructions: prepared.file,
+                    program,
+                },
                 event_tx,
                 command_rx,
             )),
@@ -111,12 +116,14 @@ impl AgentBackend for AcpBackend {
     fn sign_in_command(&self) -> Option<String> {
         // Single quotes keep a path with spaces whole; none of the
         // characters inside them is special to the shell.
-        let path = self.program.path().to_string_lossy().replace('\'', "'\\''");
+        let quote = if cfg!(windows) { "''" } else { r"'\''" };
+        let path = self.program.path().to_string_lossy().replace('\'', quote);
         let login = match self.agent {
             Agent::OpenCode => "auth login",
-            Agent::Antigravity => "acp --login",
+            Agent::Antigravity => "login",
         };
-        Some(format!("'{path}' {login}"))
+        let invoke = if cfg!(windows) { "& " } else { "" };
+        Some(format!("{invoke}'{path}' {login}"))
     }
 
     fn supports_mode(&self, mode: vortex_agent::PermissionMode) -> bool {
@@ -136,6 +143,14 @@ impl AgentBackend for AcpBackend {
     }
 }
 
+/// What a session's driver starts with.
+struct Launch {
+    translator: Translator,
+    /// Kept until the session ends, for an agent that reads it from a file.
+    instructions: Option<tempfile::NamedTempFile>,
+    program: std::path::PathBuf,
+}
+
 enum Input {
     Line(String),
     Command(SessionCommand),
@@ -147,12 +162,18 @@ enum Input {
 
 async fn drive(
     mut child: Child,
-    launch: (Translator, Option<tempfile::NamedTempFile>),
+    launch: Launch,
     events: async_channel::Sender<AgentEvent>,
     commands: async_channel::Receiver<SessionCommand>,
 ) {
-    let (mut translator, _instructions) = launch;
+    let Launch {
+        mut translator,
+        instructions: _instructions,
+        program,
+    } = launch;
     let title = translator.start.agent.title();
+    let (usage_asks, usage_rx) = async_channel::unbounded();
+    let reads_usage = translator.start.agent == Agent::Antigravity;
     let (Some(mut stdin), Some(stdout), Some(stderr)) =
         (child.stdin.take(), child.stdout.take(), child.stderr.take())
     else {
@@ -175,7 +196,9 @@ async fn drive(
         while written.is_ok() {
             let step = match inputs.next().await {
                 Some(Input::Line(line)) => translator.on_line(&line),
-                Some(Input::Command(command)) => translator.on_command(command),
+                Some(Input::Command(command)) => {
+                    command_step(&mut translator, command, reads_usage.then_some(&usage_asks))
+                }
                 Some(Input::OwnerGone) => {
                     left = true;
                     let _ = child.kill();
@@ -191,15 +214,47 @@ async fn drive(
             written = apply(&mut stdin, &events, step).await;
         }
         drop(stdin);
+        usage_asks.close();
     };
     let stderr_tail = read_tail(stderr);
-    let ((), stderr_tail) = futures::future::join(session, stderr_tail).await;
+    let usage = answer_usage(&program, usage_rx, &events);
+    let ((), stderr_tail, ()) = futures::future::join3(session, stderr_tail, usage).await;
     let error = match refused {
         Some(error) => Some(error),
         None if left => None,
         None => exit_error(&mut child, title, &stderr_tail).await,
     };
     let _ = events.send(AgentEvent::Exited { error }).await;
+}
+
+/// What `command` makes; a quota reading, for an agent that has one apart
+/// from its session, goes to `usage_asks` and is answered later.
+fn command_step(
+    translator: &mut Translator,
+    command: SessionCommand,
+    usage_asks: Option<&async_channel::Sender<Option<String>>>,
+) -> Step {
+    match (command, usage_asks) {
+        (SessionCommand::RefreshUsage, Some(asks)) => {
+            let _ = asks.try_send(translator.model_name());
+            Step::default()
+        }
+        (command, _) => translator.on_command(command),
+    }
+}
+
+/// Reads the quota each time the chat asks, apart from the session: the
+/// reading takes seconds, and the session goes on meanwhile.
+async fn answer_usage(
+    program: &Path,
+    asks: async_channel::Receiver<Option<String>>,
+    events: &async_channel::Sender<AgentEvent>,
+) {
+    while let Ok(model) = asks.recv().await {
+        if let Ok(usage) = usage::read(program, model).await {
+            let _ = events.send(AgentEvent::Usage(usage)).await;
+        }
+    }
 }
 
 async fn apply(

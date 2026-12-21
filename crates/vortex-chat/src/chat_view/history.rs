@@ -42,7 +42,12 @@ pub enum ChatEvent {
     InstallAgent(&'static str),
     /// The user wants to sign an account in at `command`, which needs a
     /// terminal they can answer in.
-    RunInTerminal(String),
+    RunInTerminal {
+        agent: &'static str,
+        command: String,
+    },
+    /// A browser sign-in completed for this harness.
+    ProviderSignedIn(&'static str),
     /// The user wants to say where the CLI of harness `agent` is, as it is
     /// not where Vortex looks.
     ChooseAgentPath(&'static str),

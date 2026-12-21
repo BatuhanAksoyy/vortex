@@ -327,7 +327,8 @@ impl Workspace {
             ChatEvent::ChoicesChanged => self.save_layout(cx),
             ChatEvent::InstallAgent(_)
             | ChatEvent::ChooseAgentPath(_)
-            | ChatEvent::RunInTerminal(_) => self.on_cli_request(event, window, cx),
+            | ChatEvent::ProviderSignedIn(_)
+            | ChatEvent::RunInTerminal { .. } => self.on_cli_request(event, window, cx),
             ChatEvent::LookChanged(look) => self.keep_chat_look(look, window, cx),
             ChatEvent::OpenFile(path) => {
                 self.activate(Some(panel), window, cx);
@@ -344,9 +345,10 @@ impl Workspace {
             ChatEvent::ChooseAgentPath(agent) => Self::choose_cli_path(agent, window, cx),
             // The terminal belongs to a session; the chat asking has one,
             // and a window without one has nowhere to show it.
-            ChatEvent::RunInTerminal(command) => {
-                let _ = self.run_in_terminal(command.clone(), window, cx);
+            ChatEvent::RunInTerminal { agent, command } => {
+                self.sign_in_terminal(agent, command, window, cx);
             }
+            ChatEvent::ProviderSignedIn(agent) => self.provider_signed_in(agent, window, cx),
             _ => {}
         }
     }

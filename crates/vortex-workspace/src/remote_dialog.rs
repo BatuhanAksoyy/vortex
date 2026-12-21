@@ -116,7 +116,7 @@ impl SetupView {
             .map_err(|error| format!("{error:#}"))
             .and_then(|command| {
                 let run = |workspace: &mut Workspace, cx: &mut Context<Workspace>| {
-                    workspace.run_in_terminal(command, window, cx)
+                    workspace.run_in_terminal(command, None, window, cx)
                 };
                 match self.workspace.update(cx, run) {
                     Ok(result) => result.map_err(str::to_owned),

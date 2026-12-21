@@ -35,7 +35,23 @@ enum State {
     Exited,
 }
 
+// An interactive shell stays alive after login. Send the result as an
+// OSC title, consumed once by the tab that ran the command.
+const FAILURE: &str = "vortex-command-failed";
+const SUCCESS: &str = "vortex-command-succeeded";
+
+fn tracked_command(command: &str) -> String {
+    if cfg!(windows) {
+        format!(
+            "{command}; if ($? -and $LASTEXITCODE -eq 0) {{ [Console]::Write(\"$([char]27)]2;{SUCCESS}$([char]7)\") }} else {{ [Console]::Write(\"$([char]27)]2;{FAILURE}$([char]7)\") }}"
+        )
+    } else {
+        format!("{command} && printf '\\033]2;{SUCCESS}\\007' || printf '\\033]2;{FAILURE}\\007'")
+    }
+}
+
 pub struct TerminalPanel {
+    finished: Option<async_channel::Sender<()>>,
     state: State,
     /// What the tab is called by, to the user and to the agent.
     number: u32,
@@ -102,6 +118,7 @@ impl TerminalPanel {
             number,
             opener,
             command: None,
+            finished: None,
             title: None,
             focus: cx.focus_handle(),
             grid,
@@ -127,6 +144,15 @@ impl TerminalPanel {
     fn on_event(&mut self, event: TerminalEvent, cx: &mut Context<Self>) {
         match event {
             TerminalEvent::Changed => {}
+            TerminalEvent::Title(Some(title))
+                if self.finished.is_some() && matches!(title.as_str(), SUCCESS | FAILURE) =>
+            {
+                if let Some(done) = self.finished.take()
+                    && title == SUCCESS
+                {
+                    let _ = done.try_send(());
+                }
+            }
             TerminalEvent::Title(title) => self.title = title,
             TerminalEvent::Copy(text) => {
                 cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(text));

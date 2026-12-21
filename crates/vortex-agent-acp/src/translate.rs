@@ -83,6 +83,8 @@ pub struct Translator {
     /// the options it offered.
     permissions: HashMap<String, (Value, Vec<Value>)>,
     pub(crate) models: Vec<ModelOption>,
+    /// The model the session runs on.
+    pub(crate) model: String,
     effort: Option<Effort>,
     pub(crate) calls: crate::updates::Calls,
     /// The agent only knows plan and build, and asks what its own rules say
@@ -100,6 +102,13 @@ impl Translator {
             next_id: 1,
             ..Self::default()
         }
+    }
+
+    /// The name of the model the session runs on, as the agent lists it.
+    #[must_use]
+    pub fn model_name(&self) -> Option<String> {
+        let current = self.models.iter().find(|option| option.id == self.model)?;
+        Some(current.name.clone())
     }
 
     /// The first message: introducing Vortex.

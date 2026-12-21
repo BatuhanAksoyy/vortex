@@ -4,12 +4,12 @@
 use gpui_kit::{
     SharedString, WeakEntity,
     component::{
-        Disableable as _, Icon, IconName, Sizable,
+        Icon, IconName,
         button::{Button, ButtonVariants},
     },
 };
 
-use super::{ChatEvent, ChatView, Shown};
+use super::{ChatEvent, ChatView, Shown, rows::Group};
 use crate::{backends::title, scale::ScaledButton as _};
 
 /// One button per provider the harness signs in to through the browser.
@@ -50,6 +50,7 @@ pub(super) fn provider_buttons(shown: &Shown, view: &WeakEntity<ChatView>) -> Ve
 /// Signing in at the harness's own terminal command, for one whose accounts
 /// Vortex cannot add itself.
 pub(super) fn terminal_sign_in(shown: &Shown, view: &WeakEntity<ChatView>) -> Option<Button> {
+    let agent = shown.agent;
     let command = shown.sign_in_command.clone()?;
     let view = view.clone();
     let label = if shown.providers.is_empty() {
@@ -64,20 +65,37 @@ pub(super) fn terminal_sign_in(shown: &Shown, view: &WeakEntity<ChatView>) -> Op
             .on_click(move |_, _, cx| {
                 let _ = view.update(cx, |view, cx| {
                     view.set_accounts_open(false, cx);
-                    cx.emit(ChatEvent::RunInTerminal(command.clone()));
+                    cx.emit(ChatEvent::RunInTerminal {
+                        agent,
+                        command: command.clone(),
+                    });
                 });
             }),
     )
 }
 
-pub(super) fn reconnect_control(shown: &Shown, view: &WeakEntity<ChatView>) -> Button {
+/// The sign-in of another harness, which keeps its accounts itself, under
+/// its name in the panel.
+pub(super) fn group_sign_in(group: &Group, view: &WeakEntity<ChatView>) -> Option<Button> {
+    let agent = group.agent;
+    let command = group.sign_in_command.clone()?;
     let view = view.clone();
-    Button::new("chat-reconnect-provider")
+    let label = format!("Sign in to {} in terminal", title(group.agent));
+    Some(
+        Button::new(SharedString::from(format!(
+            "chat-account-sign-in-{}",
+            group.agent
+        )))
         .ghost()
-        .small()
-        .label(format!("Reconnect {}", title(shown.agent)))
-        .disabled(shown.busy)
-        .on_click(move |_, window, cx| {
-            let _ = view.update(cx, |view, cx| view.reconnect_provider(window, cx));
-        })
+        .row_labelled(Icon::new(IconName::Plus), label)
+        .on_click(move |_, _, cx| {
+            let _ = view.update(cx, |view, cx| {
+                view.set_accounts_open(false, cx);
+                cx.emit(ChatEvent::RunInTerminal {
+                    agent,
+                    command: command.clone(),
+                });
+            });
+        }),
+    )
 }

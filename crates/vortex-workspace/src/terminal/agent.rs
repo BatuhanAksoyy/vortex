@@ -51,13 +51,25 @@ fn running(wait: u32) -> Patience {
 impl TerminalTabs {
     /// Opens a tab of the user's own and types `command` in it once the shell
     /// is ready, for the user to watch and answer in.
-    pub fn run_visible(&mut self, command: String, window: &mut Window, cx: &mut Context<Self>) {
+    pub fn run_visible(
+        &mut self,
+        command: String,
+        finished: Option<Sender<()>>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let command = if finished.is_some() {
+            super::tracked_command(&command)
+        } else {
+            command
+        };
         let panel = self.open(None, window, cx).downgrade();
         self.focus_content(window, cx);
         cx.spawn(async move |_, cx| {
             settle(&panel, &STARTING, cx).await;
             let _ = panel.update(cx, |panel, cx| {
                 cx.notify();
+                panel.finished = finished;
                 panel.run(&command)
             });
         })

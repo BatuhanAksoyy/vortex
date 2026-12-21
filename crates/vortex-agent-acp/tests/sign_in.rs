@@ -17,6 +17,13 @@ mod sign_in {
     /// typed into a shell: a path with a space or a quote must stay one word.
     #[test]
     fn the_sign_in_command_keeps_an_odd_path_whole() {
+        if cfg!(windows) {
+            assert_eq!(
+                command_for("/opt/it's/opencode"),
+                "& '/opt/it''s/opencode' auth login"
+            );
+            return;
+        }
         assert_eq!(
             command_for("/opt/open code/opencode"),
             "'/opt/open code/opencode' auth login"

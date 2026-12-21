@@ -24,6 +24,10 @@ pub(super) struct Group {
     pub(super) agent: &'static str,
     pub(super) rows: Vec<Row>,
     pub(super) can_add: bool,
+    /// For another harness than the chat's own that keeps its accounts
+    /// itself: the terminal command that signs in to it, so its sign-in is
+    /// there to be found from any chat.
+    pub(super) sign_in_command: Option<String>,
 }
 
 /// Every harness the chat offers, with its rows.
@@ -74,12 +78,16 @@ pub(super) fn groups(view: &ChatView, cx: &App) -> Vec<Group> {
                 detail: short_plan(&account.plan).to_owned(),
                 usage: usage_of(agent, Some(&account.id), &account.id),
             });
+            let backend = view
+                .backends
+                .as_ref()
+                .map_or_else(|| view.backend.clone(), |backends| backends.get(agent));
             Group {
                 agent,
-                can_add: view.backends.as_ref().map_or_else(
-                    || view.backend.supports_accounts(),
-                    |backends| backends.get(agent).supports_accounts(),
-                ),
+                can_add: backend.supports_accounts(),
+                sign_in_command: (agent != view.backend.name() && !backend.supports_accounts())
+                    .then(|| backend.sign_in_command())
+                    .flatten(),
                 rows: std::iter::once(usual_row).chain(added).collect(),
             }
         })

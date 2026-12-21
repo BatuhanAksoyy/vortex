@@ -185,7 +185,8 @@ mod replay {
             + include_str!("fixtures/antigravity/history.jsonl")
             + include_str!("fixtures/antigravity/mcp.jsonl")
             + include_str!("fixtures/antigravity/mcp_permission.jsonl")
-            + include_str!("fixtures/antigravity/command.jsonl");
+            + include_str!("fixtures/antigravity/command.jsonl")
+            + include_str!("fixtures/antigravity/usage.json");
         for private in ["/Users/", "/home/", "vx-capture.", "vortex_bridge_token"] {
             assert!(!fixtures.contains(private), "fixture contains {private}");
         }

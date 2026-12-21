@@ -182,11 +182,22 @@ mod provider_sign_in {
     }
 
     #[gpui_kit::test]
-    fn a_provider_is_signed_in_to_in_the_browser_and_the_chat_is_told_to_reconnect(
-        cx: &mut TestAppContext,
-    ) {
+    fn a_browser_sign_in_reports_success(cx: &mut TestAppContext) {
         let account = provider("opencode", "OpenCode", "device");
         let harness = open_panel(cx, vec![account.clone()]);
+        let connected = std::rc::Rc::new(std::cell::Cell::new(false));
+        let seen = connected.clone();
+        let _watch = cx.update(|cx| {
+            cx.subscribe(
+                &harness.view,
+                move |_, event: &vortex_chat::ChatEvent, _| {
+                    if matches!(event, vortex_chat::ChatEvent::ProviderSignedIn("opencode")) {
+                        seen.set(true);
+                    }
+                },
+            )
+        });
+        assert!(!shown(&harness, cx, "Reconnect OpenCode"));
         assert!(shown(&harness, cx, "Sign in with OpenCode"));
         harness.with_window(cx, |window, cx| {
             window.click("chat-provider-opencode-device", cx);
@@ -200,11 +211,8 @@ mod provider_sign_in {
             done.try_send(Ok(Account::default())).expect("finish");
         }
         cx.run_until_parked();
-        assert!(shown(
-            &harness,
-            cx,
-            "Signed in to OpenCode. Reconnect OpenCode to use it."
-        ));
+        assert!(connected.get());
+        assert!(shown(&harness, cx, "Signed in to OpenCode."));
     }
 
     #[gpui_kit::test]
@@ -221,5 +229,82 @@ mod provider_sign_in {
         }
         cx.run_until_parked();
         assert!(shown(&harness, cx, "The sign-in failed: asks for a code"));
+    }
+}
+
+/// Another harness that keeps its own sign-in offers it in the accounts
+/// panel of any chat.
+#[cfg(test)]
+mod own_sign_in {
+    use std::{cell::RefCell, path::Path, rc::Rc};
+
+    use gpui_kit::TestAppContext;
+    use gpui_kit::test::TestWindowExt as _;
+    use vortex_agent::{
+        AgentBackend, PastMessage, PastSession, Pending, Session, SessionSpec, SignIn,
+    };
+
+    use super::common::{FakeBackend, Harness};
+
+    /// The scripted backend under Antigravity's name: one that keeps its
+    /// sign-in itself and gives it at a terminal command.
+    struct Antigravity(FakeBackend);
+
+    impl AgentBackend for Antigravity {
+        fn name(&self) -> &'static str {
+            "antigravity"
+        }
+
+        fn spawn(&self, spec: SessionSpec) -> anyhow::Result<Session> {
+            self.0.spawn(spec)
+        }
+
+        fn past_sessions(&self, cwd: &Path) -> Pending<Vec<PastSession>> {
+            self.0.past_sessions(cwd)
+        }
+
+        fn past_messages(&self, cwd: &Path, id: &str) -> Pending<Vec<PastMessage>> {
+            self.0.past_messages(cwd, id)
+        }
+
+        fn sign_in(&self, env: Vec<(String, String)>) -> anyhow::Result<SignIn> {
+            self.0.sign_in(env)
+        }
+
+        fn supports_accounts(&self) -> bool {
+            false
+        }
+
+        fn sign_in_command(&self) -> Option<String> {
+            Some("agy login".to_owned())
+        }
+    }
+
+    #[gpui_kit::test]
+    fn the_sign_in_of_another_harness_is_offered_from_any_chat(cx: &mut TestAppContext) {
+        let other: Rc<dyn AgentBackend> = Rc::new(Antigravity(FakeBackend(Rc::default())));
+        let harness = Harness::with(cx, Some(other));
+        let asked = Rc::new(RefCell::new(Vec::new()));
+        let seen = asked.clone();
+        let _watch = cx.update(|cx| {
+            cx.subscribe(
+                &harness.view,
+                move |_, event: &vortex_chat::ChatEvent, _| {
+                    if let vortex_chat::ChatEvent::RunInTerminal {
+                        agent: "antigravity",
+                        command,
+                    } = event
+                    {
+                        seen.borrow_mut().push(command.clone());
+                    }
+                },
+            )
+        });
+        let click = |id: &'static str, cx: &mut TestAppContext| {
+            harness.with_window(cx, |window, cx| window.click(id, cx));
+        };
+        click("chat-account", cx);
+        click("chat-account-sign-in-antigravity", cx);
+        assert_eq!(*asked.borrow(), ["agy login"]);
     }
 }

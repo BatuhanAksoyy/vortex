@@ -2,12 +2,19 @@
 //! `OpenCode`: the page opens in the browser and the harness finishes the
 //! sign-in, so Vortex keeps no account of its own.
 
-use gpui_kit::{AppContext as _, Context, Task};
+use gpui_kit::{AppContext as _, Context, Task, Window};
 use vortex_agent::Provider;
 
-use super::{ChatView, accounts_state::PendingSignIn};
+use super::{ChatEvent, ChatView, accounts_state::PendingSignIn};
 
 impl ChatView {
+    /// Resume on the new credentials without interrupting an active turn.
+    pub fn provider_signed_in(&mut self, agent: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if self.backend.name() == agent && !self.backend.supports_accounts() {
+            self.restart_when_idle("Reconnected after sign-in", window, cx);
+        }
+    }
+
     /// Reads which providers the harness signs in to, when the panel opens.
     pub(super) fn read_providers(&mut self, cx: &mut Context<Self>) {
         if self.backend.supports_accounts() {
@@ -59,10 +66,8 @@ impl ChatView {
         self.accounts_panel.signing_in = None;
         match result {
             Ok(_) => {
-                self.accounts_panel.notice = Some(format!(
-                    "Signed in to {name}. Reconnect {} to use it.",
-                    crate::backends::title(self.backend.name())
-                ));
+                self.accounts_panel.notice = Some(format!("Signed in to {name}."));
+                cx.emit(ChatEvent::ProviderSignedIn(self.backend.name()));
             }
             Err(error) => {
                 self.accounts_panel.error = Some(format!("The sign-in failed: {error:#}"));
