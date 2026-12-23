@@ -11,7 +11,7 @@ mod layouts {
 
     use gpui_kit::{AnyWindowHandle, AppContext as _, test::TestWindowExt as _};
     use vortex_accounts::{Account, Accounts};
-    use vortex_agent::PermissionMode;
+    use vortex_agent::{Effort, PermissionMode};
 
     use super::common::{Stored, chats, click, labels, no_accounts, open_in, pick, spawned};
 
@@ -235,5 +235,54 @@ mod layouts {
         };
         assert_eq!(mode("s-new"), Some(PermissionMode::Auto), "the one picked");
         assert_eq!(mode("s-old"), Some(PermissionMode::Plan), "its own");
+        let kept = std::fs::read_to_string(dir.path().join("layouts.json")).expect("kept");
+        assert!(
+            kept.contains(r#""after_plan""#),
+            "Auto, once the plan is approved: {kept}"
+        );
+    }
+    /// Whoever opens it: the user beside the chat, or the phone from it.
+    #[gpui_kit::test]
+    fn a_new_chat_goes_on_in_the_mode_and_effort_last_used(cx: &mut TestAppContext) {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let layouts = dir.path().join("layouts.json");
+        let open = |cx: &mut TestAppContext, backend: &Stored| {
+            open_in(
+                cx,
+                backend.clone(),
+                Some(layouts.clone()),
+                no_accounts(),
+                Some(env!("CARGO_MANIFEST_DIR").into()),
+            )
+        };
+        let before = open(cx, &Stored::default());
+        click(cx, before, "chat-mode");
+        click(cx, before, "chat-mode-Auto");
+        let kept = std::fs::read_to_string(&layouts).expect("kept");
+        let with_effort = kept.replace(r#""mode":"#, r#""effort":"max","mode":"#);
+        assert_ne!(with_effort, kept, "the mode is kept");
+        std::fs::write(&layouts, with_effort).expect("write the layout");
+
+        let backend = Stored::default();
+        let window = open(cx, &backend);
+        let last = |count: usize| {
+            let specs = backend.0.borrow();
+            assert_eq!(specs.len(), count, "one more process");
+            specs.last().map(|spec| (spec.mode, spec.effort))
+        };
+        let expected = Some((Some(PermissionMode::Auto), Some(Effort::Max)));
+        assert_eq!(last(1), expected, "as it was left");
+        click(cx, window, "chat-split-right");
+        assert_eq!(last(2), expected);
+        let hub = cx.update(|cx| vortex_workspace::remote_hub(cx));
+        let from = hub.read_with(cx, |hub, _| hub.session_ids()).remove(0);
+        let ask = vortex_remote::FromPhone::NewSession {
+            from,
+            harness: "claude".into(),
+            account: String::new(),
+        };
+        hub.update(cx, |hub, cx| hub.handle(ask, cx));
+        cx.run_until_parked();
+        assert_eq!(last(3), expected);
     }
 }

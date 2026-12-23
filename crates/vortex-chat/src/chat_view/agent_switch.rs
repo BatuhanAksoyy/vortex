@@ -87,8 +87,12 @@ impl ChatView {
         self.session = None;
         // Vortex's tools are the chat's, whichever harness runs it.
         let tools = self.agent.tools.take();
+        let modes = [self.mode_after_plan(), self.known_mode()];
         self.agent = fresh_agent(self.backend.name(), cx);
         self.agent.tools = tools;
+        for mode in modes.into_iter().flatten() {
+            self.start_in_mode(mode, cx);
+        }
         self.prefer_usual = account.is_none() && self.has_added_accounts(cx);
         self.account = account;
         self.recall_usage(cx);

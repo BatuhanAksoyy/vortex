@@ -41,6 +41,11 @@ impl Translator {
         self.effort = updates::effort(agent, options);
         let model = updates::current(options, "model").unwrap_or_default();
         self.model.clone_from(&model);
+        // The pick, which may have come while the agent was still starting.
+        let mode = self.approval;
+        let reported = agent.mode_of(updates::current(options, "mode").as_deref());
+        // OpenCode has one name for asking and for bypassing.
+        let runs_pick = reported == agent.mode_of(Some(agent.mode_value(mode)));
         let mut step = Step {
             events: vec![
                 AgentEvent::Started {
@@ -50,7 +55,7 @@ impl Translator {
                 },
                 AgentEvent::Ready(SessionInfo {
                     models: self.models.clone(),
-                    mode: agent.mode_of(updates::current(options, "mode").as_deref()),
+                    mode: if runs_pick { mode } else { reported },
                     account: None,
                     commands: Vec::new(),
                 }),
@@ -63,11 +68,9 @@ impl Translator {
         } else {
             step.out.extend(self.initial_effort(&model));
         }
-        let reported = agent.mode_of(updates::current(options, "mode").as_deref());
-        let wanted = agent.mode_of(Some(agent.mode_value(self.start.mode)));
-        if reported != wanted {
+        if !runs_pick {
             step.out
-                .extend(self.set_mode(self.start.mode, Asked::InitialMode(self.start.mode)));
+                .extend(self.set_mode(mode, Asked::InitialMode(mode)));
         }
         step
     }
@@ -119,7 +122,11 @@ impl Translator {
     }
 
     pub(super) fn set_effort(&mut self, effort: Effort) -> Option<Value> {
-        let session = self.session.clone()?;
+        let Some(session) = self.session.clone() else {
+            // As for a model picked this early.
+            self.start.effort = Some(effort);
+            return None;
+        };
         let option = self.start.agent.effort_option();
         let params = json!({ "sessionId": session, "configId": option, "value": effort });
         Some(self.ask("session/set_config_option", params, Asked::Effort))

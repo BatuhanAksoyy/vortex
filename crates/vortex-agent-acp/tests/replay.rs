@@ -103,6 +103,49 @@ mod replay {
         assert_eq!(ready.out[0]["params"]["value"], "opencode/other");
     }
 
+    /// What starting a session answers once `commands` were given before it.
+    fn started_after(start: Start, commands: Vec<SessionCommand>) -> Step {
+        let mut translator = Translator::new(start);
+        let begin = translator.begin();
+        for command in commands {
+            assert_eq!(translator.on_command(command).out, Vec::<Value>::new());
+        }
+        let initialized = serde_json::json!({
+            "jsonrpc": "2.0", "id": begin["id"], "result": { "agentInfo": { "version": "2" } }
+        });
+        let new_session = translator.on_line(&initialized.to_string());
+        let created = serde_json::json!({
+            "jsonrpc": "2.0", "id": new_session.out[0]["id"],
+            "result": { "sessionId": "ses", "configOptions": [{
+                "id": "mode", "currentValue": "build",
+                "options": [{"value": "build"}, {"value": "plan"}]
+            }] }
+        });
+        translator.on_line(&created.to_string())
+    }
+
+    #[test]
+    fn a_mode_picked_while_starting_is_applied_when_ready() {
+        let pick = SessionCommand::SetMode(PermissionMode::Plan);
+        let ready = started_after(Start::default(), vec![pick]);
+        assert_eq!(ready.out[0]["params"]["configId"], "mode");
+        assert_eq!(ready.out[0]["params"]["value"], "plan");
+    }
+
+    /// `OpenCode` calls it `build`, as it does asking before edits.
+    #[test]
+    fn a_session_started_bypassing_permissions_says_so() {
+        let start = Start {
+            mode: PermissionMode::BypassPermissions,
+            ..Start::default()
+        };
+        let ready = started_after(start, Vec::new());
+        assert!(ready.events.iter().any(|event| matches!(
+            event,
+            AgentEvent::Ready(info) if info.mode == PermissionMode::BypassPermissions
+        )));
+    }
+
     /// Only Bypass, the desktop app's auto-accept, answers for the user.
     #[test]
     fn bypass_answers_what_the_agent_asks_and_other_modes_ask_the_user() {

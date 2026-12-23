@@ -5,9 +5,7 @@ use gpui_kit::prelude::*;
 use std::time::SystemTime;
 
 use gpui_kit::{Context, Window};
-use vortex_agent::{
-    AgentEvent, Boosts, Effort, PermissionMode, SessionCommand, SessionSpec, ToolServer,
-};
+use vortex_agent::{AgentEvent, Boosts, Effort, SessionCommand, SessionSpec, ToolServer};
 
 use super::{ChatView, LiveSession};
 
@@ -26,31 +24,6 @@ impl ChatView {
         if let Some(tools) = &mut self.agent.tools {
             tools.commits = commits;
             tools.commit_directives = directives;
-        }
-    }
-
-    /// Asks the agent for `effort`, as for a mode.
-    pub fn set_effort(&mut self, effort: Effort, cx: &mut Context<Self>) {
-        if !self.send_command(SessionCommand::SetEffort(effort)) {
-            self.agent.apply(&AgentEvent::EffortChanged(Some(effort)));
-            cx.emit(super::ChatEvent::ChoicesChanged);
-        }
-        cx.notify();
-    }
-
-    /// The effort the agent reported or the user chose; `None` until then,
-    /// while the user's own settings decide it.
-    #[must_use]
-    pub fn known_effort(&self) -> Option<Effort> {
-        self.agent.start_effort()
-    }
-
-    /// Runs the chat with `effort` from its first process, as with
-    /// [`Self::start_in_mode`].
-    pub fn start_with_effort(&mut self, effort: Effort, cx: &mut Context<Self>) {
-        if self.session.is_none() {
-            self.agent.apply(&AgentEvent::EffortChanged(Some(effort)));
-            cx.notify();
         }
     }
 
@@ -242,10 +215,10 @@ impl ChatView {
     }
 
     fn apply_agent_state(&mut self, event: &AgentEvent, cx: &mut Context<Self>) {
-        if self.agent.restore_auto_after(event) {
-            self.send_command(SessionCommand::SetMode(PermissionMode::Auto));
-        }
         let choices = (self.agent.start_mode(), self.agent.start_effort());
+        if let Some(command) = self.agent.restore_choice(event) {
+            self.send_command(command);
+        }
         if self.agent.apply(event) {
             cx.notify();
         }
@@ -370,7 +343,7 @@ impl ChatView {
         if self.agent.boosts == boosts || self.status() == crate::transcript::Status::Running {
             return;
         }
-        self.agent.boosts = boosts;
+        self.agent.set_boosts(boosts);
         if self.session.is_some() {
             let notice = match (boosts.fast, boosts.ultracode) {
                 (true, true) => "Fast mode and ultracode on",

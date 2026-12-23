@@ -45,6 +45,9 @@ pub struct SavedChat {
     /// `None` starts it in the mode the user's settings say.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mode: Option<PermissionMode>,
+    /// The mode it goes on in once a plan the user asked for is approved.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub after_plan: Option<PermissionMode>,
     /// `None` starts it with the effort the user's settings say.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub effort: Option<Effort>,
@@ -223,7 +226,8 @@ mod tests {
                     folder: None,
                     agent: None,
                     account: id.strip_prefix("s-").map(|n| format!("account-{n}")),
-                    mode: (*id == "s-1").then_some(PermissionMode::Auto),
+                    mode: (*id == "s-1").then_some(PermissionMode::Plan),
+                    after_plan: (*id == "s-1").then_some(PermissionMode::Auto),
                     effort: (*id == "s-2").then_some(Effort::Max),
                     settings: None,
                 })

@@ -36,6 +36,7 @@ impl Workspace {
             agent: Some(chat.agent_name().to_owned()),
             account: chat.account().map(str::to_owned),
             mode: chat.known_mode(),
+            after_plan: chat.mode_after_plan(),
             effort: chat.known_effort(),
             settings: own
                 .as_object()
@@ -239,7 +240,7 @@ fn resume(
     if let Some(account) = &saved.account {
         chat.start_with_account(account, cx);
     }
-    if let Some(mode) = saved.mode {
+    for mode in [saved.after_plan, saved.mode].into_iter().flatten() {
         chat.start_in_mode(mode, cx);
     }
     if let Some(effort) = saved.effort {

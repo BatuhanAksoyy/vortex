@@ -6,7 +6,7 @@ use gpui_kit::{
 };
 use vortex_agent::{AgentEvent, PermissionMode, SessionCommand};
 
-use crate::agent_state::next_mode;
+use crate::agent_state::{mode_label, next_mode};
 
 use super::ChatView;
 
@@ -70,18 +70,18 @@ impl ChatView {
         cx.notify();
     }
 
-    /// Keep the draft while the agent is still in the manual fallback.
+    /// Keep the draft while the agent asks before edits instead of working
+    /// in the mode the user chose, and ask for that mode again: the agent may
+    /// have refused it before.
     pub(super) fn can_send_in_mode(&self, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        if self.agent.start_mode() == Some(PermissionMode::Auto)
-            && self.mode() == PermissionMode::AskBeforeEdits
-        {
-            window.push_notification(
-                Notification::info("Auto Mode is inactive. Wait for it or choose a mode."),
-                cx,
-            );
-            return false;
-        }
-        true
+        let Some(mode) = self.agent.lost_mode() else {
+            return true;
+        };
+        self.send_command(SessionCommand::SetMode(mode));
+        let label = mode_label(mode);
+        let text = format!("{label} is not on yet. Send again once it is, or choose a mode.");
+        window.push_notification(Notification::info(text), cx);
+        false
     }
 
     pub fn cycle_mode(&mut self, cx: &mut Context<Self>) {
@@ -107,6 +107,13 @@ impl ChatView {
         self.agent
             .start_mode()
             .filter(|mode| *mode != PermissionMode::BypassPermissions)
+    }
+
+    /// The mode a plan the user asked for goes on in once approved. Reopen
+    /// the chat in it before [`Self::known_mode`] to keep it.
+    #[must_use]
+    pub fn mode_after_plan(&self) -> Option<PermissionMode> {
+        self.agent.mode_after_plan()
     }
 
     /// Runs the chat in `mode` from its first process, as when a kept

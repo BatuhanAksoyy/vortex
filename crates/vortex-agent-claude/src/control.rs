@@ -180,9 +180,13 @@ pub fn on_success(asked: &Asked, response: Value) -> Option<AgentEvent> {
             let model = response.get("model")?.as_str()?.to_owned();
             Some(AgentEvent::ModelChanged(model))
         }
-        // The CLI also announces the new mode in a status line, which covers
-        // changes Vortex did not ask for; that line is the one translated.
-        Asked::Mode | Asked::Skills | Asked::Stop(_) => None,
+        // The CLI announces a mode in a status line too, but only when it was
+        // not in it already.
+        Asked::Mode => {
+            let mode = parse_mode(response.get("mode")?.as_str()?)?;
+            Some(AgentEvent::ModeChanged(mode))
+        }
+        Asked::Skills | Asked::Stop(_) => None,
         Asked::Effort(effort) => Some(AgentEvent::EffortChanged(Some(*effort))),
         Asked::Settings => {
             let settings: Settings = decode(response)?;
