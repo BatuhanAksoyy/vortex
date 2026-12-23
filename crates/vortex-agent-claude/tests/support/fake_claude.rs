@@ -2,7 +2,8 @@
 //! `VORTEX_FAKE_CLAUDE_FIXTURE`: recorded output lines are printed, and at each
 //! recorded input line it reads one line from stdin and checks that it has
 //! the same shape. A mismatch exits with status 3 and a message on stderr.
-//! A recorded resume must be matched by `--resume` with the same session id.
+//! A recorded resume must be matched by `--resume` with the same session id,
+//! and a recorded flag by the same flag.
 
 use std::io::Write as _;
 use std::process::ExitCode;
@@ -32,7 +33,10 @@ fn run() -> Result<(), String> {
                 stdout.flush().map_err(|e| e.to_string())?;
             }
             Some("in") => expect_input(&mut stdin, &record["msg"])?,
-            Some("note") => expect_resume(&record["msg"])?,
+            Some("note") => {
+                expect_resume(&record["msg"])?;
+                expect_flag(&record["msg"])?;
+            }
             _ => {}
         }
     }
@@ -53,6 +57,14 @@ fn expect_resume(note: &Value) -> Result<(), String> {
         Ok(())
     } else {
         Err(format!("expected --resume {session_id}, got {args:?}"))
+    }
+}
+
+/// A recording made with a flag is replayed only for a process given it.
+fn expect_flag(note: &Value) -> Result<(), String> {
+    match note["flag"].as_str() {
+        Some(flag) if !std::env::args().any(|arg| arg == flag) => Err(format!("expected {flag}")),
+        _ => Ok(()),
     }
 }
 

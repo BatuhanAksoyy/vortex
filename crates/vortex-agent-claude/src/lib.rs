@@ -7,6 +7,7 @@
 mod ask;
 mod cli_edit;
 mod control;
+mod exit;
 mod history;
 mod hooks;
 mod install;

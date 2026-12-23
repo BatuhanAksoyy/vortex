@@ -151,9 +151,10 @@ fn open(opening: Opening, cx: &mut App) -> bool {
             codex,
             opencode,
             antigravity,
+            claude_in_chrome,
         } = programs;
         let backend: Rc<dyn vortex_agent::AgentBackend> =
-            Rc::new(ClaudeBackend::new(claude.clone()));
+            Rc::new(ClaudeBackend::new(claude.clone()).with_chrome(claude_in_chrome));
         let codex_backend: Rc<dyn vortex_agent::AgentBackend> =
             Rc::new(CodexBackend::new(codex.clone()));
         let opencode_backend: Rc<dyn vortex_agent::AgentBackend> =

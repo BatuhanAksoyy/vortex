@@ -8,7 +8,7 @@ use std::{
 
 use gpui_kit::{App, Global, KeyBinding, KeyBindingContextPredicate};
 use vortex_keymap::{Binding, Keymap, Platform};
-use vortex_settings::{LoadedSettings, Settings, SettingsSources};
+use vortex_settings::{AgentSettings, LoadedSettings, Settings, SettingsSources};
 
 use crate::{appearance, commands};
 
@@ -46,7 +46,7 @@ pub fn init(cx: &mut App) {
         projects: HashMap::new(),
         applied_root: None,
         zoom: 0.0,
-        ask_before_browsing: user_asks_before_browsing(),
+        ask_before_browsing: asks(users_agents().as_ref()),
         component_bindings,
         default_fonts,
     });
@@ -64,8 +64,8 @@ pub fn window_settings<'a>(root: Option<&Path>, cx: &'a App) -> &'a Settings {
     project.map_or(&state.settings, |it| &it.settings)
 }
 
-/// The setting read from the user's own file only.
-pub const USERS_ALONE: &str = "agents.ask_before_browsing";
+/// The settings read from the user's own file only.
+pub const USERS_ALONE: [&str; 2] = ["agents.ask_before_browsing", "agents.claude_in_chrome"];
 
 /// Whether the agent's browser asks before it uses a site.
 pub fn asks_before_browsing(cx: &App) -> bool {
@@ -73,11 +73,27 @@ pub fn asks_before_browsing(cx: &App) -> bool {
         .is_none_or(|state| state.ask_before_browsing)
 }
 
-/// Asks when the user's file cannot be read.
-fn user_asks_before_browsing() -> bool {
+/// The agents' settings by the user's own file alone; `None` when it cannot
+/// be read.
+fn users_agents() -> Option<AgentSettings> {
     let layers = vortex_settings::user_settings_path().into_iter().collect();
-    vortex_settings::load(&SettingsSources { layers })
-        .map_or(true, |loaded| loaded.settings.agents.ask_before_browsing)
+    let loaded = vortex_settings::load(&SettingsSources { layers }).ok()?;
+    Some(loaded.settings.agents)
+}
+
+/// Asks when the user's file cannot be read.
+fn asks(own: Option<&AgentSettings>) -> bool {
+    own.is_none_or(|own| own.ask_before_browsing)
+}
+
+/// `agents` with the switches a project has no say in as the user's `own`
+/// file has them.
+fn guarded(agents: AgentSettings, own: Option<&AgentSettings>) -> AgentSettings {
+    AgentSettings {
+        ask_before_browsing: asks(own),
+        claude_in_chrome: own.is_some_and(|own| own.claude_in_chrome),
+        ..agents
+    }
 }
 
 /// The project the app-wide settings were last read for.
@@ -151,7 +167,8 @@ pub fn reload(project_root: Option<&Path>, cx: &mut App) -> Vec<String> {
         }
         Err(error) => diagnostics.push(format!("{error:#}")),
     }
-    cx.global_mut::<ConfigState>().ask_before_browsing = user_asks_before_browsing();
+    let own = users_agents();
+    cx.global_mut::<ConfigState>().ask_before_browsing = asks(own.as_ref());
     let roots: Vec<PathBuf> = cx
         .global::<ConfigState>()
         .projects
@@ -162,7 +179,7 @@ pub fn reload(project_root: Option<&Path>, cx: &mut App) -> Vec<String> {
         load_project(&root, cx);
     }
     crate::workspace::apply_chat_look(cx);
-    let agents = settings(cx).agents.clone();
+    let agents = guarded(settings(cx).agents.clone(), own.as_ref());
     crate::programs::apply(&agents, cx);
     diagnostics.extend(apply_appearance(cx));
     diagnostics.extend(reload_keymap(cx));
@@ -261,5 +278,32 @@ fn context_for_when(when: &str) -> Result<&'static str, String> {
         "filesExplorerFocus" | "explorerViewletFocus" => Ok("FileTree"),
         "inQuickOpen" => Ok("Command"),
         other => Err(format!("unsupported `when` clause `{other}`")),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_project_cannot_give_an_agent_the_users_browser() {
+        let defaults = || {
+            let loaded = vortex_settings::load(&SettingsSources::default());
+            loaded.unwrap().settings.agents
+        };
+        let project = AgentSettings {
+            ask_before_browsing: false,
+            claude_in_chrome: true,
+            ..defaults()
+        };
+        let kept = guarded(project.clone(), Some(&defaults()));
+        assert!(kept.ask_before_browsing);
+        assert!(!kept.claude_in_chrome);
+        assert!(!guarded(project.clone(), None).claude_in_chrome);
+        let own = AgentSettings {
+            claude_in_chrome: true,
+            ..defaults()
+        };
+        assert!(guarded(defaults(), Some(&own)).claude_in_chrome);
     }
 }

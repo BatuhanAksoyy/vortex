@@ -91,7 +91,11 @@
     "antigravity_path": "",
     // Ask before an agent uses a site off this machine in the browser.
     // A project's settings cannot turn this off.
-    "ask_before_browsing": true
+    "ask_before_browsing": true,
+    // Start Claude Code with Claude in Chrome, which acts in your own Chrome
+    // with your sign-ins, through its extension. A project's settings cannot
+    // turn this on.
+    "claude_in_chrome": false
   },
   "update": {
     // Look for a newer Vortex on GitHub at start and every few hours.

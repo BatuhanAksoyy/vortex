@@ -285,6 +285,15 @@ pub const CATALOG: &[Entry] = &[
     ),
     entry(
         Chat,
+        "agents.claude_in_chrome",
+        "Claude in Chrome",
+        "Claude Code can use your own Chrome, with your sign-ins, through the Claude in Chrome \
+         extension. It asks before a site as the chat's permission mode says. Applies to \
+         chats started from then on. Set for yourself only; a project cannot turn it on.",
+        Toggle,
+    ),
+    entry(
+        Chat,
         "agents.claude_path",
         "Claude Code program",
         "The claude program to run, as a path. Empty looks on PATH and where \
