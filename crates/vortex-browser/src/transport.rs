@@ -141,6 +141,14 @@ impl Transport {
         {
             let _ = listener.events.try_send(event);
         }
+        // The page keeps what it logs for as long as the browser may be asked
+        // about it, objects and all; its text is all Vortex shows.
+        if matches!(
+            method,
+            "Runtime.consoleAPICalled" | "Runtime.exceptionThrown"
+        ) {
+            self.send("Runtime.discardConsoleEntries", &json!({}), Some(session));
+        }
     }
 
     /// Nothing shows a page another one opened; the opener reports its URL,

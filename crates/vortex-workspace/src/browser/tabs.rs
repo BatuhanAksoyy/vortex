@@ -235,6 +235,8 @@ impl BrowserTabs {
         let agent = self.agent;
         browser.update(cx, |browser, cx| {
             browser.set_agent(agent);
+            // An agent also opens pages in chats that are never shown.
+            browser.close_when_unused(window, cx);
             browser.serve(request, reply, window, cx);
         });
     }
