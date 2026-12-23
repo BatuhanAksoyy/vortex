@@ -1,5 +1,26 @@
 # Changelog
 
+## 1.13.0 — 2026-12-23
+
+### Added
+
+- Claude in Chrome works in Claude Code chats, with your own Chrome and its
+  sign-ins. Turn it on in the settings, under Chat. The extension must be
+  signed in to the same account as the chat.
+- Right-click an open file's tab to close it, the others or all of them,
+  show the file in its folder, or copy its path.
+
+### Fixed
+
+- A chat keeps the permission mode and effort you chose. Auto comes back
+  when the agent falls back to Ask before edits, also when Auto comes from
+  your settings, after an approved plan, and in new tabs, other harnesses
+  and sessions started from the phone.
+- Vortex uses less memory: it lets go of the screenshots in a chat once
+  they are out of sight. Before, it kept every one until you quit. Pages
+  the agent opened out of sight close after ten minutes without use, and
+  pages no longer keep what they log.
+
 ## 1.12.2 — 2026-12-23
 
 ### Fixed
