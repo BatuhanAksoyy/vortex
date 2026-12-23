@@ -189,7 +189,8 @@ impl SettingsPage {
                     // A project's file has no say in these, so its tab
                     // offers no switch that would do nothing.
                     .filter(|entry| {
-                        self.scope == Scope::Global || entry.key != crate::config::USERS_ALONE
+                        self.scope == Scope::Global
+                            || !crate::config::USERS_ALONE.contains(&entry.key)
                     })
                     .map(|entry| fields::item(entry, self, &page, cx));
                 let mut group = SettingGroup::new();

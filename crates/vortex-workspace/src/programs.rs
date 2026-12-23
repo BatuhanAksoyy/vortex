@@ -1,7 +1,7 @@
 //! The harnesses' CLI programs, which every window's chats and status bar
 //! share, run from where the settings say or else found where they are.
 
-use std::path::PathBuf;
+use std::{cell::Cell, path::PathBuf, rc::Rc};
 
 use gpui_kit::{App, BorrowAppContext as _, Global};
 use vortex_agent::Program;
@@ -37,6 +37,8 @@ pub struct Programs {
     pub codex: Program,
     pub opencode: Program,
     pub antigravity: Program,
+    /// Whether Claude Code starts with Claude in Chrome.
+    pub claude_in_chrome: Rc<Cell<bool>>,
 }
 
 impl Global for Programs {}
@@ -48,6 +50,7 @@ impl Default for Programs {
             codex: Program::new("codex", CODEX_KNOWN),
             opencode: Program::new("opencode", OPENCODE_KNOWN),
             antigravity: Program::new("agy", ANTIGRAVITY_KNOWN),
+            claude_in_chrome: Rc::default(),
         }
     }
 }
@@ -66,6 +69,7 @@ pub fn apply(agents: &AgentSettings, cx: &mut App) {
     let Some(programs) = cx.try_global::<Programs>().cloned() else {
         return;
     };
+    programs.claude_in_chrome.set(agents.claude_in_chrome);
     let claude = programs.claude.choose(chosen(&agents.claude_path));
     let codex = programs.codex.choose(chosen(&agents.codex_path));
     let opencode = programs.opencode.choose(chosen(&agents.opencode_path));

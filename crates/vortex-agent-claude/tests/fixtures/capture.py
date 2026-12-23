@@ -7,6 +7,7 @@ usage: capture.py <case> <out.jsonl>
         | settings
         | running | attach | followup | models | suggestion | thinking | recap
         | nested | stop | background | compact | advisor | queued | aside
+        | chrome
 
 "background" has the model start a short shell command in the background and
 end its turn while it runs, to record how the CLI reports a backgrounded
@@ -104,6 +105,9 @@ model with the next tool result, and one turn answers both.
 to a background subagent while the model carries on, as Vortex words such a
 message; recording goes on until the subagent has reported, which starts a
 turn of its own.
+"chrome" runs one turn with `--chrome`, whose model opens a page with Claude in
+Chrome, to record how the CLI asks about a site. The call is allowed; without a
+browser whose extension is signed in, its result says that none is connected.
 "running" sends no prompt, so it spends no usage: it starts a process and
 copies the record the CLI keeps of it under `<config>/sessions/` while it
 runs, which tells other clients the conversation is open.
@@ -138,6 +142,7 @@ PROMPTS = {
     "compact": "Reply with the single word ok.",
     "queued": "Run the shell command `perl -e \"sleep 4\"` with the Bash tool, then run it once more, then reply with the single word done.",
     "aside": "Run the shell command `perl -e \"sleep 4\"` with the Bash tool, then run it once more, then reply with the single word done.",
+    "chrome": "Open https://example.com with the mcp__claude-in-chrome__navigate tool, then reply with the single word done.",
     "advisor": "Consult the advisor tool once about whether a function named add should take two numbers or a list. Then reply with one sentence saying what it advised.",
     "plan": "Plan how to create the file vortex-plan.txt containing the word hi. Keep the plan to one sentence and present it right away without exploring, then carry it out.",
 }
@@ -316,6 +321,7 @@ proc = subprocess.Popen(
     + (["--model", "sonnet", "--settings", json.dumps({"advisorModel": "opus"})]
        if case == "advisor" else [])
     + (["--settings", json.dumps({"disableAllHooks": True})] if case == "settings" else [])
+    + (["--chrome"] if case == "chrome" else [])
     + (["--resume", resumed] if resumed else []),
     stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
     env=env, text=True, bufsize=1,
@@ -332,6 +338,8 @@ log = open(out_path, "w")
 lock = threading.Lock()
 if resumed:
     log.write(json.dumps({"dir": "note", "msg": {"resumed": resumed}}) + "\n")
+if case == "chrome":
+    log.write(json.dumps({"dir": "note", "msg": {"flag": "--chrome"}}) + "\n")
 
 
 def record(direction, obj):
@@ -419,7 +427,7 @@ for line in proc.stdout:
     if kind == "control_request" and msg["request"].get("subtype") == "can_use_tool":
         req = msg["request"]
         if case in ("allow", "edit", "plan", "subagent", "attach", "followup", "nested", "stop",
-                    "background", "queued", "aside"):
+                    "background", "queued", "aside", "chrome"):
             response = {"behavior": "allow", "updatedInput": req["input"]}
         elif case == "questions":
             answers = {}

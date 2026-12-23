@@ -212,6 +212,9 @@ pub struct AgentSettings {
     /// Whether the agent's browser asks before it uses a site off this
     /// machine. Only the user's own settings count.
     pub ask_before_browsing: bool,
+    /// Whether Claude Code sessions may drive the user's own Chrome. Only
+    /// the user's own settings count.
+    pub claude_in_chrome: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]

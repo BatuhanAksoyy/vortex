@@ -96,6 +96,9 @@ Vulkan and fontconfig headers).
 - **git**, for the git panel and worktrees.
 - **A Chromium-based browser** such as Chrome, Edge, Brave or Chromium, for the
   browser panel. It is optional.
+- **The Claude in Chrome extension**, to let Claude Code use your own Chrome with your
+  sign-ins. It is optional: turn on Claude in Chrome in the settings, under Chat, and sign the
+  extension in to the same account as the chat.
 
 ## Configuration
 

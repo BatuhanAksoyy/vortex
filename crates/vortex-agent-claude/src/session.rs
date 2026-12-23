@@ -1,16 +1,14 @@
 use std::{
-    cell::RefCell,
+    cell::{Cell, RefCell},
     collections::HashSet,
     path::{Path, PathBuf},
+    rc::Rc,
 };
 use vortex_sys::NoConsole as _;
 
 use anyhow::Context as _;
 use async_process::{Child, ChildStdin, Command, Stdio};
-use futures::{
-    AsyncBufReadExt as _, AsyncReadExt as _, AsyncWriteExt as _, StreamExt as _, io::BufReader,
-    stream,
-};
+use futures::{AsyncBufReadExt as _, AsyncWriteExt as _, StreamExt as _, io::BufReader, stream};
 use serde_json::Value;
 use vortex_agent::{
     AgentBackend, AgentEvent, HookEdit, OneShot, PastMessage, PastSession, Pending, Session,
@@ -18,7 +16,8 @@ use vortex_agent::{
 };
 
 use crate::{
-    cli_edit::CliEditor, control, history, outgoing, sign_in, tool_server, translate::Translator,
+    cli_edit::CliEditor, control, exit, history, outgoing, sign_in, tool_server,
+    translate::Translator,
 };
 
 pub(crate) const ARGS: &[&str] = &[
@@ -45,9 +44,6 @@ pub(crate) use vortex_agent::PARENT_SESSION_VARS;
 /// Claude Code's switch for loading MCP tools' schemas only when asked for.
 const TOOL_SEARCH: &str = "ENABLE_TOOL_SEARCH";
 
-/// Keeps a few kilobytes of stderr for the exit message.
-const STDERR_TAIL_BYTES: usize = 4096;
-
 pub struct ClaudeBackend {
     program: vortex_agent::Program,
     /// Where the CLI stores conversations; `None` when there is no home
@@ -56,6 +52,9 @@ pub struct ClaudeBackend {
     /// The processes this backend started, which keep the CLI's record of
     /// an open conversation too but are not another client.
     children: RefCell<HashSet<u32>>,
+    /// Whether sessions get Claude in Chrome, the user's own browser; read
+    /// as each one starts.
+    chrome: Rc<Cell<bool>>,
 }
 
 impl ClaudeBackend {
@@ -64,7 +63,15 @@ impl ClaudeBackend {
             program: program.into(),
             config: history::config_dir(),
             children: RefCell::default(),
+            chrome: Rc::default(),
         }
+    }
+
+    /// Starts sessions with Claude in Chrome while `chrome` holds `true`.
+    #[must_use]
+    pub fn with_chrome(mut self, chrome: Rc<Cell<bool>>) -> Self {
+        self.chrome = chrome;
+        self
     }
 
     /// Reads stored conversations from `config` instead of the CLI's own
@@ -89,6 +96,11 @@ impl ClaudeBackend {
         // Lets the user switch to bypassing permissions later; it does not
         // turn it on. The CLI refuses the switch without it.
         command.arg("--allow-dangerously-skip-permissions");
+        // The CLI goes by its own "Enabled by default" only in a terminal and
+        // in VS Code; any other program has to ask for Chrome.
+        if self.chrome.get() {
+            command.arg("--chrome");
+        }
         if let Some(model) = &spec.model {
             command.args(["--model", model]);
         }
@@ -271,9 +283,9 @@ async fn drive(
         }
         drop(stdin);
     };
-    let stderr_tail = read_tail(stderr);
+    let stderr_tail = exit::read_tail(stderr);
     let ((), stderr_tail) = futures::future::join(session, stderr_tail).await;
-    let error = exit_error(&mut child, &stderr_tail).await;
+    let error = exit::error(&mut child, &stderr_tail).await;
     let _ = events.send(AgentEvent::Exited { error }).await;
 }
 
@@ -360,30 +372,4 @@ pub(crate) async fn write(stdin: &mut ChildStdin, message: &Value) -> std::io::R
     line.push('\n');
     stdin.write_all(line.as_bytes()).await?;
     stdin.flush().await
-}
-
-async fn read_tail(stderr: async_process::ChildStderr) -> String {
-    let mut text = String::new();
-    let _ = BufReader::new(stderr).read_to_string(&mut text).await;
-    let start = text.len().saturating_sub(STDERR_TAIL_BYTES);
-    let start = (start..text.len())
-        .find(|&ix| text.is_char_boundary(ix))
-        .unwrap_or(text.len());
-    text[start..].trim().to_owned()
-}
-
-/// `None` for a clean exit.
-async fn exit_error(child: &mut Child, stderr_tail: &str) -> Option<String> {
-    let status = match child.status().await {
-        Ok(status) => status,
-        Err(error) => return Some(format!("cannot read exit status: {error}")),
-    };
-    if status.success() {
-        return None;
-    }
-    if stderr_tail.is_empty() {
-        Some(format!("claude exited with {status}"))
-    } else {
-        Some(stderr_tail.to_owned())
-    }
 }
