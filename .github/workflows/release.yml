@@ -4,9 +4,18 @@ name: Release
 # Windows, then publishes the release with its CHANGELOG.md section and every
 # archive; nothing is released from a developer's machine. Vortex offers the
 # update from the published release, each system its own archive.
+#
+# "Run workflow" on main does the same for the version main has, and tags the
+# commit it built when it publishes.
 on:
   push:
     tags: ["v*"]
+  workflow_dispatch:
+
+# A second press of the button waits for the first run, then finds its version
+# released.
+concurrency:
+  group: release-${{ github.ref }}
 
 permissions:
   contents: write
@@ -21,11 +30,17 @@ jobs:
       version: ${{ steps.version.outputs.version }}
     steps:
       - uses: actions/checkout@v4
-      - name: Check the tag against the version
+      - name: Check the version
         id: version
         run: |
           version="$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[] | select(.name == "vortex") | .version')"
-          [ "v$version" = "$GITHUB_REF_NAME" ] || { echo "$GITHUB_REF_NAME is not v$version"; exit 1; }
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            [ "v$version" = "$GITHUB_REF_NAME" ] || { echo "$GITHUB_REF_NAME is not v$version"; exit 1; }
+          else
+            [ "$GITHUB_REF_NAME" = main ] || { echo "releases are made from main, not $GITHUB_REF_NAME"; exit 1; }
+            tagged="$(git ls-remote origin "refs/tags/v$version")"
+            [ -z "$tagged" ] || { echo "v$version is already tagged; set a new version first"; exit 1; }
+          fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
   macos:
@@ -118,4 +133,5 @@ jobs:
         run: |
           scripts/release-notes.sh "$VERSION" > notes.md
           [ -s notes.md ] || git log --no-merges --format='- %s' "$(git describe --tags --abbrev=0 HEAD^ 2>/dev/null || git rev-list --max-parents=0 HEAD)..HEAD" > notes.md
-          gh release create "$GITHUB_REF_NAME" dist/* --title "Vortex $VERSION" --notes-file notes.md
+          # The target is for a run without a tag, which this then creates.
+          gh release create "v$VERSION" dist/* --target "$GITHUB_SHA" --title "Vortex $VERSION" --notes-file notes.md
