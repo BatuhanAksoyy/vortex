@@ -17,6 +17,20 @@ use crate::{
 };
 
 impl ChatView {
+    /// A tab opened beside another may be used to resume history. Reuse
+    /// the available choices until an action needs a process of its own.
+    pub fn defer_session(&mut self, previous: &Self) {
+        self.cli.deferred = true;
+        if self.backend.name() == previous.backend.name() && self.account == previous.account {
+            self.agent.apply(&vortex_agent::AgentEvent::ModelsChanged(
+                previous.models().to_vec(),
+            ));
+            self.agent.apply(&vortex_agent::AgentEvent::CommandsChanged(
+                previous.agent.commands().to_vec(),
+            ));
+        }
+    }
+
     /// Offers `backends` to pick from while the chat is blank.
     #[must_use]
     pub fn offering(mut self, backends: Backends) -> Self {
@@ -38,7 +52,7 @@ impl ChatView {
         if self.switch_backend(name, window, cx) {
             // The empty conversation the other harness started stays its own.
             self.conversation = None;
-            self.ensure_session(window, cx);
+            self.warm_session(window, cx);
             cx.emit(ChatEvent::AccountChanged);
             cx.notify();
         }

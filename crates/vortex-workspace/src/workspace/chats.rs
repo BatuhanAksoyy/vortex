@@ -234,8 +234,7 @@ impl Workspace {
             ChatPanelEvent::NewTab => Place::Tab,
             ChatPanelEvent::SplitRight => Place::Right,
         };
-        let project = panel.read(cx).project().clone();
-        let chat = self.add_chat(place, &project, window, cx);
+        let chat = self.add_beside(panel, place, window, cx);
         focus(&chat, window, cx);
     }
 

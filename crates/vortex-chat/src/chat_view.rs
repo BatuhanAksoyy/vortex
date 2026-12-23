@@ -256,7 +256,7 @@ impl ChatView {
         // models, mode and context the agent reports when it starts.
         // Deferred, so a chat created to reopen a conversation starts only
         // the process that resumes it.
-        cx.defer_in(window, Self::start_first_session);
+        cx.defer_in(window, Self::warm_session);
         view.recall_usage(cx);
         view
     }
@@ -273,8 +273,10 @@ impl ChatView {
         [subscription, accounts_changed, closed, activation]
     }
 
-    fn start_first_session(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.ensure_session(window, cx);
+    fn warm_session(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.cli.deferred {
+            self.ensure_session(window, cx);
+        }
     }
 
     /// The chat's process meter, where the app reads processes, and the

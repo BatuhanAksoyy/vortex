@@ -15,7 +15,7 @@ use gpui_kit::{
     },
     div, px,
 };
-use vortex_agent::ModelOption;
+use vortex_agent::{ModelOption, SessionCommand};
 
 use super::{ChatView, StripPanel, composer::option_row};
 use crate::scale::{ScaledButton as _, ScaledText as _};
@@ -30,6 +30,13 @@ pub(super) struct ModelSearch {
 }
 
 impl ChatView {
+    pub fn set_model(&mut self, id: &str, cx: &mut Context<Self>) {
+        self.agent.choose_model(id);
+        crate::LastModels::remember(self.backend.name(), id, cx);
+        self.send_command(SessionCommand::SetModel(id.to_owned()));
+        cx.notify();
+    }
+
     pub(super) fn model_menu(&self, cx: &Context<Self>) -> Option<impl IntoElement + use<>> {
         let label = self.agent.model_label()?;
         let selected = self.agent.selected_model().map(|option| option.id.clone());

@@ -182,7 +182,7 @@ impl ChatView {
         self.sync_limit_timer(cx);
         let change = self.transcript.push_notice(notice);
         self.apply_change(change, cx);
-        self.ensure_session(window, cx);
+        self.warm_session(window, cx);
         if std::mem::take(&mut self.cut_by_limit) {
             self.submit(super::handoff::CARRY_ON.into(), window, cx);
         }

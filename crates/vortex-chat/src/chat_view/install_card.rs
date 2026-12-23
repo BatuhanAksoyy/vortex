@@ -38,7 +38,7 @@ impl ChatView {
     pub fn cli_checked(&mut self, agent: &str, window: &mut Window, cx: &mut Context<Self>) {
         let own = agent == self.backend.name();
         if own && !AgentSetup::is_missing(agent, cx) && self.session.is_none() {
-            self.ensure_session(window, cx);
+            self.warm_session(window, cx);
         }
         cx.notify();
     }

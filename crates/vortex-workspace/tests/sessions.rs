@@ -62,6 +62,44 @@ mod sessions {
     }
 
     #[gpui_kit::test]
+    fn a_new_tab_opens_history_without_starting_a_throwaway_session(cx: &mut TestAppContext) {
+        let backend = Stored::default();
+        let window = open(cx, backend.clone());
+        cx.update_window(window, |_, window, _| window.activate_window())
+            .expect("window");
+        pick(cx, window, "s-new");
+        let before = spawned(&backend);
+        click(cx, window, "chat-new-tab");
+        assert!(tab_bar_has(cx, window, ("close-tab", 1)));
+        assert_eq!(spawned(&backend), before);
+        pick(cx, window, "s-old");
+        assert_eq!(spawned(&backend), before + 1);
+        assert_eq!(last_resume(&backend).as_deref(), Some("s-old"));
+    }
+
+    #[gpui_kit::test]
+    fn the_first_message_starts_the_new_tab_once(cx: &mut TestAppContext) {
+        let backend = Stored::default();
+        let window = open(cx, backend.clone());
+        cx.update_window(window, |_, window, _| window.activate_window())
+            .expect("window");
+        pick(cx, window, "s-new");
+        let before = spawned(&backend);
+        click(cx, window, "chat-new-tab");
+        assert!(tab_bar_has(cx, window, ("close-tab", 1)));
+        assert_eq!(spawned(&backend), before);
+        click(cx, window, "chat-composer");
+        cx.update_window(window, |_, window, cx| window.input("hello", cx))
+            .expect("window");
+        cx.run_until_parked();
+        cx.update_window(window, |_, window, cx| window.press("enter", cx))
+            .expect("window");
+        cx.run_until_parked();
+        assert_eq!(spawned(&backend), before + 1);
+        assert_eq!(last_resume(&backend), None);
+    }
+
+    #[gpui_kit::test]
     fn the_conversations_page_lists_the_stored_sessions(cx: &mut TestAppContext) {
         let window = open(cx, Stored::default());
         assert_eq!(

@@ -19,6 +19,22 @@ pub(super) struct Start<'a> {
 }
 
 impl Workspace {
+    pub(super) fn add_beside(
+        &mut self,
+        panel: &Entity<crate::chat_panel::ChatPanel>,
+        place: Place,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Entity<ChatView> {
+        let project = panel.read(cx).project().clone();
+        let chat = self.add_chat(place, &project, window, cx);
+        if matches!(place, Place::Tab) {
+            let previous = panel.read(cx).chat().clone();
+            chat.update(cx, |chat, cx| chat.defer_session(previous.read(cx)));
+        }
+        chat
+    }
+
     /// Starts a chat in `project` beside the focused one.
     pub(super) fn add_chat(
         &mut self,

@@ -29,13 +29,6 @@ impl ChatView {
         }
     }
 
-    pub fn set_model(&mut self, id: &str, cx: &mut Context<Self>) {
-        self.agent.choose_model(id);
-        crate::LastModels::remember(self.backend.name(), id, cx);
-        self.send_command(SessionCommand::SetModel(id.to_owned()));
-        cx.notify();
-    }
-
     /// Asks the agent for `effort`, as for a mode.
     pub fn set_effort(&mut self, effort: Effort, cx: &mut Context<Self>) {
         if !self.send_command(SessionCommand::SetEffort(effort)) {
@@ -103,6 +96,7 @@ impl ChatView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<async_channel::Sender<SessionCommand>> {
+        self.cli.deferred = false;
         if self.session.is_none() {
             match self.start_session(window, cx) {
                 Ok(session) => {
@@ -334,6 +328,7 @@ fn write_kept(path: &std::path::Path, contents: &[u8]) {
 /// Which CLI the chat's process runs, and whether it moves to a newer one.
 #[derive(Default)]
 pub(super) struct CliRun {
+    pub(super) deferred: bool,
     version: Option<String>,
     /// Asked to move while a turn ran; it moves once the turn ends.
     restart_due: Option<&'static str>,
