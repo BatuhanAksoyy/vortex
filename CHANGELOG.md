@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.12.2 — 2026-12-23
+
+### Fixed
+
+- A new chat tab no longer starts a conversation until you use it. Opening
+  a past conversation from it leaves no empty one in the history.
+- On Windows, long conversations can be handed over to Claude without
+  running into the command line's length limit.
+
 ## 1.12.1 — 2026-12-21
 
 ### Added
