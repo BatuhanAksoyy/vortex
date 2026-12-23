@@ -111,14 +111,16 @@ impl EventListener for Listener {
             Event::Title(title) => TerminalEvent::Title(Some(title)),
             Event::ResetTitle => TerminalEvent::Title(None),
             Event::ClipboardStore(_, text) => TerminalEvent::Copy(text),
-            Event::ChildExit(_) | Event::Exit => TerminalEvent::Exited,
+            Event::Exit => TerminalEvent::Exited,
             Event::PtyWrite(text) => {
                 if let Some(pty) = self.pty.get() {
                     let _ = pty.send(Msg::Input(Cow::Owned(text.into_bytes())));
                 }
                 return;
             }
-            Event::Bell
+            // Comes before the last output is read; `Exit` comes after it.
+            Event::ChildExit(_)
+            | Event::Bell
             | Event::ClipboardLoad(..)
             | Event::ColorRequest(..)
             | Event::TextAreaSizeRequest(_) => return,
@@ -172,7 +174,10 @@ impl Terminal {
         let pty = tty::new(&options, size.window(), 0)?;
         let shell = job::shell_pid(&pty);
         let wrapped = cfg!(target_os = "macos") && options.shell.is_none();
-        let event_loop = EventLoop::new(term.clone(), listener, pty, false, false)?;
+        // Without draining, what a program prints right before it ends is lost
+        // when the loop hears of the end first.
+        let drain_on_exit = true;
+        let event_loop = EventLoop::new(term.clone(), listener, pty, drain_on_exit, false)?;
         let pty = event_loop.channel();
         let _ = slot.set(pty.clone());
         // The loop's thread ends with the shell or with `Msg::Shutdown`.

@@ -247,8 +247,11 @@ mod mouse {
         }
         assert!(!terminal.wants_mouse(true), "Shift leaves it to selecting");
         terminal.mouse(at(MouseAction::Press(Button::Left), 1, 2));
-        while !terminal.text(4).contains('M') && Instant::now() < deadline {
-            let _ = futures::executor::block_on(events.recv());
+        // The program ends with the click, and no event follows its end.
+        let mut exited = false;
+        while !exited && Instant::now() < deadline {
+            let event = futures::executor::block_on(events.recv()).unwrap();
+            exited = event == TerminalEvent::Exited;
         }
         assert_eq!(terminal.text(4), "E[<0;3;2M");
     }
