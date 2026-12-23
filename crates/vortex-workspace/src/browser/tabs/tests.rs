@@ -1,13 +1,14 @@
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{
-    AnyWindowHandle, AppContext as _, Bounds, Entity, TestAppContext, WindowBounds, WindowOptions,
-    px, size,
+    AnyWindowHandle, AppContext as _, Bounds, Context, Entity, Image, ImageFormat, IntoElement,
+    Render, RenderImage, TestAppContext, Window, WindowBounds, WindowOptions, img, px, size,
 };
 use vortex_bridge::{Browse, Content, Reply, TabAction, Tabs};
 
-use std::{cell::Cell, rc::Rc};
+use std::{cell::Cell, rc::Rc, sync::Arc, time::Duration};
 
 use super::{BrowserEvent, BrowserTabs};
+use crate::browser::live::State;
 
 /// Tabs without a browser behind them: tests run none.
 fn tabs(cx: &mut TestAppContext) -> (AnyWindowHandle, Entity<BrowserTabs>) {
@@ -155,4 +156,71 @@ fn the_agent_opening_a_tab_leaves_the_keyboard_where_it_is(cx: &mut TestAppConte
     ask(cx, window, &tabs, TabAction::Select, Some(1));
     let kept = cx.update_window(window, |_, window, _| typing.is_focused(window));
     assert!(kept.expect("window"), "the agent did not take the keyboard");
+}
+
+/// Draws a picture, so its window's textures hold it.
+struct Drawn(Arc<RenderImage>);
+
+impl Render for Drawn {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        img(self.0.clone())
+    }
+}
+
+#[gpui_kit::test]
+fn a_closed_tab_leaves_no_picture_in_the_windows(cx: &mut TestAppContext) {
+    let (window, tabs) = tabs(cx);
+    let picture = Image::from_bytes(ImageFormat::Pnm, b"P5 1 1 255\n\0".to_vec());
+    let picture = cx.update(|cx| picture.to_image_data(cx.svg_renderer()).unwrap());
+    let drawn = cx.open_window(size(px(9.), px(9.)), |_, _| Drawn(picture.clone()));
+    cx.run_until_parked();
+    let held = |cx: &mut TestAppContext| {
+        let held = drawn.update(cx, |_, window, _| window.has_image_atlas_entry(&picture));
+        held.unwrap()
+    };
+    tabs.update(cx, |tabs, cx| {
+        let shown = Some((picture.clone(), 1.));
+        tabs.tabs[0]
+            .browser
+            .update(cx, |browser, _| browser.picture = shown);
+    });
+    assert!(held(cx));
+    ask(cx, window, &tabs, TabAction::Close, None);
+    assert!(!held(cx));
+}
+
+/// Passes without checking anything where no browser is installed.
+#[gpui_kit::test]
+fn a_page_an_agent_opened_unseen_closes_when_unused(cx: &mut TestAppContext) {
+    if vortex_browser::find().is_none() {
+        return;
+    }
+    cx.executor().allow_parking();
+    let (window, tabs) = tabs(cx);
+    let dir = tempfile::tempdir().unwrap();
+    let browser = cx.read_entity(&tabs, |tabs, _| tabs.tabs[0].browser.clone());
+    let profile = Some(dir.path().join("profile"));
+    browser.update(cx, |browser, _| browser.profile = profile);
+    let (reply, _answer) = async_channel::unbounded();
+    let url = "about:blank".to_owned();
+    cx.update_window(window, |_, window, cx| {
+        tabs.update(cx, |tabs, cx| {
+            tabs.serve(Browse::Navigate { url }, reply, window, cx);
+        });
+    })
+    .expect("window");
+    let is = |cx: &TestAppContext, state: fn(&State) -> bool| {
+        cx.read_entity(&browser, |browser, _| state(&browser.state))
+    };
+    for _ in 0..200 {
+        cx.run_until_parked();
+        if is(cx, |state| matches!(state, State::Open(_))) {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert!(is(cx, |state| matches!(state, State::Open(_))), "opened");
+    cx.executor().advance_clock(Duration::from_mins(11));
+    cx.run_until_parked();
+    assert!(is(cx, |state| matches!(state, State::PutAway)), "closed");
 }

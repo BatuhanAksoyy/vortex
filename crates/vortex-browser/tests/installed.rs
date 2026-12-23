@@ -330,6 +330,42 @@ mod installed {
         assert_eq!(title, "framed");
     }
 
+    /// Logs 240 megabytes, a little at a time.
+    const LOGGING: &str = "<script>let i = 0; (function log() { console.log(Array.from({length: 1e5}, (_, k) => k + .5)); if (++i < 300) setTimeout(log, 1); else console.log('done'); })()</script>";
+
+    async fn heap_after_logging(chrome: &Chrome, file: &Path) -> u64 {
+        let (page, events) = chrome.open_page(VIEWPORT).await.unwrap();
+        page.navigate(&format!("file://{}", file.display()))
+            .await
+            .unwrap();
+        loop {
+            if let PageEvent::Console(entry) = events.recv().await.unwrap()
+                && entry.text == "done"
+            {
+                return page.metrics().await.unwrap().heap_used;
+            }
+        }
+    }
+
+    #[test]
+    fn a_page_does_not_keep_what_it_logged() {
+        let Some(browser) = find() else {
+            return;
+        };
+        end_after(Duration::from_secs(60));
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("logging.html");
+        std::fs::write(&file, LOGGING).unwrap();
+        let chrome = Chrome::launch(
+            &browser,
+            &Profile::claim(&dir.path().join("profile")).unwrap(),
+            1.0,
+        )
+        .unwrap();
+        let heap = block_on(heap_after_logging(&chrome, &file));
+        assert!(heap < 120_000_000, "{heap} bytes");
+    }
+
     #[test]
     fn a_page_is_drawn_and_typed_into() {
         let Some(browser) = find() else {

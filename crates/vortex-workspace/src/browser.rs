@@ -142,6 +142,8 @@ impl Browser {
         cx: &mut Context<Self>,
     ) -> Self {
         let (address, enter) = Self::address_field(window, cx);
+        cx.on_release(|this, cx| this.let_go_of_picture(None, cx))
+            .detach();
         Self {
             address,
             home: window.window_handle(),

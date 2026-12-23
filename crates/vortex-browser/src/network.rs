@@ -11,6 +11,8 @@ use crate::Page;
 
 /// The newest ones; a page can make any number.
 const MOST: usize = 1000;
+/// An address longer than this is a file written out in full.
+const MAX_URL: usize = 4096;
 /// Bodies larger than this are cut.
 const MAX_BODY: usize = 512 * 1024;
 
@@ -193,7 +195,7 @@ pub(crate) fn parse(method: &str, params: &Value) -> Option<NetworkEvent> {
             let request = &params["request"];
             NetworkEvent::Sent {
                 id: id()?,
-                url: request["url"].as_str()?.to_owned(),
+                url: request["url"].as_str()?.chars().take(MAX_URL).collect(),
                 method: request["method"].as_str().unwrap_or("GET").to_owned(),
                 kind: params["type"].as_str().unwrap_or("Other").to_owned(),
                 at,
@@ -368,6 +370,13 @@ mod tests {
         };
         assert_eq!(kind, "Fetch");
         assert_eq!(headers[0], ("A".to_owned(), "1".to_owned()));
+        let inlined = format!("data:image/png;base64,{}", "A".repeat(MAX_BODY));
+        let params = json!({"requestId": "8", "request": {"url": inlined}});
+        let Some(NetworkEvent::Sent { url, .. }) = parse("Network.requestWillBeSent", &params)
+        else {
+            panic!("not sent");
+        };
+        assert_eq!(url.len(), MAX_URL);
         let finished = json!({"requestId": "7", "timestamp": 4.0, "encodedDataLength": 12.0});
         assert_eq!(
             parse("Network.loadingFinished", &finished),

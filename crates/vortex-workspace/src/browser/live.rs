@@ -5,14 +5,14 @@ use std::{path::Path, sync::Arc, time::Duration};
 use async_channel::Receiver;
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AsyncApp, BackgroundExecutor, Context, Image, ImageFormat, Task, WeakEntity, Window,
+    App, AsyncApp, BackgroundExecutor, Context, Image, ImageFormat, Task, WeakEntity, Window,
     component::{WindowExt, notification::Notification},
 };
 use vortex_browser::{Chrome, Frame, Page, PageEvent};
 
 use super::{Browser, frame::at_home, host};
 
-/// How long a page nobody sees stays open.
+/// How long a page nobody sees stays open after its last use.
 const KEEP_HIDDEN: Duration = Duration::from_mins(10);
 const SHOW_AGAIN: Duration = Duration::from_millis(30);
 const SHOW_ATTEMPTS: usize = 100;
@@ -127,21 +127,29 @@ impl Browser {
         self.shown = shown;
         self.unpainted.clear();
         self.ahead = false;
-        self.close_later = Task::ready(());
+        self.close_when_unused(window, cx);
         if !shown {
             self.showing = Task::ready(());
             if let Some(page) = self.page() {
                 page.hide();
             }
-            self.close_later = cx.spawn_in(window, async move |this, cx| {
-                cx.background_executor().timer(KEEP_HIDDEN).await;
-                let _ = this.update_in(cx, Self::put_away);
-            });
         } else if self.page().is_some() {
             self.show(cx);
         } else if matches!(self.state, State::PutAway) {
             self.open(self.url.clone(), cx);
         }
+    }
+
+    /// Lets a page nobody sees stay open for `KEEP_HIDDEN` from now on.
+    pub(super) fn close_when_unused(&mut self, window: &Window, cx: &Context<Self>) {
+        self.close_later = if self.shown {
+            Task::ready(())
+        } else {
+            cx.spawn_in(window, async move |this, cx| {
+                cx.background_executor().timer(KEEP_HIDDEN).await;
+                let _ = this.update_in(cx, Self::put_away);
+            })
+        };
     }
 
     fn show(&mut self, cx: &Context<Self>) {
@@ -164,8 +172,13 @@ impl Browser {
         self.drop_device_prompt();
         self.close_devices();
         self.picking.on = false;
-        if let Some((old, _)) = self.picture.take() {
-            cx.drop_image(old, Some(window));
+        self.let_go_of_picture(Some(window), cx);
+    }
+
+    /// A window keeps what it drew in its textures until told otherwise.
+    pub(super) fn let_go_of_picture(&mut self, window: Option<&mut Window>, cx: &mut App) {
+        if let Some((last, _)) = self.picture.take() {
+            cx.drop_image(last, window);
         }
     }
 
