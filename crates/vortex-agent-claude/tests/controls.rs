@@ -95,6 +95,24 @@ mod controls {
         );
     }
 
+    /// The CLI sends no status line for a mode it is in already.
+    #[test]
+    fn the_reply_alone_confirms_a_mode() {
+        let mut translator = Translator::default();
+        translator.on_command(SessionCommand::SetModel("sonnet".into()));
+        translator.on_command(SessionCommand::SetMode(PermissionMode::EditAutomatically));
+        let events: Vec<_> = output_lines("controls")
+            .iter()
+            .filter(|line| line.contains("\"control_response\""))
+            .flat_map(|line| translator.on_line(line))
+            .filter(|event| matches!(event, AgentEvent::ModeChanged(_)))
+            .collect();
+        assert_eq!(
+            events,
+            [AgentEvent::ModeChanged(PermissionMode::EditAutomatically)]
+        );
+    }
+
     #[test]
     fn replies_to_requests_never_sent_are_ignored() {
         let events = translate_after(&mut Translator::default(), "controls");

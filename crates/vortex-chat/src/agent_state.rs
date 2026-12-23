@@ -12,15 +12,13 @@ use vortex_agent::{
 
 use crate::{prompt_cache::PromptCache, spent::Spent};
 
-/// Modes Shift+Tab goes through. The menu adds `BypassPermissions`, which
-/// must be confirmed; `DontAsk` is shown when the agent reports it but never
-/// offered.
-pub const MENU_MODES: [PermissionMode; 4] = [
-    PermissionMode::AskBeforeEdits,
-    PermissionMode::EditAutomatically,
-    PermissionMode::Plan,
-    PermissionMode::Auto,
-];
+mod choices;
+mod menu;
+
+use choices::Choices;
+pub use menu::{
+    MENU_MODES, effort_description, effort_label, mode_description, mode_label, next_mode,
+};
 
 /// The model option that follows the user's own default.
 const DEFAULT_MODEL: &str = "default";
@@ -33,13 +31,13 @@ pub struct AgentState {
     model: Option<String>,
     /// The model option the user picked; passed to the next process.
     chosen_model: Option<String>,
-    /// `None` until the agent reports it, so the first process starts in
-    /// whatever mode the user's own settings say.
+    /// The mode in force. `None` until the agent reports it, so the first
+    /// process starts in whatever mode the user's own settings say.
     mode: Option<PermissionMode>,
-    /// The user's Auto selection outlives transient modes reported by the CLI.
-    keep_auto: bool,
-    /// `None` until the agent reports it, or while the model takes none.
+    /// The effort in use. `None` until the agent reports it, or while the
+    /// model takes none.
     effort: Option<Effort>,
+    choices: Choices,
     context: Option<ContextUsage>,
     cache: PromptCache,
     spent: Spent,
@@ -233,30 +231,53 @@ impl AgentState {
     }
 
     pub fn choose_mode(&mut self, mode: PermissionMode) {
-        self.keep_auto = mode == PermissionMode::Auto;
+        self.choices.pick_mode(mode);
     }
 
     /// The mode to start a new process in, once one is known.
     pub fn start_mode(&self) -> Option<PermissionMode> {
-        if self.keep_auto {
-            Some(PermissionMode::Auto)
-        } else {
-            self.mode
+        match (self.choices.mode(), self.mode) {
+            // A plan under way goes on, as it asks before anything changes.
+            (Some(PermissionMode::AskBeforeEdits), Some(PermissionMode::Plan)) => self.mode,
+            (chosen, reported) => chosen.or(reported),
         }
     }
 
-    /// A restart or a transition out of plan mode can report the CLI's
-    /// manual default. Retry Auto once for that transition.
-    pub fn restore_auto_after(&self, event: &AgentEvent) -> bool {
-        if !self.keep_auto {
-            return false;
-        }
+    /// The mode to go on in once the plan the user asked for is approved.
+    pub fn mode_after_plan(&self) -> Option<PermissionMode> {
+        self.choices.after_plan()
+    }
+
+    /// The mode the user chose while the agent asks before edits instead.
+    pub fn lost_mode(&self) -> Option<PermissionMode> {
+        (self.choices.held_mode()).filter(|_| self.mode() == PermissionMode::AskBeforeEdits)
+    }
+
+    /// Folds `event` into the user's choices, before [`Self::apply`] takes
+    /// it, and returns what to ask the agent for to bring back a choice it
+    /// left by itself.
+    pub fn restore_choice(&mut self, event: &AgentEvent) -> Option<SessionCommand> {
         match event {
-            AgentEvent::Ready(info) => info.mode == PermissionMode::AskBeforeEdits,
-            AgentEvent::ModeChanged(PermissionMode::AskBeforeEdits) => {
-                self.mode() != PermissionMode::AskBeforeEdits
+            AgentEvent::Ready(info) => self
+                .choices
+                .on_started_in(info.mode)
+                .map(SessionCommand::SetMode),
+            AgentEvent::ModeChanged(mode) => self
+                .choices
+                .on_mode(self.mode(), *mode)
+                .map(SessionCommand::SetMode),
+            AgentEvent::ModelChanged(_) => {
+                self.choices.on_model();
+                None
             }
-            _ => false,
+            // Ultracode reports an effort of its own.
+            AgentEvent::EffortChanged(effort) if !self.boosts.ultracode => {
+                let supported = self.efforts().to_vec();
+                self.choices
+                    .on_effort(*effort, &supported)
+                    .map(SessionCommand::SetEffort)
+            }
+            _ => None,
         }
     }
 
@@ -264,9 +285,26 @@ impl AgentState {
         self.effort
     }
 
+    pub fn choose_effort(&mut self, effort: Effort) {
+        self.choices.pick_effort(effort);
+    }
+
+    /// The effort the user chose here, if they did.
+    pub fn chosen_effort(&self) -> Option<Effort> {
+        self.choices.effort()
+    }
+
     /// The effort to start a new process with, once one is known.
     pub fn start_effort(&self) -> Option<Effort> {
-        self.effort
+        self.choices.effort().or(self.effort)
+    }
+
+    /// Turning ultracode off goes back to the effort from before it.
+    pub fn set_boosts(&mut self, boosts: vortex_agent::Boosts) {
+        if boosts.ultracode && !self.boosts.ultracode {
+            self.choices.hold_effort(self.effort);
+        }
+        self.boosts = boosts;
     }
 
     /// The efforts the selected model takes.
@@ -325,57 +363,6 @@ impl AgentState {
     pub fn context(&self) -> Option<&ContextUsage> {
         self.context.as_ref()
     }
-}
-
-pub fn mode_label(mode: PermissionMode) -> &'static str {
-    match mode {
-        PermissionMode::AskBeforeEdits => "Ask before edits",
-        PermissionMode::EditAutomatically => "Edit automatically",
-        PermissionMode::Plan => "Plan mode",
-        PermissionMode::Auto => "Auto mode",
-        PermissionMode::DontAsk => "Don't ask",
-        PermissionMode::BypassPermissions => "Bypass permissions",
-    }
-}
-
-pub fn mode_description(mode: PermissionMode) -> &'static str {
-    match mode {
-        PermissionMode::AskBeforeEdits => "Asks before each edit and most commands",
-        PermissionMode::EditAutomatically => "Edits files without asking",
-        PermissionMode::Plan => "Plans first and changes nothing until you approve",
-        PermissionMode::Auto => "A classifier approves most actions instead of asking",
-        PermissionMode::DontAsk => "Anything not already allowed is denied",
-        PermissionMode::BypassPermissions => "Runs everything without asking",
-    }
-}
-
-pub fn effort_label(effort: Effort) -> &'static str {
-    match effort {
-        Effort::Low => "Low",
-        Effort::Medium => "Medium",
-        Effort::High => "High",
-        Effort::Xhigh => "Extra high",
-        Effort::Max => "Max",
-    }
-}
-
-pub fn effort_description(effort: Effort) -> &'static str {
-    match effort {
-        Effort::Low => "Quick, straightforward implementation",
-        Effort::Medium => "Balanced approach with standard testing",
-        Effort::High => "Comprehensive implementation with extensive testing",
-        Effort::Xhigh => "Extended reasoning with thorough analysis",
-        Effort::Max => "Maximum capability with deepest reasoning",
-    }
-}
-
-/// The mode after `mode` in the menu, for Shift+Tab.
-pub fn next_mode(mode: PermissionMode) -> PermissionMode {
-    let index = MENU_MODES
-        .iter()
-        .position(|m| *m == mode)
-        .map_or(0, |i| i + 1);
-    MENU_MODES[index % MENU_MODES.len()]
 }
 
 /// `15.3k` / `1M` style token counts.

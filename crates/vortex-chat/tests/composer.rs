@@ -193,7 +193,8 @@ mod composer {
         });
 
         harness.type_and_send(cx, "Keep this draft");
-        assert_eq!(harness.commands(), []);
+        let again = [SessionCommand::SetMode(PermissionMode::Auto)];
+        assert_eq!(harness.commands(), again, "held back until it is on");
         harness.emit(cx, AgentEvent::ModeChanged(PermissionMode::Auto));
         harness.with_window(cx, |window, cx| window.press("enter", cx));
         let commands = harness.commands();

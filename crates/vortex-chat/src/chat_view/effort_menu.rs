@@ -3,7 +3,7 @@
 
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    Anchor, SharedString, WeakEntity,
+    Anchor, Context, SharedString, WeakEntity,
     component::{
         ActiveTheme, Icon,
         button::{Button, ButtonVariants},
@@ -11,15 +11,51 @@ use gpui_kit::{
     },
     px,
 };
-use vortex_agent::{Boosts, Effort};
+use vortex_agent::{AgentEvent, Boosts, Effort, SessionCommand};
 
 use super::{
-    ChatView,
+    ChatEvent, ChatView,
     composer::{MENU_WIDTH, option_row},
 };
 use crate::{agent_state, scale::ScaledButton as _};
 
 impl ChatView {
+    /// Asks the agent for `effort`, as for a mode.
+    pub fn set_effort(&mut self, effort: Effort, cx: &mut Context<Self>) {
+        let before = self.agent.start_effort();
+        self.agent.choose_effort(effort);
+        if !self.send_command(SessionCommand::SetEffort(effort)) {
+            self.agent.apply(&AgentEvent::EffortChanged(Some(effort)));
+        }
+        if self.agent.start_effort() != before {
+            cx.emit(ChatEvent::ChoicesChanged);
+        }
+        cx.notify();
+    }
+
+    /// The effort the agent reported or the user chose; `None` until then,
+    /// while the user's own settings decide it.
+    #[must_use]
+    pub fn known_effort(&self) -> Option<Effort> {
+        self.agent.start_effort()
+    }
+
+    /// The effort the user chose here, for a chat opened beside this one.
+    #[must_use]
+    pub fn chosen_effort(&self) -> Option<Effort> {
+        self.agent.chosen_effort()
+    }
+
+    /// Runs the chat with `effort` from its first process, as with
+    /// [`Self::start_in_mode`].
+    pub fn start_with_effort(&mut self, effort: Effort, cx: &mut Context<Self>) {
+        if self.session.is_none() {
+            self.agent.choose_effort(effort);
+            self.agent.apply(&AgentEvent::EffortChanged(Some(effort)));
+            cx.notify();
+        }
+    }
+
     /// Shown once the agent names the effort, for a model that takes one.
     pub(super) fn effort_menu(&self, view: &WeakEntity<Self>) -> Option<impl IntoElement> {
         let current = self.agent.effort();

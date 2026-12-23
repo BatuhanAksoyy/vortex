@@ -14,7 +14,7 @@ mod agents {
 
     use gpui_kit::TestAppContext;
     use gpui_kit::test::{TestQueryExt as _, TestWindowExt as _};
-    use vortex_agent::{AgentEvent, PastMessage, TurnOutcome};
+    use vortex_agent::{AgentEvent, PastMessage, PermissionMode, TurnOutcome};
     use vortex_chat::{Status, Stored};
 
     use super::codex::{agent, click, offering_codex, shown};
@@ -46,6 +46,17 @@ mod agents {
         assert_eq!(codex.borrow().spawned, 1, "Codex runs it now");
         let names = cx.update(|cx| harness.view.read(cx).agent_names(cx));
         assert_eq!(names, ["codex", "claude"], "its own agent first");
+    }
+
+    #[gpui_kit::test]
+    fn a_blank_chat_moves_to_codex_in_the_mode_picked(cx: &mut TestAppContext) {
+        let (harness, codex) = offering_codex(cx);
+        let auto = PermissionMode::Auto;
+        cx.update(|cx| harness.view.update(cx, |chat, cx| chat.set_mode(auto, cx)));
+        harness.emit(cx, AgentEvent::ModeChanged(auto));
+        click(&harness, cx, "chat-agent-codex");
+        let mode = codex.borrow().last_spec.as_ref().and_then(|spec| spec.mode);
+        assert_eq!(mode, Some(auto));
     }
 
     /// What a phone may do with the accounts: pick another harness's, which
