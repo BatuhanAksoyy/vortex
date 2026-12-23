@@ -104,19 +104,7 @@ impl ClaudeBackend {
                 command.arg("--fork-session");
             }
         }
-        let mut extra = extra_args(spec);
-        control::add_boosts(&mut extra, spec.boosts);
-        command.args(extra);
         command
-    }
-}
-
-/// Vortex's tools and what another harness handed over, as arguments.
-fn extra_args(spec: &SessionSpec) -> Vec<String> {
-    match (&spec.tools, &spec.handoff) {
-        (Some(server), handoff) => tool_server::args(server, handoff.as_deref()),
-        (None, Some(handoff)) => vec!["--append-system-prompt".to_owned(), handoff.clone()],
-        (None, None) => Vec::new(),
     }
 }
 
@@ -134,6 +122,10 @@ impl AgentBackend for ClaudeBackend {
 
     fn spawn(&self, spec: SessionSpec) -> anyhow::Result<Session> {
         let mut command = self.command(&spec);
+        let (mut extra, prompt) =
+            tool_server::session_args(spec.tools.as_ref(), spec.handoff.as_deref(), cfg!(windows))?;
+        control::add_boosts(&mut extra, spec.boosts);
+        command.args(extra);
         let resumed = spec
             .resume
             .clone()
@@ -171,6 +163,7 @@ impl AgentBackend for ClaudeBackend {
             events,
             commands,
             driver: Box::pin(async move {
+                let _prompt = prompt;
                 if let Some((dirs, id)) = resumed {
                     recall_cache(&event_tx, &dirs, &id).await;
                 }

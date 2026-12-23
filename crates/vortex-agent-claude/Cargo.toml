@@ -19,9 +19,10 @@ serde.workspace = true
 serde_json.workspace = true
 vortex-sys.workspace = true
 
+tempfile.workspace = true
+
 [dev-dependencies]
 base64.workspace = true
-tempfile.workspace = true
 
 # Replays a captured fixture in place of the real CLI, for process-level tests.
 [[bin]]

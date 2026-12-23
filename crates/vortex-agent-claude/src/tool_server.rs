@@ -1,7 +1,45 @@
 //! Vortex's own MCP server, as the CLI takes it.
 
 use serde_json::{Map, Value, json};
+use std::io::Write as _;
+
+use anyhow::Context as _;
 use vortex_agent::ToolServer;
+
+pub(super) fn session_args(
+    tools: Option<&ToolServer>,
+    handoff: Option<&str>,
+    windows: bool,
+) -> anyhow::Result<(Vec<String>, Option<tempfile::TempPath>)> {
+    let mut extra = match (tools, handoff) {
+        (Some(server), handoff) => args(server, handoff),
+        (None, Some(handoff)) => vec!["--append-system-prompt".to_owned(), handoff.to_owned()],
+        (None, None) => Vec::new(),
+    };
+    // Windows limits the entire command line. Keep the combined tool
+    // instructions and conversation together in the one prompt Claude reads.
+    let prompt = if windows && handoff.is_some() {
+        Some(prompt_file(&mut extra).context("cannot prepare Claude handoff")?)
+    } else {
+        None
+    };
+    Ok((extra, prompt))
+}
+
+fn prompt_file(args: &mut [String]) -> anyhow::Result<tempfile::TempPath> {
+    let pair = args
+        .windows(2)
+        .position(|pair| pair[0] == "--append-system-prompt")
+        .context("missing Claude prompt")?;
+    let mut file = tempfile::NamedTempFile::new()?;
+    file.write_all(args[pair + 1].as_bytes())?;
+    let path = file.into_temp_path();
+    args[pair] = "--append-system-prompt-file".into();
+    path.to_str()
+        .context("invalid prompt file path")?
+        .clone_into(&mut args[pair + 1]);
+    Ok(path)
+}
 
 /// The CLI's settings while Vortex commits: no line crediting Claude, and its
 /// own `git commit` and `git push` refused. A deny rule holds in every
@@ -23,7 +61,7 @@ fn settings() -> Value {
 /// and its rules.
 /// The CLI's arguments for `server`; `handoff` goes after its instructions,
 /// as the CLI takes one appended prompt.
-pub(crate) fn args(server: &ToolServer, handoff: Option<&str>) -> Vec<String> {
+fn args(server: &ToolServer, handoff: Option<&str>) -> Vec<String> {
     let env: Map<String, Value> = server
         .env
         .iter()
@@ -75,9 +113,8 @@ fn allowed(server: &ToolServer) -> String {
 mod tests {
     use super::*;
 
-    #[test]
-    fn the_server_is_named_and_its_tools_allowed() {
-        let server = ToolServer {
+    fn server() -> ToolServer {
+        ToolServer {
             name: "vortex".into(),
             command: "/Applications/Vortex".into(),
             args: vec!["mcp".into()],
@@ -86,7 +123,29 @@ mod tests {
             commit_directives: vec!["Write in English.".into()],
             tools: vec!["browser_click".into(), "terminal_run".into()],
             asking: vec!["terminal_run".into()],
-        };
+        }
+    }
+
+    #[test]
+    fn a_long_windows_handoff_is_readable_until_the_session_drops() {
+        let text = "İstanbul 🦀 \"quoted\"\n".repeat(3000);
+        let server = server();
+        let (extra, file) = session_args(Some(&server), Some(&text), true).unwrap();
+        assert!(!extra.iter().any(|arg| arg.contains(&text)));
+        let extra = &extra[4..];
+        assert_eq!(extra[0], "--append-system-prompt-file");
+        let path = std::path::Path::new(&extra[1]);
+        assert_eq!(
+            std::fs::read_to_string(path).unwrap(),
+            format!("{}\n\n{text}", server.instructions())
+        );
+        drop(file);
+        assert!(!path.exists());
+    }
+
+    #[test]
+    fn the_server_is_named_and_its_tools_allowed() {
+        let server = server();
         let [
             flag,
             config,
