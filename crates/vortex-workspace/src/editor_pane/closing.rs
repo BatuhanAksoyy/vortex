@@ -18,11 +18,7 @@ impl EditorPane {
         let Some(document) = self.active_document().cloned() else {
             return;
         };
-        if document.read(cx).is_dirty() {
-            ask(&document, window, cx);
-        } else {
-            self.remove(&document, window, cx);
-        }
+        self.close_these(vec![document], window, cx);
     }
 
     pub(super) fn close(
@@ -35,6 +31,49 @@ impl EditorPane {
         if let Some(ix) = self.tabs.iter().position(|tab| tab.document == *document) {
             self.activate(ix, window, cx);
             self.close_active(window, cx);
+        }
+    }
+
+    pub(super) fn close_others(
+        &mut self,
+        keep: &Entity<Document>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let others = self.documents().filter(|document| *document != keep);
+        self.close_these(others.cloned().collect(), window, cx);
+    }
+
+    pub(super) fn close_all(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.close_these(self.documents().cloned().collect(), window, cx);
+    }
+
+    /// Closes `documents`, asking once for all of them when any has unsaved
+    /// changes.
+    fn close_these(
+        &mut self,
+        documents: Vec<Entity<Document>>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if documents
+            .iter()
+            .any(|document| document.read(cx).is_dirty())
+        {
+            ask(documents, window, cx);
+        } else {
+            self.remove_these(&documents, window, cx);
+        }
+    }
+
+    fn remove_these(
+        &mut self,
+        documents: &[Entity<Document>],
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        for document in documents {
+            self.remove(document, window, cx);
         }
     }
 
@@ -56,7 +95,27 @@ impl EditorPane {
         }
     }
 
-    fn save_and_close(document: &Entity<Document>, window: &mut Window, cx: &mut Context<Self>) {
+    fn save_these(
+        &mut self,
+        documents: &[Entity<Document>],
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        for document in documents {
+            self.save_and_close(document, window, cx);
+        }
+    }
+
+    fn save_and_close(
+        &mut self,
+        document: &Entity<Document>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !document.read(cx).is_dirty() {
+            self.remove(document, window, cx);
+            return;
+        }
         let save = document.update(cx, |document, cx| document.save(window, cx));
         let document = document.clone();
         cx.spawn_in(window, async move |this, cx| {
@@ -69,19 +128,24 @@ impl EditorPane {
     }
 }
 
-fn ask(document: &Entity<Document>, window: &mut Window, cx: &mut Context<EditorPane>) {
-    let title = document.read(cx).title().clone();
+fn ask(documents: Vec<Entity<Document>>, window: &mut Window, cx: &mut Context<EditorPane>) {
+    let mut unsaved = documents
+        .iter()
+        .filter(|document| document.read(cx).is_dirty());
+    let title = match (unsaved.next(), unsaved.count()) {
+        (Some(document), 0) => document.read(cx).title().to_string(),
+        (_, more) => format!("{} files", more + 1),
+    };
     let pane = cx.entity().downgrade();
-    let document = document.clone();
     window.open_alert_dialog(cx, move |alert, _, _| {
-        let saved = (pane.clone(), document.clone());
-        let discarded = (pane.clone(), document.clone());
+        let saved = (pane.clone(), documents.clone());
+        let discarded = (pane.clone(), documents.clone());
         let footer = DialogFooter::new()
             .child(Button::new("discard-changes").label("Don't Save").on_click(
                 move |_, window, cx| {
                     window.close_dialog(cx);
-                    let (pane, document) = &discarded;
-                    let _ = pane.update(cx, |pane, cx| pane.remove(document, window, cx));
+                    let (pane, documents) = &discarded;
+                    let _ = pane.update(cx, |pane, cx| pane.remove_these(documents, window, cx));
                 },
             ))
             .child(
@@ -95,10 +159,8 @@ fn ask(document: &Entity<Document>, window: &mut Window, cx: &mut Context<Editor
                     .label("Save")
                     .on_click(move |_, window, cx| {
                         window.close_dialog(cx);
-                        let (pane, document) = &saved;
-                        let _ = pane.update(cx, |_, cx| {
-                            EditorPane::save_and_close(document, window, cx);
-                        });
+                        let (pane, documents) = &saved;
+                        let _ = pane.update(cx, |pane, cx| pane.save_these(documents, window, cx));
                     }),
             );
         alert

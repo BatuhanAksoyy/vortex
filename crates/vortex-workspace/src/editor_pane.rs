@@ -8,6 +8,7 @@ mod minimap;
 mod moving;
 mod options;
 mod preview;
+mod tab_menu;
 
 use std::path::{Path, PathBuf};
 
@@ -48,18 +49,24 @@ struct EditorTab {
 }
 
 pub struct EditorPane {
+    /// The project's folder, which copied relative paths start from.
+    root: PathBuf,
     tabs: Vec<EditorTab>,
     active: Option<usize>,
     next_id: u64,
+    /// The file whose tab was right-clicked, until its menu is built.
+    menu_for: Option<Entity<Document>>,
     focus_handle: FocusHandle,
 }
 
 impl EditorPane {
-    pub fn new(cx: &mut Context<Self>) -> Self {
+    pub fn new(root: PathBuf, cx: &mut Context<Self>) -> Self {
         Self {
+            root,
             tabs: Vec::new(),
             active: None,
             next_id: 0,
+            menu_for: None,
             focus_handle: cx.focus_handle(),
         }
     }
@@ -325,7 +332,7 @@ fn render_tab(tab: &EditorTab, cx: &Context<EditorPane>) -> Tab {
     let icon = file_icon::file(read.title(), cx);
     let closed = tab.document.clone();
     let middle = closed.clone();
-    Tab::new()
+    tab_menu::marking(Tab::new(), &tab.document, cx)
         .on_mouse_up(
             MouseButton::Middle,
             cx.listener(move |this, _, window, cx| this.close(&middle, window, cx)),
@@ -368,7 +375,7 @@ impl Render for EditorPane {
             .size_full()
             .bg(cx.theme().background)
             .when(!self.tabs.is_empty(), |this| {
-                this.child(self.render_tabs(cx))
+                this.child(tab_menu::strip(self.render_tabs(cx), cx))
             })
             .child(div().flex_1().min_h_0().child(body))
     }
