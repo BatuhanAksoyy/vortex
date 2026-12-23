@@ -19,7 +19,7 @@ use vortex_chat::scale::{ScaledIcon as _, ScaledText as _};
 use vortex_git::Kind;
 
 use super::{FilesPage, ignored::is_stand_in};
-use crate::{file_icon, repo_status::kind_color};
+use crate::{file_icon, menu_label::REVEAL, repo_status::kind_color};
 
 /// How far each level of the tree is indented.
 const INDENT: f32 = 14.0;
@@ -63,11 +63,6 @@ impl FilesPage {
                 let _ = page.update(cx, |page, cx| action(page, &relative, window, cx));
             })
         };
-        let reveal = if cfg!(target_os = "macos") {
-            "Reveal in Finder"
-        } else {
-            "Open Containing Folder"
-        };
         let menu = menu
             .item(item("New File…", |page, at, window, cx| {
                 page.ask_new_file(&page.folder_of(at), window, cx);
@@ -76,7 +71,7 @@ impl FilesPage {
                 page.ask_new_folder(&page.folder_of(at), window, cx);
             }))
             .separator()
-            .item(item(reveal, |page, at, _, cx| {
+            .item(item(REVEAL, |page, at, _, cx| {
                 cx.reveal_path(&page.root.join(at));
             }))
             .item(item("Copy Path", |page, at, _, cx| {

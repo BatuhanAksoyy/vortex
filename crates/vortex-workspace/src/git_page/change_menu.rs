@@ -7,6 +7,7 @@ use gpui_kit::{
 use vortex_git::Change;
 
 use super::GitPage;
+use crate::menu_label::REVEAL;
 
 impl GitPage {
     /// What a right click on a change offers: its file, if it is still there,
@@ -26,15 +27,10 @@ impl GitPage {
             };
             let (open, reveal) = (page.clone(), file);
             let open_change = change.clone();
-            let name = if cfg!(target_os = "macos") {
-                "Reveal in Finder"
-            } else {
-                "Open Containing Folder"
-            };
             menu.item(PopupMenuItem::new("Open File").on_click(move |_, _, cx| {
                 let _ = open.update(cx, |page, cx| page.open_change(&open_change, cx));
             }))
-            .item(PopupMenuItem::new(name).on_click(move |_, _, cx| cx.reveal_path(&reveal)))
+            .item(PopupMenuItem::new(REVEAL).on_click(move |_, _, cx| cx.reveal_path(&reveal)))
             .separator()
             .item(copy_path(&relative))
         }

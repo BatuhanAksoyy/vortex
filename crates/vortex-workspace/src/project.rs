@@ -61,8 +61,8 @@ impl Project {
     pub fn new(root: PathBuf, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let sessions = cx.new(|_| SessionList::default());
         let repo = cx.new(|_| RepoStatus::new(root.clone()));
-        let editor = cx.new(EditorPane::new);
-        let aside = cx.new(EditorPane::new);
+        let editor = cx.new(|cx| EditorPane::new(root.clone(), cx));
+        let aside = cx.new(|cx| EditorPane::new(root.clone(), cx));
         let panes = [editor.clone(), aside.clone()];
         let files_page = cx.new(|cx| FilesPage::new(root.clone(), panes, repo.clone(), cx));
         let git_page = cx.new(|cx| GitPage::new(repo.clone(), window, cx));

@@ -15,6 +15,7 @@ mod workspace {
     use super::project::*;
 
     mod beside_chat;
+    mod editor_tab_menu;
     mod menus;
     mod middle_click;
     mod narrow_tabs;
