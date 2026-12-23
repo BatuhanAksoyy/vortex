@@ -1,14 +1,12 @@
-//! Pictures as GPUI images: decoded once per picture and kept while the
-//! picture lives, since a transcript redraws them on every frame.
+//! Pictures as the chat shows them: in a row, each opening at full size.
 
-use std::{
-    cell::RefCell,
-    sync::{Arc, Weak},
-};
+mod decoded;
+
+pub use decoded::source;
 
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    App, ElementId, Image, ImageFormat, ObjectFit, SharedString, TestSupportExt, WeakEntity,
+    App, ElementId, ObjectFit, SharedString, TestSupportExt, WeakEntity,
     component::{ActiveTheme, h_flex},
     div, img, px,
 };
@@ -22,28 +20,6 @@ const MAX_WIDTH: f32 = 320.;
 const MAX_HEIGHT: f32 = 200.;
 /// A tiny picture, or one still loading, stays large enough to click.
 const MIN_SIDE: f32 = 24.;
-
-/// A picture's bytes, held weakly, and the image decoded from them.
-type Decoded = (Weak<[u8]>, Arc<Image>);
-
-thread_local! {
-    static IMAGES: RefCell<Vec<Decoded>> = const { RefCell::new(Vec::new()) };
-}
-
-/// `None` for a type GPUI cannot draw.
-pub fn image(picture: &Picture) -> Option<Arc<Image>> {
-    let format = ImageFormat::from_mime_type(&picture.media_type)?;
-    let data = Arc::downgrade(&picture.data);
-    IMAGES.with_borrow_mut(|images| {
-        if let Some((_, image)) = images.iter().find(|(held, _)| held.ptr_eq(&data)) {
-            return Some(image.clone());
-        }
-        images.retain(|(held, _)| held.strong_count() > 0);
-        let image = Arc::new(Image::from_bytes(format, picture.data.to_vec()));
-        images.push((data, image.clone()));
-        Some(image)
-    })
-}
 
 /// Pictures in a row, wrapping, each within the transcript's bounds; a
 /// click shows one at full size over `chat`.
@@ -60,7 +36,7 @@ pub fn gallery(
         .gap_2()
         .children(pictures.iter().enumerate().map(|(index, picture)| {
             let element_id = ElementId::Name(format!("{id}-{index}").into());
-            let shown = image(picture).map_or_else(
+            let shown = source(picture).map_or_else(
                 || {
                     div()
                         .px_2()
@@ -70,8 +46,8 @@ pub fn gallery(
                         .child(picture.media_type.clone())
                         .into_any_element()
                 },
-                |image| {
-                    img(image)
+                |source| {
+                    img(source)
                         .max_w(px(MAX_WIDTH))
                         .max_h(px(MAX_HEIGHT))
                         .object_fit(ObjectFit::Contain)
