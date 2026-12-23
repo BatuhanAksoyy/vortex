@@ -203,9 +203,9 @@ impl ChatView {
     fn card(index: usize, attachment: &Attachment, cx: &Context<Self>) -> impl IntoElement + use<> {
         let (title, media) = match attachment {
             Attachment::Picture { name, picture } => {
-                let media = pictures::image(picture).map_or_else(
+                let media = pictures::source(picture).map_or_else(
                     || AttachmentMedia::new().child(Icon::new(gpui_kit::assets::IconName::Image)),
-                    |image| AttachmentMedia::new().src(image),
+                    |source| AttachmentMedia::new().src(source),
                 );
                 (name.clone(), media)
             }

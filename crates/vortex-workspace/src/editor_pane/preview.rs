@@ -7,7 +7,7 @@ use gpui_kit::prelude::*;
 use gpui_kit::{
     AnyElement, App, ImageSource, ObjectFit, SharedString, SharedUri, TestSupportExt, WeakEntity,
     component::{ActiveTheme as _, text::TextView, v_flex},
-    div, img,
+    div, img, retain_all,
 };
 use vortex_chat::{LinkTarget, link_target};
 
@@ -42,6 +42,8 @@ impl Kind {
 
 pub fn image(path: &Path, cx: &App) -> AnyElement {
     v_flex()
+        // Else GPUI keeps the picture decoded after its tab closes.
+        .image_cache(retain_all("editor-image-cache"))
         .id("editor-image")
         .test_support()
         .size_full()
@@ -87,6 +89,7 @@ pub fn markdown(
             LinkTarget::Nothing => {}
         });
     div()
+        .image_cache(retain_all("editor-markdown-cache"))
         .id("editor-markdown")
         .test_support()
         .size_full()

@@ -63,7 +63,7 @@ impl ChatView {
         cx: &Context<Self>,
     ) -> Option<AnyElement> {
         let picture = self.viewer.shown.as_ref()?;
-        let image = pictures::image(picture)?;
+        let source = pictures::source(picture)?;
         let theme = cx.theme();
         let size = window.viewport_size();
         let viewer = div()
@@ -94,7 +94,7 @@ impl ChatView {
                     .max_h_full()
                     .on_click(|_, _, cx| cx.stop_propagation())
                     .child(
-                        img(image)
+                        img(source)
                             .max_w_full()
                             .max_h_full()
                             .object_fit(ObjectFit::Contain)
