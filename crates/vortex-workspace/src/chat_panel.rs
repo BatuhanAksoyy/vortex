@@ -29,6 +29,7 @@ use gpui_kit::{
     },
     div,
 };
+use vortex_agent::PastSession;
 use vortex_chat::{ChatEvent, ChatView, Status, scale::ScaledButton as _};
 
 mod tab_menu;
@@ -60,8 +61,11 @@ pub enum ChatPanelEvent {
     /// The worktree the chat worked in was merged or thrown away.
     WorktreeGone,
     /// A conversation picked on the chat's conversations page, to show in
-    /// this chat.
-    Open { id: String, open_elsewhere: bool },
+    /// this chat, or if it is held in a worktree, in a tab of its own.
+    Open {
+        session: PastSession,
+        worktree: Option<PathBuf>,
+    },
     /// A folder picked on the projects page.
     OpenProject(PathBuf),
     /// A folder that is not on the projects page is wanted.
@@ -216,16 +220,16 @@ impl BasePanel for ChatPanel {
         cx.notify();
     }
 
-    fn on_removed(&mut self, _: &mut Window, cx: &mut Context<Self>) {
+    fn on_removed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let push = self.settings(cx).git.push;
         if let Some(push) = (self.made_commit)
             .then(|| crate::pushing::wanted(vortex_settings::PushPolicy::SessionEnd, &push))
             .flatten()
         {
             let project = self.project.read(cx).root().to_path_buf();
-            crate::pushing::push_in_background(project, push, cx);
+            crate::pushing::push_in_background(project, push, window, cx);
         }
-        self.drop_unused_worktree(cx);
+        self.drop_unused_worktree(window, cx);
         cx.emit(ChatPanelEvent::Removed);
     }
 }

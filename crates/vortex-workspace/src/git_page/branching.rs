@@ -119,6 +119,8 @@ impl GitPage {
                     .min_w_0()
                     .child(
                         div()
+                            .id("git-branch-name")
+                            .test_support()
                             .min_w_0()
                             .truncate()
                             .font_weight(FontWeight::SEMIBOLD)
@@ -148,7 +150,7 @@ impl GitPage {
             });
         // The menu's own wrapper is as wide as the name; a block around it
         // narrows it, and the button in it, when the row has no room.
-        div().min_w_0().child(menu)
+        div().flex_1().min_w_0().child(menu)
     }
 
     pub(super) fn render_new_branch(&self, cx: &Context<Self>) -> Option<impl IntoElement + use<>> {

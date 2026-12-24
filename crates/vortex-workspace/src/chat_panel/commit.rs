@@ -12,7 +12,10 @@ use vortex_git::Status;
 use vortex_settings::PushPolicy;
 
 use super::ChatPanel;
-use crate::commit_review::{self, CommitCall, CommitReview, CommitReviewEvent, Pending};
+use crate::{
+    commit_review::{self, CommitCall, CommitReview, CommitReviewEvent, Pending},
+    pushing::push_in_background,
+};
 
 const WAITING: &str = "Another commit from this chat waits for the user.";
 
@@ -46,6 +49,7 @@ impl ChatPanel {
             project: project.clone(),
             paths,
             files: Vec::new(),
+            branch: None,
             sent: message,
             cleaned,
             reply,
@@ -89,6 +93,7 @@ impl ChatPanel {
             .map(|path| target(&status, path))
             .collect();
         asked.files = commit_review::files(&status, &targets);
+        asked.branch = status.branch;
         if asked.files.is_empty() {
             let nothing = Reply::failed(format!(
                 "There is nothing to commit in {}. If the changes are in another checkout, such \
@@ -114,26 +119,7 @@ impl ChatPanel {
             return;
         }
         if !self.settings(cx).git.commit.review {
-            let Pending {
-                project,
-                paths,
-                sent,
-                cleaned,
-                reply,
-                push,
-                ..
-            } = pending;
-            self.made_commit = true;
-            let commit = cx.background_spawn(async move {
-                let id = vortex_git::commit_paths(&project, &cleaned, &paths)?;
-                push_after(&project, push.as_ref());
-                Ok(commit_review::committed_reply(&id, &cleaned, &sent))
-            });
-            cx.spawn(async move |this, cx| {
-                answer(commit, reply).await;
-                let _ = this.update(cx, Self::recount);
-            })
-            .detach();
+            self.commit_alone(pending, window, cx);
             return;
         }
         let review = cx.new(|cx| CommitReview::new(pending, window, cx));
@@ -148,13 +134,41 @@ impl ChatPanel {
             cx.notify();
         });
         // Only where the user is: the agent must not take the keyboard from
-        // another chat.
-        if self.chat.focus_handle(cx).contains_focused(window, cx) {
+        // another chat, nor from a message being written in this one.
+        let writing = self.chat.read(cx).has_draft(cx);
+        if !writing && self.chat.focus_handle(cx).contains_focused(window, cx) {
             let message = review.read(cx).message();
             message.update(cx, |message, cx| message.focus(window, cx));
         }
         self.review = Some((review, closed));
         cx.notify();
+    }
+
+    /// Commits without review, then pushes if that is asked for.
+    fn commit_alone(&mut self, pending: Pending, window: &mut Window, cx: &mut Context<Self>) {
+        let Pending {
+            project,
+            paths,
+            sent,
+            cleaned,
+            reply,
+            push,
+            ..
+        } = pending;
+        self.made_commit = true;
+        let root = project.clone();
+        let commit = cx.background_spawn(async move {
+            let id = vortex_git::commit_paths(&root, &cleaned, &paths)?;
+            Ok(commit_review::committed_reply(&id, &cleaned, &sent))
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let made = answer(commit, reply).await;
+            if let Some(push) = push.filter(|_| made) {
+                let _ = cx.update(|window, cx| push_in_background(project, push, window, cx));
+            }
+            let _ = this.update(cx, Self::recount);
+        })
+        .detach();
     }
 }
 
@@ -188,19 +202,12 @@ fn target(status: &Status, path: &str) -> PathBuf {
     status.prefix().join(path)
 }
 
-/// Pushes as the settings ask after a commit; off the main thread.
-fn push_after(project: &Path, push: Option<&vortex_settings::PushSettings>) {
-    let Some(push) = push else {
-        return;
-    };
-    if let Err(error) = crate::pushing::push_unattended(project, push) {
-        log::warn!("cannot push {}: {error:#}", project.display());
-    }
-}
-
-/// Hands the agent what came of a commit made without review.
-async fn answer(commit: gpui_kit::Task<anyhow::Result<Reply>>, reply: Sender<Reply>) {
-    let answer = match commit.await {
+/// Hands the agent what came of a commit made without review, and says
+/// whether it was made.
+async fn answer(commit: gpui_kit::Task<anyhow::Result<Reply>>, reply: Sender<Reply>) -> bool {
+    let commit = commit.await;
+    let made = commit.is_ok();
+    let answer = match commit {
         Ok(answer) => answer,
         Err(error) => {
             log::warn!("a commit failed: {error:#}");
@@ -208,6 +215,7 @@ async fn answer(commit: gpui_kit::Task<anyhow::Result<Reply>>, reply: Sender<Rep
         }
     };
     let _ = reply.try_send(answer);
+    made
 }
 
 #[cfg(test)]

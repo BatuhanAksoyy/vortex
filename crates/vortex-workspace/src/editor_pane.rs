@@ -8,6 +8,7 @@ mod minimap;
 mod moving;
 mod options;
 mod preview;
+mod saving;
 mod tab_menu;
 
 use std::path::{Path, PathBuf};
@@ -81,6 +82,13 @@ impl EditorPane {
 
     fn active_document(&self) -> Option<&Entity<Document>> {
         Some(&self.tabs.get(self.active?)?.document)
+    }
+
+    /// The files edited and not saved.
+    pub fn unsaved(&self, cx: &gpui_kit::App) -> Vec<Entity<Document>> {
+        let documents = self.documents();
+        let unsaved = documents.filter(|document| document.read(cx).is_dirty());
+        unsaved.cloned().collect()
     }
 
     fn documents(&self) -> impl Iterator<Item = &Entity<Document>> {

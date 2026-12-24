@@ -14,7 +14,7 @@ use gpui_kit::{
     div,
 };
 use vortex_chat::scale::{ScaledButton as _, ScaledIcon as _, ScaledText as _};
-use vortex_settings::{CommitTrigger, PushPolicy, Scope};
+use vortex_settings::{CommitTrigger, PushPolicy, PushSettings, Scope};
 
 use super::ChatPanel;
 use crate::commit_settings::{self, Opened};
@@ -42,6 +42,17 @@ impl ChatPanel {
         }
     }
 
+    /// Whether what the button commits is pushed as well, which a protected
+    /// branch is not.
+    fn pushes(&self, push: &PushSettings, cx: &App) -> bool {
+        let repo = self.project.read(cx).repo().read(cx);
+        let branch = repo.status().map(|status| status.branch.as_deref());
+        let stays = branch.is_some_and(|branch| {
+            branch.is_none_or(|branch| crate::pushing::is_protected(branch, push))
+        });
+        push.policy != PushPolicy::Never && !stays
+    }
+
     /// `None` while the chat changed nothing that waits for a commit.
     pub(super) fn render_work(&self, cx: &Context<Self>) -> Option<AnyElement> {
         let touched = self.touched();
@@ -60,10 +71,10 @@ impl ChatPanel {
             CommitTrigger::TaskDone => "Commits when the work is done",
             CommitTrigger::Agent => "Commits when asked",
         };
-        let label = if settings.git.push.policy == PushPolicy::Never {
-            "Commit"
-        } else {
+        let label = if self.pushes(&settings.git.push, cx) {
             "Commit & push"
+        } else {
+            "Commit"
         };
         let strip = h_flex()
             .id("chat-work")

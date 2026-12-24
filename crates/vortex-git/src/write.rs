@@ -113,7 +113,24 @@ pub fn push(root: &Path, branch: &str, upstream: Option<&str>, remote: &str) -> 
             &[0],
         ),
     };
-    output.map(drop)
+    output.map(drop).map_err(|error| {
+        let refused = error.to_string();
+        // git's own names for the two ways a branch is behind its remote's.
+        if refused.contains("(fetch first)") || refused.contains("(non-fast-forward)") {
+            let there = upstream.map_or_else(|| format!("{remote}/{branch}"), str::to_owned);
+            error.context(format!("{there} has newer commits. Pull them first."))
+        } else {
+            error
+        }
+    })
+}
+
+/// Makes `folder` a repository of its own, with nothing committed yet.
+///
+/// # Errors
+/// When `git` cannot run or fails.
+pub fn init(folder: &Path) -> anyhow::Result<()> {
+    git(folder, &["init", "--quiet"], &[0]).map(drop)
 }
 
 /// The paths a change touches, where a staged rename came from as well.

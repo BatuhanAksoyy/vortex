@@ -148,10 +148,26 @@ pub fn merge_worktree(worktree: &Worktree) -> anyhow::Result<()> {
         &[0],
     );
     if let Err(error) = merged {
+        let clashing = conflicted(&worktree.main);
         let _ = git(&worktree.main, &["merge", "--abort"], &[0, 128]);
-        bail!("The merge did not go through, so it was undone: {error:#}");
+        if clashing.is_empty() {
+            bail!("The merge did not go through, so it was undone: {error:#}");
+        }
+        let base = &worktree.base;
+        bail!(
+            "This session and {base} changed the same places in {clashing}, so the merge was \
+             undone. Ask the agent to merge {base} into its branch, then merge again."
+        );
     }
     remove(worktree, false)
+}
+
+/// The files a merge under way in `folder` left in conflict, as a list.
+fn conflicted(folder: &Path) -> String {
+    let args = ["diff", "--name-only", "--diff-filter=U"];
+    let names = git(folder, &args, &[0]).map_or_default(|output| output.stdout);
+    let names = String::from_utf8_lossy(&names).into_owned();
+    names.lines().collect::<Vec<_>>().join(", ")
 }
 
 /// Takes the worktree and its branch away, with whatever is on them.
@@ -194,6 +210,28 @@ pub fn nested_checkouts(project: &Path) -> anyhow::Result<Vec<PathBuf>> {
             found.is_some_and(|found| found != inside && found.starts_with(&inside))
         });
     Ok(checkouts.collect())
+}
+
+/// The worktrees Vortex made from the repository `project` is in and that
+/// are still on disk, without the one `project` lies in: the branch of each,
+/// and the folder in it that matches `project`.
+///
+/// # Errors
+/// When `git` cannot run or `project` is not in a repository.
+pub fn kept_worktrees(project: &Path) -> anyhow::Result<Vec<(String, PathBuf)>> {
+    let own = vortex_sys::native(&line(project, "--show-toplevel")?);
+    let prefix = vortex_sys::native(&line(project, "--show-prefix")?);
+    let listed = git(project, &["worktree", "list", "--porcelain"], &[0])?;
+    let listed = String::from_utf8_lossy(&listed.stdout);
+    let kept = listed.split("\n\n").filter_map(|entry| {
+        let field = |name| entry.lines().find_map(|line| line.strip_prefix(name));
+        let path = vortex_sys::native(field("worktree ")?);
+        let branch = field("branch refs/heads/")?;
+        let ours = [BRANCH_PREFIX, OLD_BRANCH_PREFIX];
+        let ours = ours.iter().any(|prefix| branch.starts_with(prefix));
+        (ours && path != own && path.exists()).then(|| (branch.to_owned(), path.join(&prefix)))
+    });
+    Ok(kept.collect())
 }
 
 /// The git folder every worktree of `folder`'s repository shares.

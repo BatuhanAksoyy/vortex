@@ -97,6 +97,7 @@ pub struct CommitReview {
     project: PathBuf,
     paths: Vec<String>,
     files: Vec<File>,
+    branch: Option<String>,
     /// What the agent sent, to tell it when the commit says otherwise.
     asked: String,
     rules: MessageRules,
@@ -125,6 +126,8 @@ pub(crate) struct Pending {
     pub project: PathBuf,
     pub paths: Vec<String>,
     pub files: Vec<File>,
+    /// The branch it goes on; `None` when none is checked out.
+    pub branch: Option<String>,
     pub sent: String,
     pub cleaned: String,
     pub reply: Sender<Reply>,
@@ -154,6 +157,7 @@ impl CommitReview {
             project: asked.project,
             paths: asked.paths,
             files: asked.files,
+            branch: asked.branch,
             asked: asked.sent,
             rules: asked.rules,
             push: asked.push,
@@ -188,12 +192,20 @@ impl CommitReview {
             cx.background_spawn(async move { vortex_git::commit_paths(&project, &sent, &paths) });
         self.committing = Some(cx.spawn_in(window, async move |this, cx| {
             let result = running.await.map_err(|error| format!("{error:#}"));
-            let _ = this.update(cx, |this, cx| this.committed(result, &message, cx));
+            let _ = this.update_in(cx, |this, window, cx| {
+                this.committed(result, &message, window, cx);
+            });
         }));
         cx.notify();
     }
 
-    fn committed(&mut self, result: Result<String, String>, message: &str, cx: &mut Context<Self>) {
+    fn committed(
+        &mut self,
+        result: Result<String, String>,
+        message: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.committing = None;
         match result {
             Ok(id) => {
@@ -201,7 +213,7 @@ impl CommitReview {
                     .reply
                     .try_send(committed_reply(&id, message, &self.asked));
                 if let Some(push) = self.push.clone() {
-                    crate::pushing::push_in_background(self.project.clone(), push, cx);
+                    crate::pushing::push_in_background(self.project.clone(), push, window, cx);
                 }
                 cx.emit(CommitReviewEvent::Closed { committed: true });
             }
@@ -241,12 +253,16 @@ pub(crate) fn committed_reply(id: &str, message: &str, asked: &str) -> Reply {
 impl Render for CommitReview {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme();
-        let count = self.files.len();
-        let title = if count == 1 {
-            "Commit 1 file?".to_owned()
-        } else {
-            format!("Commit {count} files?")
-        };
+        let title = self.title();
+        let stays = self.stays().map(|note| {
+            div()
+                .id("commit-review-stays")
+                .test_support()
+                .aria_label(note.clone())
+                .text_caption()
+                .text_color(theme.muted_foreground)
+                .child(note)
+        });
         v_flex()
             .id("commit-review")
             .test_support()
@@ -262,7 +278,15 @@ impl Render for CommitReview {
             .bg(theme.popover)
             .text_color(theme.popover_foreground)
             .shadow_lg()
-            .child(div().font_weight(FontWeight::SEMIBOLD).child(title))
+            .child(
+                div()
+                    .id("commit-review-title")
+                    .test_support()
+                    .aria_label(SharedString::from(title.clone()))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(title),
+            )
+            .children(stays)
             .child(self.render_files(cx))
             .child(Textarea::new(&self.message).aria_label("Commit message"))
             .children(self.error.clone().map(|error| {
@@ -279,6 +303,32 @@ impl Render for CommitReview {
 }
 
 impl CommitReview {
+    /// Whether committing pushes the branch as well.
+    fn pushes(&self) -> bool {
+        let push = self.push.as_ref().zip(self.branch.as_deref());
+        push.is_some_and(|(push, branch)| !crate::pushing::is_protected(branch, push))
+    }
+
+    /// What committing does: `Commit 2 files to work and push?`.
+    fn title(&self) -> String {
+        let files = match self.files.len() {
+            1 => "1 file".to_owned(),
+            count => format!("{count} files"),
+        };
+        let to = self.branch.as_ref().map(|branch| format!(" to {branch}"));
+        let push = if self.pushes() { " and push" } else { "" };
+        format!("Commit {files}{}{push}?", to.unwrap_or_default())
+    }
+
+    /// Says so when the settings ask for a push that is not made.
+    fn stays(&self) -> Option<SharedString> {
+        let branch = self.branch.as_ref()?;
+        let held = self.push.is_some() && !self.pushes();
+        held.then(|| {
+            format!("{branch} is protected, so it is pushed only from the Git page.").into()
+        })
+    }
+
     fn render_files(&self, cx: &Context<Self>) -> impl IntoElement + use<> {
         let theme = cx.theme();
         let rows = self.files.iter().map(|file| {
@@ -330,7 +380,11 @@ impl CommitReview {
                 Button::new("commit-review-commit")
                     .primary()
                     .control()
-                    .label("Commit")
+                    .label(if self.pushes() {
+                        "Commit and Push"
+                    } else {
+                        "Commit"
+                    })
                     .loading(self.committing.is_some())
                     .on_click(cx.listener(|this, _, window, cx| this.commit(window, cx))),
             )

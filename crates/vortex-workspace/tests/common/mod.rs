@@ -19,6 +19,9 @@ use vortex_workspace::Workspace;
 #[derive(Clone, Default)]
 pub struct Stored(pub Rc<RefCell<Vec<SessionSpec>>>);
 
+/// A folder of this name has one conversation of its own, `s-tree`.
+pub const WORKTREE: &str = "kept-tree";
+
 impl AgentBackend for Stored {
     fn name(&self) -> &'static str {
         "claude"
@@ -40,8 +43,12 @@ impl AgentBackend for Stored {
         anyhow::bail!("no sign-in in workspace tests")
     }
 
-    fn past_sessions(&self, _: &Path) -> Pending<Vec<PastSession>> {
+    fn past_sessions(&self, folder: &Path) -> Pending<Vec<PastSession>> {
         let now = SystemTime::now();
+        if folder.ends_with(WORKTREE) {
+            let held = vec![session("s-tree", "Retry with backoff", now)];
+            return Box::pin(async move { Ok(held) });
+        }
         Box::pin(async move {
             Ok(vec![
                 session("s-new", "Fix the build", now - Duration::from_mins(2)),

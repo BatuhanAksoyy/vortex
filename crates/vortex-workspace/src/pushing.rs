@@ -5,7 +5,10 @@
 
 use std::path::{Path, PathBuf};
 
-use gpui_kit::{App, AppContext as _};
+use gpui_kit::{
+    App, AppContext as _, Window,
+    component::{WindowExt as _, notification::Notification},
+};
 use vortex_settings::{PushPolicy, PushSettings};
 
 pub(crate) fn is_protected(branch: &str, push: &PushSettings) -> bool {
@@ -28,7 +31,7 @@ pub(crate) fn push_unattended(project: &Path, push: &PushSettings) -> anyhow::Re
         return Ok(());
     };
     let tracked = status.upstream.is_some();
-    if push.protected.iter().any(|name| name == branch) || (tracked && status.ahead == 0) {
+    if is_protected(branch, push) || (tracked && status.ahead == 0) {
         return Ok(());
     }
     vortex_git::push(
@@ -39,14 +42,27 @@ pub(crate) fn push_unattended(project: &Path, push: &PushSettings) -> anyhow::Re
     )
 }
 
-/// Pushes in the background, as [`push_unattended`] does.
-pub(crate) fn push_in_background(project: PathBuf, push: PushSettings, cx: &App) {
-    cx.background_spawn(async move {
-        if let Err(error) = push_unattended(&project, &push) {
-            log::warn!("cannot push {}: {error:#}", project.display());
-        }
-    })
-    .detach();
+/// Pushes in the background, as [`push_unattended`] does. The user takes
+/// the work for sent, so a push that fails says so until it is closed.
+pub(crate) fn push_in_background(
+    project: PathBuf,
+    push: PushSettings,
+    window: &Window,
+    cx: &mut App,
+) {
+    let pushed = cx.background_spawn(async move { push_unattended(&project, &push) });
+    window
+        .spawn(cx, async move |cx| {
+            let Err(error) = pushed.await else {
+                return;
+            };
+            log::warn!("cannot push: {error:#}");
+            let said = Notification::error(format!("Committed, but not pushed. {error}"));
+            let _ = cx.update(|window, cx| {
+                window.push_notification(said.autohide(false), cx);
+            });
+        })
+        .detach();
 }
 
 #[cfg(test)]

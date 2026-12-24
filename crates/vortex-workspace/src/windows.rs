@@ -6,8 +6,8 @@
 use std::{path::PathBuf, rc::Rc, sync::Arc};
 
 use gpui_kit::{
-    App, AppContext as _, Bounds, Context, Entity, Global, WindowBounds, WindowOptions,
-    component::TitleBar, px, size,
+    AnyWindowHandle, App, AppContext as _, Bounds, Context, Entity, Global, WeakEntity,
+    WindowBounds, WindowOptions, component::TitleBar, px, size,
 };
 use vortex_accounts::Accounts;
 use vortex_agent_acp::{AcpBackend, AcpCli, Agent};
@@ -32,9 +32,9 @@ struct Windows {
 
 impl Global for Windows {}
 
-/// How many windows are open.
+/// The windows that are open.
 #[derive(Default)]
-struct OpenWindows(usize);
+struct OpenWindows(Vec<(AnyWindowHandle, WeakEntity<Workspace>)>);
 
 impl Global for OpenWindows {}
 
@@ -226,19 +226,42 @@ fn options(place: Option<&Place>, cx: &App) -> WindowOptions {
 pub(crate) fn closed_by_the_user(cx: &App) -> bool {
     let others = cx
         .try_global::<OpenWindows>()
-        .is_some_and(|open| open.0 > 0);
+        .is_some_and(|open| !open.0.is_empty());
     others && !cx.has_global::<Quitting>()
+}
+
+/// A window to ask the user something in: `preferred` while it is open, or
+/// else the last one opened.
+pub(crate) fn to_ask_in(preferred: Option<AnyWindowHandle>, cx: &App) -> Option<AnyWindowHandle> {
+    let open = &cx.try_global::<OpenWindows>()?.0;
+    let mut handles = open.iter().map(|(handle, _)| *handle);
+    let still = preferred.filter(|window| handles.clone().any(|open| open == *window));
+    still.or_else(|| handles.next_back())
+}
+
+/// The workspaces open in `window`, or in every one.
+pub(crate) fn workspaces(
+    window: Option<AnyWindowHandle>,
+    cx: &App,
+) -> impl Iterator<Item = Entity<Workspace>> {
+    let open = cx.try_global::<OpenWindows>().into_iter();
+    open.flat_map(|open| &open.0)
+        .filter(move |(handle, _)| window.is_none_or(|window| window == *handle))
+        .filter_map(|(_, workspace)| workspace.upgrade())
 }
 
 /// Counts `workspace`'s window as open until it is released, and makes it
 /// the one commands act on.
 pub(crate) fn track(window: &gpui_kit::Window, cx: &mut Context<Workspace>) {
     make_active(window, cx);
-    cx.default_global::<OpenWindows>().0 += 1;
-    cx.on_release(|_, cx| {
+    let (handle, workspace) = (window.window_handle(), cx.entity().downgrade());
+    let id = cx.entity_id();
+    let open = cx.default_global::<OpenWindows>();
+    open.0.push((handle, workspace));
+    cx.on_release(move |_, cx| {
         let open = cx.default_global::<OpenWindows>();
-        open.0 = open.0.saturating_sub(1);
-        if open.0 == 0 {
+        open.0.retain(|(_, other)| other.entity_id() != id);
+        if open.0.is_empty() {
             cx.quit();
         }
     })

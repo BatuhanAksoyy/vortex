@@ -277,6 +277,7 @@ impl Plan {
             project: work.status.root.clone(),
             paths: paths.collect(),
             files: commit_review::files(&work.status, &work.paths),
+            branch: work.status.branch.clone(),
             sent: message.clone(),
             cleaned: message,
             reply,

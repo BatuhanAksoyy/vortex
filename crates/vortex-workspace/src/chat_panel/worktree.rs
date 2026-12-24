@@ -2,6 +2,8 @@
 //! names its branch and the one it started from, and ends it by merging the
 //! work back or throwing it away. Either way the tab closes with it.
 
+use std::path::Path;
+
 use gpui_kit::prelude::*;
 use gpui_kit::{
     AnyElement, Context, FontWeight, SharedString, Task, TestSupportExt, Window,
@@ -12,6 +14,7 @@ use gpui_kit::{
         h_flex,
         notification::Notification,
         tooltip::Tooltip,
+        v_flex,
     },
     div,
 };
@@ -26,6 +29,8 @@ pub(super) struct WorktreeState {
     worktree: Option<Worktree>,
     read: Option<Task<()>>,
     ending: Option<Task<()>>,
+    /// Why the last end did not go through.
+    error: Option<SharedString>,
 }
 
 #[derive(Clone, Copy)]
@@ -49,24 +54,33 @@ impl ChatPanel {
     }
 
     /// Once the tab is closed, takes its worktree away if nothing was done
-    /// there; one with work stays for the user. The folder is read again,
-    /// as the tab may close before `read_worktree` is back.
-    pub(super) fn drop_unused_worktree(&self, cx: &mut Context<Self>) {
+    /// there; one with work stays, and the user is told where to find it. The
+    /// folder is read again, as the tab may close before `read_worktree` is
+    /// back.
+    pub(super) fn drop_unused_worktree(&self, window: &Window, cx: &mut Context<Self>) {
         let folder = self.project.read(cx).root().to_path_buf();
-        cx.background_spawn(async move {
-            let dropped = vortex_git::worktree_of(&folder).and_then(|worktree| {
-                worktree.map_or(Ok(false), |w| vortex_git::remove_unused_worktree(&w))
-            });
-            match dropped {
-                Ok(true) => log::info!("removed the unused worktree at {}", folder.display()),
-                Ok(false) => {}
-                Err(error) => log::warn!(
-                    "cannot remove the worktree at {}: {error:#}",
-                    folder.display()
-                ),
-            }
-        })
-        .detach();
+        let kept = cx.background_spawn(async move {
+            let kept = drop_unused(&folder);
+            kept.unwrap_or_else(|error| {
+                let folder = folder.display();
+                log::warn!("cannot remove the worktree at {folder}: {error:#}");
+                None
+            })
+        });
+        window
+            .spawn(cx, async move |cx| {
+                let Some(branch) = kept.await else {
+                    return;
+                };
+                let said = format!(
+                    "This session's work is kept on {branch}. Open it again from the project's \
+                     conversations."
+                );
+                let _ = cx.update(|window, cx| {
+                    window.push_notification(Notification::info(said), cx);
+                });
+            })
+            .detach();
     }
 
     fn ask_discard(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -99,6 +113,7 @@ impl ChatPanel {
         if self.worktree.ending.is_some() {
             return;
         }
+        self.worktree.error = None;
         let done = matches!(end, End::Merge)
             .then(|| format!("Merged {} into {}.", worktree.branch, worktree.base));
         let ending = cx.background_spawn(async move {
@@ -131,7 +146,7 @@ impl ChatPanel {
                 }
                 cx.emit(ChatPanelEvent::WorktreeGone);
             }
-            Err(error) => window.push_notification(Notification::error(format!("{error:#}")), cx),
+            Err(error) => self.worktree.error = Some(format!("{error:#}").into()),
         }
         cx.notify();
     }
@@ -153,16 +168,8 @@ impl ChatPanel {
         let theme = cx.theme();
         let ending = self.worktree.ending.is_some();
         let merge: SharedString = format!("Merge into {}", worktree.base).into();
-        let strip = h_flex()
-            .id("chat-worktree")
-            .test_support()
-            .flex_none()
+        let row = h_flex()
             .gap_2()
-            .px_3()
-            .py_1()
-            .border_b_1()
-            .border_color(theme.border)
-            .text_caption()
             .text_color(theme.muted_foreground)
             .child(Icon::new(Lucide::GitBranch).in_row())
             .child(
@@ -190,6 +197,38 @@ impl ChatPanel {
                     .loading(ending)
                     .on_click(cx.listener(|this, _, window, cx| this.end(End::Merge, window, cx))),
             );
+        // Under the buttons it is about, until the next try: a notification
+        // would cover them and be gone before the files in it are looked at.
+        let error = self.worktree.error.clone().map(|error| {
+            div()
+                .id("chat-worktree-error")
+                .test_support()
+                .aria_label(error.clone())
+                .text_color(theme.danger)
+                .child(error)
+        });
+        let strip = v_flex()
+            .id("chat-worktree")
+            .test_support()
+            .flex_none()
+            .gap_1()
+            .px_3()
+            .py_1()
+            .border_b_1()
+            .border_color(theme.border)
+            .text_caption()
+            .child(row)
+            .children(error);
         Some(strip.into_any_element())
     }
+}
+
+/// Removes the worktree `folder` lies in when it holds no work; otherwise
+/// the branch the work is on. `None` for any other folder too.
+fn drop_unused(folder: &Path) -> anyhow::Result<Option<String>> {
+    let Some(worktree) = vortex_git::worktree_of(folder)? else {
+        return Ok(None);
+    };
+    let dropped = vortex_git::remove_unused_worktree(&worktree)?;
+    Ok((!dropped).then_some(worktree.branch))
 }

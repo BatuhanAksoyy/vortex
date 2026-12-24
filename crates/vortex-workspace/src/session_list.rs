@@ -98,13 +98,6 @@ impl SessionList {
             .map(|session| session.open_elsewhere)
     }
 
-    /// The harness that stored conversation `id`; the default one for a
-    /// conversation not listed.
-    pub fn agent_of(&self, id: &str) -> &'static str {
-        let listed = self.sessions.iter().find(|session| session.id == id);
-        listed.map_or("", |session| session.agent)
-    }
-
     /// Lists the conversations `sessions` reads, replacing a listing still
     /// under way.
     pub fn reload(&mut self, sessions: Pending<Vec<PastSession>>, cx: &mut Context<Self>) {

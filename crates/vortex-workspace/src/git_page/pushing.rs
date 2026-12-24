@@ -53,10 +53,20 @@ impl GitPage {
         }
         let view = cx.entity().downgrade();
         let title = format!("Push to {branch}?");
-        let description = format!(
+        let mut description = format!(
             "{branch} is a protected branch. Pushing sends its new commits to everyone \
              who works on it."
         );
+        if let Some(status) = self.repo.read(cx).status().filter(|s| s.behind > 0) {
+            let upstream = status.upstream.as_deref().unwrap_or("The remote");
+            let newer = match status.behind {
+                1 => "1 newer commit".to_owned(),
+                count => format!("{count} newer commits"),
+            };
+            description = format!(
+                "{description} {upstream} has {newer}, so it refuses the push until you pull."
+            );
+        }
         window.open_alert_dialog(cx, move |dialog, _, _| {
             let view = view.clone();
             dialog

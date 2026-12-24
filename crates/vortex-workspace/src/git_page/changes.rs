@@ -94,11 +94,9 @@ impl GitPage {
             .border_color(theme.border)
             .child(
                 h_flex()
-                    .gap_2()
+                    .gap_1()
                     .child(Icon::new(Lucide::GitBranch).in_row())
                     .child(self.render_branch_menu(branch, cx))
-                    .children(status.and_then(|status| distance(status, theme)))
-                    .child(div().flex_1())
                     .children(status.and_then(|status| self.render_push(status, cx)))
                     .child(
                         Button::new("git-commit-settings")
@@ -351,6 +349,8 @@ fn totals(status: &Status, theme: &Theme) -> impl IntoElement + use<> {
         .text_color(theme.muted_foreground)
         .child(text)
         .child(line_counts(total, theme))
+        .child(div().flex_1())
+        .children(distance(status, theme))
 }
 
 /// `+12 −3`, leaving out a side with none.

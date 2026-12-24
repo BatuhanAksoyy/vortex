@@ -168,13 +168,11 @@ fn buttons(action: Action, updates: &Entity<Updates>) -> impl IntoElement + use<
             .small()
             .label(label)
             .loading(loading)
-            .on_click(move |_, _, cx| {
-                updates.update(cx, |updates, cx| match action {
-                    Action::Install => updates.install(cx),
-                    Action::Restart => updates.restart(cx),
-                    Action::Retry => updates.check(None, cx),
-                    Action::Installing => {}
-                });
+            .on_click(move |_, window, cx| match action {
+                Action::Install => updates.update(cx, Updates::install),
+                Action::Restart => super::closing::restart(updates.clone(), window, cx),
+                Action::Retry => updates.update(cx, |updates, cx| updates.check(None, cx)),
+                Action::Installing => {}
             }),
     )
 }

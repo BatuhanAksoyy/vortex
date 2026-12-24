@@ -239,13 +239,18 @@ pub fn register(cx: &mut App) {
     on::<NextWaitingSession>(cx, Workspace::next_waiting_session);
     cx.on_action(|_: &NewWindow, cx: &mut App| crate::windows::open_another(cx));
     cx.on_action(|_: &Quit, cx: &mut App| {
-        if crate::remote::hub(cx).read(cx).working(None, cx) == 0 {
-            cx.quit();
-        } else {
-            with_workspace(cx, |_, window, cx| {
-                crate::workspace::ask_to_quit(window, cx);
+        // Deferred as in `with_workspace`; without a window nothing is open
+        // that could be lost.
+        cx.defer(move |cx| {
+            let active = cx.try_global::<ActiveWorkspace>();
+            let window = crate::windows::to_ask_in(active.map(|active| active.window), cx);
+            let asked = window.map(|window| {
+                window.update(cx, |_, window, cx| crate::workspace::quit(window, cx))
             });
-        }
+            if !matches!(asked, Some(Ok(()))) {
+                cx.quit();
+            }
+        });
     });
 }
 

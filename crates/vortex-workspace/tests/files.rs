@@ -13,6 +13,8 @@ mod files {
 
     use super::project::*;
 
+    mod unsaved;
+
     const WAIT: Duration = Duration::from_secs(5);
 
     fn open_readme(cx: &mut TestAppContext, window: AnyWindowHandle) {

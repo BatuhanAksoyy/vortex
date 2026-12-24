@@ -51,9 +51,6 @@ impl GitPage {
     fn note(&self, cx: &Context<Self>) -> Option<String> {
         match self.repo.read(cx).reading() {
             None => return Some("Reading the repository…".to_owned()),
-            Some(Err(error)) if error.contains("not a git repository") => {
-                return Some("This folder is not in a git repository.".to_owned());
-            }
             Some(Err(error)) => return Some(format!("Cannot read the repository: {error}")),
             Some(Ok(_)) if self.selected.is_none() && self.picked_commit.is_none() => {
                 return Some("Nothing has changed since the last commit.".to_owned());

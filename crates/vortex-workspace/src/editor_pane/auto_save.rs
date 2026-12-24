@@ -5,7 +5,7 @@ use std::time::Duration;
 use gpui_kit::{AppContext as _, Context, component::input::Rope};
 use vortex_settings::AutoSave;
 
-use super::{Saved, document::Document};
+use super::{Saved, document::Document, saving};
 use crate::config;
 
 impl Document {
@@ -24,14 +24,21 @@ impl Document {
         let delay = Duration::from_millis(files.auto_save_delay);
         self.auto_save = Some(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(delay).await;
-            let Ok(text) = this.update(cx, |this, cx| this.text(cx)) else {
+            let texts = this.update(cx, |this, cx| (this.text(cx), this.known().clone()));
+            let Ok((text, known)) = texts else {
                 return;
             };
             let written = text.clone();
             let file = path.clone();
-            let write = cx.background_spawn(async move { std::fs::write(&file, text.to_string()) });
+            let write = cx.background_spawn(async move {
+                // Bringing two changes together is for a save the user sees.
+                let safe = saving::unchanged(&file, &known.to_string());
+                safe.then(|| std::fs::write(&file, text.to_string()))
+                    .transpose()
+            });
             match write.await {
-                Ok(()) => drop(this.update(cx, |this, cx| this.auto_saved(written, cx))),
+                Ok(None) => {}
+                Ok(Some(())) => drop(this.update(cx, |this, cx| this.auto_saved(written, cx))),
                 Err(error) => log::warn!("cannot save {}: {error}", path.display()),
             }
         }));

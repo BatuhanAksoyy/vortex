@@ -77,6 +77,7 @@ fn review(
             &paths.iter().map(PathBuf::from).collect::<Vec<_>>(),
         ),
         paths,
+        branch: status.branch,
         sent: message.to_owned(),
         cleaned: rules.clean(message),
         reply,

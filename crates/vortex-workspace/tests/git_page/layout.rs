@@ -265,3 +265,44 @@ async fn hovering_a_commit_tells_who_made_it_and_how_much_it_changed(cx: &mut Te
     })
     .await;
 }
+
+#[gpui_kit::test]
+async fn a_pushed_commit_keeps_its_subject_beside_its_branches(cx: &mut TestAppContext) {
+    let dir = changed_project();
+    let root = dir.path();
+    let branch = "feature/offline-mode";
+    let remote = tempfile::tempdir().expect("tempdir");
+    git(remote.path(), &["init", "-q", "--bare"]);
+    let remote_at = remote.path().to_string_lossy();
+    git(root, &["remote", "add", "origin", &remote_at]);
+    git(root, &["switch", "-q", "-c", branch]);
+    git(root, &["push", "-q", "-u", "origin", branch]);
+    git(root, &["commit", "-q", "--allow-empty", "-m", "Ahead"]);
+    let (window, _) = open_workspace(cx, root.to_path_buf());
+    let window = window.into();
+    click(cx, window, "activity-git");
+    cx.wait_for(window, Duration::from_secs(5), |window, _| {
+        window.try_find("git-branch-name").is_some()
+            && !window.find_all("git-commit-subject").is_empty()
+    })
+    .await;
+    let (name, row, subjects) = cx
+        .update_window(window, |_, window, cx| {
+            window.render_frame(cx);
+            let subjects = window.find_all("git-commit-subject");
+            let subjects: Vec<_> = subjects.iter().map(|s| s.bounds().size.width).collect();
+            let name = window.find("git-branch-name").bounds().size.width;
+            (
+                name,
+                window.find("git-changes").bounds().size.width,
+                subjects,
+            )
+        })
+        .expect("window");
+    assert_eq!(subjects.len(), 2);
+    assert!(
+        subjects.iter().all(|s| *s >= row / 3.),
+        "{subjects:?} of {row:?}"
+    );
+    assert!(name >= px(70.), "the branch can be read: {name:?}");
+}

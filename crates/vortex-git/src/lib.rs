@@ -9,6 +9,7 @@ mod fingerprint;
 mod graph;
 mod lines;
 mod log;
+mod merge;
 mod message;
 mod status;
 mod worktree;
@@ -28,13 +29,14 @@ pub use fingerprint::Fingerprint;
 pub use graph::{Edge, GraphRow, graph};
 pub use lines::{LineChange, LineKind, base_text, line_changes, patch};
 pub use log::{Commit, Stat, log, show, stat};
+pub use merge::{conflict_markers, merge_texts};
 pub use message::MessageRules;
 pub use status::{Area, Change, Kind, Status};
 pub use worktree::{
-    Worktree, create_worktree, discard_worktree, main_checkout_of, merge_worktree,
+    Worktree, create_worktree, discard_worktree, kept_worktrees, main_checkout_of, merge_worktree,
     nested_checkouts, remove_unused_worktree, same_repository, worktree_of,
 };
-pub use write::{commit, commit_paths, push, stage, unstage};
+pub use write::{commit, commit_paths, init, push, stage, unstage};
 
 /// A diff the parser can read whatever the user's `diff.*` settings are.
 const PLAIN_DIFF: [&str; 7] = [
@@ -120,10 +122,17 @@ fn git(folder: &Path, args: &[&str], ok: &[i32]) -> anyhow::Result<Output> {
     if output.status.code().is_some_and(|code| ok.contains(&code)) {
         return Ok(output);
     }
-    let message = String::from_utf8_lossy(&output.stderr);
-    bail!("{}", message.trim())
+    // Some commands say on their output what stopped them.
+    let said = [&output.stderr, &output.stdout].map(|text| String::from_utf8_lossy(text));
+    let message = said
+        .iter()
+        .map(|text| text.trim())
+        .find(|text| !text.is_empty());
+    bail!("{}", message.unwrap_or("git failed and did not say why"))
 }
 
+#[cfg(test)]
+mod apart_tests;
 #[cfg(test)]
 mod log_tests;
 #[cfg(test)]

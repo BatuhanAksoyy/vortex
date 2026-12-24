@@ -10,7 +10,9 @@ mod committing;
 mod diff_pane;
 mod graph_lanes;
 mod history;
+mod no_repository;
 mod pushing;
+mod resolving;
 
 use std::{collections::HashSet, path::PathBuf};
 
@@ -271,6 +273,10 @@ impl GitPage {
 
 impl Render for GitPage {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let page = div().id("git-page").test_support().size_full();
+        if let Some(note) = self.render_no_repository(cx) {
+            return page.child(note);
+        }
         let list = (!self.list_hidden).then(|| {
             v_resizable("git-sides")
                 .with_state(&self.splits[1])
@@ -281,7 +287,6 @@ impl Render for GitPage {
                         .child(self.render_history(cx)),
                 )
         });
-        let page = div().id("git-page").test_support().size_full();
         if self.diff_hidden {
             return page.children(list);
         }

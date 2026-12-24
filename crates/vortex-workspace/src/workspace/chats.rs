@@ -1,5 +1,4 @@
-//! The chats in the dock: where a new chat goes, and switching a chat to
-//! another conversation.
+//! The chats in the dock: where a new chat goes, and which one is worked in.
 
 use std::collections::HashSet;
 
@@ -102,7 +101,11 @@ impl Workspace {
             .collect()
     }
 
-    fn chat_showing(&self, session_id: &str, cx: &gpui_kit::App) -> Option<Entity<ChatPanel>> {
+    pub(super) fn chat_showing(
+        &self,
+        session_id: &str,
+        cx: &gpui_kit::App,
+    ) -> Option<Entity<ChatPanel>> {
         self.chats
             .iter()
             .map(|tab| &tab.panel)
@@ -132,42 +135,6 @@ impl Workspace {
                 chat.name_from_list(named.as_deref(), listed.as_deref(), cx);
             });
         }
-    }
-
-    /// Switches the active chat to the conversation `id`, or shows the tab
-    /// that shows it already, so no two processes run one conversation. A
-    /// chat in the middle of a turn keeps its conversation; `id` opens in
-    /// a new tab beside it.
-    fn switch_conversation(
-        &mut self,
-        id: &str,
-        open_elsewhere: bool,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let Some(panel) = self.active_chat.clone() else {
-            return;
-        };
-        if let Some(shown) = self.chat_showing(id, cx) {
-            self.show_chat_panel(&shown, window, cx);
-            return;
-        }
-        let project = panel.read(cx).project().clone();
-        let mut chat = panel.read(cx).chat().clone();
-        if chat.read(cx).status() == Status::Running {
-            chat = self.add_chat(Place::Tab, &project, window, cx);
-        }
-        let agent = project.read(cx).sessions().read(cx).agent_of(id);
-        chat.update(cx, |chat, cx| {
-            let stored = vortex_chat::Stored {
-                agent,
-                id,
-                open_elsewhere,
-            };
-            chat.open_session(&stored, window, cx);
-        });
-        self.sync_titles(&project, cx);
-        focus(&chat, window, cx);
     }
 
     /// Shows `panel`'s tab and focuses its chat.
@@ -215,8 +182,8 @@ impl Workspace {
         }
         self.activate(Some(panel.clone()), window, cx);
         let place = match event {
-            ChatPanelEvent::Open { id, open_elsewhere } => {
-                return self.switch_conversation(id, *open_elsewhere, window, cx);
+            ChatPanelEvent::Open { session, worktree } => {
+                return self.open_conversation(session, worktree.as_deref(), window, cx);
             }
             ChatPanelEvent::OpenProject(folder) => return self.open_folder(folder, window, cx),
             ChatPanelEvent::PickProject => {

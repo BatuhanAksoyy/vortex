@@ -38,6 +38,12 @@ impl ChatView {
         self
     }
 
+    /// The harnesses offered.
+    #[must_use]
+    pub fn backends(&self) -> Option<&Backends> {
+        self.backends.as_ref()
+    }
+
     pub fn offer(&mut self, backends: Backends) {
         self.backends = Some(backends);
     }

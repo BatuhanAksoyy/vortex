@@ -88,6 +88,12 @@ impl RepoStatus {
         self.reading.as_ref()?.as_ref().ok()
     }
 
+    /// Whether the folder was found to be in no repository.
+    pub fn is_missing(&self) -> bool {
+        let failed = self.reading.as_ref().and_then(|read| read.as_ref().err());
+        failed.is_some_and(|error| error.contains("not a git repository"))
+    }
+
     /// How the file or folder at `path`, in the project, changed.
     pub fn mark(&self, path: &Path) -> Option<Kind> {
         self.marks.get(path).copied()

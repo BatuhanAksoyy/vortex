@@ -1,0 +1,65 @@
+//! What the user hears when a merge or a push does not go through, and the
+//! worktrees kept for their work.
+
+use std::fs;
+
+use crate::tests::{repository, run};
+
+#[test]
+fn a_merge_that_clashes_names_the_file() {
+    let dir = repository();
+    let root = dir.path();
+    fs::write(root.join("a.txt"), "one\n").expect("write");
+    crate::commit_paths(root, "Add a", &[]).expect("commit");
+    let into = tempfile::tempdir().expect("temp dir");
+    let path = into.path().join("clash");
+    let (worktree, _) = crate::create_worktree(root, &path, "clash").expect("create");
+    for (folder, text) in [(root, "main\n"), (path.as_path(), "work\n")] {
+        fs::write(folder.join("a.txt"), text).expect("write");
+        crate::commit_paths(folder, "Change a", &[]).expect("commit");
+    }
+    let error = crate::merge_worktree(&worktree).expect_err("both changed it");
+    assert!(error.to_string().contains("a.txt"), "{error}");
+    let status = crate::status(root).expect("status");
+    assert!(status.changes.is_empty(), "undone: {status:?}");
+}
+
+#[test]
+fn the_worktrees_vortex_made_are_listed_but_not_the_one_asked_from() {
+    let dir = repository();
+    let root = dir.path();
+    let into = tempfile::tempdir().expect("temp dir");
+    let path = into.path().join("kept");
+    crate::create_worktree(root, &path, "kept").expect("create");
+    let kept = crate::kept_worktrees(root).expect("list");
+    assert_eq!(kept.len(), 1, "{kept:?}");
+    assert_eq!(kept[0].0, "vortex/kept");
+    assert!(kept[0].1.ends_with("kept"), "{kept:?}");
+    let from_there = crate::kept_worktrees(&path).expect("list");
+    assert_eq!(from_there.len(), 0, "{from_there:?}");
+}
+
+#[test]
+fn a_push_behind_its_remote_says_so_in_a_sentence() {
+    let dir = repository();
+    let root = dir.path();
+    fs::write(root.join("a.txt"), "one\n").expect("write");
+    crate::commit_paths(root, "Add a", &[]).expect("commit");
+    let elsewhere = tempfile::tempdir().expect("temp dir");
+    let (remote, other) = (elsewhere.path().join("r.git"), elsewhere.path().join("o"));
+    let (remote_at, other_at) = (remote.to_string_lossy(), other.to_string_lossy());
+    run(root, &["init", "-q", "--bare", &remote_at]);
+    run(root, &["remote", "add", "origin", &remote_at]);
+    let branch = crate::status(root).expect("status").branch.expect("branch");
+    crate::push(root, &branch, None, "origin").expect("push");
+    run(root, &["clone", "-q", "-b", &branch, &remote_at, &other_at]);
+    run(&other, &["commit", "-q", "--allow-empty", "-m", "Theirs"]);
+    run(&other, &["push", "-q"]);
+    run(root, &["commit", "-q", "--allow-empty", "-m", "Mine"]);
+    let upstream = format!("origin/{branch}");
+    let error = crate::push(root, &branch, Some(&upstream), "origin").expect_err("behind");
+    assert_eq!(
+        error.to_string(),
+        format!("{upstream} has newer commits. Pull them first.")
+    );
+}

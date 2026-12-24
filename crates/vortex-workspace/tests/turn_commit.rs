@@ -21,6 +21,8 @@ mod turn_commit {
     };
     use vortex_workspace::Workspace;
 
+    mod pushing;
+
     const WAIT: Duration = Duration::from_secs(5);
     const WRITTEN: &str = "Add the agent's notes\n\nCo-Authored-By: Claude <noreply@anthropic.com>";
 

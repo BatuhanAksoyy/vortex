@@ -2,12 +2,17 @@
 //! its subagents and processes: the sidebar's conversations, searchable by
 //! name, under the same day headings. A click switches to one.
 
-use std::time::SystemTime;
+mod worktrees;
+
+use std::{
+    path::{Path, PathBuf},
+    time::SystemTime,
+};
 
 use gpui_kit::prelude::*;
 use gpui_kit::{
     AnyElement, App, Context, Entity, EventEmitter, FocusHandle, FontWeight, KeyDownEvent,
-    SharedString, Subscription, TestSupportExt, Window,
+    SharedString, Subscription, Task, TestSupportExt, Window,
     component::{
         ActiveTheme, IconName, Sizable as _,
         button::{Button, ButtonVariants as _},
@@ -26,7 +31,11 @@ const SEARCH_REMS: f32 = 16.0;
 const NONE_MATCH: &str = "No conversations match the search.";
 
 pub enum ConversationPickerEvent {
-    Pick { id: String, open_elsewhere: bool },
+    Pick {
+        session: PastSession,
+        /// The worktree it is held in, when not in the project's folder.
+        worktree: Option<PathBuf>,
+    },
     Close,
 }
 
@@ -36,6 +45,8 @@ pub struct ConversationPicker {
     current: Option<String>,
     search: Entity<InputState>,
     focus: FocusHandle,
+    kept: Vec<worktrees::Kept>,
+    kept_load: Option<Task<()>>,
     _subscriptions: [Subscription; 2],
 }
 
@@ -62,6 +73,8 @@ impl ConversationPicker {
             current,
             search,
             focus: cx.focus_handle(),
+            kept: Vec::new(),
+            kept_load: None,
             _subscriptions: subscriptions,
         }
     }
@@ -80,13 +93,13 @@ impl ConversationPicker {
         }
     }
 
-    fn pick(&mut self, session: &PastSession, cx: &mut Context<Self>) {
+    fn pick(&mut self, session: &PastSession, worktree: Option<PathBuf>, cx: &mut Context<Self>) {
         if self.current.as_deref() == Some(session.id.as_str()) {
             cx.emit(ConversationPickerEvent::Close);
         } else {
             cx.emit(ConversationPickerEvent::Pick {
-                id: session.id.clone(),
-                open_elsewhere: session.open_elsewhere,
+                session: session.clone(),
+                worktree,
             });
         }
     }
@@ -120,12 +133,26 @@ impl ConversationPicker {
             )
     }
 
-    fn row(&self, session: &PastSession, now: SystemTime, cx: &Context<Self>) -> AnyElement {
+    /// One held in a `worktree`, given by its folder and branch, says which.
+    fn row(
+        &self,
+        session: &PastSession,
+        worktree: Option<(&Path, &str)>,
+        cx: &Context<Self>,
+    ) -> AnyElement {
         let theme = cx.theme();
         let current = self.current.as_deref() == Some(session.id.as_str());
         let running = self.sessions.read(cx).is_running(&session.id);
         let hover = theme.secondary.opacity(0.5);
         let picked = session.clone();
+        let folder = worktree.map(|(folder, _)| folder.to_path_buf());
+        let branch = worktree.map(|(_, branch)| {
+            div()
+                .flex_none()
+                .text_caption()
+                .text_color(theme.muted_foreground)
+                .child(branch.to_owned())
+        });
         h_flex()
             .id(SharedString::from(format!("conversation-{}", session.id)))
             .test_support()
@@ -139,7 +166,7 @@ impl ConversationPicker {
             .when(current, |this| {
                 this.bg(theme.secondary).font_weight(FontWeight::MEDIUM)
             })
-            .on_click(cx.listener(move |this, _, _, cx| this.pick(&picked, cx)))
+            .on_click(cx.listener(move |this, _, _, cx| this.pick(&picked, folder.clone(), cx)))
             .child(
                 div()
                     .flex_1()
@@ -147,28 +174,29 @@ impl ConversationPicker {
                     .truncate()
                     .child(session.title.clone()),
             )
-            .child(stamp(session, running, now, cx))
+            .children(branch)
+            .child(stamp(session, running, SystemTime::now(), cx))
             .into_any_element()
     }
 
-    /// The conversations matching the search, under their day headings.
+    /// The conversations matching the search, under their day headings;
+    /// those in worktrees come first.
     fn rows(&self, cx: &Context<Self>) -> Vec<AnyElement> {
         let query = self.search.read(cx).value().trim().to_lowercase();
-        let now = SystemTime::now();
+        let matches = |session: &PastSession| {
+            query.is_empty() || session.title.to_lowercase().contains(&query)
+        };
         let today = jiff::Zoned::now().date();
-        let mut shown = Vec::new();
+        let mut shown = self.kept_rows(matches, cx);
         let mut last_group = None;
         let sessions = self.sessions.read(cx).sessions();
-        let matching = sessions
-            .iter()
-            .filter(|session| query.is_empty() || session.title.to_lowercase().contains(&query));
-        for session in matching {
+        for session in sessions.iter().filter(|session| matches(session)) {
             let group = day_group(session.updated_at, today);
             if last_group != Some(group) {
                 last_group = Some(group);
                 shown.push(heading(group, cx).into_any_element());
             }
-            shown.push(self.row(session, now, cx));
+            shown.push(self.row(session, None, cx));
         }
         shown
     }

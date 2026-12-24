@@ -11,11 +11,10 @@ use gpui_kit::prelude::*;
 use gpui_kit::{
     Context, Entity, EventEmitter, SharedString, Subscription, Task, TestSupportExt, Window,
     component::{
-        ActiveTheme as _, WindowExt as _,
+        ActiveTheme as _,
         diff::{Diff, DiffFile, DiffState},
         h_flex,
         input::{Editor, EditorState, InputEvent, Position, Rope},
-        notification::Notification,
     },
     div,
 };
@@ -178,33 +177,6 @@ impl Document {
         cx.notify();
     }
 
-    /// Writes the text to disk; whether it was written.
-    pub fn save(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Task<bool> {
-        let Some(path) = self.text_path() else {
-            window.push_notification(Notification::warning("This document is read-only."), cx);
-            return Task::ready(false);
-        };
-        let text = self.editor.read(cx).text().clone();
-        let written = text.clone();
-        let write = cx.background_spawn(async move { std::fs::write(&path, text.to_string()) });
-        cx.spawn_in(window, async move |this, cx| {
-            let result = write.await;
-            this.update_in(cx, |this, window, cx| match result {
-                Ok(()) => {
-                    this.saved_as(written, cx);
-                    cx.emit(Saved);
-                    true
-                }
-                Err(error) => {
-                    let message = format!("Save failed: {error}");
-                    window.push_notification(Notification::error(message), cx);
-                    false
-                }
-            })
-            .unwrap_or(false)
-        })
-    }
-
     /// Reads the file and the last commit again: agents and other programs
     /// change both. Unsaved changes are kept.
     pub fn refresh(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -225,13 +197,28 @@ impl Document {
         if self.dirty || same(&disk, &self.saved) {
             return;
         }
-        self.editor.update(cx, |editor, cx| {
-            let scroll = editor.scroll_offset();
-            editor.set_value(text.to_owned(), window, cx);
-            editor.set_scroll_offset(scroll, cx);
-        });
+        self.replace_text(text.to_owned(), window, cx);
         self.saved = self.editor.read(cx).text().clone();
         self.text_changed(cx);
+    }
+
+    /// Shows `text` in place of what the editor holds, scrolled as it was.
+    pub(super) fn replace_text(
+        &mut self,
+        text: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.editor.update(cx, |editor, cx| {
+            let scroll = editor.scroll_offset();
+            editor.set_value(text, window, cx);
+            editor.set_scroll_offset(scroll, cx);
+        });
+    }
+
+    /// The text as it was last read from the file or written to it.
+    pub(super) fn known(&self) -> &Rope {
+        &self.saved
     }
 
     fn text_changed(&mut self, cx: &mut Context<Self>) {
@@ -379,7 +366,7 @@ pub fn read_opened(path: &Path) -> anyhow::Result<String> {
     read_text(path)
 }
 
-fn read_text(path: &Path) -> anyhow::Result<String> {
+pub(super) fn read_text(path: &Path) -> anyhow::Result<String> {
     let size = std::fs::metadata(path).context("cannot read file")?.len();
     if size > MAX_FILE_BYTES {
         anyhow::bail!("file is larger than {} MB", MAX_FILE_BYTES / 1024 / 1024);

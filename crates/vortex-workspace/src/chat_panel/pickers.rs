@@ -48,13 +48,21 @@ impl ChatPanel {
     pub(super) fn open_picker(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let current = self.chat.read(cx).session_id().map(str::to_owned);
         let sessions = self.project.read(cx).sessions().clone();
-        let picker = cx.new(|cx| ConversationPicker::new(sessions, current, window, cx));
+        let project = self.project.read(cx).root().to_path_buf();
+        let backends = self.chat.read(cx).backends().cloned();
+        let picker = cx.new(|cx| {
+            ConversationPicker::new(sessions, current, window, cx).with_worktrees_of(
+                &project,
+                backends.as_ref(),
+                cx,
+            )
+        });
         let subscription = cx.subscribe_in(&picker, window, |this, _, event, window, cx| {
             this.close_picker(window, cx);
-            if let ConversationPickerEvent::Pick { id, open_elsewhere } = event {
+            if let ConversationPickerEvent::Pick { session, worktree } = event {
                 cx.emit(ChatPanelEvent::Open {
-                    id: id.clone(),
-                    open_elsewhere: *open_elsewhere,
+                    session: session.clone(),
+                    worktree: worktree.clone(),
                 });
             }
         });

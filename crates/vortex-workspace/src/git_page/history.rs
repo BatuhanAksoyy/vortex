@@ -12,7 +12,7 @@ use gpui_kit::{
         menu::{ContextMenuExt as _, PopupMenuItem},
         v_flex,
     },
-    div, px,
+    div, px, relative,
 };
 use vortex_chat::scale::ScaledText as _;
 use vortex_git::{Commit, GraphRow};
@@ -26,6 +26,8 @@ use crate::{row_tip, session_list::ago};
 /// Enough to look back with; older ones are for `git log`.
 const MAX_COMMITS: usize = 200;
 /// Past it a branch's name at its commit is cut short.
+/// The most of a commit's row its branches take from its subject.
+const REFS_MOST: f32 = 0.5;
 const REF_MAX_WIDTH: f32 = 96.;
 
 /// What every commit's row is drawn with.
@@ -246,7 +248,8 @@ fn commit_message(commit: &Commit) -> String {
     }
 }
 
-/// The commit's branches and subject over who made it and when.
+/// The commit's subject, and the branches at it in the room that leaves,
+/// over who made it and when.
 fn commit_text(
     commit: &Commit,
     now: SystemTime,
@@ -266,13 +269,24 @@ fn commit_text(
             h_flex()
                 .gap_1()
                 .min_w_0()
-                .children(commit.refs.iter().map(|name| ref_badge(name, cx)))
                 .child(
                     div()
+                        .id("git-commit-subject")
+                        .test_support()
+                        .flex_1()
                         .min_w_0()
                         .text_sm()
                         .truncate()
                         .child(commit.subject.clone()),
+                )
+                .child(
+                    // What does not fit is on the row's card.
+                    h_flex()
+                        .flex_none()
+                        .max_w(relative(REFS_MOST))
+                        .gap_1()
+                        .overflow_hidden()
+                        .children(commit.refs.iter().map(|name| ref_badge(name, cx))),
                 ),
         )
         .child(
@@ -284,7 +298,7 @@ fn commit_text(
         )
 }
 
-/// A branch or tag at a commit, before its subject.
+/// A branch or tag at a commit.
 pub(super) fn ref_badge(name: &str, cx: &App) -> impl IntoElement + use<> {
     let theme = cx.theme();
     div()

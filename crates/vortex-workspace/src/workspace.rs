@@ -46,6 +46,7 @@ mod chats;
 mod cli_update;
 mod closing;
 mod config_watch;
+mod conversations;
 mod kept;
 mod layout;
 mod processes;
@@ -64,7 +65,7 @@ mod update_offer;
 mod worktrees;
 
 pub(crate) use chat_look::apply as apply_chat_look;
-pub(crate) use closing::ask_to_quit;
+pub(crate) use closing::quit;
 
 const CONFIG_DEBOUNCE: Duration = Duration::from_millis(150);
 

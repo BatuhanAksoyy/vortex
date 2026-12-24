@@ -8,17 +8,18 @@ use gpui_kit::{
     AnyElement, Context, Entity, SharedString, Subscription, TestSupportExt, Window,
     assets::IconName as Lucide,
     component::{
-        ActiveTheme, Disableable as _,
+        ActiveTheme, Disableable as _, IconName,
         button::{Button, ButtonVariants as _},
+        h_flex,
         input::{InputEvent, Textarea, TextareaState},
         v_flex,
     },
-    div,
+    div, rems,
 };
 use vortex_chat::scale::{ScaledButton as _, ScaledText as _};
 use vortex_git::{Area, Change};
 
-use super::GitPage;
+use super::{GitPage, resolving};
 use crate::repo_status::RepoStatus;
 
 const PLACEHOLDER: &str = if cfg!(target_os = "macos") {
@@ -27,6 +28,7 @@ const PLACEHOLDER: &str = if cfg!(target_os = "macos") {
     "Message (Ctrl+Enter to commit)"
 };
 const MESSAGE_ROWS: (usize, usize) = (2, 8);
+const ERROR_HEIGHT_REMS: f32 = 5.;
 /// Rows show their stage button while hovered.
 pub(super) const ROW_GROUP: &str = "git-change-row";
 
@@ -62,7 +64,23 @@ pub(super) enum Done {
 }
 
 impl GitPage {
+    /// Stages `changes`, or unstages staged ones. Staging a file says its
+    /// conflicts are resolved, so one still marked with them is asked about.
     fn stage(&mut self, changes: Vec<Change>, window: &mut Window, cx: &mut Context<Self>) {
+        let root = self.repo.read(cx).status().map(|status| &status.root);
+        let marked = root.map(|root| resolving::still_marked(root, &changes));
+        match marked.flatten() {
+            Some(marked) => Self::ask_resolved(&marked, changes, window, cx),
+            None => self.stage_now(changes, window, cx),
+        }
+    }
+
+    pub(super) fn stage_now(
+        &mut self,
+        changes: Vec<Change>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let stage = changes.iter().any(|change| change.area != Area::Staged);
         self.write(window, cx, Done::Staging, move |root| {
             if stage {
@@ -105,8 +123,9 @@ impl GitPage {
         staged && self.write.is_none() && !self.message.read(cx).value().trim().is_empty()
     }
 
-    /// Runs `act` in the repository's top folder off the main thread, one at
-    /// a time, then reads the status again.
+    /// Runs `act` in the repository's top folder, or in the project's while
+    /// there is none, off the main thread, one at a time, then reads the
+    /// status again.
     pub(super) fn write(
         &mut self,
         window: &mut Window,
@@ -114,17 +133,15 @@ impl GitPage {
         done: Done,
         act: impl FnOnce(&std::path::Path) -> anyhow::Result<()> + Send + 'static,
     ) {
-        let root = self
-            .repo
-            .read(cx)
-            .status()
-            .map(|status| status.root.clone());
-        let Some(root) = root.filter(|_| self.write.is_none()) else {
+        if self.write.is_some() {
             return;
-        };
+        }
+        let repo = self.repo.read(cx);
+        let root = repo.status().map_or(repo.project(), |status| &status.root);
+        let root = root.to_path_buf();
         let running = cx.background_spawn(async move { act(&root) });
         self.write = Some(cx.spawn_in(window, async move |this, cx| {
-            let result = running.await.map_err(|error| format!("{error:#}"));
+            let result = running.await.map_err(|error| reasons(&error));
             let _ = this.update_in(cx, |this, window, cx| this.wrote(result, done, window, cx));
         }));
         cx.notify();
@@ -174,15 +191,44 @@ impl GitPage {
                     .disabled(!can_commit)
                     .on_click(cx.listener(|this, _, window, cx| this.commit(window, cx))),
             )
-            .children(self.write_error.clone().map(|error| {
-                div()
-                    .id("git-write-error")
-                    .test_support()
-                    .aria_label(error.clone())
-                    .text_caption()
-                    .text_color(theme.danger)
-                    .child(error)
-            }))
+            .children(self.render_write_error(cx))
+    }
+
+    /// Why the last write failed. git can go on for a screenful, so it
+    /// scrolls in a few lines and leaves the list its room.
+    pub(super) fn render_write_error(
+        &self,
+        cx: &Context<Self>,
+    ) -> Option<impl IntoElement + use<>> {
+        let error = self.write_error.clone()?;
+        Some(
+            h_flex()
+                .items_start()
+                .gap_1()
+                .child(
+                    div()
+                        .id("git-write-error")
+                        .test_support()
+                        .aria_label(error.clone())
+                        .flex_1()
+                        .min_w_0()
+                        .max_h(rems(ERROR_HEIGHT_REMS))
+                        .overflow_y_scroll()
+                        .text_caption()
+                        .text_color(cx.theme().danger)
+                        .child(error),
+                )
+                .child(
+                    Button::new("git-write-error-close")
+                        .ghost()
+                        .row_icon(IconName::Close)
+                        .tooltip("Dismiss")
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.write_error = None;
+                            cx.notify();
+                        })),
+                ),
+        )
     }
 
     /// Stages a change, or unstages a staged one; seen while its row is
@@ -233,6 +279,12 @@ impl GitPage {
             }))
             .into_any_element()
     }
+}
+
+/// What went wrong in a sentence, with what git said under it.
+fn reasons(error: &anyhow::Error) -> String {
+    let reasons: Vec<String> = error.chain().map(ToString::to_string).collect();
+    reasons.join("\n")
 }
 
 fn stage_look(area: Area, all: bool) -> (Lucide, &'static str) {
