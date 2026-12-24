@@ -10,9 +10,7 @@ use super::ChatView;
 use crate::{
     decided,
     edit_diff::{self, EditDiff, is_edit},
-    failure,
-    permission_prompt::{self, Answered},
-    slash, tool_format,
+    failure, permission_prompt, slash, tool_format,
     transcript::{Entry, Status, ToolResult},
 };
 
@@ -344,11 +342,7 @@ impl ChatView {
         } else {
             Decision::Deny { feedback: None }
         };
-        let answered = Answered {
-            request_id: request.to_owned(),
-            decision,
-        };
-        self.answer(&answered, window, cx);
+        self.answer(request, decision, window, cx);
     }
 
     /// Sends `message`, written on the phone, as the user's next one, or

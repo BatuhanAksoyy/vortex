@@ -89,9 +89,10 @@ struct ShownPrompt {
     request_id: String,
     view: AnyView,
     focus: FocusHandle,
-    /// The composer held a draft when this opened, so it stays below.
+    /// The composer holds a draft, from before this opened or typed at it
+    /// since, so it stays below.
     above_draft: bool,
-    _answered: Subscription,
+    _events: Subscription,
 }
 
 /// The panels the header and composer strip open; one is open at a time.

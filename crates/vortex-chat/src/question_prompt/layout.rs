@@ -66,7 +66,7 @@ impl QuestionPrompt {
                     .ghost()
                     .row_icon(IconName::Close)
                     .tooltip("Decline to answer")
-                    .on_click(cx.listener(|this, _, _, cx| this.decline(cx))),
+                    .on_click(cx.listener(|_, _, _, cx| Self::decline(cx))),
             )
     }
 

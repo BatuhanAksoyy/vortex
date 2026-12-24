@@ -21,7 +21,7 @@ use vortex_agent::{Decision, PermissionRequest};
 mod layout;
 
 use crate::{
-    permission_prompt::Answered,
+    permission_prompt::{CardEvent, typed_text},
     question_form::{Picked, QuestionForm},
     scale::ScaledText as _,
     spinner,
@@ -35,7 +35,6 @@ const DECLINED: &str = "I'd rather not answer these questions.";
 const SHOW_PICK: Duration = Duration::from_millis(300);
 
 pub struct QuestionPrompt {
-    request_id: String,
     form: QuestionForm,
     /// The "Other" field of each question.
     own_words: Vec<Entity<InputState>>,
@@ -44,7 +43,7 @@ pub struct QuestionPrompt {
     _subscriptions: Vec<Subscription>,
 }
 
-impl EventEmitter<Answered> for QuestionPrompt {}
+impl EventEmitter<CardEvent> for QuestionPrompt {}
 
 impl QuestionPrompt {
     pub fn new(request: &PermissionRequest, window: &mut Window, cx: &mut Context<Self>) -> Self {
@@ -64,7 +63,6 @@ impl QuestionPrompt {
             })
             .collect();
         Self {
-            request_id: request.id.clone(),
             form: QuestionForm::new(request.questions.clone()),
             own_words,
             focus: cx.focus_handle(),
@@ -133,12 +131,12 @@ impl QuestionPrompt {
 
     fn submit(&mut self, cx: &mut Context<Self>) {
         if self.form.is_complete() {
-            self.answer(Decision::Answer(self.form.answers()), cx);
+            Self::answer(Decision::Answer(self.form.answers()), cx);
         }
     }
 
-    fn decline(&mut self, cx: &mut Context<Self>) {
-        self.answer(
+    fn decline(cx: &mut Context<Self>) {
+        Self::answer(
             Decision::Deny {
                 feedback: Some(DECLINED.to_owned()),
             },
@@ -146,11 +144,8 @@ impl QuestionPrompt {
         );
     }
 
-    fn answer(&self, decision: Decision, cx: &mut Context<Self>) {
-        cx.emit(Answered {
-            request_id: self.request_id.clone(),
-            decision,
-        });
+    fn answer(decision: Decision, cx: &mut Context<Self>) {
+        cx.emit(CardEvent::Answered(decision));
     }
 
     fn on_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
@@ -162,6 +157,18 @@ impl QuestionPrompt {
             }
             return;
         }
+        if !self.on_form_key(key, window, cx) {
+            let Some(text) = typed_text(event) else {
+                return;
+            };
+            cx.emit(CardEvent::Typed(text));
+        }
+        cx.stop_propagation();
+        cx.notify();
+    }
+
+    /// Moves in the form, picks or answers; `false` for any other key.
+    fn on_form_key(&mut self, key: &str, window: &mut Window, cx: &mut Context<Self>) -> bool {
         match key {
             "up" => self.form.move_highlight(-1),
             "down" => self.form.move_highlight(1),
@@ -171,11 +178,10 @@ impl QuestionPrompt {
             }
             "enter" | "space" => self.pick(self.form.highlighted(), window, cx),
             "1" => self.submit(cx),
-            "escape" => self.decline(cx),
-            _ => return,
+            "escape" => Self::decline(cx),
+            _ => return false,
         }
-        cx.stop_propagation();
-        cx.notify();
+        true
     }
 }
 

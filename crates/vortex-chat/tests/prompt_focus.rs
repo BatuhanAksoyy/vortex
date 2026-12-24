@@ -146,6 +146,22 @@ mod prompt_focus {
         assert!(shown(&harness, cx, "chat-composer"));
     }
 
+    #[gpui_kit::test]
+    fn words_typed_at_a_card_start_a_message(cx: &mut TestAppContext) {
+        for (asked, card) in [
+            (request("req-1"), "permission-prompt"),
+            (questions(), "question-prompt"),
+        ] {
+            let harness = asked_while_typing(cx, "", asked);
+            for key in ["a", "l", "s", "o", "space", "1"] {
+                press(&harness, cx, key);
+            }
+            assert_eq!(send(&harness, cx), ["also 1"], "the box took the words");
+            assert_eq!(harness.commands(), [], "and Enter approved nothing");
+            assert!(shown(&harness, cx, card), "the card still waits");
+        }
+    }
+
     fn asked_to(cx: &mut TestAppContext, tool: &str, input: serde_json::Value) -> Harness {
         let request = PermissionRequest {
             tool: tool.into(),

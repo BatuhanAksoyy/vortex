@@ -22,9 +22,11 @@ use vortex_agent::{Decision, PermissionRequest, Remember, RuleScope};
 use crate::{chat_view::ChatView, spinner, tool_format};
 use detail::Detail;
 
-pub struct Answered {
-    pub request_id: String,
-    pub decision: Decision,
+/// What the user does at a card that asks.
+pub enum CardEvent {
+    Answered(Decision),
+    /// The start of a message, typed while the card has the keyboard.
+    Typed(String),
 }
 
 /// Who asks, and where.
@@ -48,7 +50,7 @@ pub struct PermissionPrompt {
     _subscription: Subscription,
 }
 
-impl EventEmitter<Answered> for PermissionPrompt {}
+impl EventEmitter<CardEvent> for PermissionPrompt {}
 
 impl PermissionPrompt {
     pub fn new(
@@ -60,11 +62,11 @@ impl PermissionPrompt {
         let Asker { root, agent, chat } = asker;
         let instead = format!("Tell {agent} what to do instead");
         let feedback = cx.new(|cx| InputState::new(window, cx).placeholder(instead));
-        let subscription = cx.subscribe_in(&feedback, window, |this, input, event, _, cx| {
+        let subscription = cx.subscribe_in(&feedback, window, |_, input, event, _, cx| {
             if let InputEvent::PressEnter { .. } = event {
                 let text = input.read(cx).value().trim().to_owned();
                 let feedback = (!text.is_empty()).then_some(text);
-                this.answer(Decision::Deny { feedback }, cx);
+                Self::answer(Decision::Deny { feedback }, cx);
             }
         });
         let (title, detail) = describe(&request, root, agent);
@@ -126,11 +128,20 @@ impl PermissionPrompt {
         }
     }
 
-    fn answer(&mut self, decision: Decision, cx: &mut Context<Self>) {
-        cx.emit(Answered {
-            request_id: self.request.id.clone(),
-            decision,
-        });
+    fn answer(decision: Decision, cx: &mut Context<Self>) {
+        cx.emit(CardEvent::Answered(decision));
+    }
+
+    /// What `key` answers: the marked option, "No" or one by its number.
+    fn chosen_by(&self, key: &str) -> Option<Decision> {
+        let options = self.options();
+        let ix = match key {
+            "enter" => self.selected,
+            "escape" => options.len().checked_sub(1)?,
+            _ => key.parse::<usize>().ok()?.checked_sub(1)?,
+        };
+        let (_, _, decision) = options.into_iter().nth(ix)?;
+        Some(decision)
     }
 
     fn on_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
@@ -144,22 +155,16 @@ impl PermissionPrompt {
         }
         let options = self.options();
         let key = event.keystroke.key.as_str();
-        let chosen = match key {
-            "enter" => options.get(self.selected),
-            "escape" => options.last(),
-            _ => key
-                .parse::<usize>()
-                .ok()
-                .and_then(|n| options.get(n.checked_sub(1)?)),
-        };
-        if let Some((_, _, decision)) = chosen {
-            self.answer(decision.clone(), cx);
+        if let Some(decision) = self.chosen_by(key) {
+            Self::answer(decision, cx);
         } else if key == "up" {
             self.selected = self.selected.saturating_sub(1);
         } else if key == "down" && self.selected + 1 < options.len() {
             self.selected += 1;
         } else if key == "down" {
             window.focus(&feedback_focus, cx);
+        } else if let Some(text) = typed_text(event) {
+            cx.emit(CardEvent::Typed(text));
         } else {
             return;
         }
@@ -205,9 +210,21 @@ impl PermissionPrompt {
                     .font_weight(FontWeight::MEDIUM)
                     .child(SharedString::from(label)),
             )
-            .on_click(cx.listener(move |this, _, _, cx| this.answer(decision.clone(), cx)))
+            .on_click(cx.listener(move |_, _, _, cx| Self::answer(decision.clone(), cx)))
             .into_any_element()
     }
+}
+
+/// The text a key would have written in a text box, when it is the start of
+/// words and not a shortcut.
+pub(crate) fn typed_text(event: &KeyDownEvent) -> Option<String> {
+    let modifiers = event.keystroke.modifiers;
+    if modifiers.control || modifiers.platform {
+        return None;
+    }
+    let text = event.keystroke.key_char.as_ref()?;
+    let writes = |c: char| !c.is_control() && !c.is_whitespace();
+    (!text.is_empty() && text.chars().all(writes)).then(|| text.clone())
 }
 
 /// The question and the argument it is about, worded by tool.

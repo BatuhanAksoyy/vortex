@@ -3,29 +3,42 @@
 
 use gpui_kit::prelude::*;
 use gpui_kit::{Context, Entity, EventEmitter, Focusable, Window};
-use vortex_agent::SessionCommand;
+use vortex_agent::{Decision, SessionCommand};
 
 use super::{ChatView, ShownPrompt};
 use crate::{
-    permission_prompt::{Answered, Asker, PermissionPrompt},
+    permission_prompt::{Asker, CardEvent, PermissionPrompt},
     question_prompt::QuestionPrompt,
 };
 
 impl ChatView {
     pub(super) fn answer(
         &mut self,
-        answered: &Answered,
+        request_id: &str,
+        decision: Decision,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(request) = self.transcript.take_permission(&answered.request_id) else {
+        let Some(request) = self.transcript.take_permission(request_id) else {
             return;
         };
         self.send_command(SessionCommand::Permission {
             request_id: request.id,
-            decision: answered.decision.clone(),
+            decision,
         });
         self.sync_prompt(window, cx);
+        cx.notify();
+    }
+
+    /// Takes words typed at a card as a message: its box opens below the
+    /// card, as it does for a draft, and the keyboard goes on there.
+    fn write_from_card(&mut self, typed: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(prompt) = &mut self.prompt {
+            prompt.above_draft = true;
+        }
+        let text = format!("{}{typed}", self.composer.read(cx).value());
+        self.show_in_composer(&text, window, cx);
+        window.focus(&self.composer.read(cx).focus_handle(cx), cx);
         cx.notify();
     }
 
@@ -75,22 +88,30 @@ impl ChatView {
         cx.notify();
     }
 
-    fn show_prompt<P: Render + Focusable + EventEmitter<Answered>>(
+    fn show_prompt<P: Render + Focusable + EventEmitter<CardEvent>>(
         request_id: String,
         prompt: Entity<P>,
         above_draft: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> ShownPrompt {
-        let answered = cx.subscribe_in(&prompt, window, |this, _, answered, window, cx| {
-            this.answer(answered, window, cx);
-        });
+        let asked = request_id.clone();
+        let events = cx.subscribe_in(
+            &prompt,
+            window,
+            move |this, _, event, window, cx| match event {
+                CardEvent::Answered(decision) => {
+                    this.answer(&asked, decision.clone(), window, cx);
+                }
+                CardEvent::Typed(text) => this.write_from_card(text, window, cx),
+            },
+        );
         ShownPrompt {
             request_id,
             focus: prompt.focus_handle(cx),
             view: prompt.into(),
             above_draft,
-            _answered: answered,
+            _events: events,
         }
     }
 

@@ -10,7 +10,6 @@ use vortex_agent::{Decision, Effort, PermissionMode, PermissionRequest};
 use super::ChatView;
 use crate::{
     agent_state::{self, MENU_MODES},
-    permission_prompt::Answered,
     transcript::Status,
 };
 
@@ -266,11 +265,7 @@ impl ChatView {
         if answers.len() != count || answers.iter().any(|answer| answer.trim().is_empty()) {
             return Err("Every question needs an answer.".to_owned());
         }
-        let answered = Answered {
-            request_id: request.to_owned(),
-            decision: Decision::Answer(answers),
-        };
-        self.answer(&answered, window, cx);
+        self.answer(request, Decision::Answer(answers), window, cx);
         Ok(())
     }
 }
