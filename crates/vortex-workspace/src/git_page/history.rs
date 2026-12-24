@@ -21,7 +21,7 @@ use super::{
     GitPage, commit_card,
     graph_lanes::{self, Palette},
 };
-use crate::session_list::ago;
+use crate::{row_tip, session_list::ago};
 
 /// Enough to look back with; older ones are for `git log`.
 const MAX_COMMITS: usize = 200;
@@ -163,7 +163,11 @@ impl GitPage {
             .border_color(gpui_kit::transparent_black())
             .cursor_pointer()
             .hover(move |style| style.bg(hover))
-            .tooltip(move |window, cx| commit_card::tooltip(&tip_commit, &repo, window, cx))
+            .map(|row| {
+                row_tip::beside_menu(row, move |window, cx| {
+                    commit_card::tooltip(&tip_commit, &repo, window, cx)
+                })
+            })
             .when(picked, |row| {
                 row.bg(theme.list_active).border_color(theme.primary)
             })

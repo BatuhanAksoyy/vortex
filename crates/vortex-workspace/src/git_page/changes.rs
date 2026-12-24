@@ -3,7 +3,8 @@
 
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyElement, App, ClickEvent, Context, FontWeight, SharedString, TestSupportExt,
+    AnyElement, AnyView, App, ClickEvent, Context, FontWeight, SharedString, TestSupportExt,
+    Window,
     assets::IconName as Lucide,
     component::{
         ActiveTheme, Icon, Theme,
@@ -22,6 +23,7 @@ use super::GitPage;
 use crate::{
     file_icon,
     repo_status::{RepoStatus, kind_color},
+    row_tip,
 };
 
 struct Section {
@@ -238,7 +240,7 @@ impl GitPage {
             .when(selected, |this| {
                 this.bg(theme.list_active).border_color(theme.primary)
             })
-            .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+            .map(|row| row_tip::beside_menu(row, tip))
             .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
                 this.focus(window, cx);
                 this.select(Some(picked.clone()), cx);
@@ -289,13 +291,14 @@ fn letter(change: &Change, color: gpui_kit::Hsla, theme: &Theme) -> impl IntoEle
 }
 
 /// What the row's letter means, and the whole path.
-fn tip(change: &Change, path: &str) -> SharedString {
+fn tip(change: &Change, path: &str) -> impl Fn(&mut Window, &mut App) -> AnyView + use<> + 'static {
     let kind = change.kind.label();
-    match &change.original {
+    let tip: SharedString = match &change.original {
         Some(original) => format!("{kind}: {} → {path}", original.display()),
         None => format!("{kind}: {path}"),
     }
-    .into()
+    .into();
+    move |window, cx| Tooltip::new(tip.clone()).build(window, cx)
 }
 
 fn more(hidden: usize, cx: &App) -> AnyElement {

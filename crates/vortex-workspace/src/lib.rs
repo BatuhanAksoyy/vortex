@@ -27,6 +27,7 @@ mod recent_projects;
 mod remote;
 mod remote_dialog;
 mod repo_status;
+mod row_tip;
 mod saved_layout;
 mod search_page;
 mod session_list;
