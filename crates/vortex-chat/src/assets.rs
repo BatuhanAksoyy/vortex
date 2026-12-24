@@ -55,6 +55,7 @@ gpui_kit::assets::icon_assets!(
         Pencil,
         Puzzle,
         RefreshCw,
+        Rows2,
         Smartphone,
         Sparkles,
         SquareCode,

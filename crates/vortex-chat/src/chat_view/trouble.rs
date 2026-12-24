@@ -18,6 +18,7 @@ pub enum Remedy {
     TryAgain,
     SignIn,
     Compact,
+    Continue,
 }
 
 impl Remedy {
@@ -26,6 +27,7 @@ impl Remedy {
             Self::TryAgain => Lucide::RefreshCw,
             Self::SignIn => Lucide::User,
             Self::Compact => Lucide::Minimize,
+            Self::Continue => Lucide::ArrowRight,
         }
     }
 
@@ -34,6 +36,7 @@ impl Remedy {
             Self::TryAgain => "Try Again",
             Self::SignIn => "Sign In…",
             Self::Compact => "Compact and Try Again",
+            Self::Continue => "Continue",
         }
     }
 }
@@ -54,6 +57,9 @@ impl ChatView {
             return None;
         }
         let failure = self.transcript.failure()?;
+        if failure.tone == Tone::Stopped {
+            return Some((failure.id, Remedy::Continue));
+        }
         let remedy = match failure::kind(failure.text) {
             // Another sign-in was taken up since.
             failure::Kind::SignedOut if failure.moved_on => Remedy::TryAgain,
@@ -78,6 +84,11 @@ impl ChatView {
             Remedy::TryAgain => self.try_again(window, cx),
             Remedy::SignIn => self.sign_in_for_turn(window, cx),
             Remedy::Compact => self.compact_and_try_again(window, cx),
+            Remedy::Continue => {
+                if self.submit(super::handoff::CARRY_ON.into(), window, cx) {
+                    self.scroll_to_latest(cx);
+                }
+            }
         }
     }
 

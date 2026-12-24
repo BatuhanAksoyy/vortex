@@ -25,6 +25,22 @@ pub enum LineKind {
     Removed,
 }
 
+/// Whether a change was made, or is only about to be.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Tense {
+    Done,
+    ToDo,
+}
+
+impl Tense {
+    fn pick(self, done: &'static str, to_do: &'static str) -> &'static str {
+        match self {
+            Self::Done => done,
+            Self::ToDo => to_do,
+        }
+    }
+}
+
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct EditDiff {
     pub lines: Vec<(LineKind, String)>,
@@ -120,13 +136,19 @@ impl EditDiff {
         }
     }
 
-    pub fn summary(&self) -> String {
+    pub fn summary(&self, tense: Tense) -> String {
         let count = |kind| self.lines.iter().filter(|line| line.0 == kind).count();
         let (added, removed) = (count(LineKind::Added), count(LineKind::Removed));
         match self.extent {
-            Extent::Parts => changed(added, removed),
-            Extent::Written => format!("Wrote {}", plural(added, "line")),
-            Extent::Deleted => format!("Deleted {}", plural(removed, "line")),
+            Extent::Parts => changed(added, removed, tense),
+            Extent::Written => {
+                let verb = tense.pick("Wrote", "Writes");
+                format!("{verb} {}", plural(added, "line"))
+            }
+            Extent::Deleted => {
+                let verb = tense.pick("Deleted", "Deletes");
+                format!("{verb} {}", plural(removed, "line"))
+            }
         }
     }
 
@@ -168,17 +190,18 @@ fn fitting(mut lines: impl Iterator<Item = String>, limit: usize) -> Option<Stri
 pub fn patch_summary(patch: &[Hunk]) -> String {
     let lines = || patch.iter().flat_map(|hunk| &hunk.lines);
     let count = |sign| lines().filter(|line| line.starts_with(sign)).count();
-    changed(count('+'), count('-'))
+    changed(count('+'), count('-'), Tense::Done)
 }
 
-fn changed(added: usize, removed: usize) -> String {
+fn changed(added: usize, removed: usize, tense: Tense) -> String {
+    let adds = format!("{} {}", tense.pick("Added", "Adds"), plural(added, "line"));
+    let removed_lines = plural(removed, "line");
     match (added, removed) {
-        (added, 0) => format!("Added {}", plural(added, "line")),
-        (0, removed) => format!("Removed {}", plural(removed, "line")),
-        (added, removed) => format!(
-            "Added {}, removed {}",
-            plural(added, "line"),
-            plural(removed, "line")
+        (_, 0) => adds,
+        (0, _) => format!("{} {removed_lines}", tense.pick("Removed", "Removes")),
+        _ => format!(
+            "{adds}, {} {removed_lines}",
+            tense.pick("removed", "removes")
         ),
     }
 }
@@ -201,14 +224,17 @@ mod tests {
     #[test]
     fn only_the_lines_that_differ_count() {
         let one = edit("for x {\n  a();\n}\n", "for x {\n  a();\n  b();\n}\n");
-        assert_eq!(one.summary(), "Added 1 line");
+        assert_eq!(one.summary(Tense::Done), "Added 1 line");
         assert_eq!(
             one.marked(200).unwrap(),
             " for x {\n   a();\n+  b();\n }",
             "the lines around it say where"
         );
-        assert_eq!(edit("a\nb", "c").summary(), "Added 1 line, removed 2 lines");
-        assert_eq!(edit("a\nb", "a").summary(), "Removed 1 line");
+        assert_eq!(
+            edit("a\nb", "c").summary(Tense::Done),
+            "Added 1 line, removed 2 lines"
+        );
+        assert_eq!(edit("a\nb", "a").summary(Tense::Done), "Removed 1 line");
     }
 
     #[test]
@@ -228,10 +254,10 @@ mod tests {
             { "old_string": "", "new_string": "z" },
         ] });
         let multi = EditDiff::of("MultiEdit", &multi).unwrap();
-        assert_eq!(multi.summary(), "Added 2 lines, removed 1 line");
+        assert_eq!(multi.summary(Tense::Done), "Added 2 lines, removed 1 line");
         let write = EditDiff::of("Write", &json!({ "content": "1\n2" })).unwrap();
         assert_eq!(
-            (write.numbered(), write.summary()),
+            (write.numbered(), write.summary(Tense::Done)),
             (true, "Wrote 2 lines".to_owned())
         );
         assert_eq!(EditDiff::of("Bash", &json!({})), None);
@@ -241,10 +267,10 @@ mod tests {
     fn a_unified_diff_and_a_deleted_file_are_covered() {
         let patch = "@@ -1,2 +1,2 @@\n a\n-b\n+c\n@@ -9 +9,2 @@\n+d\n";
         let edit = EditDiff::of("Edit", &json!({ "patch": patch })).unwrap();
-        assert_eq!(edit.summary(), "Added 2 lines, removed 1 line");
+        assert_eq!(edit.summary(Tense::Done), "Added 2 lines, removed 1 line");
         assert_eq!(edit.marked(200).unwrap(), " a\n-b\n+c\n ⋯\n+d");
         let gone = EditDiff::of("Delete", &json!({ "content": "x\ny" })).unwrap();
-        assert_eq!(gone.summary(), "Deleted 2 lines");
+        assert_eq!(gone.summary(Tense::Done), "Deleted 2 lines");
         assert_eq!(gone.marked(200).unwrap(), "-x\n-y");
     }
 

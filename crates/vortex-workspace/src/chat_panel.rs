@@ -2,6 +2,7 @@
 //! keeps working while another tab is shown.
 
 mod commit;
+mod event;
 mod mark;
 mod pickers;
 mod settings;
@@ -12,8 +13,6 @@ mod turn_commit;
 mod work_strip;
 mod worktree;
 
-use std::path::PathBuf;
-
 use gpui_kit::prelude::*;
 use gpui_kit::{
     App, Context, Entity, EventEmitter, FocusHandle, Focusable, MouseButton, Pixels, SharedString,
@@ -23,64 +22,24 @@ use gpui_kit::{
         button::{Button, ButtonVariants as _},
         dock::{BasePanel, Panel, PanelEvent},
         h_flex,
-        menu::ContextMenuExt as _,
+        menu::{ContextMenuExt as _, PopupMenu},
         tooltip::Tooltip,
         v_flex,
     },
     div,
 };
-use vortex_agent::PastSession;
 use vortex_chat::{ChatEvent, ChatView, Status, scale::ScaledButton as _};
 
 mod tab_menu;
 
+pub use event::ChatPanelEvent;
+pub(crate) use mark::Mark;
 pub(crate) use title::tab_title;
 
 use crate::{
     commit_review::CommitReview, conversation_picker::ConversationPicker, project::Project,
     project_picker::ProjectPicker, terminal::TerminalTabs,
 };
-
-#[derive(Clone, Debug, PartialEq)]
-pub enum ChatPanelEvent {
-    /// The tab's project name was clicked: the user wants to work in
-    /// another folder.
-    PickProject,
-    /// The user clicked in the tab or focused it: a new chat goes beside
-    /// it.
-    Activated,
-    /// The tab's "New session" button: another chat in the same group.
-    NewTab,
-    /// The tab's "Split right" button: another chat in a group beside it.
-    SplitRight,
-    /// The tab was closed; its process ends with it.
-    Removed,
-    /// The tab's own close button, which shows where the dock has none: on
-    /// the last tab, and while a turn runs, as closing it then is asked.
-    Close,
-    /// The worktree the chat worked in was merged or thrown away.
-    WorktreeGone,
-    /// A conversation picked on the chat's conversations page, to show in
-    /// this chat, or if it is held in a worktree, in a tab of its own.
-    Open {
-        session: PastSession,
-        worktree: Option<PathBuf>,
-    },
-    /// A folder picked on the projects page.
-    OpenProject(PathBuf),
-    /// A folder that is not on the projects page is wanted.
-    BrowseProjects,
-    /// The tab's "New session in a worktree" button: another chat in the
-    /// same group, on a branch and worktree of its own.
-    NewWorktree,
-    /// The user answered, on the phone, the question about a site the
-    /// chat's browser waits on.
-    SiteAnswer(bool),
-    /// The chat's own settings changed, to keep with its layout.
-    SettingsChanged,
-    /// The terminal under the chat was dragged to this height.
-    TerminalResized(f32),
-}
 
 pub struct ChatPanel {
     chat: Entity<ChatView>,
@@ -92,6 +51,8 @@ pub struct ChatPanel {
     /// A commit the agent asked for, while it waits for the user.
     review: Option<(Entity<CommitReview>, Subscription)>,
     turn: turn_commit::TurnWatch,
+    /// It goes on in another window, so its tab closing ends nothing.
+    moving: bool,
     /// Vortex committed for this chat, so it may push as the chat ends.
     made_commit: bool,
     worktree: worktree::WorktreeState,
@@ -143,6 +104,7 @@ impl ChatPanel {
             picker: None,
             review: None,
             turn: turn_commit::TurnWatch::default(),
+            moving: false,
             made_commit: false,
             worktree: worktree::WorktreeState::default(),
             session: serde_json::Value::Object(serde_json::Map::new()),
@@ -216,12 +178,20 @@ impl BasePanel for ChatPanel {
         !self.is_working(cx) && !self.has_terminals(cx)
     }
 
-    fn set_active(&mut self, active: bool, _: &mut Window, cx: &mut Context<Self>) {
+    fn set_active(&mut self, active: bool, window: &mut Window, cx: &mut Context<Self>) {
         self.unseen.show(active);
+        if active {
+            // Once the dock is done: a layout being laid out shows each tab.
+            cx.defer_in(window, Self::wake_shown);
+        }
         cx.notify();
     }
 
     fn on_removed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.moving {
+            cx.emit(ChatPanelEvent::Removed);
+            return;
+        }
         let push = self.settings(cx).git.push;
         if let Some(push) = (self.made_commit)
             .then(|| crate::pushing::wanted(vortex_settings::PushPolicy::SessionEnd, &push))
@@ -267,7 +237,7 @@ impl Panel for ChatPanel {
             .when(self.alone || running || terminals, |this| {
                 this.child(Self::close_button(cx))
             })
-            .context_menu(move |menu, _, cx| tab_menu::build(menu, &panel, &chat, cx))
+            .context_menu(move |menu, window, cx| tab_menu::build(menu, &panel, &chat, window, cx))
     }
 
     /// None, so the tab draws [`Panel::title`], which holds the close button.
@@ -278,7 +248,17 @@ impl Panel for ChatPanel {
     /// Drawn here rather than as toolbar buttons, which the dock shrinks to
     /// a size where the icons blur on a standard-density display.
     fn title_suffix(&mut self, _: &mut Window, cx: &mut Context<Self>) -> Option<impl IntoElement> {
-        Some(self.tab_actions(cx))
+        self.tab_actions(cx)
+    }
+
+    /// The buttons of a narrow chat's bar go here, in the one menu.
+    fn dropdown_menu(
+        &mut self,
+        menu: PopupMenu,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> PopupMenu {
+        Self::in_menu(menu, cx)
     }
 
     /// The chat draws its own margins.
@@ -288,6 +268,22 @@ impl Panel for ChatPanel {
 }
 
 impl ChatPanel {
+    /// Starts a reopened chat's process once its tab is the one shown.
+    fn wake_shown(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.unseen.is_shown() {
+            self.chat.update(cx, |chat, cx| chat.shown(window, cx));
+        }
+    }
+
+    /// The session goes on in another window once its tab here is closed.
+    pub fn set_moving(&mut self) {
+        self.moving = true;
+    }
+
+    pub fn is_moving(&self) -> bool {
+        self.moving
+    }
+
     /// Whether a turn runs, which ends with the tab.
     pub fn is_working(&self, cx: &App) -> bool {
         self.chat.read(cx).status() == Status::Running

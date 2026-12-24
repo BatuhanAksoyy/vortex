@@ -24,25 +24,32 @@ impl RecentProjects {
         }
     }
 
-    /// The folders that still exist, with those another window added.
+    /// The folders, with those another window added. One that is not there
+    /// now is kept: its drive may only be away.
     pub fn folders(&self) -> Vec<PathBuf> {
         let kept = self.file.as_deref().and_then(read);
-        let folders = kept.as_ref().unwrap_or(&self.folders);
-        let existing = folders.iter().filter(|folder| folder.is_dir());
-        existing.cloned().collect()
+        kept.unwrap_or_else(|| self.folders.clone())
     }
 
     /// Puts `folder` first, after what another window added.
     pub fn add(&mut self, folder: &Path) -> anyhow::Result<()> {
-        if let Some(kept) = self.file.as_deref().and_then(read) {
-            self.folders = kept;
-        }
+        self.folders = self.folders();
         if self.folders.first().is_some_and(|first| first == folder) {
             return Ok(());
         }
         self.folders.retain(|kept| kept != folder);
         self.folders.insert(0, folder.to_owned());
         self.folders.truncate(MAX_KEPT);
+        self.write()
+    }
+
+    pub fn forget(&mut self, folder: &Path) -> anyhow::Result<()> {
+        self.folders = self.folders();
+        self.folders.retain(|kept| kept != folder);
+        self.write()
+    }
+
+    fn write(&self) -> anyhow::Result<()> {
         let Some(file) = &self.file else {
             return Ok(());
         };
@@ -74,9 +81,11 @@ mod tests {
         let mut recent = RecentProjects::load(file.clone(), || vec![a.clone()]);
         recent.add(&b).unwrap();
         recent.add(&a).unwrap();
-        let again = RecentProjects::load(file, Vec::new);
+        let mut again = RecentProjects::load(file, Vec::new);
         assert_eq!(again.folders(), [a.clone(), b.clone()]);
         std::fs::remove_dir(&a).unwrap();
-        assert_eq!(again.folders(), [b], "a folder that is gone is left out");
+        assert_eq!(again.folders(), [a.clone(), b.clone()], "it may come back");
+        again.forget(&a).unwrap();
+        assert_eq!(again.folders(), [b]);
     }
 }

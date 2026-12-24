@@ -18,6 +18,7 @@ mod kept_windows;
 mod keys;
 mod menu_label;
 mod menus;
+mod missing_session;
 mod name_prompt;
 mod pickers;
 mod programs;

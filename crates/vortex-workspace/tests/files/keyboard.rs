@@ -67,3 +67,18 @@ fn enter_has_tab_indent_in_an_editor_reached_with_it(cx: &mut TestAppContext) {
     press(cx, window, "tab");
     assert!(has_edits(cx, window), "Tab wrote in the file");
 }
+
+#[gpui_kit::test]
+fn a_closed_file_is_opened_again(cx: &mut TestAppContext) {
+    let dir = project();
+    let (window, workspace) = open_workspace(cx, dir.path().to_path_buf());
+    let window = window.into();
+    let open = |cx: &mut TestAppContext| cx.update(|cx| workspace.read(cx).active_file(cx));
+    open_readme(cx, window);
+    let readme = open(cx);
+    assert!(readme.is_some());
+    press(cx, window, &primary("w"));
+    assert_eq!(open(cx), None);
+    press(cx, window, &primary("shift-t"));
+    assert_eq!(open(cx), readme);
+}

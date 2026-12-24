@@ -48,7 +48,7 @@ impl ChatView {
             NativeCommand::Model(Some(model)) => self.set_model(&model, cx),
             NativeCommand::Model(None) => self.open_model_picker(cx),
             NativeCommand::Login => self.open_sign_in(window, cx),
-            NativeCommand::Clear => self.new_conversation(window, cx),
+            NativeCommand::Clear => self.ask_new_conversation(window, cx),
         }
     }
 

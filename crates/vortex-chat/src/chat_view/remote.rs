@@ -177,7 +177,7 @@ impl ChatView {
     fn remote_notice(&self, text: &str, tone: Tone) -> (String, String) {
         let agent = crate::agent_title(self.agent_name());
         let short = match tone {
-            Tone::Plain | Tone::Warning => None,
+            Tone::Plain | Tone::Warning | Tone::Stopped => None,
             Tone::Error => failure::sentence(text),
             Tone::Failure => failure::of_turn(text, agent),
         };

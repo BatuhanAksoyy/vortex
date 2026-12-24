@@ -21,14 +21,15 @@ use crate::{
 
 pub(super) struct ChatTab {
     pub(super) panel: Entity<ChatPanel>,
-    _subscriptions: [Subscription; 2],
+    _subscriptions: [Subscription; 3],
 }
 
 /// Where a new chat goes, relative to the focused one.
 #[derive(Clone, Copy)]
-pub(super) enum Place {
+pub enum Place {
     Tab,
     Right,
+    Below,
 }
 
 pub(super) fn new_dock(window: &mut Window, cx: &mut gpui_kit::App) -> Entity<DockArea> {
@@ -46,6 +47,7 @@ impl Workspace {
     ) -> Subscription {
         cx.subscribe_in(dock, window, |this, _, event, window, cx| {
             if matches!(event, DockEvent::LayoutChanged) {
+                this.note_tab_places(cx);
                 this.follow_dock(window, cx);
                 // A split or a closed group changes which chats show.
                 this.sync_terminal(window, cx);
@@ -85,6 +87,9 @@ impl Workspace {
             }),
             cx.subscribe_in(&chat, window, move |this, _, event, window, cx| {
                 this.on_chat(&weak, event, window, cx);
+            }),
+            cx.observe_in(&panel, window, |this, _, window, cx| {
+                this.sync_title(window, cx);
             }),
         ];
         self.chats.push(ChatTab {
@@ -186,62 +191,6 @@ impl Workspace {
             .cloned()
     }
 
-    fn on_chat_panel(
-        &mut self,
-        panel: &Entity<ChatPanel>,
-        event: &ChatPanelEvent,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if self.keep_from_chat_panel(panel, event, window, cx) {
-            return;
-        }
-        self.activate(Some(panel.clone()), window, cx);
-        let place = match event {
-            ChatPanelEvent::Open { session, worktree } => {
-                return self.open_conversation(session, worktree.as_deref(), window, cx);
-            }
-            ChatPanelEvent::OpenProject(folder) => return self.open_folder(folder, window, cx),
-            ChatPanelEvent::PickProject => {
-                self.activate(Some(panel.clone()), window, cx);
-                return self.pick_project(window, cx);
-            }
-            ChatPanelEvent::BrowseProjects => return self.prompt_open_folder(window, cx),
-            ChatPanelEvent::NewWorktree => return self.new_worktree_chat(panel, window, cx),
-            ChatPanelEvent::Close => return self.ask_to_close_chat(panel, window, cx),
-            ChatPanelEvent::Activated
-            | ChatPanelEvent::Removed
-            | ChatPanelEvent::WorktreeGone
-            | ChatPanelEvent::SettingsChanged
-            | ChatPanelEvent::SiteAnswer(_)
-            | ChatPanelEvent::TerminalResized(_) => return,
-            ChatPanelEvent::NewTab => Place::Tab,
-            ChatPanelEvent::SplitRight => Place::Right,
-        };
-        let chat = self.add_beside(panel, place, window, cx);
-        focus(&chat, window, cx);
-    }
-
-    /// Takes in what a chat panel reports without being worked in; `false`
-    /// for what makes it the active chat.
-    fn keep_from_chat_panel(
-        &mut self,
-        panel: &Entity<ChatPanel>,
-        event: &ChatPanelEvent,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> bool {
-        match event {
-            ChatPanelEvent::Removed => self.remove_chat(panel, window, cx),
-            ChatPanelEvent::WorktreeGone => self.close_chat(panel, window, cx),
-            ChatPanelEvent::SettingsChanged => self.save_layout(cx),
-            ChatPanelEvent::TerminalResized(height) => self.keep_terminal_height(*height, cx),
-            ChatPanelEvent::SiteAnswer(allow) => self.answer_site(panel, *allow, window, cx),
-            _ => return false,
-        }
-        true
-    }
-
     /// Moves on to the tab now shown in the active chat's group, so the side
     /// panel never shows the folder of a chat that is out of sight.
     pub(super) fn follow_dock(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -258,7 +207,7 @@ impl Workspace {
         }
     }
 
-    fn chat_in(&self, id: PanelId) -> Option<Entity<ChatPanel>> {
+    pub(super) fn chat_in(&self, id: PanelId) -> Option<Entity<ChatPanel>> {
         let mut panels = self.chats.iter().map(|tab| &tab.panel);
         panels
             .find(|panel| PanelId::from(panel.entity_id()) == id)
@@ -313,7 +262,8 @@ impl Workspace {
                 self.sync_brand(cx);
                 self.save_layout(cx);
             }
-            ChatEvent::ChoicesChanged => self.save_layout(cx),
+            ChatEvent::ChoicesChanged | ChatEvent::DraftKept => self.save_layout(cx),
+            ChatEvent::NewTab => panel.update(cx, |_, cx| cx.emit(ChatPanelEvent::NewTab)),
             ChatEvent::InstallAgent(_)
             | ChatEvent::ChooseAgentPath(_)
             | ChatEvent::ProviderSignedIn(_)
@@ -323,7 +273,8 @@ impl Workspace {
                 self.activate(Some(panel), window, cx);
                 self.open_absolute(path.clone(), window, cx);
             }
-            ChatEvent::TurnStarted | ChatEvent::TurnEnded { .. } => {}
+            ChatEvent::TurnEnded { .. } => self.move_if_waiting(&panel, window, cx),
+            ChatEvent::TurnStarted => {}
         }
     }
 

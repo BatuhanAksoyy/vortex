@@ -234,9 +234,9 @@ mod trouble {
         let asked = request("r1", "Edit", changes);
         harness.emit(cx, AgentEvent::PermissionRequest(asked));
         for change in [
-            "Delete notes.md · Deleted 2 lines",
-            "Edit store.js · Added 1 line, removed 1 line",
-            "Create queue.js · Wrote 1 line",
+            "Delete notes.md · Deletes 2 lines",
+            "Edit store.js · Adds 1 line, removes 1 line",
+            "Create queue.js · Writes 1 line",
         ] {
             assert!(shows(&harness, cx, change), "{change}");
         }

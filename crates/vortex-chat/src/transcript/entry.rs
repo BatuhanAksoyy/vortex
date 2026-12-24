@@ -49,6 +49,9 @@ pub enum Tone {
     Error,
     /// The turn or the agent's process failed; the row offers what to do.
     Failure,
+    /// The session was closed before the turn ended; the row offers to go
+    /// on with it.
+    Stopped,
 }
 
 impl Tone {

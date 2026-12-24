@@ -162,6 +162,7 @@ impl ChatView {
             printed: self.transcript.printed(id),
             on_card: self.transcript.is_on_card(id),
             times: self.transcript.times(id),
+            live: self.status() == Status::Running,
         }
     }
 
@@ -194,7 +195,7 @@ impl ChatView {
         if matches!(
             entry,
             Entry::Notice {
-                tone: Tone::Failure,
+                tone: Tone::Failure | Tone::Stopped,
                 ..
             }
         ) {
@@ -202,7 +203,7 @@ impl ChatView {
             context.remedy = remedy.map(|(_, remedy)| remedy);
         }
         let row = entry_view::render(entry, &context, cx);
-        let row = entry_view::stamped(id, entry, context.times, row, cx);
+        let row = entry_view::stamped(entry, &context, row, cx);
         let mark = self.row_mark(id, cx).or_else(|| self.flash(id, cx));
         let row = match mark {
             Some(mark) => marked(id, mark, row, cx),

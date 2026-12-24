@@ -47,6 +47,7 @@ impl ChatView {
                     this.close_model_picker(cx);
                 }
                 this.sync_slash_menu(cx);
+                this.keep_draft_soon(cx);
             }
             _ => {}
         })

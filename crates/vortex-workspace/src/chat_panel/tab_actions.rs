@@ -1,15 +1,15 @@
-//! The buttons at the end of a chat's tab bar. In a narrow chat they share
-//! one menu, so the tab beside them keeps room for its name.
+//! The buttons at the end of a chat's tab bar, which its menu has as well. A
+//! narrow chat has only the menu, so the tab keeps room for its name.
 
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    Anchor, AnyElement, Context, WeakEntity, Window,
+    AnyElement, Context, WeakEntity, Window,
     assets::IconName,
     component::{
         Icon,
         button::{Button, ButtonVariants as _},
         h_flex,
-        menu::{DropdownMenu as _, PopupMenuItem},
+        menu::{PopupMenu, PopupMenuItem},
     },
 };
 use vortex_chat::scale::ScaledButton as _;
@@ -46,35 +46,30 @@ const ACTIONS: [(&str, IconName, &str, Act); 4] = [
 ];
 
 impl ChatPanel {
-    /// A button for each action, or in a narrow chat one menu of them.
-    pub(super) fn tab_actions(&self, cx: &Context<Self>) -> AnyElement {
+    /// A button for each action; none in a narrow chat, whose bar has them
+    /// in its menu.
+    pub(super) fn tab_actions(&self, cx: &Context<Self>) -> Option<AnyElement> {
         if self.chat.read(cx).is_compact() {
-            return Self::actions_menu(cx);
+            return None;
         }
-        h_flex()
-            .gap_1()
-            .children(ACTIONS.map(|(id, icon, words, act)| {
-                Button::new(id)
-                    .ghost()
-                    .control_icon(Icon::new(icon))
-                    .tooltip(words)
-                    .on_click(cx.listener(move |this, _, window, cx| act(this, window, cx)))
-            }))
-            .into_any_element()
+        let buttons = ACTIONS.map(|(id, icon, words, act)| {
+            Button::new(id)
+                .ghost()
+                .control_icon(Icon::new(icon))
+                .tooltip(words)
+                .on_click(cx.listener(move |this, _, window, cx| act(this, window, cx)))
+        });
+        Some(h_flex().gap_1().children(buttons).into_any_element())
     }
 
-    fn actions_menu(cx: &Context<Self>) -> AnyElement {
+    pub(super) fn in_menu(menu: PopupMenu, cx: &Context<Self>) -> PopupMenu {
         let panel = cx.entity().downgrade();
-        Button::new("chat-tab-actions")
-            .ghost()
-            .control_icon(Icon::new(IconName::Ellipsis))
-            .tooltip("Session actions")
-            .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, _, _| {
-                ACTIONS.iter().fold(menu, |menu, &(_, icon, words, act)| {
-                    menu.item(item(&panel, icon, words, act))
-                })
-            })
-            .into_any_element()
+        let menu = ACTIONS.iter().fold(menu, |menu, &(_, icon, words, act)| {
+            menu.item(item(&panel, icon, words, act))
+        });
+        menu.item(item(&panel, IconName::Rows2, "Split down", |_, _, cx| {
+            cx.emit(ChatPanelEvent::SplitDown);
+        }))
     }
 }
 

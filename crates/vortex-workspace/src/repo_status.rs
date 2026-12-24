@@ -6,8 +6,11 @@ use std::{
     path::{Path, PathBuf},
 };
 
+use anyhow::Context as _;
 use gpui_kit::{AppContext as _, Context, EventEmitter, Hsla, Task, component::Theme};
 use vortex_git::{Kind, Status};
+
+use crate::missing_session::not_available;
 
 /// The status was read again. Files may differ though the status does not.
 pub struct StatusRead;
@@ -47,7 +50,11 @@ impl RepoStatus {
     fn read(&mut self, only_changes: bool, cx: &mut Context<Self>) {
         let project = self.project.clone();
         let read = cx.background_spawn(async move {
-            vortex_git::status(&project).map(|status| (status.marks(), status))
+            if !project.is_dir() {
+                anyhow::bail!("{}", not_available(&project));
+            }
+            let status = vortex_git::status(&project).context("Cannot read the repository");
+            status.map(|status| (status.marks(), status))
         });
         self.load = Some(cx.spawn(async move |this, cx| {
             let reading = read.await;

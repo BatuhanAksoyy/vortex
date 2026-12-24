@@ -105,7 +105,7 @@ fn the_search_finds_commands_by_name(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().expect("tempdir");
     let window = page(cx, dir.path().join("keybindings.json"));
     let page: Entity<ShortcutsPage> = window.entity(cx).expect("page");
-    search(cx, window, "split");
+    search(cx, window, "split editor");
     let shown = page.read_with(cx, |page, cx| {
         let shown = page.shown(cx);
         let ids = shown
@@ -172,7 +172,7 @@ fn keys_in_use_are_taken_only_once_agreed_to(cx: &mut TestAppContext) {
     click(cx, window, &change);
     press(cx, window, &[&used[0]]);
     let asked = told(cx, window, "shortcut-asked");
-    assert!(asked.ends_with("is used by Split Editor."), "{asked}");
+    assert!(asked.contains("is used by Split Editor"), "{asked}");
     click(cx, window, "shortcut-keep");
     assert_ne!(keys(cx, &page), used);
     assert_eq!(of(cx, SPLIT), used);

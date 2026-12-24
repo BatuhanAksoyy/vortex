@@ -64,6 +64,8 @@ pub struct EditorPane {
     tab_scroll: ScrollHandle,
     focus_handle: FocusHandle,
     tabbing: tabbing::Tabbing,
+    /// The files closed here, the latest last, each where its cursor was.
+    closed: Vec<(PathBuf, Spot)>,
 }
 
 impl EditorPane {
@@ -77,6 +79,7 @@ impl EditorPane {
             tab_scroll: ScrollHandle::new(),
             focus_handle: cx.focus_handle(),
             tabbing: tabbing::Tabbing::follow(cx),
+            closed: Vec::new(),
         }
     }
 

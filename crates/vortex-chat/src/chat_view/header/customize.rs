@@ -62,7 +62,11 @@ impl ChatView {
             .flex_wrap()
             .min_w_0()
             .when(spot == Spot::BottomStart, |row| {
-                row.flex_1().min_w(px(START_LEAST))
+                if self.fit.is_tight() {
+                    row.w_full()
+                } else {
+                    row.flex_1().min_w(px(START_LEAST))
+                }
             })
             .when(look.editing, |row| row.child(caption(spot, cx)))
             .children(items);
@@ -120,7 +124,7 @@ impl ChatView {
                 .control_icon(IconName::Plus)
                 .accessibility_label("New conversation")
                 .tooltip("New conversation")
-                .on_click(cx.listener(|this, _, window, cx| this.new_conversation(window, cx)))
+                .on_click(cx.listener(|this, _, window, cx| this.ask_new_conversation(window, cx)))
                 .into_any_element(),
         })
     }

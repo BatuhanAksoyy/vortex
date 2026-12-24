@@ -107,11 +107,11 @@ impl ChatPanel {
             (other, cx.entity_id()).into()
         };
         let theme = cx.theme();
-        let chevron = || {
-            Icon::new(gpui_kit::assets::IconName::ChevronDown)
-                .xsmall()
-                .text_color(theme.muted_foreground)
-        };
+        // Its room is kept on every tab: one that grew as it came to the
+        // front would put its close button where the next tab was.
+        let chevron = Icon::new(gpui_kit::assets::IconName::ChevronDown)
+            .xsmall()
+            .text_color(theme.muted_foreground);
         div()
             .id(id)
             .test_support()
@@ -122,10 +122,14 @@ impl ChatPanel {
             .px_0p5()
             .rounded(theme.radius)
             .child(shown)
+            .child(
+                div()
+                    .when(!front, gpui_kit::Styled::invisible)
+                    .child(chevron),
+            )
             .when(front, |this| {
                 this.hover(|style| style.bg(gpui_kit::black().opacity(0.08)))
                     .tooltip(move |window, cx| Tooltip::new(tooltip).build(window, cx))
-                    .child(chevron())
             })
             // The click that brings the chat to the front must not open
             // anything, so what the press found is what counts.

@@ -6,6 +6,7 @@
 //! conversation is reopened.
 
 mod merge;
+mod stopped;
 
 use std::{
     path::{Path, PathBuf},
@@ -14,6 +15,8 @@ use std::{
 
 use serde::{Deserialize, Serialize};
 use vortex_agent::{AgentEvent, BlockKey};
+
+pub use stopped::Stopped;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
@@ -37,6 +40,11 @@ enum Note {
     Recap {
         after: Option<String>,
         text: String,
+    },
+    /// The last turn has not ended; see [`Stopped`].
+    Unfinished {
+        /// Seconds since the Unix epoch.
+        stopped_at: Option<u64>,
     },
 }
 
@@ -84,6 +92,7 @@ pub struct KeptNotes {
     /// Tokens of a thought reported before its first words.
     unclaimed_tokens: u64,
     changed: bool,
+    turn_open: bool,
 }
 
 impl KeptNotes {

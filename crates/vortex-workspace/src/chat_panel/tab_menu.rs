@@ -1,15 +1,17 @@
 //! The menu a right click opens on a chat's tab.
 
 use gpui_kit::{
-    App, ClipboardItem, Entity, WeakEntity, Window,
+    App, ClipboardItem, Entity, SharedString, WeakEntity, Window,
     component::menu::{PopupMenu, PopupMenuItem},
 };
 use vortex_chat::ChatView;
 
 use super::{ChatPanel, ChatPanelEvent};
 use crate::{
+    menu_label::truncated,
     name_prompt::{self, Question},
     project::Project,
+    workspace::Destination,
 };
 
 /// The tab's menu: what its buttons and close do, and the conversation's id
@@ -18,6 +20,7 @@ pub(super) fn build(
     menu: PopupMenu,
     panel: &WeakEntity<ChatPanel>,
     chat: &Entity<ChatView>,
+    window: &Window,
     cx: &App,
 ) -> PopupMenu {
     let item = |label: &'static str, event: ChatPanelEvent| {
@@ -33,8 +36,38 @@ pub(super) fn build(
             ChatPanelEvent::NewWorktree,
         ))
         .item(item("Split Right", ChatPanelEvent::SplitRight))
+        .item(item("Split Down", ChatPanelEvent::SplitDown))
+        .item(item(
+            "Move to New Window",
+            ChatPanelEvent::MoveTo(Destination::New),
+        ));
+    let others = crate::windows::others(window.window_handle(), cx);
+    let menu = others.into_iter().fold(menu, |menu, (there, name)| {
+        let panel = panel.clone();
+        let label = SharedString::from(format!("Move to {name}"));
+        let to = ChatPanelEvent::MoveTo(Destination::Window(there));
+        let moves = PopupMenuItem::element(truncated(label));
+        menu.item(moves.on_click(move |_, _, cx| {
+            let _ = panel.update(cx, |_, cx| cx.emit(to.clone()));
+        }))
+    });
+    let own = panel.upgrade();
+    let own = own.map(|panel| panel.read(cx).project().read(cx).name());
+    let menu = menu
         .separator()
-        .item(item("Close", ChatPanelEvent::Close));
+        .item(item("Close", ChatPanelEvent::Close))
+        .item(item("Close Others", ChatPanelEvent::CloseOthers));
+    let menu = match own {
+        Some(name) => {
+            let panel = panel.clone();
+            let label = SharedString::from(format!("Close All in {name}"));
+            let closes = PopupMenuItem::element(truncated(label));
+            menu.item(closes.on_click(move |_, _, cx| {
+                let _ = panel.update(cx, |_, cx| cx.emit(ChatPanelEvent::CloseProject));
+            }))
+        }
+        None => menu,
+    };
     let Some(id) = chat.read(cx).session_id().map(str::to_owned) else {
         return menu;
     };

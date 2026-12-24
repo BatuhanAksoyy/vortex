@@ -2,14 +2,15 @@
 //! account the phone chose.
 
 use gpui_kit::{
-    Context, Entity, Window,
-    component::dock::{DockPlacement, InsertTarget, PanelId, panel_handle},
+    App, Context, Entity, Window,
+    base::Placement,
+    component::dock::{DockPlacement, NodeId, PaneRef, PanelId},
 };
 use vortex_agent::{Effort, PermissionMode};
 use vortex_chat::ChatView;
 
 use super::{Workspace, chats::Place};
-use crate::{project::Project, remote};
+use crate::{chat_panel::ChatPanel, project::Project, remote};
 
 /// What a new chat starts with.
 pub(super) struct Start<'a> {
@@ -40,7 +41,7 @@ impl Choices {
 impl Workspace {
     pub(super) fn add_beside(
         &mut self,
-        panel: &Entity<crate::chat_panel::ChatPanel>,
+        panel: &Entity<ChatPanel>,
         place: Place,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -105,38 +106,48 @@ impl Workspace {
                 chat.start_with_account(account, cx);
             }
         });
-        let beside = self.focused_group(cx);
-        let id = PanelId::from(panel.entity_id());
-        self.dock.update(cx, |dock, cx| {
-            dock.add_panel_view(
-                panel_handle(panel.clone()),
-                DockPlacement::Center,
-                None,
-                window,
-                cx,
-            );
-            let Some(node) = beside else {
-                return;
-            };
-            // Moved, not `split_at`, which adds the panel beside `node` but
-            // leaves it in the group it was added to as well.
-            let target = match place {
-                Place::Tab => InsertTarget::Tabs {
-                    node,
-                    ix: None,
-                    activate: true,
-                },
-                Place::Right => InsertTarget::Split {
-                    node,
-                    placement: gpui_kit::base::Placement::Right,
-                    size: None,
-                },
-            };
-            dock.move_panel(id, target, window, cx);
-        });
+        self.place(&panel, place, window, cx);
         self.activate(Some(panel), window, cx);
         self.sync_running(cx);
         chat
+    }
+
+    /// Puts a new chat's `panel` where `place` says of the focused group.
+    fn place(
+        &mut self,
+        panel: &Entity<ChatPanel>,
+        place: Place,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let beside = self.focused_group(cx);
+        let placement = match place {
+            Place::Tab => None,
+            Place::Right => Some(Placement::Right),
+            Place::Below => Some(Placement::Bottom),
+        };
+        if let Some((node, placement)) = beside.zip(placement) {
+            self.dock_split(panel, (node, placement), window, cx);
+            return;
+        }
+        let own = panel.read(cx).project().clone();
+        let tab = beside.map(|node| (node, self.after_project(node, &own, cx)));
+        self.dock_tab(panel, tab, window, cx);
+    }
+
+    /// Where the tabs of `project` end in the group `node`, so that a new
+    /// one stands by them; `None` without any, for the group's end.
+    fn after_project(&self, node: NodeId, project: &Entity<Project>, cx: &App) -> Option<usize> {
+        let dock = self.dock.read(cx);
+        let tree = dock.layout(DockPlacement::Center)?;
+        let PaneRef::Tabs { panels, .. } = tree.find_node(node)?.kind() else {
+            return None;
+        };
+        let of_project = |id: &PanelId| {
+            let panel = self.chat_in(*id);
+            panel.is_some_and(|panel| panel.read(cx).project() == project)
+        };
+        panels.iter().rposition(of_project).map(|last| last + 1)
     }
 
     /// Starts the session the phone asked for, in the project of the one it

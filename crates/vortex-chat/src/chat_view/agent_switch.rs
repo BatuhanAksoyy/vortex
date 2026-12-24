@@ -6,6 +6,7 @@ use gpui_kit::{
     component::{
         Selectable as _,
         button::{Button, ButtonGroup},
+        h_flex,
     },
 };
 
@@ -28,6 +29,21 @@ impl ChatView {
             self.agent.apply(&vortex_agent::AgentEvent::CommandsChanged(
                 previous.agent.commands().to_vec(),
             ));
+        }
+    }
+
+    /// Has the chat's process wait until [`Self::shown`], as many reopened
+    /// at once would each take their memory and start their servers.
+    pub fn start_when_shown(&mut self) {
+        self.cli.deferred = true;
+        self.cli.unshown = true;
+    }
+
+    /// The chat's tab came to the front.
+    pub fn shown(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.cli.unshown {
+            self.ensure_session(window, cx);
+            cx.notify();
         }
     }
 
@@ -145,6 +161,9 @@ impl ChatView {
         if names.len() < 2 {
             return None;
         }
+        if self.fit.is_compact() && names.len() > 2 {
+            return Some(self.wrapping_agent_picker(&names, cx));
+        }
         let buttons = names.iter().map(|name| {
             Button::new(gpui_kit::SharedString::from(format!("chat-agent-{name}")))
                 .label(title(name).to_owned())
@@ -159,6 +178,29 @@ impl ChatView {
                 }
             }));
         Some(picker.into_any_element())
+    }
+
+    /// Buttons of their own, which go on to a second line where a joined
+    /// row of them would run out of the chat.
+    fn wrapping_agent_picker(&self, names: &[&'static str], cx: &Context<Self>) -> AnyElement {
+        let current = self.backend.name();
+        let buttons = names.iter().map(|name| {
+            let name = *name;
+            Button::new(gpui_kit::SharedString::from(format!("chat-agent-{name}")))
+                .outline()
+                .label(title(name).to_owned())
+                .selected(name == current)
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.use_agent(name, window, cx);
+                }))
+        });
+        h_flex()
+            .max_w_full()
+            .flex_wrap()
+            .justify_center()
+            .gap_1()
+            .children(buttons)
+            .into_any_element()
     }
 }
 

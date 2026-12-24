@@ -151,6 +151,14 @@ impl ChatView {
         self.put_back(waiting.into_iter().map(|item| item.message), window, cx);
     }
 
+    /// Puts every waiting message back into the box.
+    pub(super) fn take_back_waiting(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let waiting = std::mem::take(&mut self.busy.waiting);
+        if !waiting.is_empty() {
+            self.put_back(waiting.into_iter().map(|item| item.message), window, cx);
+        }
+    }
+
     /// Puts `messages` into the box after what it holds, to send again.
     fn put_back(
         &mut self,

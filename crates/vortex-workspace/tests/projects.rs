@@ -168,6 +168,56 @@ mod projects {
     }
 
     #[gpui_kit::test]
+    fn the_folders_are_searched_and_taken_off_the_list(cx: &mut TestAppContext) {
+        let (dir, one, two) = folders();
+        let backend = Stored::default();
+        let kept = Some(dir.path().join("layouts.json"));
+        let window = open_in(cx, backend.clone(), kept, no_accounts(), Some(one.clone()));
+        pick(cx, window, "s-new");
+        choose(cx, window, &two);
+        std::fs::remove_dir_all(&two).expect("taken away");
+        let row = |folder: &Path| -> gpui_kit::ElementId {
+            gpui_kit::ElementId::Name(format!("project-{}", folder.display()).into())
+        };
+        let listed = |cx: &mut TestAppContext| {
+            cx.update_window(window, |_, window, cx| {
+                window.render_frame(cx);
+                [&one, &two].map(|folder| window.try_find(row(folder)).is_some())
+            })
+            .expect("window")
+        };
+        let keys = |cx: &mut TestAppContext, text: &str, key: &str| {
+            cx.update_window(window, |_, window, cx| {
+                window.input(text, cx);
+                window.press(key, cx);
+            })
+            .expect("window");
+            cx.run_until_parked();
+        };
+        click(cx, window, "chat-project");
+        assert_eq!(listed(cx), [true, true], "one away stays listed");
+        keys(cx, "/tw", "o");
+        assert_eq!(listed(cx), [false, true]);
+        keys(cx, "", "enter");
+        assert!(has(cx, window, "projects"), "one away is not opened");
+        cx.update_window(window, |_, window, cx| window.right_click(row(&two), cx))
+            .expect("window");
+        cx.run_until_parked();
+        cx.update_window(window, |_, window, cx| {
+            window.render_frame(cx);
+            window.within("popup-menu").click(0_usize, cx);
+        })
+        .expect("window");
+        cx.run_until_parked();
+        keys(cx, "", "escape");
+        assert_eq!(listed(cx), [true, false], "off the list");
+        keys(cx, "/on", "e");
+        keys(cx, "", "enter");
+        assert!(!has(cx, window, "projects"));
+        assert_eq!(folder_of_last(&backend), Some(one));
+    }
+
+    #[gpui_kit::test]
     fn sessions_come_back_in_their_folders(cx: &mut TestAppContext) {
         let (dir, one, two) = folders();
         let layouts = dir.path().join("layouts.json");
@@ -184,25 +234,27 @@ mod projects {
         pick(cx, before, "s-old");
 
         let backend = Stored::default();
-        open_in(
+        let after = open_in(
             cx,
             backend.clone(),
             Some(layouts.clone()),
             no_accounts(),
             None,
         );
+        assert_eq!(spawned(&backend), 1, "the one shown; the other waits");
+        click_tab(cx, after, 0);
         let resumed: Vec<_> = {
             let specs = backend.0.borrow();
             let resumed = specs.iter().map(|s| (s.resume.clone(), s.cwd.clone()));
             resumed.collect()
         };
-        let expected = [("s-new", &one), ("s-old", &two)]
+        let expected = [("s-old", &two), ("s-new", &one)]
             .map(|(id, folder)| (Some(id.to_owned()), folder.clone()));
         assert_eq!(resumed, expected);
 
         // A folder that has a tab shows it instead of opening another.
         let again = Stored::default();
         open_in(cx, again.clone(), Some(layouts), no_accounts(), Some(one));
-        assert_eq!(spawned(&again), 2);
+        assert_eq!(spawned(&again), 1);
     }
 }

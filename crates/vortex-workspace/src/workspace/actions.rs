@@ -57,7 +57,8 @@ impl Workspace {
     }
 
     pub fn show_commands(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let view = cx.new(|cx| CommandPalette::new(window, cx));
+        let places = self.palette_places(cx);
+        let view = cx.new(|cx| CommandPalette::new(places, window, cx));
         self.show_picker(view.clone(), window, cx);
         view.update(cx, |view, cx| view.focus(window, cx));
     }
@@ -175,12 +176,28 @@ impl Workspace {
         }
     }
 
+    /// Opens the file closed last, or without one the session closed last.
+    pub fn reopen_closed_editor(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let editors = self.project(cx).map(|it| it.read(cx).editors(cx));
+        let mut editors = editors.into_iter().flatten();
+        let reopened =
+            editors.any(|editor| editor.update(cx, |pane, cx| pane.reopen_closed(window, cx)));
+        if reopened {
+            self.show_page(Page::Files, window, cx);
+        } else {
+            self.reopen_closed_session(window, cx);
+        }
+    }
+
     /// Moves the shown file to the editor beside it, on the Files page.
     pub fn split_editor(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(project) = self.project(cx).cloned() else {
             Self::needs_project(window, cx);
             return;
         };
+        if project.read(cx).active_editor(cx).read(cx).is_empty() {
+            return;
+        }
         self.show_page(Page::Files, window, cx);
         let files = project.read(cx).files_page().clone();
         files.update(cx, |files, cx| files.split_editor(window, cx));

@@ -34,6 +34,13 @@ impl Choices {
         }
     }
 
+    /// Has the user's own settings decide the mode again.
+    pub fn unpick_mode(&mut self) {
+        self.picked = false;
+        self.mode = None;
+        self.after_plan = None;
+    }
+
     pub fn mode(&self) -> Option<PermissionMode> {
         self.mode
     }

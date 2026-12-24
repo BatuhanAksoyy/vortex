@@ -3,7 +3,7 @@
 
 use vortex_agent::{AgentEvent, Compaction, PastMessage};
 
-use super::{Change, Entry, Status, Tone, Transcript};
+use super::{Change, Entry, Status, Tone, ToolResult, Transcript};
 use crate::agent_state::tokens;
 
 /// Who asked for a compaction, which its line says.
@@ -53,6 +53,24 @@ impl Transcript {
         }
         self.dating = Dating::Live;
         self.status = Status::Idle;
+    }
+
+    /// Ends the tool calls a session closed on left without a result.
+    pub fn close_unfinished(&mut self) {
+        for (_, entry) in &mut self.entries {
+            if let Entry::Tool {
+                result: result @ None,
+                ..
+            } = entry
+            {
+                *result = Some(ToolResult {
+                    output: "Not done: the session was closed first".to_owned(),
+                    pictures: Vec::new(),
+                    is_error: true,
+                    patch: Vec::new(),
+                });
+            }
+        }
     }
 
     /// The next compaction is one the chat asked for because it sat idle, which its line says.

@@ -174,6 +174,8 @@ mod native {
         let spawned = harness.script.borrow().spawned;
         input(&harness, cx, "/clear");
         press(&harness, cx, "enter");
+        assert_eq!(harness.script.borrow().spawned, spawned, "it asks");
+        harness.with_window(cx, |window, cx| window.click("start-over-stop", cx));
         assert_eq!(harness.script.borrow().spawned, spawned + 1);
         assert_eq!(harness.status(cx), Status::Idle);
         assert!(shown(&harness, cx, "chat-empty"));

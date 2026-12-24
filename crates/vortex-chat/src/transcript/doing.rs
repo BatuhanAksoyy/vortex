@@ -26,6 +26,7 @@ pub(super) struct Doing {
 pub struct Failure<'a> {
     pub id: EntryId,
     pub text: &'a str,
+    pub tone: Tone,
     /// Something was told after it, such as a change of account.
     pub moved_on: bool,
 }
@@ -54,12 +55,13 @@ impl Transcript {
         since.find_map(|(id, entry)| {
             if let Entry::Notice {
                 text,
-                tone: Tone::Failure,
+                tone: tone @ (Tone::Failure | Tone::Stopped),
             } = entry
             {
                 return Some(Failure {
                     id: *id,
                     text,
+                    tone: *tone,
                     moved_on,
                 });
             }

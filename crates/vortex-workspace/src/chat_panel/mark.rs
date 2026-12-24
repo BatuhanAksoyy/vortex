@@ -3,7 +3,7 @@
 
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    App, SharedString, TestSupportExt,
+    AnyElement, App, SharedString, TestSupportExt,
     assets::IconName as Lucide,
     component::{ActiveTheme as _, Icon, Sizable as _, tooltip::Tooltip},
     div,
@@ -28,11 +28,50 @@ impl Unseen {
         self.finished = false;
     }
 
+    pub(super) fn is_shown(&self) -> bool {
+        !self.covered
+    }
+
     pub(super) fn follow(&mut self, event: &ChatEvent) {
         match event {
             ChatEvent::TurnStarted => self.finished = false,
             ChatEvent::TurnEnded { .. } => self.finished = self.covered,
             _ => {}
+        }
+    }
+}
+
+/// How a session stands, for a glance.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Mark {
+    Waiting,
+    Working,
+    Finished,
+}
+
+impl Mark {
+    pub fn says(self) -> &'static str {
+        match self {
+            Self::Waiting => "Waiting for you",
+            Self::Working => "Working",
+            Self::Finished => "Finished",
+        }
+    }
+
+    pub fn icon(self, cx: &App) -> AnyElement {
+        let theme = cx.theme();
+        let icon = |name| Icon::new(name).small();
+        match self {
+            Self::Waiting => icon(Lucide::CircleAlert)
+                .text_color(theme.warning)
+                .into_any_element(),
+            Self::Working => {
+                let dot = div().size_1p5().rounded_full().bg(theme.primary);
+                dot.into_any_element()
+            }
+            Self::Finished => icon(Lucide::CircleCheck)
+                .text_color(theme.success)
+                .into_any_element(),
         }
     }
 }
@@ -43,26 +82,24 @@ impl ChatPanel {
         self.review.is_some() || self.chat.read(cx).remote_asking()
     }
 
-    pub(super) fn mark(&self, cx: &App) -> Option<impl IntoElement + use<>> {
-        let theme = cx.theme();
-        let icon = |name| Icon::new(name).small();
-        let (says, mark) = if self.is_waiting(cx) {
-            let mark = icon(Lucide::CircleAlert).text_color(theme.warning);
-            ("Waiting for you", mark.into_any_element())
+    pub fn mark_shown(&self, cx: &App) -> Option<Mark> {
+        if self.is_waiting(cx) {
+            Some(Mark::Waiting)
         } else if self.is_working(cx) {
-            let dot = div().size_1p5().rounded_full().bg(theme.primary);
-            ("Working", dot.into_any_element())
-        } else if self.unseen.finished {
-            let mark = icon(Lucide::CircleCheck).text_color(theme.success);
-            ("Finished", mark.into_any_element())
+            Some(Mark::Working)
         } else {
-            return None;
-        };
+            self.unseen.finished.then_some(Mark::Finished)
+        }
+    }
+
+    pub(super) fn mark(&self, cx: &App) -> Option<impl IntoElement + use<>> {
+        let mark = self.mark_shown(cx)?;
+        let says = mark.says();
         let mark = div()
             .id("chat-mark")
             .test_support()
             .aria_label(SharedString::from(says))
-            .child(mark)
+            .child(mark.icon(cx))
             .tooltip(move |window, cx| Tooltip::new(says).build(window, cx));
         Some(mark)
     }

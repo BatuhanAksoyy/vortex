@@ -25,18 +25,6 @@ impl SessionTold {
     }
 }
 
-impl Hub {
-    /// How many chats have a turn running, in `window` or in all.
-    pub fn working(&self, window: Option<AnyWindowHandle>, cx: &gpui_kit::App) -> usize {
-        let there = |chat: &&Tracked| window.is_none_or(|window| window == chat.window);
-        let panels = self.chats.iter().filter(there);
-        panels
-            .filter_map(|chat| chat.panel.upgrade())
-            .filter(|panel| panel.read(cx).is_working(cx))
-            .count()
-    }
-}
-
 /// The name the phone calls a chat by.
 pub(super) fn key(id: EntityId) -> String {
     format!("c{}", id.as_u64())

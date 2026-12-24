@@ -29,6 +29,7 @@ impl Workspace {
         let Some(ix) = self.chats.iter().position(|tab| &tab.panel == panel) else {
             return;
         };
+        self.remember_closed(panel, cx);
         self.chats.remove(ix);
         remote::hub(cx).update(cx, |hub, cx| hub.forget_chat(panel.entity_id(), cx));
         self.drop_browser_window(panel.entity_id(), cx);
@@ -40,7 +41,7 @@ impl Workspace {
             let next = self.displayed_chat(cx);
             self.activate(next, window, cx);
         }
-        if self.chats.is_empty() {
+        if self.chats.is_empty() && self.missing.is_empty() {
             self.show_start_page(window, cx);
         }
         self.sync_running(cx);

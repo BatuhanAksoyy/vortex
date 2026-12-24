@@ -51,8 +51,15 @@ impl Workspace {
     /// Installs the CLI of harness `agent`, missing here.
     pub(super) fn install_cli(&self, agent: &str, cx: &mut Context<Self>) {
         let shown = self.cli_versions.iter().find(|shown| shown.agent == agent);
-        if let Some(shown) = shown {
+        let Some(shown) = shown else {
+            return;
+        };
+        // The start page tells itself how it goes, and an open panel would
+        // cover the first chat's send button.
+        if self.chats.is_empty() {
             shown.view.update(cx, CliVersion::start_install);
+        } else {
+            shown.view.update(cx, CliVersion::show_install);
         }
     }
 

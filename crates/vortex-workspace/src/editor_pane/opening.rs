@@ -5,7 +5,7 @@ use std::{ops::Range, path::PathBuf};
 
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    Context, Window,
+    App, Context, Window,
     component::{
         WindowExt as _,
         input::{EditorState, Position},
@@ -134,6 +134,17 @@ impl EditorPane {
 }
 
 impl Document {
+    /// Where the cursor is.
+    pub fn spot(&self, cx: &App) -> Spot {
+        let editor = self.editor.read(cx);
+        let before = &editor.value()[..editor.cursor()];
+        let column = before.len() - before.rfind('\n').map_or(0, |at| at + 1);
+        Spot {
+            line: editor.cursor_position().line,
+            columns: column..column,
+        }
+    }
+
     /// Selects `spot` and shows it with the lines around it.
     pub fn go_to(&mut self, spot: &Spot, window: &mut Window, cx: &mut Context<Self>) {
         self.editor.update(cx, |editor, cx| {

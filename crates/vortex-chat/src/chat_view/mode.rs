@@ -99,14 +99,12 @@ impl ChatView {
     }
 
     /// The mode the agent reported or the user chose; `None` until then,
-    /// while the user's own settings decide it. Never bypassing permissions:
-    /// this is kept for the chat to reopen in, and that one is confirmed
-    /// anew.
+    /// while the user's own settings decide it. This is for the chat to
+    /// reopen in and for new ones to start in, so what the user agreed to
+    /// for the conversation alone is left out: that is confirmed anew.
     #[must_use]
     pub fn known_mode(&self) -> Option<PermissionMode> {
-        self.agent
-            .start_mode()
-            .filter(|mode| *mode != PermissionMode::BypassPermissions)
+        self.agent.mode_elsewhere()
     }
 
     /// The mode a plan the user asked for goes on in once approved. Reopen

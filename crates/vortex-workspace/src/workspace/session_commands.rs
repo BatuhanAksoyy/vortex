@@ -1,11 +1,16 @@
 //! The commands that open, close and go through the window's sessions.
 
-use gpui_kit::{Context, Entity, Window};
+use gpui_kit::{App, Context, Entity, Window};
 
 use vortex_chat::ChatView;
 
-use super::Workspace;
-use crate::chat_panel::{ChatPanel, ChatPanelEvent};
+use super::{Destination as Elsewhere, Workspace};
+use crate::{
+    chat_panel::{ChatPanel, ChatPanelEvent},
+    commands::{OpenProject, ShowSession},
+    pickers::Destination,
+    project::folder_name,
+};
 
 impl Workspace {
     /// Beside the active one; without any, a folder is asked for first.
@@ -25,6 +30,30 @@ impl Workspace {
         self.ask_active_chat(ChatPanelEvent::Close, cx);
     }
 
+    pub fn close_other_sessions(&mut self, _: &mut Window, cx: &mut Context<Self>) {
+        self.ask_active_chat(ChatPanelEvent::CloseOthers, cx);
+    }
+
+    pub fn move_to_new_window(&mut self, _: &mut Window, cx: &mut Context<Self>) {
+        self.ask_active_chat(ChatPanelEvent::MoveTo(Elsewhere::New), cx);
+    }
+
+    pub fn split_session_right(&mut self, _: &mut Window, cx: &mut Context<Self>) {
+        self.ask_active_chat(ChatPanelEvent::SplitRight, cx);
+    }
+
+    pub fn split_session_down(&mut self, _: &mut Window, cx: &mut Context<Self>) {
+        self.ask_active_chat(ChatPanelEvent::SplitDown, cx);
+    }
+
+    pub fn next_group(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.focus_group(false, window, cx);
+    }
+
+    pub fn previous_group(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.focus_group(true, window, cx);
+    }
+
     pub fn next_session(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let next = self.sessions_after_active().next();
         self.go_to_session(next, window, cx);
@@ -41,6 +70,39 @@ impl Workspace {
             .sessions_after_active()
             .find(|panel| panel.read(cx).is_waiting(cx));
         self.go_to_session(waiting, window, cx);
+    }
+
+    /// What the command palette goes to by name: every open session, those
+    /// that wait for the user first, and the folders to open.
+    pub(super) fn palette_places(&self, cx: &App) -> Vec<Destination> {
+        let mut panels: Vec<_> = self.chats.iter().map(|tab| &tab.panel).collect();
+        panels.sort_by_key(|panel| !panel.read(cx).is_waiting(cx));
+        let sessions = panels.into_iter().map(|panel| {
+            let shown = panel.read(cx);
+            let title = shown.chat().read(cx).title().unwrap_or("New session");
+            let project = shown.project().read(cx).name();
+            Destination {
+                label: format!("Go to: {title} · {project}").into(),
+                action: Box::new(ShowSession(panel.entity_id().as_u64())),
+            }
+        });
+        let folders = self
+            .folders_to_pick()
+            .into_iter()
+            .filter(|folder| folder.is_dir())
+            .map(|folder| Destination {
+                label: format!("Open Project: {}", folder_name(&folder)).into(),
+                action: Box::new(OpenProject(folder)),
+            });
+        sessions.chain(folders).collect()
+    }
+
+    /// Shows the session the palette calls `id`.
+    pub fn show_session(&mut self, id: u64, window: &mut Window, cx: &mut Context<Self>) {
+        let panel = self.chats.iter().map(|tab| &tab.panel);
+        let mut panel = panel.filter(|panel| panel.entity_id().as_u64() == id);
+        let panel = panel.next().cloned();
+        self.go_to_session(panel, window, cx);
     }
 
     /// Has the active chat do something.

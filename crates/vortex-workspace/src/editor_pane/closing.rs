@@ -1,5 +1,7 @@
 //! Closing tabs without losing what was typed.
 
+use std::path::PathBuf;
+
 use gpui_kit::prelude::*;
 use gpui_kit::{
     Context, Entity, Window,
@@ -11,6 +13,9 @@ use gpui_kit::{
 };
 
 use super::{EditorPane, document::Document};
+
+/// Files closed before the last this many are not kept to reopen.
+const MAX_CLOSED: usize = 20;
 
 impl EditorPane {
     /// Closes the active tab, asking first when it has unsaved changes.
@@ -87,12 +92,32 @@ impl EditorPane {
             return;
         };
         self.tabs.remove(ix);
+        let closed = document.read(cx);
+        if let Some(path) = closed.path().map(PathBuf::from) {
+            let spot = closed.spot(cx);
+            self.closed.push((path, spot));
+            if self.closed.len() > MAX_CLOSED {
+                self.closed.remove(0);
+            }
+        }
         if self.tabs.is_empty() {
             self.active = None;
             cx.notify();
         } else {
             self.activate(ix.min(self.tabs.len() - 1), window, cx);
         }
+    }
+
+    /// Opens the file closed last again where its cursor was; `false` when
+    /// none closed here is still there.
+    pub fn reopen_closed(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        while let Some((path, spot)) = self.closed.pop() {
+            if path.is_file() && !self.shows(&path, cx) {
+                self.open_at(path, Some(spot), window, cx);
+                return true;
+            }
+        }
+        false
     }
 
     fn save_these(

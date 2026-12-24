@@ -214,6 +214,7 @@ mod chat {
         harness.type_and_send(cx, "one");
         harness.emit(cx, started("s-1"));
         harness.with_window(cx, |window, cx| window.click("chat-new", cx));
+        harness.with_window(cx, |window, cx| window.click("start-over-stop", cx));
         assert_eq!(harness.status(cx), Status::Idle);
         harness.type_and_send(cx, "two");
         assert_eq!(harness.script.borrow().spawned, 2);

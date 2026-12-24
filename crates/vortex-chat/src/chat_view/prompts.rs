@@ -6,7 +6,7 @@ use gpui_kit::{
     Context, Entity, EventEmitter, Focusable, Window,
     component::message_scroller::MessageScrollerState,
 };
-use vortex_agent::{Decision, PermissionRequest, Refusals, SessionCommand};
+use vortex_agent::{Decision, PermissionRequest, Refusals, Remember, SessionCommand};
 
 use super::{ChatEvent, ChatView, ShownPrompt};
 use crate::{
@@ -27,6 +27,11 @@ impl ChatView {
             return;
         };
         let words = self.words_unheard(&decision);
+        if matches!(decision, Decision::AllowAlways(_))
+            && request.remember == Some(Remember::AcceptEdits)
+        {
+            self.agent.edits_allowed();
+        }
         // A plan is asked about once its turn has ended; agreed to, it is
         // the next one.
         let starts = decision == Decision::Allow && request.tool == "ExitPlanMode";
@@ -37,6 +42,7 @@ impl ChatView {
         if starts && self.status() != Status::Running {
             self.transcript.start_running();
             self.sync_spinner(cx);
+            self.write_notes(false, cx);
             cx.emit(ChatEvent::TurnStarted);
         }
         if let Some(words) = words {

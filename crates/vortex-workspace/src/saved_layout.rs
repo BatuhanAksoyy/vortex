@@ -51,6 +51,10 @@ pub struct SavedChat {
     /// `None` starts it with the effort the user's settings say.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub effort: Option<Effort>,
+    /// What the message written in a chat with no conversation yet is kept
+    /// under; `None` when none is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub draft: Option<String>,
     /// The settings chosen for the chat alone; `None` when there are none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub settings: Option<serde_json::Value>,
@@ -229,6 +233,7 @@ mod tests {
                     mode: (*id == "s-1").then_some(PermissionMode::Plan),
                     after_plan: (*id == "s-1").then_some(PermissionMode::Auto),
                     effort: (*id == "s-2").then_some(Effort::Max),
+                    draft: None,
                     settings: None,
                 })
                 .collect(),

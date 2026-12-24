@@ -31,7 +31,7 @@ use gpui_kit::{
 use vortex_chat::scale::ScaledButton as _;
 use vortex_project::TreeNode;
 
-use crate::{editor_pane::EditorPane, repo_status::RepoStatus};
+use crate::{editor_pane::EditorPane, missing_session::not_available, repo_status::RepoStatus};
 
 const TREE_WIDTH_REMS: f32 = 15.0;
 
@@ -49,6 +49,8 @@ pub struct FilesPage {
     repo: Entity<RepoStatus>,
     /// What the tree shows, so the same listing leaves it alone.
     nodes: Vec<TreeNode>,
+    /// The folder is not there, which shows in place of the tree.
+    gone: bool,
     kinds: Rc<ignored::Kinds>,
     /// The ignored folders read so far.
     loaded: ignored::Loaded,
@@ -94,6 +96,7 @@ impl FilesPage {
             editor,
             repo,
             nodes: Vec::new(),
+            gone: false,
             kinds: Rc::default(),
             loaded: ignored::Loaded::new(),
             expanded: HashSet::new(),
@@ -118,6 +121,13 @@ impl FilesPage {
         }
         if let Some(pending) = self.pending.take() {
             self.reveal(&pending, cx);
+        }
+    }
+
+    pub fn set_gone(&mut self, gone: bool, cx: &mut Context<Self>) {
+        if self.gone != gone {
+            self.gone = gone;
+            cx.notify();
         }
     }
 
@@ -247,6 +257,18 @@ impl FilesPage {
             )
     }
 
+    fn gone_note(&self, cx: &Context<Self>) -> impl IntoElement {
+        let said = SharedString::from(not_available(&self.root));
+        div()
+            .id("files-gone")
+            .test_support()
+            .aria_label(said.clone())
+            .p_3()
+            .text_sm()
+            .text_color(cx.theme().muted_foreground)
+            .child(said)
+    }
+
     fn side(&self, cx: &Context<Self>) -> impl IntoElement {
         let right = crate::config::window_settings(Some(&self.root), cx)
             .layout
@@ -272,7 +294,13 @@ impl FilesPage {
                     .min_h_0()
                     .py_1()
                     .track_focus(&self.tree_stop)
-                    .child(self.render_tree(cx)),
+                    .map(|side| {
+                        if self.gone {
+                            side.child(self.gone_note(cx))
+                        } else {
+                            side.child(self.render_tree(cx))
+                        }
+                    }),
             )
     }
 }

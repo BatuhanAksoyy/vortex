@@ -8,7 +8,7 @@ use super::{EntryContext, links, show_more, sub_line};
 use crate::{
     code_block::{self, CodeLine, Part, ROWS_IN_VIEW},
     decided,
-    edit_diff::{self, EditDiff, LineKind},
+    edit_diff::{self, EditDiff, LineKind, Tense},
     tool_format,
     transcript::ToolResult,
 };
@@ -144,7 +144,9 @@ fn edit(
     let (lines, numbered, summary) = if patch.is_empty() {
         let diff = EditDiff::of(&call.name, &call.input).unwrap_or_default();
         let lines = code_block::edit_lines(&diff);
-        (lines, diff.numbered(), diff.summary())
+        // Refused, stopped or still asked about, nothing was done yet.
+        let tense = result.map_or(Tense::ToDo, |_| Tense::Done);
+        (lines, diff.numbered(), diff.summary(tense))
     } else {
         let lines = code_block::patch_lines(patch);
         (lines, false, edit_diff::patch_summary(patch))

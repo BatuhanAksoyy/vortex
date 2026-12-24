@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    Anchor, Context, SharedString, WeakEntity,
+    Anchor, App, Context, SharedString, TestSupportExt as _, WeakEntity,
     component::{
         ActiveTheme as _, Icon,
         button::{Button, ButtonVariants as _},
@@ -18,7 +18,11 @@ use gpui_kit::{
 use vortex_chat::scale::{ScaledButton as _, ScaledIcon as _};
 
 use super::Workspace;
-use crate::{chat_panel::ChatPanel, menu_label::truncated, project::folder_name};
+use crate::{
+    chat_panel::{ChatPanel, Mark},
+    menu_label::truncated,
+    project::folder_name,
+};
 
 const MENU_WIDTH: f32 = 280.;
 /// Recent folders past this many are left to the projects page.
@@ -31,6 +35,7 @@ struct Shown {
     panel: WeakEntity<ChatPanel>,
     label: SharedString,
     active: bool,
+    mark: Option<Mark>,
 }
 
 impl Workspace {
@@ -44,8 +49,9 @@ impl Workspace {
         folders
     }
 
-    pub(super) fn render_switcher(&self, name: String, cx: &Context<Self>) -> impl IntoElement {
-        let sessions: Vec<Shown> = self
+    /// Those that wait for the user first.
+    fn sessions_shown(&self, cx: &App) -> Vec<Shown> {
+        let mut sessions: Vec<Shown> = self
             .chats
             .iter()
             .map(|tab| {
@@ -55,9 +61,16 @@ impl Workspace {
                     panel: tab.panel.downgrade(),
                     label: format!("{} · {title}", panel.project().read(cx).name()).into(),
                     active: self.active_chat.as_ref() == Some(&tab.panel),
+                    mark: panel.mark_shown(cx),
                 }
             })
             .collect();
+        sessions.sort_by_key(|shown| shown.mark != Some(Mark::Waiting));
+        sessions
+    }
+
+    pub(super) fn render_switcher(&self, name: String, cx: &Context<Self>) -> impl IntoElement {
+        let sessions = self.sessions_shown(cx);
         let recent = self.switcher_folders();
         let view = cx.entity().downgrade();
         Button::new("window-switcher")
@@ -111,9 +124,40 @@ impl Workspace {
     }
 }
 
+/// Goes to the next session that waits for the user, told of beside the
+/// menu: its own tab may be out of sight.
+pub(super) fn waiting_button(count: usize, cx: &Context<Workspace>) -> Option<Button> {
+    let words = match count {
+        0 => return None,
+        1 => "1 waiting".to_owned(),
+        count => format!("{count} waiting"),
+    };
+    Some(
+        Button::new("window-waiting")
+            .ghost()
+            .control_labelled(gpui_kit::assets::IconName::CircleAlert, words)
+            .text_color(cx.theme().warning)
+            .tab_stop(false)
+            .tooltip("Go to the Next Session Waiting for You")
+            .on_click(cx.listener(|this, _, window, cx| this.next_waiting_session(window, cx))),
+    )
+}
+
 fn session_item(shown: &Shown, view: &WeakEntity<Workspace>) -> PopupMenuItem {
     let (panel, view) = (shown.panel.clone(), view.clone());
-    PopupMenuItem::element(truncated(shown.label.clone()))
+    let (label, mark) = (truncated(shown.label.clone()), shown.mark);
+    let row = move |window: &mut gpui_kit::Window, cx: &mut gpui_kit::App| {
+        let mark = mark.map(|mark| {
+            div()
+                .id(mark.says())
+                .test_support()
+                .aria_label(mark.says())
+                .child(mark.icon(cx))
+        });
+        let row = h_flex().w_full().gap_2().justify_between();
+        row.child(label(window, cx)).children(mark)
+    };
+    PopupMenuItem::element(row)
         .checked(shown.active)
         .on_click(move |_, window, cx| {
             let Some(panel) = panel.upgrade() else {
@@ -125,7 +169,13 @@ fn session_item(shown: &Shown, view: &WeakEntity<Workspace>) -> PopupMenuItem {
 
 fn folder_item(folder: &Path, view: &WeakEntity<Workspace>) -> PopupMenuItem {
     let (path, view) = (folder.to_path_buf(), view.clone());
-    PopupMenuItem::element(truncated(folder_name(folder).into()))
+    let missing = !folder.is_dir();
+    let mut name = folder_name(folder);
+    if missing {
+        name.push_str(" · Not available");
+    }
+    PopupMenuItem::element(truncated(name.into()))
+        .disabled(missing)
         .icon(Icon::new(gpui_kit::assets::IconName::FolderOpen))
         .on_click(move |_, window, cx| {
             let _ = view.update(cx, |this, cx| this.open_folder(&path, window, cx));

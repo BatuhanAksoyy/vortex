@@ -13,8 +13,8 @@ use gpui_kit::{
     },
 };
 
-use super::Workspace;
-use crate::{chat_panel::ChatPanel, editor_pane::Document, remote, updates::Updates, windows};
+use super::{Destination, Workspace};
+use crate::{chat_panel::ChatPanel, editor_pane::Document, updates::Updates, windows};
 
 impl Workspace {
     pub(super) fn ask_to_close_chat(
@@ -23,21 +23,93 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.ask_to_close_these(vec![panel.clone()], "Close this session?", window, cx);
+    }
+
+    /// The other tabs in the group of `panel`.
+    pub(super) fn ask_to_close_others(
+        &mut self,
+        panel: &Entity<ChatPanel>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let others = self.tabs_beside(panel, cx);
+        self.ask_to_close_these(others, "Close the other sessions?", window, cx);
+    }
+
+    /// Every tab of the project `panel` works in.
+    pub(super) fn ask_to_close_project(
+        &mut self,
+        panel: &Entity<ChatPanel>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let project = panel.read(cx).project().clone();
+        let panels = self.chats.iter().map(|tab| &tab.panel);
+        let of_project = panels.filter(|panel| *panel.read(cx).project() == project);
+        let title = "Close the project's sessions?";
+        self.ask_to_close_these(of_project.cloned().collect(), title, window, cx);
+    }
+
+    /// Closes `panels`, asking once when any has something to lose.
+    fn ask_to_close_these(
+        &mut self,
+        panels: Vec<Entity<ChatPanel>>,
+        title: &'static str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let closing = panels.iter().map(|panel| panel.read(cx));
         let asked = Asked {
-            title: "Close this session?",
+            title,
             verb: "Close",
-            agents: usize::from(panel.read(cx).is_working(cx)),
+            agents: names_at_work(closing.clone(), cx),
+            programs: closing.map(|panel| panel.programs(cx)).sum(),
+            unsaved: Vec::new(),
+        };
+        if asked.loses_nothing() {
+            for panel in &panels {
+                self.close_chat(panel, window, cx);
+            }
+            return;
+        }
+        let workspace = cx.entity().downgrade();
+        ask(asked, window, cx, move |window, cx| {
+            for panel in &panels {
+                let _ = workspace.update(cx, |this, cx| this.close_chat(panel, window, cx));
+            }
+        });
+    }
+
+    /// Moves the session of `panel`, whose terminals end with its tab here.
+    pub(super) fn ask_to_move(
+        &mut self,
+        panel: &Entity<ChatPanel>,
+        to: Destination,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let asked = Asked {
+            title: "Move this session?",
+            verb: "Move",
+            agents: Vec::new(),
             programs: panel.read(cx).programs(cx),
             unsaved: Vec::new(),
         };
         if asked.loses_nothing() {
-            self.close_chat(panel, window, cx);
+            self.move_session(panel, to, window, cx);
             return;
         }
-        let (workspace, closed) = (cx.entity().downgrade(), panel.clone());
+        let (workspace, moved) = (cx.entity().downgrade(), panel.clone());
         ask(asked, window, cx, move |window, cx| {
-            let _ = workspace.update(cx, |this, cx| this.close_chat(&closed, window, cx));
+            let _ = workspace.update(cx, |this, cx| this.move_session(&moved, to, window, cx));
         });
+    }
+
+    /// The names of the sessions at work in this window, those that wait for
+    /// the user said to.
+    fn at_work(&self, cx: &App) -> Vec<String> {
+        names_at_work(self.chats.iter().map(|tab| tab.panel.read(cx)), cx)
     }
 
     /// The programs this window's terminals run.
@@ -54,6 +126,24 @@ impl Workspace {
             .flat_map(|editor| editor.read(cx).unsaved(cx))
             .collect()
     }
+}
+
+/// More sessions than this are counted, not named.
+const MAX_NAMED: usize = 3;
+
+/// "Fix the build is still working", for each of `panels` that is.
+fn names_at_work<'a>(panels: impl Iterator<Item = &'a ChatPanel>, cx: &App) -> Vec<String> {
+    let at_work = panels.filter(|panel| panel.is_working(cx));
+    at_work
+        .map(|panel| {
+            let name = crate::chat_panel::tab_title(panel.chat().read(cx).title());
+            if panel.is_waiting(cx) {
+                format!("“{name}” is waiting for you")
+            } else {
+                format!("“{name}” is still working")
+            }
+        })
+        .collect()
 }
 
 /// Quits Vortex, asking first when something would be lost.
@@ -111,8 +201,8 @@ pub(super) fn may_close(window: &mut Window, cx: &mut App) -> bool {
 struct Asked {
     title: &'static str,
     verb: &'static str,
-    /// The sessions at work.
-    agents: usize,
+    /// The sessions at work, by name.
+    agents: Vec<String>,
     /// The programs running in terminals.
     programs: usize,
     unsaved: Vec<Entity<Document>>,
@@ -131,7 +221,9 @@ impl Asked {
         Self {
             title,
             verb,
-            agents: remote::hub(cx).read(cx).working(window, cx),
+            agents: windows::workspaces(window, cx)
+                .flat_map(|workspace| workspace.read(cx).at_work(cx))
+                .collect(),
             programs: windows::workspaces(window, cx)
                 .map(|workspace| workspace.read(cx).programs(cx))
                 .sum(),
@@ -140,18 +232,23 @@ impl Asked {
     }
 
     fn loses_nothing(&self) -> bool {
-        self.agents == 0 && self.programs == 0 && self.unsaved.is_empty()
+        self.agents.is_empty() && self.programs == 0 && self.unsaved.is_empty()
     }
 
     fn description(&self, cx: &App) -> String {
-        let agents = match self.agents {
-            0 => String::new(),
-            1 => "An agent is still working. This stops it, and messages waiting to be sent are \
-                  lost."
-                .to_owned(),
-            count => format!(
-                "{count} agents are still working. This stops them, and messages waiting to be \
-                 sent are lost."
+        let agents = match self.agents.as_slice() {
+            [] => String::new(),
+            [one] => {
+                format!("{one}. This stops its agent, and messages waiting to be sent are lost.")
+            }
+            [some @ .., last] if some.len() < MAX_NAMED => format!(
+                "{} and {last}. This stops their agents, and messages waiting to be sent are lost.",
+                some.join(", ")
+            ),
+            many => format!(
+                "{} agents are still working. This stops them, and messages waiting to be sent \
+                 are lost.",
+                many.len()
             ),
         };
         let files = match self.unsaved.as_slice() {

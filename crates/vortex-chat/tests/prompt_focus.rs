@@ -181,7 +181,7 @@ mod prompt_focus {
         harness.with_window(cx, |window, _| {
             let card = window.find("permission-prompt").bounds();
             let lines = window.find("permission-edit");
-            assert_eq!(lines.label(), Some("Added 1 line, removed 2 lines"));
+            assert_eq!(lines.label(), Some("Adds 1 line, removes 2 lines"));
             assert!(lines.bounds().bottom() <= card.bottom(), "inside the card");
         });
     }

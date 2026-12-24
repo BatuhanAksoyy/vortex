@@ -21,11 +21,11 @@ pub(super) fn render(text: &str, tone: Tone, context: &EntryContext, cx: &App) -
     let theme = cx.theme();
     let color = match tone {
         Tone::Plain => theme.muted_foreground,
-        Tone::Warning => theme.warning,
+        Tone::Warning | Tone::Stopped => theme.warning,
         Tone::Error | Tone::Failure => theme.danger,
     };
     let sentence = match tone {
-        Tone::Plain | Tone::Warning => None,
+        Tone::Plain | Tone::Warning | Tone::Stopped => None,
         Tone::Error => failure::sentence(text),
         Tone::Failure => failure::of_turn(text, context.agent),
     };
@@ -55,6 +55,7 @@ fn offer(remedy: Remedy, context: &EntryContext) -> impl IntoElement + use<> {
         Remedy::TryAgain => "notice-try-again",
         Remedy::SignIn => "notice-sign-in",
         Remedy::Compact => "notice-compact",
+        Remedy::Continue => "notice-continue",
     };
     let button = Button::new(id)
         .outline()

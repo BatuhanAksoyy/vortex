@@ -123,7 +123,7 @@ impl PermissionPrompt {
             )),
             Some(Remember::AcceptEdits) => options.push((
                 "permission-always",
-                "Yes, and auto-accept edits",
+                "Yes, and accept all edits in this session",
                 always(RuleScope::Session),
             )),
             None => {}

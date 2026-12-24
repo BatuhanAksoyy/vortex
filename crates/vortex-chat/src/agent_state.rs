@@ -14,6 +14,7 @@ use crate::{prompt_cache::PromptCache, spent::Spent};
 
 mod choices;
 mod menu;
+mod modes;
 
 use choices::Choices;
 pub use menu::{MENU_MODES, effort_description, effort_label, mode_words, next_mode};
@@ -36,6 +37,9 @@ pub struct AgentState {
     /// model takes none.
     effort: Option<Effort>,
     choices: Choices,
+    /// The mode before a permission card's answer let every edit through,
+    /// which holds for this conversation alone.
+    before_edits_allowed: Option<PermissionMode>,
     context: Option<ContextUsage>,
     cache: PromptCache,
     spent: Spent,
@@ -222,61 +226,6 @@ impl AgentState {
 
     pub fn chosen_model(&self) -> Option<&str> {
         self.chosen_model.as_deref()
-    }
-
-    pub fn mode(&self) -> PermissionMode {
-        self.mode.unwrap_or_default()
-    }
-
-    pub fn choose_mode(&mut self, mode: PermissionMode) {
-        self.choices.pick_mode(mode);
-    }
-
-    /// The mode to start a new process in, once one is known.
-    pub fn start_mode(&self) -> Option<PermissionMode> {
-        match (self.choices.mode(), self.mode) {
-            // A plan under way goes on, as it asks before anything changes.
-            (Some(PermissionMode::AskBeforeEdits), Some(PermissionMode::Plan)) => self.mode,
-            (chosen, reported) => chosen.or(reported),
-        }
-    }
-
-    /// The mode to go on in once the plan the user asked for is approved.
-    pub fn mode_after_plan(&self) -> Option<PermissionMode> {
-        self.choices.after_plan()
-    }
-
-    /// The mode the user chose while the agent asks before edits instead.
-    pub fn lost_mode(&self) -> Option<PermissionMode> {
-        (self.choices.held_mode()).filter(|_| self.mode() == PermissionMode::AskBeforeEdits)
-    }
-
-    /// Folds `event` into the user's choices, before [`Self::apply`] takes
-    /// it, and returns what to ask the agent for to bring back a choice it
-    /// left by itself.
-    pub fn restore_choice(&mut self, event: &AgentEvent) -> Option<SessionCommand> {
-        match event {
-            AgentEvent::Ready(info) => self
-                .choices
-                .on_started_in(info.mode)
-                .map(SessionCommand::SetMode),
-            AgentEvent::ModeChanged(mode) => self
-                .choices
-                .on_mode(self.mode(), *mode)
-                .map(SessionCommand::SetMode),
-            AgentEvent::ModelChanged(_) => {
-                self.choices.on_model();
-                None
-            }
-            // Ultracode reports an effort of its own.
-            AgentEvent::EffortChanged(effort) if !self.boosts.ultracode => {
-                let supported = self.efforts().to_vec();
-                self.choices
-                    .on_effort(*effort, &supported)
-                    .map(SessionCommand::SetEffort)
-            }
-            _ => None,
-        }
     }
 
     pub fn effort(&self) -> Option<Effort> {

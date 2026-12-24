@@ -21,16 +21,23 @@ impl ChatPanel {
         cx: &mut Context<Self>,
     ) {
         let current = self.project.read(cx).root().to_owned();
-        let page =
-            cx.new(|cx| ProjectPicker::new(folders, Some(current), cx).offering_default(default));
+        let page = cx.new(|cx| {
+            ProjectPicker::new(folders, Some(current), window, cx).offering_default(default)
+        });
         let subscription = cx.subscribe_in(&page, window, |this, _, event, window, cx| {
+            if let ProjectPickerEvent::Forget(folder) = event {
+                cx.emit(ChatPanelEvent::ForgetProject(folder.clone()));
+                return;
+            }
             this.close_projects(window, cx);
             match event {
                 ProjectPickerEvent::Pick(folder) if folder != this.project.read(cx).root() => {
                     cx.emit(ChatPanelEvent::OpenProject(folder.clone()));
                 }
                 ProjectPickerEvent::Browse => cx.emit(ChatPanelEvent::BrowseProjects),
-                ProjectPickerEvent::Pick(_) | ProjectPickerEvent::Close => {}
+                ProjectPickerEvent::Pick(_)
+                | ProjectPickerEvent::Forget(_)
+                | ProjectPickerEvent::Close => {}
             }
         });
         ProjectPicker::focus(&page, window, cx);

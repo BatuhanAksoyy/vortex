@@ -51,6 +51,11 @@ pub enum ChatEvent {
     /// The user wants to say where the CLI of harness `agent` is, as it is
     /// not where Vortex looks.
     ChooseAgentPath(&'static str),
+    /// What a chat with no conversation yet has written in its box was
+    /// kept, or is gone.
+    DraftKept,
+    /// The user wants a new conversation in a tab of its own.
+    NewTab,
     /// Customize mode changed how every chat is laid out.
     LookChanged(crate::look::ChatLook),
 }
@@ -154,8 +159,9 @@ impl ChatView {
 
     /// Ends the session and starts over with an empty transcript.
     pub fn new_conversation(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.session = None;
-        self.handoff = None;
+        self.leave_conversation(cx);
+        self.take_draft_along(cx);
+        self.take_back_waiting(window, cx);
         self.held_warnings.clear();
         self.conversation = None;
         self.history_load = None;
@@ -177,6 +183,14 @@ impl ChatView {
         cx.notify();
     }
 
+    /// Ends the session and what holds for its conversation alone.
+    fn leave_conversation(&mut self, cx: &mut Context<Self>) {
+        self.note_closed(cx);
+        self.session = None;
+        self.handoff = None;
+        self.agent.leave_agreed_mode();
+    }
+
     /// Shows the stored conversation and continues it, as a copy when it
     /// is open elsewhere: two writers would interleave one file. Not while
     /// a turn runs, which the restart would cut off.
@@ -188,8 +202,7 @@ impl ChatView {
         if self.switch_backend(stored.agent, window, cx) {
             cx.emit(ChatEvent::AccountChanged);
         }
-        self.session = None;
-        self.handoff = None;
+        self.leave_conversation(cx);
         self.conversation = Some(Conversation {
             id: id.to_owned(),
             fork: open_elsewhere,
@@ -219,9 +232,12 @@ impl ChatView {
                 }
             });
         }));
+        self.restore_draft(id, window, cx);
         self.sync_prompt(window, cx);
         self.sync_spinner(cx);
-        self.ensure_session(window, cx);
+        if !self.cli.unshown {
+            self.ensure_session(window, cx);
+        }
         cx.emit(ChatEvent::SessionChanged);
         cx.notify();
     }
@@ -249,6 +265,7 @@ impl ChatView {
     ) {
         self.kept.restore(id, kept);
         self.transcript.restore(self.kept.merge(messages));
+        self.tell_unfinished();
         if self.conversation.as_ref().is_some_and(|stored| stored.fork) {
             let _ = self.transcript.push_notice(
                 "Open in another program. Messages sent here continue a copy of it.".to_owned(),

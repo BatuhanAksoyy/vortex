@@ -101,6 +101,7 @@ impl Workspace {
     ) {
         self.active_chat = panel;
         self.sync_front(cx);
+        self.sync_title(window, cx);
         self.sync_brand(cx);
         self.sync_aside(window, cx);
         let root = self.project(cx).map(|p| p.read(cx).root().to_owned());
@@ -137,7 +138,7 @@ impl Workspace {
 
     /// Starts working in `folder`: the active chat moves there when nothing
     /// was said in it, otherwise a new one opens beside it.
-    pub(super) fn open_folder(
+    pub(crate) fn open_folder(
         &mut self,
         folder: &Path,
         window: &mut Window,
@@ -199,6 +200,13 @@ impl Workspace {
         folders
     }
 
+    /// Leaves `folder` out of the recent ones from now on.
+    pub(super) fn forget_folder(&mut self, folder: &Path) {
+        if let Err(error) = self.recent.forget(folder) {
+            log::warn!("cannot keep the project list: {error:#}");
+        }
+    }
+
     /// Shows the folders to work in over the active chat.
     pub(super) fn pick_project(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(panel) = self.active_chat.clone() else {
@@ -222,7 +230,7 @@ impl Workspace {
                 None => self.open_folder(&folder, window, cx),
             }
         }
-        if self.active_chat.is_none() {
+        if self.active_chat.is_none() && self.missing.is_empty() {
             self.show_start_page(window, cx);
         }
     }
@@ -230,11 +238,13 @@ impl Workspace {
     pub(super) fn show_start_page(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let folders = self.folders_to_pick();
         let default = self.default_folder.clone();
-        let page = cx.new(|cx| ProjectPicker::new(folders, None, cx).offering_default(default));
+        let page =
+            cx.new(|cx| ProjectPicker::new(folders, None, window, cx).offering_default(default));
         let subscription =
             cx.subscribe_in(&page, window, |this, _, event, window, cx| match event {
                 ProjectPickerEvent::Pick(folder) => this.open_folder(folder, window, cx),
                 ProjectPickerEvent::Browse => this.prompt_open_folder(window, cx),
+                ProjectPickerEvent::Forget(folder) => this.forget_folder(folder),
                 ProjectPickerEvent::Close => {}
             });
         ProjectPicker::focus(&page, window, cx);
@@ -248,7 +258,8 @@ impl Workspace {
     /// The folders to choose from, in place of the chats while none is open.
     pub(super) fn render_start_page(&self, cx: &Context<Self>) -> Option<AnyElement> {
         let (page, _) = self.start_page.as_ref()?;
-        self.active_chat.is_none().then(|| {
+        let empty = self.active_chat.is_none() && self.missing.is_empty();
+        empty.then(|| {
             v_flex()
                 .id("start-page")
                 .test_support()

@@ -5,6 +5,7 @@
 //! focus is, including inside dialogs that are not descendants of the
 //! workspace view.
 
+mod list;
 mod text;
 
 use gpui_kit::{Action, AnyWindowHandle, App, Context, Global, WeakEntity, Window, actions};
@@ -14,6 +15,7 @@ use vortex_chat::{
 };
 
 use crate::workspace::Workspace;
+pub use list::COMMANDS;
 pub use text::{TEXT_COMMANDS, TextCommand};
 
 actions!(
@@ -54,10 +56,29 @@ actions!(
         NextSession,
         PreviousSession,
         NextWaitingSession,
+        CloseOtherSessions,
+        ReopenClosedSession,
+        MoveSessionToNewWindow,
+        SplitSessionRight,
+        SplitSessionDown,
+        FocusNextGroup,
+        FocusPreviousGroup,
+        ResetGroupSizes,
+        ReopenClosedEditor,
         FocusEditor,
         ToggleTabMovesFocus,
     ]
 );
+
+/// Goes to an open session, by its number.
+#[derive(Clone, Debug, PartialEq, Eq, Action)]
+#[action(namespace = vortex, no_json)]
+pub struct ShowSession(pub u64);
+
+/// Works in a folder.
+#[derive(Clone, Debug, PartialEq, Eq, Action)]
+#[action(namespace = vortex, no_json)]
+pub struct OpenProject(pub std::path::PathBuf);
 
 pub struct CommandSpec {
     /// VSCode command id where an equivalent exists, so VSCode keybindings apply.
@@ -70,167 +91,6 @@ impl CommandSpec {
     pub fn action(&self) -> Box<dyn Action> {
         (self.build)()
     }
-}
-
-pub const COMMANDS: &[CommandSpec] = &[
-    spec("workbench.action.quickOpen", "Go to File", || {
-        Box::new(QuickOpen)
-    }),
-    spec("workbench.action.showCommands", "Show All Commands", || {
-        Box::new(ShowCommands)
-    }),
-    spec("workbench.action.chat.open", "Show Chat", || {
-        Box::new(ShowChat)
-    }),
-    spec("workbench.view.explorer", "Show Files", || {
-        Box::new(ShowFiles)
-    }),
-    spec("workbench.view.scm", "Show Changes", || Box::new(ShowGit)),
-    spec("workbench.action.findInFiles", "Search in Files", || {
-        Box::new(ShowSearch)
-    }),
-    spec(
-        "workbench.action.toggleSidebarVisibility",
-        "Toggle Side Panel",
-        || Box::new(ToggleSidePanel),
-    ),
-    spec("simpleBrowser.show", "Toggle Browser", || {
-        Box::new(ToggleBrowser)
-    }),
-    spec(
-        "workbench.action.terminal.toggleTerminal",
-        "Toggle Terminal",
-        || Box::new(ToggleTerminal),
-    ),
-    spec("git.openChange", "Show File Changes", || {
-        Box::new(ToggleChanges)
-    }),
-    spec("workbench.action.openSettings", "Open Settings", || {
-        Box::new(ShowSettings)
-    }),
-    spec("update.checkForUpdate", "Check for Updates…", || {
-        Box::new(CheckForUpdates)
-    }),
-    spec(
-        "workbench.action.openSettingsJson",
-        "Open User Settings (JSON)",
-        || Box::new(OpenSettings),
-    ),
-    spec("vortex.openCommitSettings", "Git: Commit Settings", || {
-        Box::new(OpenCommitSettings)
-    }),
-    spec(
-        "workbench.action.openRawDefaultSettings",
-        "Open Default Settings (JSON)",
-        || Box::new(OpenDefaultSettings),
-    ),
-    spec(
-        "workbench.action.openGlobalKeybindings",
-        "Keyboard Shortcuts",
-        || Box::new(ShowShortcuts),
-    ),
-    spec(
-        "workbench.action.openGlobalKeybindingsFile",
-        "Open Keyboard Shortcuts (JSON)",
-        || Box::new(OpenKeybindings),
-    ),
-    spec(
-        "workbench.action.openDefaultKeybindingsFile",
-        "Open Default Keyboard Shortcuts (JSON)",
-        || Box::new(OpenDefaultKeybindings),
-    ),
-    spec(
-        "workbench.action.files.openFolder",
-        "Open Folder…",
-        || Box::new(OpenFolder),
-    ),
-    spec("workbench.action.newWindow", "New Window", || {
-        Box::new(NewWindow)
-    }),
-    spec("workbench.action.files.save", "Save", || Box::new(Save)),
-    spec("workbench.action.closeActiveEditor", "Close Editor", || {
-        Box::new(CloseEditor)
-    }),
-    spec("workbench.action.splitEditor", "Split Editor", || {
-        Box::new(SplitEditor)
-    }),
-    spec(
-        "workbench.action.focusFirstEditorGroup",
-        "Focus Editor",
-        || Box::new(FocusEditor),
-    ),
-    spec(
-        "editor.action.toggleTabFocusMode",
-        "Toggle Tab Key Moves Focus",
-        || Box::new(ToggleTabMovesFocus),
-    ),
-    spec("workbench.action.nextEditor", "Next Editor", || {
-        Box::new(NextEditor)
-    }),
-    spec("workbench.action.previousEditor", "Previous Editor", || {
-        Box::new(PreviousEditor)
-    }),
-    spec("workbench.action.zoomIn", "Zoom In", || Box::new(ZoomIn)),
-    spec("workbench.action.zoomOut", "Zoom Out", || Box::new(ZoomOut)),
-    spec("workbench.action.zoomReset", "Reset Zoom", || {
-        Box::new(ZoomReset)
-    }),
-    spec("workbench.action.quit", "Quit", || Box::new(Quit)),
-    spec("workbench.action.chat.newChat", "New Session", || {
-        Box::new(NewSession)
-    }),
-    spec(
-        "vortex.newWorktreeSession",
-        "New Session in a Worktree",
-        || Box::new(NewWorktreeSession),
-    ),
-    spec("vortex.closeSession", "Close Session", || {
-        Box::new(CloseSession)
-    }),
-    spec("vortex.nextSession", "Next Session", || {
-        Box::new(NextSession)
-    }),
-    spec("vortex.previousSession", "Previous Session", || {
-        Box::new(PreviousSession)
-    }),
-    spec(
-        "vortex.nextWaitingSession",
-        "Next Session Waiting for You",
-        || Box::new(NextWaitingSession),
-    ),
-    spec("vortex.chat.pageUp", "Scroll Chat Up a Page", || {
-        Box::new(PageUp)
-    }),
-    spec("vortex.chat.pageDown", "Scroll Chat Down a Page", || {
-        Box::new(PageDown)
-    }),
-    spec("vortex.chat.goToStart", "Go to Start of Chat", || {
-        Box::new(GoToStart)
-    }),
-    spec("vortex.chat.goToEnd", "Go to End of Chat", || {
-        Box::new(GoToEnd)
-    }),
-    spec(
-        "vortex.chat.previousMessage",
-        "Go to My Previous Message",
-        || Box::new(PreviousMessage),
-    ),
-    spec("vortex.chat.nextMessage", "Go to My Next Message", || {
-        Box::new(NextMessage)
-    }),
-    spec(
-        "vortex.chat.pasteAsText",
-        "Paste into Message as Plain Text",
-        || Box::new(PasteAsText),
-    ),
-];
-
-const fn spec(
-    id: &'static str,
-    label: &'static str,
-    build: fn() -> Box<dyn Action>,
-) -> CommandSpec {
-    CommandSpec { id, label, build }
 }
 
 pub fn find(id: &str) -> Option<&'static CommandSpec> {
@@ -249,6 +109,7 @@ type Handler = fn(&mut Workspace, &mut Window, &mut Context<Workspace>);
 
 pub fn register(cx: &mut App) {
     register_for_chat(cx);
+    register_for_sessions(cx);
     on::<QuickOpen>(cx, Workspace::quick_open);
     on::<ShowCommands>(cx, Workspace::show_commands);
     on::<ShowChat>(cx, Workspace::show_chat);
@@ -278,12 +139,7 @@ pub fn register(cx: &mut App) {
     on::<ZoomIn>(cx, Workspace::zoom_in);
     on::<ZoomOut>(cx, Workspace::zoom_out);
     on::<ZoomReset>(cx, Workspace::zoom_reset);
-    on::<NewSession>(cx, Workspace::new_session);
-    on::<NewWorktreeSession>(cx, Workspace::new_worktree_session);
-    on::<CloseSession>(cx, Workspace::close_session);
-    on::<NextSession>(cx, Workspace::next_session);
-    on::<PreviousSession>(cx, Workspace::previous_session);
-    on::<NextWaitingSession>(cx, Workspace::next_waiting_session);
+    on::<ReopenClosedEditor>(cx, Workspace::reopen_closed_editor);
     cx.on_action(|_: &NewWindow, cx: &mut App| crate::windows::open_another(cx));
     cx.on_action(|_: &Quit, cx: &mut App| {
         // Deferred as in `with_workspace`; without a window nothing is open
@@ -297,6 +153,35 @@ pub fn register(cx: &mut App) {
             if !matches!(asked, Some(Ok(()))) {
                 cx.quit();
             }
+        });
+    });
+}
+
+fn register_for_sessions(cx: &mut App) {
+    on::<NewSession>(cx, Workspace::new_session);
+    on::<NewWorktreeSession>(cx, Workspace::new_worktree_session);
+    on::<CloseSession>(cx, Workspace::close_session);
+    on::<NextSession>(cx, Workspace::next_session);
+    on::<PreviousSession>(cx, Workspace::previous_session);
+    on::<NextWaitingSession>(cx, Workspace::next_waiting_session);
+    on::<CloseOtherSessions>(cx, Workspace::close_other_sessions);
+    on::<ReopenClosedSession>(cx, Workspace::reopen_closed_session);
+    on::<MoveSessionToNewWindow>(cx, Workspace::move_to_new_window);
+    on::<SplitSessionRight>(cx, Workspace::split_session_right);
+    on::<SplitSessionDown>(cx, Workspace::split_session_down);
+    on::<FocusNextGroup>(cx, Workspace::next_group);
+    on::<FocusPreviousGroup>(cx, Workspace::previous_group);
+    on::<ResetGroupSizes>(cx, Workspace::even_groups);
+    cx.on_action(|action: &ShowSession, cx: &mut App| {
+        let id = action.0;
+        with_workspace(cx, move |workspace, window, cx| {
+            workspace.show_session(id, window, cx);
+        });
+    });
+    cx.on_action(|action: &OpenProject, cx: &mut App| {
+        let folder = action.0.clone();
+        with_workspace(cx, move |workspace, window, cx| {
+            workspace.open_folder(&folder, window, cx);
         });
     });
 }
@@ -332,7 +217,10 @@ fn on<A: Action>(cx: &mut App, handler: Handler) {
 }
 
 /// Deferred so the handler runs after the dispatching window is released.
-fn with_workspace(cx: &mut App, handler: Handler) {
+fn with_workspace(
+    cx: &mut App,
+    handler: impl FnOnce(&mut Workspace, &mut Window, &mut Context<Workspace>) + 'static,
+) {
     let Some(active) = cx.try_global::<ActiveWorkspace>() else {
         return;
     };

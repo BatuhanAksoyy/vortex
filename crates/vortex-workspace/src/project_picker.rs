@@ -5,13 +5,16 @@ use std::path::{Path, PathBuf};
 
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyElement, App, Context, Entity, EventEmitter, FocusHandle, FontWeight, KeyDownEvent,
-    SharedString, TestSupportExt, Window,
+    AnyElement, App, Context, Entity, EventEmitter, FontWeight, SharedString, Subscription,
+    TestSupportExt, WeakEntity, Window,
     assets::IconName as Lucide,
     component::{
         ActiveTheme, Icon, IconName,
         button::{Button, ButtonVariants as _},
-        h_flex, v_flex,
+        h_flex,
+        input::{Enter, Escape, Input, InputEvent, InputState, MoveDown, MoveUp},
+        menu::{ContextMenuExt as _, PopupMenuItem},
+        v_flex,
     },
     div, rems,
 };
@@ -25,11 +28,19 @@ pub enum ProjectPickerEvent {
     Pick(PathBuf),
     /// Ask for a folder that is not listed.
     Browse,
+    /// Keep the folder out of the list; nothing happens to the folder.
+    Forget(PathBuf),
     Close,
 }
 
+struct Listed {
+    folder: PathBuf,
+    /// Its drive may not be connected, or it was moved.
+    missing: bool,
+}
+
 pub struct ProjectPicker {
-    folders: Vec<PathBuf>,
+    folders: Vec<Listed>,
     /// The folder the chat under the page works in; `None` on the start
     /// page, which has nothing to go back to.
     current: Option<PathBuf>,
@@ -37,19 +48,37 @@ pub struct ProjectPicker {
     default: Option<PathBuf>,
     /// The row the arrow keys are on.
     marked: usize,
-    focus: FocusHandle,
+    search: Entity<InputState>,
+    _searched: Subscription,
 }
 
 impl EventEmitter<ProjectPickerEvent> for ProjectPicker {}
 
 impl ProjectPicker {
-    pub fn new(folders: Vec<PathBuf>, current: Option<PathBuf>, cx: &mut Context<Self>) -> Self {
+    pub fn new(
+        folders: Vec<PathBuf>,
+        current: Option<PathBuf>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let search = cx.new(|cx| InputState::new(window, cx).placeholder("Search folders"));
+        let searched = cx.subscribe(&search, |this, _, event: &InputEvent, cx| {
+            if matches!(event, InputEvent::Change) {
+                this.marked = 0;
+                cx.notify();
+            }
+        });
+        let listed = folders.into_iter().map(|folder| Listed {
+            missing: !folder.is_dir(),
+            folder,
+        });
         Self {
-            folders,
+            folders: listed.collect(),
             current,
             default: None,
             marked: 0,
-            focus: cx.focus_handle(),
+            search,
+            _searched: searched,
         }
     }
 
@@ -62,22 +91,54 @@ impl ProjectPicker {
     }
 
     pub fn focus(page: &Entity<Self>, window: &mut Window, cx: &mut App) {
-        let focus = page.read(cx).focus.clone();
-        window.focus(&focus, cx);
+        let search = page.read(cx).search.clone();
+        search.update(cx, |search, cx| search.focus(window, cx));
     }
 
-    fn on_key(&mut self, event: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
-        match event.keystroke.key.as_str() {
-            "escape" if self.current.is_some() => cx.emit(ProjectPickerEvent::Close),
-            "down" => self.marked = (self.marked + 1).min(self.folders.len().saturating_sub(1)),
-            "up" => self.marked = self.marked.saturating_sub(1),
-            "enter" => match self.folders.get(self.marked) {
-                Some(folder) => cx.emit(ProjectPickerEvent::Pick(folder.clone())),
-                None => cx.emit(ProjectPickerEvent::Browse),
-            },
-            _ => return,
+    /// The folders whose name or place has what is searched for.
+    fn matching(&self, cx: &App) -> Vec<&Listed> {
+        let query = self.search.read(cx).value().trim().to_lowercase();
+        let has = |listed: &&Listed| {
+            let folder = listed.folder.display().to_string();
+            folder.to_lowercase().contains(&query)
+        };
+        self.folders.iter().filter(has).collect()
+    }
+
+    fn mark(&mut self, next: impl FnOnce(usize) -> usize, cx: &mut Context<Self>) {
+        let last = self.matching(cx).len().saturating_sub(1);
+        self.marked = next(self.marked).min(last);
+        cx.stop_propagation();
+        cx.notify();
+    }
+
+    fn on_enter(&mut self, _: &Enter, _: &mut Window, cx: &mut Context<Self>) {
+        let marked = self.matching(cx).get(self.marked).copied();
+        match marked {
+            Some(listed) if listed.missing => {}
+            Some(listed) => cx.emit(ProjectPickerEvent::Pick(listed.folder.clone())),
+            None if self.folders.is_empty() => cx.emit(ProjectPickerEvent::Browse),
+            None => {}
         }
         cx.stop_propagation();
+    }
+
+    /// Clears the search first, then leaves the page.
+    fn on_escape(&mut self, _: &Escape, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.search.read(cx).value().is_empty() {
+            self.search
+                .update(cx, |search, cx| search.set_value("", window, cx));
+            self.marked = 0;
+            cx.notify();
+        } else if self.current.is_some() {
+            cx.emit(ProjectPickerEvent::Close);
+        }
+        cx.stop_propagation();
+    }
+
+    fn forget(&mut self, folder: &Path, cx: &mut Context<Self>) {
+        self.folders.retain(|listed| listed.folder != folder);
+        cx.emit(ProjectPickerEvent::Forget(folder.to_owned()));
         cx.notify();
     }
 
@@ -121,11 +182,17 @@ impl ProjectPicker {
             .children(close)
     }
 
-    fn row(&self, index: usize, folder: &Path, cx: &Context<Self>) -> AnyElement {
+    fn row(&self, index: usize, listed: &Listed, cx: &Context<Self>) -> AnyElement {
         let theme = cx.theme();
+        let folder = &listed.folder;
         let name = folder_name(folder);
-        let picked = folder.to_owned();
         let hover = theme.list_hover;
+        let picked = folder.clone();
+        let note = if listed.missing {
+            Some("Not available")
+        } else {
+            (self.current.as_ref() == Some(folder)).then_some("This session")
+        };
         h_flex()
             .id(SharedString::from(format!("project-{}", folder.display())))
             .test_support()
@@ -135,50 +202,73 @@ impl ProjectPicker {
             .px_2()
             .py_1p5()
             .rounded(theme.radius)
-            .cursor_pointer()
-            .hover(move |style| style.bg(hover))
             .when(index == self.marked, |this| this.bg(theme.list_active))
-            .on_click(cx.listener(move |_, _, _, cx| {
-                cx.emit(ProjectPickerEvent::Pick(picked.clone()));
-            }))
+            .when(!listed.missing, |this| {
+                this.cursor_pointer()
+                    .hover(move |style| style.bg(hover))
+                    .on_click(cx.listener(move |_, _, _, cx| {
+                        cx.emit(ProjectPickerEvent::Pick(picked.clone()));
+                    }))
+            })
             .child(Icon::new(Lucide::FolderOpen).text_color(theme.muted_foreground))
             .child(
-                v_flex().flex_1().min_w_0().child(name).child(
-                    div()
-                        .truncate()
-                        .text_caption()
-                        .text_color(theme.muted_foreground)
-                        .child(folder.display().to_string()),
-                ),
+                v_flex()
+                    .flex_1()
+                    .min_w_0()
+                    .when(listed.missing, |this| {
+                        this.text_color(theme.muted_foreground)
+                    })
+                    .child(name)
+                    .child(
+                        div()
+                            .truncate()
+                            .text_caption()
+                            .text_color(theme.muted_foreground)
+                            .child(folder.display().to_string()),
+                    ),
             )
-            .when(self.current.as_deref() == Some(folder), |this| {
-                this.child(
-                    div()
-                        .flex_none()
-                        .text_caption()
-                        .text_color(theme.muted_foreground)
-                        .child("This session"),
-                )
+            .children(note.map(|note| {
+                div()
+                    .flex_none()
+                    .text_caption()
+                    .text_color(theme.muted_foreground)
+                    .child(note)
+            }))
+            .context_menu({
+                let (page, folder) = (cx.entity().downgrade(), folder.clone());
+                move |menu, _, _| menu.item(remove_item(page.clone(), folder.clone()))
             })
             .into_any_element()
     }
 
     fn rows(&self, cx: &Context<Self>) -> Vec<AnyElement> {
-        if self.folders.is_empty() {
+        let matching = self.matching(cx);
+        let note = if self.folders.is_empty() {
+            "Folders you work in are listed here."
+        } else {
+            "No folders match the search."
+        };
+        if matching.is_empty() {
             return vec![
                 div()
                     .px_2()
                     .py_3()
                     .text_color(cx.theme().muted_foreground)
-                    .child("Folders you work in are listed here.")
+                    .child(note)
                     .into_any_element(),
             ];
         }
-        let folders = self.folders.iter().enumerate();
+        let folders = matching.into_iter().enumerate();
         folders
-            .map(|(index, folder)| self.row(index, folder, cx))
+            .map(|(index, listed)| self.row(index, listed, cx))
             .collect()
     }
+}
+
+fn remove_item(page: WeakEntity<ProjectPicker>, folder: PathBuf) -> PopupMenuItem {
+    PopupMenuItem::new("Remove from List").on_click(move |_, _, cx| {
+        let _ = page.update(cx, |this, cx| this.forget(&folder, cx));
+    })
 }
 
 impl Render for ProjectPicker {
@@ -187,8 +277,14 @@ impl Render for ProjectPicker {
         v_flex()
             .id("projects")
             .test_support()
-            .track_focus(&self.focus)
-            .on_key_down(cx.listener(Self::on_key))
+            .capture_action(cx.listener(|this, _: &MoveUp, _, cx| {
+                this.mark(|marked| marked.saturating_sub(1), cx);
+            }))
+            .capture_action(cx.listener(|this, _: &MoveDown, _, cx| {
+                this.mark(|marked| marked + 1, cx);
+            }))
+            .capture_action(cx.listener(Self::on_enter))
+            .capture_action(cx.listener(Self::on_escape))
             .w(rems(WIDTH_REMS))
             .max_w_full()
             .max_h_full()
@@ -200,6 +296,15 @@ impl Render for ProjectPicker {
             .shadow_lg()
             .text_sm()
             .child(self.top_bar(cx))
+            .child(
+                div()
+                    .id("projects-search")
+                    .test_support()
+                    .flex_none()
+                    .px_2()
+                    .pt_2()
+                    .child(Input::new(&self.search)),
+            )
             .child(
                 v_flex()
                     .id("projects-rows")

@@ -183,6 +183,7 @@ impl Project {
             limit: MAX_ENTRIES,
         };
         let scan = cx.background_spawn(async move {
+            anyhow::ensure!(root.is_dir(), "the folder is gone");
             vortex_project::list_files(&root, &options).map(|list| {
                 let files = list.files().map(Path::to_path_buf).collect();
                 (files, vortex_project::build_tree(&list), list.truncated)
@@ -205,13 +206,21 @@ impl Project {
                 let first = self.files.is_empty();
                 self.files = files.clone();
                 self.search_page.update(cx, |page, _| page.set_files(files));
-                self.files_page
-                    .update(cx, |page, cx| page.set_files(tree, cx));
+                self.files_page.update(cx, |page, cx| {
+                    page.set_gone(false, cx);
+                    page.set_files(tree, cx);
+                });
                 cx.notify();
                 if truncated && first {
                     let message = format!("Showing the first {MAX_ENTRIES} entries.");
                     window.push_notification(Notification::info(message), cx);
                 }
+            }
+            // Listed again as files change, so it is said where they were
+            // rather than in a notice each time.
+            Err(_) if !self.root.is_dir() => {
+                self.files_page
+                    .update(cx, |page, cx| page.set_gone(true, cx));
             }
             Err(error) => {
                 let message = format!("Cannot list project files: {error:#}");

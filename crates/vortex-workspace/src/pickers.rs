@@ -4,7 +4,7 @@
 use std::{path::PathBuf, sync::Arc};
 
 use gpui_kit::{
-    App, Context, Entity, EventEmitter, SharedString, Subscription, TestSupportExt, Window,
+    Action, App, Context, Entity, EventEmitter, SharedString, Subscription, TestSupportExt, Window,
     component::{
         ActiveTheme as _, WindowExt,
         command::{Command, CommandItem, CommandState},
@@ -109,14 +109,26 @@ impl Render for QuickOpen {
     }
 }
 
+/// An open session or a recent folder, which the palette goes to by name.
+pub struct Destination {
+    pub label: SharedString,
+    pub action: Box<dyn Action>,
+}
+
 pub struct CommandPalette {
     state: Entity<CommandState>,
+    destinations: Vec<Destination>,
 }
 
 impl CommandPalette {
-    pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn new(
+        destinations: Vec<Destination>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         Self {
             state: cx.new(|cx| CommandState::new(window, cx)),
+            destinations,
         }
     }
 
@@ -136,11 +148,17 @@ impl Render for CommandPalette {
                 // first of two pressed one after the other.
                 .child(move |_, cx| command_row(spec, cx))
         });
+        let places = self.destinations.iter().map(|place| {
+            CommandItem::new()
+                .label(place.label.clone())
+                .action(place.action.boxed_clone())
+        });
         let command = Command::new(&self.state)
             .bordered(false)
             .highlight_matches(true)
-            .placeholder("Type a command")
+            .placeholder("Type a command, or the name of a session or folder")
             .items(items)
+            .items(places)
             .on_confirm(|_, window, cx| window.close_dialog(cx))
             .max_h(rems(28.));
         div().id("command-palette").test_support().child(command)

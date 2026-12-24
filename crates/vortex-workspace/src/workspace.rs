@@ -47,23 +47,29 @@ mod files_focus;
 mod kept;
 mod key_tools;
 mod layout;
+mod missing;
+mod panel_events;
 mod processes;
 mod projects;
 mod remote_follow;
+mod reopening;
 mod session_commands;
 mod settings;
 mod settings_tools;
 mod shortcuts;
 mod side;
+mod splitting;
 mod starting;
 mod switcher;
 mod tabs;
 mod terminals;
+mod title;
 mod update_offer;
 mod worktrees;
 
 pub(crate) use chat_look::apply as apply_chat_look;
 pub(crate) use closing::quit;
+pub use reopening::Destination;
 
 const CONFIG_DEBOUNCE: Duration = Duration::from_millis(150);
 
@@ -110,6 +116,9 @@ pub struct Workspace {
     /// The chats, as tabs in groups the user can split.
     dock: Entity<DockArea>,
     chats: Vec<chats::ChatTab>,
+    tabs: reopening::Tabs,
+    missing: Vec<missing::MissingTab>,
+    title: title::Title,
     /// The chat the user last worked in.
     active_chat: Option<Entity<ChatPanel>>,
     /// Where the chat layout is kept; `None` keeps none.
@@ -202,6 +211,9 @@ impl Workspace {
             side_panel_save: None,
             dock,
             chats: Vec::new(),
+            tabs: reopening::Tabs::default(),
+            missing: Vec::new(),
+            title: title::Title::default(),
             active_chat: None,
             layouts: None,
             kept: None,
@@ -319,23 +331,6 @@ impl Workspace {
         let editor = self.project(cx)?.read(cx).active_editor(cx);
         editor.read(cx).active_path(cx).map(Path::to_path_buf)
     }
-
-    /// Follows the active session to its project.
-    fn load_project(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let title = self.project(cx).map_or_else(
-            || "Vortex".to_owned(),
-            |project| format!("{} — Vortex", project.read(cx).name()),
-        );
-        window.set_window_title(&title);
-        self.reload_config(window, cx);
-        let watch = Self::watch_config(window, cx);
-        let _previous = self.config_watch.replace(watch);
-        if let Some(project) = self.project(cx).cloned() {
-            // Also while the panel is closed: going to a file needs them.
-            project.update(cx, |project, cx| project.scan_files(window, cx));
-        }
-        self.refresh_project(window, cx);
-    }
 }
 
 impl Focusable for Workspace {
@@ -377,7 +372,8 @@ impl Render for Workspace {
                                 .flex_1()
                                 .min_w_0()
                                 .justify_start()
-                                .child(self.render_switcher(name, cx)),
+                                .child(self.render_switcher(name, cx))
+                                .children(switcher::waiting_button(self.waiting_sessions(cx), cx)),
                         )
                         .children(self.render_aside_toggles(Slot::TitleRight, cx))
                         .when(side_right, |bar| bar.children(self.render_panel_toggle(cx))),

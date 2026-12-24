@@ -15,7 +15,7 @@ use vortex_agent::PermissionRequest;
 use crate::{
     chat_view::ChatView,
     code_block::{self, Part, ROWS_IN_VIEW},
-    edit_diff::EditDiff,
+    edit_diff::{EditDiff, Tense},
     entry_view::links,
     scale::ScaledText as _,
 };
@@ -94,7 +94,7 @@ fn several(edits: &[(String, EditDiff)], cx: &App) -> AnyElement {
     let entries = (AFTER_ROWS..).zip(edits);
     let edits = entries.map(|(entry, (name, diff))| {
         let lines = code_block::edit_lines(diff);
-        let said = format!("{name} · {}", diff.summary());
+        let said = format!("{name} · {}", diff.summary(Tense::ToDo));
         let shown = (!lines.is_empty())
             .then(|| code_block::render(entry, Part::AskedAmong, &lines, diff.numbered(), cx));
         v_flex()
@@ -116,7 +116,7 @@ fn several(edits: &[(String, EditDiff)], cx: &App) -> AnyElement {
 }
 
 fn edit(diff: &EditDiff, cx: &App) -> AnyElement {
-    let summary = diff.summary();
+    let summary = diff.summary(Tense::ToDo);
     let lines = code_block::edit_lines(diff);
     // The box is twice as tall here as in the chat.
     let scrolls = lines.len() > 2 * ROWS_IN_VIEW;

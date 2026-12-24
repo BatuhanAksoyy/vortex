@@ -118,6 +118,8 @@ impl KeptNotes {
 fn place(note: &Note, stored: &Stored, inserts: &mut Inserts) {
     match note {
         Note::Thinking { .. } => place_thought(note, stored, inserts),
+        // Told after the conversation, not in it.
+        Note::Unfinished { .. } => {}
         Note::TurnTook {
             after,
             took_ms,

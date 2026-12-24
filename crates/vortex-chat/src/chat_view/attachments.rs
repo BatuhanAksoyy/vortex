@@ -89,6 +89,7 @@ impl ChatView {
         self.tell_held_warnings(cx);
         let change = self.transcript.push_user(message.clone());
         self.apply_change(change, cx);
+        self.write_notes(false, cx);
         cx.emit(ChatEvent::TurnStarted);
         commands.try_send(SessionCommand::Send(message)).is_ok()
     }
@@ -209,6 +210,7 @@ impl ChatView {
                 cx.stop_propagation();
                 if index < this.attachments.len() {
                     this.attachments.remove(index);
+                    this.keep_draft_soon(cx);
                     cx.notify();
                 }
             }));
@@ -239,6 +241,7 @@ impl ChatView {
                 self.attachments.push(attachment);
             }
         }
+        self.keep_draft_soon(cx);
         cx.notify();
     }
 }

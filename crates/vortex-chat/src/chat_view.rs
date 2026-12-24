@@ -12,6 +12,7 @@ mod agents_panel;
 pub mod asking;
 mod attachments;
 mod cache_panel;
+mod closed;
 mod composer;
 mod composer_box;
 mod context_panel;
@@ -55,6 +56,7 @@ mod skills;
 mod skills_panel;
 mod slash_menu;
 mod sleep;
+mod start_over;
 mod tokens_panel;
 mod trouble;
 mod turn_keys;
@@ -179,6 +181,7 @@ pub struct ChatView {
     /// Pictures and files to send with the next message.
     attachments: Vec<crate::attachment::Attachment>,
     pasted: pasted::LongPastes,
+    drafting: closed::Drafting,
     /// The subagents view, open over this chat only.
     agents: Option<Entity<agents_dialog::AgentsDialog>>,
     spinner_frame: usize,
@@ -205,6 +208,12 @@ impl ChatView {
     #[must_use]
     pub fn is_compact(&self) -> bool {
         self.fit.is_compact()
+    }
+
+    /// The chat's size as last drawn; none before.
+    #[must_use]
+    pub fn size(&self) -> gpui_kit::Size<Pixels> {
+        self.fit.size()
     }
 
     pub fn new(
@@ -257,6 +266,7 @@ impl ChatView {
             agents: None,
             attachments: Vec::new(),
             pasted: pasted::LongPastes::default(),
+            drafting: closed::Drafting::default(),
             viewer: picture_viewer::PictureViewer::new(cx),
             spinner_frame: 0,
             spinner: None,
@@ -284,11 +294,13 @@ impl ChatView {
         accounts: &Entity<Accounts>,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> [Subscription; 4] {
+    ) -> Vec<Subscription> {
         let subscription = Self::follow_composer(composer, window, cx);
         let [accounts_changed, closed] = Self::follow_accounts(accounts, window, cx);
         let activation = cx.observe_window_activation(window, Self::watch_for_recap);
-        [subscription, accounts_changed, closed, activation]
+        let mut all = vec![subscription, accounts_changed, closed, activation];
+        all.extend(Self::follow_closing(cx));
+        all
     }
 
     fn warm_session(&mut self, window: &mut Window, cx: &mut Context<Self>) {

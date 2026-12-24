@@ -25,6 +25,12 @@ use crate::{
     workspace::Workspace,
 };
 
+mod sessions;
+
+pub(crate) use sessions::{
+    give_session, open_with_session, others, show_conversation, showing_elsewhere,
+};
+
 /// What every window shares.
 struct Windows {
     accounts: Entity<Accounts>,
@@ -66,6 +72,7 @@ pub fn open_first(
 ) {
     if let Some(dir) = &data_dir {
         cx.set_global(vortex_chat::LastModels::load(dir.join("models.json")));
+        cx.set_global(vortex_chat::Drafts::load(dir.join("drafts.json")));
     }
     let mut notes = data_dir.as_deref().and_then(whats_new);
     let kept = data_dir.as_deref().map_or_default(kept_windows);
@@ -305,38 +312,6 @@ pub(crate) fn workspaces(
     open.flat_map(|open| &open.0)
         .filter(move |(handle, _)| window.is_none_or(|window| window == *handle))
         .filter_map(|(_, workspace)| workspace.upgrade())
-}
-
-/// The window other than `this` that shows the conversation `session`.
-pub(crate) fn showing_elsewhere(
-    session: &str,
-    this: AnyWindowHandle,
-    cx: &App,
-) -> Option<AnyWindowHandle> {
-    let open = &cx.try_global::<OpenWindows>()?.0;
-    let mut others = open.iter().filter(|(window, _)| *window != this);
-    others
-        .find(|(_, workspace)| {
-            let workspace = workspace.upgrade();
-            workspace.is_some_and(|it| it.read(cx).chat_showing(session, cx).is_some())
-        })
-        .map(|(window, _)| *window)
-}
-
-/// Brings `window` to the front, on its tab with the conversation `session`.
-pub(crate) fn show_conversation(window: AnyWindowHandle, session: String, cx: &mut App) {
-    // Deferred: the window asking is still being updated.
-    cx.defer(move |cx| {
-        let Some(workspace) = workspaces(Some(window), cx).next() else {
-            return;
-        };
-        let _ = window.update(cx, |_, window, cx| {
-            window.activate_window();
-            if let Some(panel) = workspace.read(cx).chat_showing(&session, cx) {
-                workspace.update(cx, |it, cx| it.show_chat_panel(&panel, window, cx));
-            }
-        });
-    });
 }
 
 /// Counts `workspace`'s window as open until it is released, and makes it

@@ -9,6 +9,7 @@ mod chat_view;
 mod clock;
 mod code_block;
 mod decided;
+mod drafts;
 mod edit_diff;
 mod entry_view;
 mod failure;
@@ -47,6 +48,7 @@ pub use chat_view::{
     remote_meters::RemoteMeter,
     scroll::{GoToEnd, GoToStart, NextMessage, PageDown, PageUp, PreviousMessage},
 };
+pub use drafts::Drafts;
 pub use entry_view::links::{LinkTarget, link_target};
 pub use last_models::LastModels;
 pub use look::{ChatLook, HARNESS_COLORS, Item as ChatItem, Spot as ChatSpot, UsageShown};

@@ -128,12 +128,17 @@ impl CliVersion {
         self.install.as_ref().map(|install| install.version.clone())
     }
 
-    /// Installs the missing CLI, with the panel open to show how it goes.
+    /// Installs the missing CLI with the panel open to show how it goes.
+    pub fn show_install(&mut self, cx: &mut Context<Self>) {
+        self.open |= self.missing;
+        self.start_install(cx);
+    }
+
+    /// Installs the missing CLI.
     pub fn start_install(&mut self, cx: &mut Context<Self>) {
         if !self.missing || matches!(self.update, Update::Running) {
             return;
         }
-        self.open = true;
         let cli = self.cli.clone();
         self.run_then_check(move || vortex_agent::install(&*cli), cx);
         cx.emit(CliVersionEvent::Setup(Some(Setup::Installing)));

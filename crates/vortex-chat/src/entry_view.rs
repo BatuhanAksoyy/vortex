@@ -66,6 +66,8 @@ pub struct EntryContext<'a> {
     pub printed: &'a str,
     /// The permission card shows this row's change, and asks about it.
     pub on_card: bool,
+    /// Whether a turn runs, so that a tool with no result yet is at work.
+    pub live: bool,
     /// When the entry began and ended, as far as known.
     pub times: Option<Times>,
 }

@@ -70,6 +70,7 @@ impl ChatView {
         cx: &mut Context<Self>,
     ) -> Option<async_channel::Sender<SessionCommand>> {
         self.cli.deferred = false;
+        self.cli.unshown = false;
         if self.session.is_none() {
             match self.start_session(window, cx) {
                 Ok(session) => {
@@ -169,15 +170,20 @@ impl ChatView {
         cx.emit(super::ChatEvent::SessionChanged);
     }
 
-    /// Keeps what the agent will not store, and writes it down once a turn
-    /// or a recap ends.
-    fn keep_note(&mut self, event: &AgentEvent, cx: &mut Context<Self>) {
+    /// Keeps what the agent will not store.
+    fn keep_note(&mut self, event: &AgentEvent) {
         match event {
             AgentEvent::Started { session_id, .. } => self.kept.follow(session_id),
             AgentEvent::ConversationReset => self.kept.clear(),
             _ => self.kept.record(event),
         }
-        if !matches!(event, AgentEvent::TurnEnded(_) | AgentEvent::Recap(_)) {
+    }
+
+    /// Writes down what a turn or recap that ended left, and that a turn
+    /// started.
+    pub(super) fn write_notes(&mut self, ended: bool, cx: &mut Context<Self>) {
+        let running = self.status() == crate::transcript::Status::Running;
+        if !self.kept.set_running(running) && !ended {
             return;
         }
         if let Some((path, contents)) = self.kept.take_changes() {
@@ -242,7 +248,7 @@ impl ChatView {
             return;
         };
         self.follow_session(&event, cx);
-        self.keep_note(&event, cx);
+        self.keep_note(&event);
         self.start_timers(&event, cx);
         self.update_skills(&event, cx);
         self.update_hooks(&event, cx);
@@ -256,7 +262,9 @@ impl ChatView {
             self.scroller
                 .update(cx, |scroller, cx| scroller.reset(1, cx));
         }
+        let told = turn_ended || matches!(event, AgentEvent::Recap(_));
         self.fold_into_transcript(event, cx);
+        self.write_notes(told, cx);
         if exited {
             self.session = None;
         }
@@ -290,7 +298,7 @@ impl ChatView {
     }
 }
 
-fn write_kept(path: &std::path::Path, contents: &[u8]) {
+pub(super) fn write_kept(path: &std::path::Path, contents: &[u8]) {
     let written = path
         .parent()
         .map_or(Ok(()), std::fs::create_dir_all)
@@ -307,6 +315,9 @@ fn write_kept(path: &std::path::Path, contents: &[u8]) {
 #[derive(Default)]
 pub(super) struct CliRun {
     pub(super) deferred: bool,
+    /// Reopened behind another tab: its process starts once it is shown, or
+    /// a message is sent.
+    pub(super) unshown: bool,
     version: Option<String>,
     /// Asked to move while a turn ran; it moves once the turn ends.
     restart_due: Option<&'static str>,

@@ -301,6 +301,24 @@ mod customize {
     }
 
     #[gpui_kit::test]
+    fn a_narrow_strip_takes_two_lines_not_a_column(cx: &mut TestAppContext) {
+        let harness = crowded(cx);
+        for width in [460., 360., 300.] {
+            cx.simulate_window_resize(harness.window, size(px(width), px(700.)));
+            let top = |id: &'static str, cx: &mut TestAppContext| {
+                harness.with_window(cx, |window, _| window.find(id).bounds().center().y)
+            };
+            let first = top("chat-attach", cx);
+            for id in ["chat-skills", "chat-mode", "chat-model", "chat-effort"] {
+                assert_eq!(top(id, cx), first, "{id} at {width}");
+            }
+            let second = top("chat-stop", cx);
+            assert!(second > first);
+            assert!((top("chat-tokens", cx) - second).abs() < px(4.), "{width}");
+        }
+    }
+
+    #[gpui_kit::test]
     fn a_customized_right_strip_wraps_without_losing_send_or_controls(cx: &mut TestAppContext) {
         let harness = crowded(cx);
         cx.update(|cx| {
