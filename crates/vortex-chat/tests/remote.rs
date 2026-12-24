@@ -289,4 +289,57 @@ mod remote {
         stop(cx).unwrap();
         assert_eq!(harness.commands(), [SessionCommand::Interrupt]);
     }
+
+    #[gpui_kit::test]
+    fn an_edit_is_asked_with_the_lines_it_changes(cx: &mut TestAppContext) {
+        let harness = Harness::new(cx);
+        let file = std::env::temp_dir().join("src").join("client.ts");
+        let request = PermissionRequest {
+            subagent: None,
+            id: "req-1".into(),
+            tool: "Edit".into(),
+            input: json!({
+                "file_path": file,
+                "old_string": "let a = 1;\nlet b = 2;",
+                "new_string": "let a = 3;",
+            }),
+            description: None,
+            remember: None,
+            questions: Vec::new(),
+        };
+        harness.emit(cx, AgentEvent::PermissionRequest(request));
+        let asked = harness.view.read_with(cx, |chat, _| chat.remote_ask());
+        let asked = asked.expect("asked");
+        assert!(asked.edit);
+        assert_eq!(
+            asked.detail,
+            "src/client.ts\n-let a = 1;\n-let b = 2;\n+let a = 3;"
+        );
+    }
+
+    #[gpui_kit::test]
+    fn a_waiting_message_shows_on_the_phone_and_can_be_dropped_there(cx: &mut TestAppContext) {
+        let harness = Harness::new(cx);
+        harness.type_and_send(cx, "first");
+        harness.type_and_send(cx, "second");
+        harness.type_and_send(cx, "third");
+        let waiting = |cx: &mut TestAppContext| {
+            let controls = harness
+                .view
+                .read_with(cx, vortex_chat::ChatView::remote_controls);
+            let waiting = controls.waiting.into_iter();
+            waiting.map(|one| (one.id, one.name)).collect::<Vec<_>>()
+        };
+        let shown = waiting(cx);
+        let names: Vec<&str> = shown.iter().map(|(_, name)| name.as_str()).collect();
+        assert_eq!(names, ["second", "third"]);
+        let drop = |cx: &mut TestAppContext, id: &str| {
+            harness
+                .view
+                .update(cx, |chat, cx| chat.remote_unqueue(id, cx))
+        };
+        assert!(drop(cx, &shown[0].0).is_ok());
+        assert_eq!(waiting(cx), [shown[1].clone()]);
+        assert!(drop(cx, &shown[0].0).is_err(), "gone already");
+    }
 }

@@ -565,6 +565,11 @@ dialog.sheet:focus-visible { outline: none; }
 /* Said above the composer while a limit stops the session's messages. */
 .limit { margin: 0; padding: 0.5rem 0.75rem; font-size: 0.875rem; font-weight: 600; color: var(--danger); border-block-end: 1px solid var(--border); }
 
+/* Messages sent while a turn runs, over the composer until their own turn. */
+.waiting { display: grid; margin: 0; padding: 0.25rem 0.25rem 0 0.75rem; max-block-size: 9rem; overflow-y: auto; list-style: none; border-block-end: 1px solid var(--border); }
+.waiting-message { display: flex; align-items: center; gap: 0.5rem; }
+.waiting-message .name { flex: 1; min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.875rem; }
+
 /* When a message was sent or written: small, muted, at the end of the row's own side. */
 .stamp { display: block; margin-block-start: 0.15rem; font-size: 0.6875rem; color: var(--muted); font-variant-numeric: tabular-nums; }
 .row.user .stamp { text-align: end; }

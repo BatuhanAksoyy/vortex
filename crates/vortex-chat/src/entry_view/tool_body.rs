@@ -1,12 +1,14 @@
 //! What a tool row shows under its header: a file edit's lines, a
 //! terminal's command and output, or the one line that sums a result up.
 
-use gpui_kit::{AnyElement, App};
+use gpui_kit::{AnyElement, App, IntoElement as _, component::text::TextView};
 use vortex_agent::ToolCall;
 
+use super::links;
 use super::{EntryContext, sub_line};
 use crate::{
     code_block::{self, CodeLine, LineKind, Part},
+    decided,
     tool_format::{self, EditDiff},
     transcript::ToolResult,
 };
@@ -19,6 +21,9 @@ pub(super) fn render(
 ) -> Vec<AnyElement> {
     if let Some(diff) = tool_format::edit_diff(&call.name, &call.input) {
         return edit(&diff, result, context, cx);
+    }
+    if let Some(body) = result.and_then(|result| decision(call, result, context, cx)) {
+        return body;
     }
     let mut body = Vec::new();
     // The header holds a command's first line cut short; opened, the row
@@ -53,8 +58,35 @@ pub(super) fn render(
     body
 }
 
+/// What the user answered, or the plan they approved, shown once opened.
+fn decision(
+    call: &ToolCall,
+    result: &ToolResult,
+    context: &EntryContext,
+    cx: &App,
+) -> Option<Vec<AnyElement>> {
+    if let Some(plan) = decided::approved_plan(call, &result.output) {
+        let opened = context.toggled.then(|| {
+            let plan = TextView::markdown(("plan", context.id), plan.to_owned());
+            links::handle(plan, context.view)
+                .selectable(true)
+                .into_any_element()
+        });
+        let said = sub_line("Approved", false, cx);
+        return Some([said].into_iter().chain(opened).collect());
+    }
+    let answers = decided::answers(call, &result.output)?;
+    if context.toggled {
+        let readable = decided::readable(call, &result.output)?;
+        return Some(output_box(&readable, context, cx).into_iter().collect());
+    }
+    let line =
+        |(question, answer): (String, String)| sub_line(&format!("{question} {answer}"), false, cx);
+    Some(answers.into_iter().map(line).collect())
+}
+
 /// What a command printed, in a box of its own; none when it printed nothing.
-fn output_box(text: &str, context: &EntryContext, cx: &App) -> Option<AnyElement> {
+pub(super) fn output_box(text: &str, context: &EntryContext, cx: &App) -> Option<AnyElement> {
     if text.trim().is_empty() {
         return None;
     }
@@ -82,7 +114,7 @@ fn edit(
     // changed, around the lines left as they were.
     let patch = result.map_or(&[][..], |result| result.patch.as_slice());
     let (lines, numbered) = if patch.is_empty() {
-        (diff_lines(diff), diff.whole_file)
+        (code_block::edit_lines(diff), diff.whole_file)
     } else {
         (code_block::patch_lines(patch), false)
     };
@@ -106,16 +138,4 @@ fn command_lines(call: &ToolCall, context: &EntryContext) -> Vec<CodeLine> {
         .lines()
         .map(|line| CodeLine::new(line, LineKind::Plain))
         .collect()
-}
-
-fn diff_lines(diff: &EditDiff) -> Vec<CodeLine> {
-    let removed = diff
-        .removed
-        .iter()
-        .map(|line| CodeLine::new(line.as_str(), LineKind::Removed));
-    let added = diff
-        .added
-        .iter()
-        .map(|line| CodeLine::new(line.as_str(), LineKind::Added));
-    removed.chain(added).collect()
 }

@@ -5,13 +5,14 @@ use std::path::Path;
 
 use serde_json::Value;
 
+use crate::decided;
+
 /// Input fields worth showing in a row header, most specific first.
 const DETAIL_KEYS: &[&str] = &[
     "command",
     "file_path",
     "notebook_path",
     "path",
-    "pattern",
     "url",
     "query",
     "description",
@@ -27,8 +28,11 @@ const DETAIL_KEYS: &[&str] = &[
 /// How a tool is named in its row: MCP tools, which the CLI calls
 /// `mcp__<server>__<tool>`, by their own words, as `Browser Click`.
 pub fn title(tool: &str) -> String {
-    if tool == "advisor" {
-        return "Advisor".to_owned();
+    match tool {
+        "advisor" => return "Advisor".to_owned(),
+        "AskUserQuestion" => return "Questions".to_owned(),
+        "ExitPlanMode" => return "Plan".to_owned(),
+        _ => {}
     }
     let Some(name) = tool
         .strip_prefix("mcp__")
@@ -51,14 +55,31 @@ pub fn title(tool: &str) -> String {
 /// The argument shown after the tool name, e.g. `npm test` for Bash. Paths
 /// inside `root` are shown relative to it.
 pub fn detail(input: &Value, root: &Path) -> String {
-    let value = DETAIL_KEYS
-        .iter()
-        .find_map(|key| input.get(*key).and_then(Value::as_str))
-        .unwrap_or_default();
-    let first_line = value.lines().next().unwrap_or_default();
-    Path::new(first_line)
+    let text = |key: &str| input.get(key).and_then(Value::as_str);
+    if let Some(pattern) = text("pattern").filter(|_| text("command").is_none()) {
+        let pattern = first_line(pattern);
+        let folder = text("path").map(|path| relative(path, root));
+        return match folder.filter(|folder| !folder.is_empty()) {
+            Some(folder) => format!("{pattern} in {folder}"),
+            None => pattern.to_owned(),
+        };
+    }
+    let value = DETAIL_KEYS.iter().find_map(|key| text(key));
+    value.map_or_else(
+        || decided::subject(input).unwrap_or_default(),
+        |value| relative(first_line(value), root),
+    )
+}
+
+fn first_line(text: &str) -> &str {
+    text.lines().next().unwrap_or_default()
+}
+
+/// `path` as seen from `root`; what is not inside it stays as it is.
+fn relative(path: &str, root: &Path) -> String {
+    Path::new(path)
         .strip_prefix(root)
-        .map_or_else(|_| first_line.to_owned(), vortex_sys::slashed)
+        .map_or_else(|_| path.to_owned(), vortex_sys::slashed)
 }
 
 /// A terminal's command in every line, cut to `limit` characters, for where
@@ -75,6 +96,28 @@ pub fn whole_command(call: &vortex_agent::ToolCall, limit: usize) -> Option<Stri
         ""
     };
     Some(format!("{shown}{more}"))
+}
+
+/// The lines a file tool removes and adds, each marked as in a diff, cut to
+/// about `limit` characters; `None` for a tool that says no lines.
+pub fn edit_lines(tool: &str, input: &Value, limit: usize) -> Option<String> {
+    let diff = edit_diff(tool, input)?;
+    let removed = diff.removed.iter().map(|line| format!("-{line}"));
+    let marked: Vec<String> = removed
+        .chain(diff.added.iter().map(|line| format!("+{line}")))
+        .collect();
+    let mut size = 0;
+    let fitting = marked.iter().take_while(|line| {
+        size += line.len();
+        size <= limit
+    });
+    let shown = fitting.count();
+    let mut lines = marked[..shown].join("\n");
+    if shown < marked.len() {
+        let left = plural(marked.len() - shown, "more line");
+        lines = format!("{lines}\n… {left}, not shown here");
+    }
+    (!marked.is_empty()).then(|| lines.trim_start().to_owned())
 }
 
 /// The file name a file tool works on, for prompts like "Make this edit to
@@ -246,6 +289,17 @@ mod tests {
     }
 
     #[test]
+    fn a_search_shows_what_it_looks_for_and_then_where() {
+        let search = |path: &str| {
+            let input = json!({ "path": path, "pattern": "retry" });
+            detail(&input, Path::new("/project"))
+        };
+        assert_eq!(search("/project"), "retry", "the project goes unsaid");
+        assert_eq!(search("/project/src"), "retry in src");
+        assert_eq!(search("/elsewhere"), "retry in /elsewhere");
+    }
+
+    #[test]
     fn summaries_count_or_quote_the_first_line() {
         assert_eq!(summary("Read", "1\ta\n2\tb"), "Read 2 lines");
         assert_eq!(summary("Glob", "a.rs"), "Found 1 file");
@@ -288,5 +342,18 @@ mod tests {
             Some("utils.py")
         );
         assert_eq!(file_name(&json!({ "command": "ls" })), None);
+    }
+
+    #[test]
+    fn an_edits_lines_say_how_many_do_not_fit() {
+        let write = |content: &str| json!({ "content": content });
+        let lines = |content: &str| edit_lines("Write", &write(content), 8).unwrap();
+        assert_eq!(lines("ab\ncd"), "+ab\n+cd");
+        assert_eq!(
+            lines("ab\ncd\nef\ngh"),
+            "+ab\n+cd\n… 2 more lines, not shown here"
+        );
+        assert_eq!(edit_lines("Write", &write(""), 8), None);
+        assert_eq!(edit_lines("Bash", &json!({}), 8), None);
     }
 }

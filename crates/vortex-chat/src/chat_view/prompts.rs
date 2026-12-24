@@ -7,7 +7,7 @@ use vortex_agent::SessionCommand;
 
 use super::{ChatView, ShownPrompt};
 use crate::{
-    permission_prompt::{Answered, PermissionPrompt},
+    permission_prompt::{Answered, Asker, PermissionPrompt},
     question_prompt::QuestionPrompt,
 };
 
@@ -42,15 +42,23 @@ impl ChatView {
         if pending.map(|request| request.id.as_str()) == shown {
             return;
         }
+        // The card asks about what the agent just did, which a user who has
+        // scrolled up would answer unseen.
+        if pending.is_some_and(|request| request.subagent.is_none()) {
+            self.scroll_to_latest(cx);
+        }
         let has_draft = !self.composer.read(cx).value().is_empty();
         let answering = self.prompt_focused(window, cx);
         let in_composer = self.composer.read(cx).focus_handle(cx).is_focused(window);
         self.prompt = pending.cloned().map(|request| {
             let request_id = request.id.clone();
             if request.questions.is_empty() {
-                let agent = self.agent_short_name();
-                let prompt =
-                    cx.new(|cx| PermissionPrompt::new(request, &self.cwd, agent, window, cx));
+                let asker = Asker {
+                    root: &self.cwd,
+                    agent: self.agent_short_name(),
+                    chat: cx.weak_entity(),
+                };
+                let prompt = cx.new(|cx| PermissionPrompt::new(request, asker, window, cx));
                 Self::show_prompt(request_id, prompt, has_draft, window, cx)
             } else {
                 let prompt = cx.new(|cx| QuestionPrompt::new(&request, window, cx));

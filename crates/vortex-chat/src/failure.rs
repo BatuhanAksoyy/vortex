@@ -1,0 +1,97 @@
+//! Failures as the user reads them. Agents pass on what the server or a
+//! crash wrote, JSON and stack traces included.
+
+use serde::Deserialize as _;
+use serde_json::Value;
+
+/// How far an error's own words may run before they are cut.
+const MAX_CHARS: usize = 200;
+
+/// What went wrong, in a sentence; `None` when `text` already reads as one.
+pub fn sentence(text: &str) -> Option<String> {
+    if let Some(sentence) = server_error(text) {
+        return Some(sentence);
+    }
+    text.lines().nth(1)?;
+    // A stack trace opens with the code that threw; the error itself is
+    // the line named after its type, `TypeError: …`.
+    let mut lines = text.lines().map(str::trim).filter(|line| !line.is_empty());
+    let first = lines.clone().next()?;
+    let error = lines.find(|line| names_an_error(line)).unwrap_or(first);
+    let lead = first.split_once(": ").map_or("", |(lead, _)| lead);
+    let whole = if error == first || lead != SESSION_ENDED {
+        error.to_owned()
+    } else {
+        format!("{SESSION_ENDED}: {error}")
+    };
+    Some(cut(&whole))
+}
+
+/// How the notice of an agent's process that failed begins.
+pub const SESSION_ENDED: &str = "Session ended";
+
+fn names_an_error(line: &str) -> bool {
+    line.split_once(':').is_some_and(|(kind, _)| {
+        kind.ends_with("Error") && kind.chars().all(|c| c.is_ascii_alphanumeric())
+    })
+}
+
+/// The sentence for the server's error JSON somewhere in `text`:
+/// `{"type":"error","error":{"type":"overloaded_error","message":"…"}}`.
+fn server_error(text: &str) -> Option<String> {
+    let json = &text[text.find('{')?..];
+    let error = Value::deserialize(&mut serde_json::Deserializer::from_str(json)).ok()?;
+    let error = error.get("error")?;
+    let sentence = match error.get("type").and_then(Value::as_str) {
+        Some("overloaded_error") => "The server is overloaded right now. Try again in a moment.",
+        Some("api_error" | "timeout_error") => {
+            "The server could not answer. Try again in a moment."
+        }
+        Some("rate_limit_error") => "Too many requests at once. Wait a little, then try again.",
+        Some("authentication_error") => "The account's sign-in was not accepted. Sign in again.",
+        _ => return error.get("message")?.as_str().map(cut),
+    };
+    Some(sentence.to_owned())
+}
+
+fn cut(text: &str) -> String {
+    match text.char_indices().nth(MAX_CHARS) {
+        Some((end, _)) => format!("{}…", &text[..end]),
+        None => text.to_owned(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_server_error_is_told_without_its_json() {
+        let overloaded = "API Error: 529 {\"type\":\"error\",\"error\":\
+             {\"type\":\"overloaded_error\",\"message\":\"Overloaded\"}} · try later";
+        assert!(
+            sentence(overloaded)
+                .unwrap()
+                .contains("overloaded right now")
+        );
+        let other = r#"{"error":{"type":"invalid_request_error","message":"Prompt is too long"}}"#;
+        assert_eq!(sentence(other).unwrap(), "Prompt is too long");
+    }
+
+    #[test]
+    fn a_stack_trace_is_told_by_its_error() {
+        let crash = "Session ended: file:///cli.js:12\n  throw new Error()\n  ^\n\n\
+             TypeError: x is not a function\n    at run (file:///cli.js:12:3)";
+        assert_eq!(
+            sentence(crash).unwrap(),
+            "Session ended: TypeError: x is not a function"
+        );
+    }
+
+    #[test]
+    fn what_reads_as_a_sentence_is_left_alone() {
+        assert_eq!(sentence("Fable 5.2 requires usage credits."), None);
+        assert_eq!(sentence("Session ended: claude exited with 1"), None);
+        assert_eq!(sentence("Unexpected { in the settings"), None);
+    }
+}

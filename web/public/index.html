@@ -171,6 +171,7 @@
     <div id="commands" class="commands" role="group" aria-label="Commands" hidden></div>
     <!-- Said when Vortex says a usage limit stops this session's messages. -->
     <p id="limit" class="limit" role="status" hidden></p>
+    <ul id="waiting" class="waiting" aria-label="Messages waiting for the turn to end" hidden></ul>
     <!-- One line with one gap: the settings, then what the session is doing; it scrolls sideways as a whole. -->
     <div id="chip-row" class="chip-row" hidden>
       <div id="chips" class="chips" role="group" aria-label="Session settings"></div>
@@ -244,6 +245,7 @@
     <p id="permission-session" class="caption"></p>
     <pre id="permission-detail" class="detail"></pre>
     <p id="permission-confirm" class="warning" hidden>Anyone holding this pairing can allow this. Allow it?</p>
+    <p id="permission-unsent" class="warning" role="status" hidden>Not connected to Vortex. Your answer was not sent; send it again once connected.</p>
     <div class="actions">
       <button id="deny" type="button">Deny</button>
       <button id="allow" type="button" class="primary">Allow…</button>
@@ -271,6 +273,7 @@
     </header>
     <p id="questions-session" class="caption"></p>
     <form id="questions-form" class="questions"></form>
+    <p id="questions-unsent" class="warning" role="status" hidden>Not connected to Vortex. Your answers were not sent; send them again once connected.</p>
     <div class="actions">
       <button id="send-answers" type="button" class="primary" disabled>Send answers</button>
     </div>

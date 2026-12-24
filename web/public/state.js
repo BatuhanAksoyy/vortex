@@ -9,14 +9,15 @@
  * @typedef {{
  *   session: string, harness?: string, model?: string, models?: ModelChoice[], effort?: string,
  *   mode?: string, modes?: Choice[], account?: string, accounts?: Choice[], running?: boolean, working?: string, started_at?: number,
- *   harnesses?: Harness[], limit?: string
+ *   harnesses?: Harness[], limit?: string,
+ *   waiting?: Choice[],
  * }} Controls
  * @typedef {{ name: string, value: string, percent?: number, notes?: string[] }} Meter
  * @typedef {{ name: string, description?: string, hint?: string, aliases?: string[] }} Command
  * @typedef {{ id: string, name: string, detail?: string, usual?: boolean, meters?: Meter[], limit?: string }} AccountUsage
  * @typedef {{ id: string, name: string, accounts?: AccountUsage[] }} HarnessAccounts
  * @typedef {{ header: string, text: string, multi_select?: boolean, options?: Choice[] }} Question
- * @typedef {{ session: string, request: string, title: string, detail: string, questions?: Question[] }} Permission
+ * @typedef {{ session: string, request: string, title: string, detail: string, edit?: boolean, questions?: Question[] }} Permission
  * @typedef {
  *   | { type: 'hello', protocol: number, vortex: string }
  *   | { type: 'theme', name: string, light: Record<string, unknown>, dark: Record<string, unknown> }
@@ -256,6 +257,22 @@ export function answerOf(question, chosen, own) {
     .filter((option) => chosen.has(option.id))
     .map((option) => option.name)
     .join(', ');
+}
+
+/**
+ * The request to show of those `asks` holds by session, the oldest first:
+ * the one `shown` while its sheet is `open` or nothing new came, then the
+ * one that just came, then the oldest.
+ * @param {ReadonlyMap<string, Permission>} asks
+ * @param {Permission | null} shown
+ * @param {boolean} open
+ * @param {Permission} [fresh]
+ * @returns {Permission | null}
+ */
+export function askToShow(asks, shown, open, fresh) {
+  const still = shown !== null && asks.get(shown.session)?.request === shown.request;
+  if (still && (open || !fresh)) return shown;
+  return fresh ?? asks.values().next().value ?? null;
 }
 
 /** Whether a sheet may be opened over the chat now, or must wait as a banner. */

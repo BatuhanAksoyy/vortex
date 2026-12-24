@@ -57,6 +57,8 @@ pub struct RemoteControls {
     pub harnesses: Vec<RemoteHarness>,
     /// What stops messages while a usage limit is reached; empty otherwise.
     pub limit: String,
+    /// The messages waiting for the turn to end, each named by its text.
+    pub waiting: Vec<RemoteChoice>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -153,6 +155,7 @@ impl ChatView {
             working: self.working_words(),
             started_at: self.started_at(),
             limit: self.remote_limit(),
+            waiting: self.remote_waiting(),
             harnesses: self
                 .offered_agents(cx)
                 .into_iter()

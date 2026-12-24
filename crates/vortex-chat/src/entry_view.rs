@@ -3,6 +3,7 @@
 
 mod copy_menu;
 pub(crate) mod links;
+mod notice;
 mod sent;
 mod stamp;
 pub(crate) mod thinking;
@@ -72,7 +73,7 @@ pub fn on_timeline(entry: &Entry) -> bool {
 pub fn render(entry: &Entry, context: &EntryContext, cx: &App) -> AnyElement {
     match entry {
         Entry::User(message) => user(message, context, cx),
-        Entry::Notice { text, is_error } => notice(text, *is_error, context.id, cx),
+        Entry::Notice { text, is_error } => notice::render(text, *is_error, context, cx),
         Entry::Text { text, .. } => {
             let body = context.found_text.map_or_else(
                 || TextView::markdown(("text", context.id), text.clone()),
@@ -345,21 +346,4 @@ pub fn toggle_card(
     move |_, _, cx| {
         let _ = view.update(cx, |view, cx| view.toggle_expanded(entry, cx));
     }
-}
-
-fn notice(text: &str, is_error: bool, id: u64, cx: &App) -> AnyElement {
-    let color = if is_error {
-        cx.theme().danger
-    } else {
-        cx.theme().muted_foreground
-    };
-    div()
-        .id(("notice", id))
-        .test_support()
-        .aria_label(SharedString::from(text.to_owned()))
-        .pb_3()
-        .text_sm()
-        .text_color(color)
-        .child(SharedString::from(text.to_owned()))
-        .into_any_element()
 }

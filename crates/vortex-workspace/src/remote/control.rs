@@ -66,6 +66,7 @@ pub(super) fn controls(session: String, own: RemoteControls) -> Controls {
         working: own.working,
         started_at: (own.started_at != 0).then_some(own.started_at),
         limit: own.limit,
+        waiting: own.waiting.into_iter().map(choice).collect(),
         harnesses: own
             .harnesses
             .into_iter()
@@ -160,6 +161,11 @@ impl Hub {
             FromPhone::Stop { session } => self.with_chat(&session, cx, |chat, window, cx| {
                 chat.remote_stop(window, cx)
             }),
+            FromPhone::Unqueue { session, message } => {
+                self.with_chat(&session, cx, |chat, _, cx| {
+                    chat.remote_unqueue(&message, cx)
+                })
+            }
             FromPhone::AnswerQuestions {
                 session,
                 request,

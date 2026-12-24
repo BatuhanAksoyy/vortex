@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { NOTIFY_NOTES, answerOf, completeCommand, groupByProject, matchCommands, phoneCommand, typedCommand, mayInterrupt, meterParts, meterSummary, newSessionIn, notifyStatus, readKinds, shown } from '../public/state.js';
+import { NOTIFY_NOTES, answerOf, askToShow, completeCommand, groupByProject, matchCommands, phoneCommand, typedCommand, mayInterrupt, meterParts, meterSummary, newSessionIn, notifyStatus, readKinds, shown } from '../public/state.js';
 
 const session = (id, status = 'idle') => ({ id, title: id, project: 'p', status });
 const controls = {
@@ -51,6 +51,21 @@ test('answers are the own words, else the chosen options in the order offered', 
 test('a request waits as a banner while a sheet is open', () => {
   assert.equal(mayInterrupt(null), true);
   assert.equal(mayInterrupt('settings-sheet'), false);
+});
+
+test('an open request stays until it is answered, then the oldest one waiting shows', () => {
+  const ask = (session, request) => ({ session, request, title: '', detail: '' });
+  const [first, second] = [ask('a', '1'), ask('b', '2')];
+  const asks = new Map([['a', first], ['b', second]]);
+  assert.equal(askToShow(asks, first, true, second), first, 'its sheet is open');
+  assert.equal(askToShow(asks, first, false, second), second, 'put aside, it gives way to a new one');
+  assert.equal(askToShow(asks, first, false), first, 'and to nothing else');
+  asks.delete('b');
+  assert.equal(askToShow(asks, second, true), first, 'answered');
+  const next = ask('a', '3');
+  asks.set('a', next);
+  assert.equal(askToShow(asks, first, true, next), next, 'the session asks something else now');
+  assert.equal(askToShow(new Map(), first, true), null);
 });
 
 test('the notifications switch says why it cannot be turned on', () => {

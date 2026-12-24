@@ -8,6 +8,7 @@ use vortex_agent::{Decision, Message};
 
 use super::ChatView;
 use crate::{
+    decided, failure,
     permission_prompt::{self, Answered},
     slash, tool_format,
     transcript::{Entry, Status, ToolResult},
@@ -85,6 +86,12 @@ const RESULT_CHARS: usize = 1_200;
 /// How much of a terminal's command goes to the phone, whole lines of it.
 const COMMAND_CHARS: usize = 1_200;
 
+/// How much of a file tool's edit goes to the phone in a row.
+const ROW_EDIT_CHARS: usize = 1_200;
+/// How much of an edit a permission request shows on the phone, which is
+/// all its user sees of what they allow.
+const ASKED_EDIT_CHARS: usize = 16_000;
+
 /// Starts the request id of a question about a site, which the agent did
 /// not ask: its browser did.
 const SITE_REQUEST: &str = "site:";
@@ -95,6 +102,8 @@ pub struct Ask {
     pub request: String,
     pub title: String,
     pub detail: String,
+    /// Whether `detail` is a file's path and the lines an edit changes in it.
+    pub edit: bool,
     /// Set when the agent asks questions rather than for permission.
     pub questions: Vec<super::remote_controls::RemoteQuestion>,
 }
@@ -123,12 +132,15 @@ impl ChatView {
                             Some(_) => RowStatus::Ok,
                         }),
                     ),
-                    Entry::Notice { text, is_error } => (
-                        RowKind::Notice,
-                        text.clone(),
-                        String::new(),
-                        is_error.then_some(RowStatus::Error),
-                    ),
+                    Entry::Notice { text, is_error } => {
+                        let short = is_error.then(|| failure::sentence(text)).flatten();
+                        let (text, detail) = match short {
+                            Some(short) => (short, text.clone()),
+                            None => (text.clone(), String::new()),
+                        };
+                        let status = is_error.then_some(RowStatus::Error);
+                        (RowKind::Notice, text, detail, status)
+                    }
                     Entry::Subagent => {
                         let agents = self.transcript.subagents();
                         let (text, detail, status) =
@@ -176,13 +188,24 @@ impl ChatView {
         self.transcript.len()
     }
 
+    /// What `tool` works on, with the lines it changes there if it edits.
+    fn edit_detail(&self, tool: &str, input: &serde_json::Value, limit: usize) -> String {
+        let detail = tool_format::detail(input, &self.cwd);
+        match tool_format::edit_lines(tool, input, limit) {
+            Some(lines) => format!("{detail}\n{lines}"),
+            None => detail,
+        }
+    }
+
     /// What the call was given, then what came of it.
     fn tool_detail(&self, call: &vortex_agent::ToolCall, result: Option<&ToolResult>) -> String {
         let mut detail = tool_format::whole_command(call, COMMAND_CHARS)
-            .unwrap_or_else(|| tool_format::detail(&call.input, &self.cwd));
+            .unwrap_or_else(|| self.edit_detail(&call.name, &call.input, ROW_EDIT_CHARS));
         if let Some(result) = result.filter(|result| !result.output.is_empty()) {
-            let shown: String = result.output.chars().take(RESULT_CHARS).collect();
-            let more = if shown.len() < result.output.len() {
+            let output = decided::readable(call, &result.output);
+            let output = output.as_deref().unwrap_or(&result.output);
+            let shown: String = output.chars().take(RESULT_CHARS).collect();
+            let more = if shown.len() < output.len() {
                 "…"
             } else {
                 ""
@@ -228,6 +251,7 @@ impl ChatView {
                 "{who} wants to open and use pages on {site}. It would see \
                  what you are signed in to there, until this chat is closed."
             ),
+            edit: false,
             questions: Vec::new(),
         })
     }
@@ -253,14 +277,21 @@ impl ChatView {
                 request: request.id.clone(),
                 title: format!("{agent} has a question"),
                 detail: String::new(),
+                edit: false,
                 questions: super::remote_controls::questions(request),
             });
         }
-        let (title, detail) = permission_prompt::describe(request, &self.cwd, agent);
+        let (title, mut detail) = permission_prompt::describe(request, &self.cwd, agent);
+        // The desktop shows the edit in the row above the question.
+        let edit = tool_format::edit_diff(&request.tool, &request.input).is_some();
+        if detail.is_empty() {
+            detail = self.edit_detail(&request.tool, &request.input, ASKED_EDIT_CHARS);
+        }
         Some(Ask {
             request: request.id.clone(),
             title,
             detail,
+            edit,
             questions: Vec::new(),
         })
     }

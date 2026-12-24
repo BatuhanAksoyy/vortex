@@ -23,6 +23,7 @@ import {
   LINK_QUIET,
   mayReconnect,
   SILENT_AFTER,
+  askToShow,
   accountParts,
   mayWrite,
   draftOwner,
@@ -106,6 +107,7 @@ const ui = {
   accountsList: find('accounts-list', HTMLElement),
   accountsEmpty: find('accounts-empty', HTMLElement),
   limit: find('limit', HTMLElement),
+  waiting: find('waiting', HTMLElement),
   tabAccounts: find('tab-accounts', HTMLButtonElement),
   tabHome: find('tab-home', HTMLButtonElement),
   tabSettings: find('tab-settings', HTMLButtonElement),
@@ -172,11 +174,13 @@ const ui = {
   permissionSession: find('permission-session', HTMLElement),
   permissionDetail: find('permission-detail', HTMLElement),
   permissionConfirm: find('permission-confirm', HTMLElement),
+  permissionUnsent: find('permission-unsent', HTMLElement),
   allow: find('allow', HTMLButtonElement),
   deny: find('deny', HTMLButtonElement),
   questionsSheet: find('questions-sheet', HTMLDialogElement),
   questionsSession: find('questions-session', HTMLElement),
   questionsForm: find('questions-form', HTMLFormElement),
+  questionsUnsent: find('questions-unsent', HTMLElement),
   sendAnswers: find('send-answers', HTMLButtonElement),
   controlsSheet: find('controls-sheet', HTMLDialogElement),
   controlsBody: find('controls-body', HTMLElement),
@@ -233,6 +237,8 @@ const state = {
   /** @type {string | null} */ watching: null,
   /** @type {string | null} */ drawn: null,
   /** @type {Permission | null} */ asking: null,
+  /** Every session's open request, the oldest first; `asking` is the one shown. */
+  /** @type {Map<string, Permission>} */ asks: new Map(),
   /** @type {Controls | null} */ controls: null,
   /** The watched chat's settings are asked for and not here yet: the chips' places show. */
   awaitingControls: false,
@@ -884,7 +890,7 @@ function enter(/** @type {string} */ id) {
   // row of chips that comes a moment later moves the whole chat up.
   const known = state.knownControls.get(id);
   const running = sessionOf(id)?.status === 'running';
-  state.controls = known ? { ...known, limit: '', running, working: running ? known.working : '', started_at: running ? known.started_at : undefined } : null;
+  state.controls = known ? { ...known, limit: '', waiting: [], running, working: running ? known.working : '', started_at: running ? known.started_at : undefined } : null;
   state.awaitingControls = !known;
   state.meters = state.knownMeters.get(id) ?? [];
   state.chosen = {};
@@ -1106,6 +1112,26 @@ function drawLimit() {
   ui.limit.textContent = text;
 }
 
+/** The messages that wait for the running turn to end, the next one first, as the desktop shows them over its composer. */
+function drawWaiting() {
+  const session = state.watching;
+  const waiting = (state.controls?.session === session && state.controls?.waiting) || [];
+  ui.waiting.hidden = waiting.length === 0;
+  ui.waiting.replaceChildren(
+    ...waiting.map((message) => {
+      const item = make('li', 'waiting-message');
+      const drop = button('icon-button', '');
+      drop.setAttribute('aria-label', `Do not send: ${message.name}`);
+      drop.append(icon('x'));
+      drop.addEventListener('click', () => {
+        if (session) send({ type: 'unqueue', session, message: message.id });
+      });
+      item.append(make('span', 'name', message.name), make('span', 'caption', 'Waiting'), drop);
+      return item;
+    }),
+  );
+}
+
 /** What the controls show changed: Vortex confirmed it, or refused it. */
 function settled() {
   drawSend();
@@ -1189,41 +1215,94 @@ function drawThemes() {
   }
 }
 
-/** Answered on the desktop, or by another phone: the question is gone. */
+/** Drops the requests answered on the desktop, or by another phone, and shows the next if the one shown is gone. */
 function closeStaleAsk() {
-  if (state.asking && sessionOf(state.asking.session)?.status !== 'asking') {
-    askSheet().close();
-    state.asking = null;
+  for (const session of [...state.asks.keys()]) {
+    if (sessionOf(session)?.status !== 'asking') state.asks.delete(session);
   }
+  if (state.asking && !state.asks.has(state.asking.session)) turnToAsk();
+  else drawAskSession();
 }
 
 /** @param {Permission} permission */
 function ask(permission) {
-  state.asking = permission;
-  const session = sessionOf(permission.session);
-  const where = session ? [session.title || 'New session', ...describeParts(session)] : [];
-  if (permission.questions?.length) {
-    fillMeta(ui.questionsSession, where);
-    drawQuestions(permission);
-  } else {
-    ui.permissionTitle.textContent = permission.title;
-    fillMeta(ui.permissionSession, where);
-    ui.permissionDetail.textContent = permission.detail || 'No more detail.';
-    ui.permissionConfirm.hidden = true;
-    ui.allow.textContent = 'Allow…';
+  // Set again, it goes behind what other sessions already wait for.
+  state.asks.delete(permission.session);
+  state.asks.set(permission.session, permission);
+  turnToAsk(permission);
+}
+
+/**
+ * Shows the request to answer now. One whose sheet is open stays until it is
+ * answered: another taking its place would be answered by mistake.
+ * @param {Permission} [fresh]  one that just came
+ */
+function turnToAsk(fresh) {
+  const open = state.asking !== null && askSheet().open;
+  const next = askToShow(state.asks, state.asking, open, fresh);
+  const same = next !== null && next.session === state.asking?.session && next.request === state.asking.request;
+  if (!same) {
+    if (open) askSheet().close();
+    state.asking = next;
+    if (next) drawAsk(next);
   }
+  drawUnsent(false);
+  drawAskSession();
   // A sheet that is open is not taken from the person; the banner says it waits.
-  if (mayInterrupt(openSheetId())) openSheet(askSheet());
+  if (next && (fresh || !same) && mayInterrupt(openSheetId())) openSheet(askSheet());
   show();
 }
 
-/** @param {boolean} allow */
-function answer(allow) {
+/** @param {Permission} permission */
+function drawAsk(permission) {
+  if (permission.questions?.length) {
+    drawQuestions(permission);
+    return;
+  }
+  ui.permissionTitle.textContent = permission.title;
+  if (permission.edit) ui.permissionDetail.replaceChildren(...diffLines(permission.detail));
+  else ui.permissionDetail.textContent = permission.detail || 'No more detail.';
+  ui.permissionConfirm.hidden = true;
+  ui.allow.textContent = 'Allow…';
+}
+
+/** Whose request is shown, and how many more wait behind it. */
+function drawAskSession() {
+  if (!state.asking) return;
+  const session = sessionOf(state.asking.session);
+  const parts = session ? [session.title || 'New session', ...describeParts(session)] : [];
+  const more = state.asks.size - 1;
+  if (more > 0) parts.push(`${more} more waiting`);
+  fillMeta(state.asking.questions?.length ? ui.questionsSession : ui.permissionSession, parts);
+}
+
+function drawUnsent(/** @type {boolean} */ unsent) {
+  ui.permissionUnsent.hidden = !unsent;
+  ui.questionsUnsent.hidden = !unsent;
+}
+
+/** How long after an answer the next request shows, so a second tap on the last one's button does not answer it. */
+const NEXT_ASK_AFTER = 500;
+
+/**
+ * Sends the answer to the request shown, or says that it cannot and keeps it.
+ * @param {object} message
+ */
+function sendAnswer(message) {
   const asking = state.asking;
+  if (!asking) return;
+  if (state.socket?.readyState !== WebSocket.OPEN) {
+    drawUnsent(true);
+    return;
+  }
+  send({ ...message, session: asking.session, request: asking.request });
+  state.asks.delete(asking.session);
+  askSheet().close();
   state.asking = null;
-  ui.permissionSheet.close();
-  if (asking) send({ type: 'answer', session: asking.session, request: asking.request, allow });
   show();
+  window.setTimeout(() => {
+    if (!state.asking) turnToAsk();
+  }, NEXT_ASK_AFTER);
 }
 
 /** @param {Permission} permission */
@@ -1264,10 +1343,7 @@ function drawQuestions(permission) {
     }),
   );
   ui.sendAnswers.onclick = () => {
-    send({ type: 'answer_questions', session: permission.session, request: permission.request, answers: answers() });
-    state.asking = null;
-    ui.questionsSheet.close();
-    show();
+    sendAnswer({ type: 'answer_questions', answers: answers() });
   };
   refresh();
 }
@@ -1337,6 +1413,7 @@ function drawClock() {
 function drawChips() {
   const controls = state.controls;
   drawLimit();
+  drawWaiting();
   drawWorking();
   // Stop sits by Send: a control that has to be found in a row that scrolls sideways is not one.
   ui.stop.hidden = !(controls?.session === state.watching && controls?.running);
@@ -2172,13 +2249,13 @@ ui.composer.addEventListener('submit', async (event) => {
   toEnd(true);
 });
 
-ui.deny.addEventListener('click', () => answer(false));
+ui.deny.addEventListener('click', () => sendAnswer({ type: 'answer', allow: false }));
 ui.allow.addEventListener('click', () => {
   if (ui.permissionConfirm.hidden) {
     ui.permissionConfirm.hidden = false;
     ui.allow.textContent = 'Yes, allow';
   } else {
-    answer(true);
+    sendAnswer({ type: 'answer', allow: true });
   }
 });
 
@@ -2244,6 +2321,7 @@ function forgetSessions() {
   state.controls = null;
   state.meters = [];
   state.asking = null;
+  state.asks.clear();
   state.chosen = {};
   state.view = 'home';
 }

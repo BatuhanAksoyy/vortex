@@ -67,6 +67,10 @@ pub struct Controls {
     /// when it resets, as the desktop's notice does. Empty when none does.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub limit: String,
+    /// The messages waiting for the running turn to end, the next one first,
+    /// each named by its text; the phone may have one dropped by its id.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub waiting: Vec<Choice>,
 }
 
 /// A `/` command the session's agent offers, for the phone's command menu:

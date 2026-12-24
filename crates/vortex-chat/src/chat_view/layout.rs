@@ -121,6 +121,11 @@ impl ChatView {
         .size_full()
     }
 
+    pub(super) fn scroll_to_latest(&self, cx: &mut Context<Self>) {
+        self.scroller
+            .update(cx, MessageScrollerState::scroll_to_end);
+    }
+
     /// Transcript row `index`, or the spinner row after the last entry.
     fn render_row(
         &self,

@@ -145,4 +145,38 @@ mod prompt_focus {
         assert_eq!(harness.commands(), [allowed("req-1")]);
         assert!(shown(&harness, cx, "chat-composer"));
     }
+
+    fn asked_to(cx: &mut TestAppContext, tool: &str, input: serde_json::Value) -> Harness {
+        let request = PermissionRequest {
+            tool: tool.into(),
+            input,
+            remember: None,
+            ..request("req-1")
+        };
+        asked_while_typing(cx, "", request)
+    }
+
+    #[gpui_kit::test]
+    fn the_card_shows_the_lines_an_edit_changes(cx: &mut TestAppContext) {
+        let edit = json!({
+            "file_path": "/work/a.rs", "old_string": "one\ntwo", "new_string": "three"
+        });
+        let harness = asked_to(cx, "Edit", edit);
+        harness.with_window(cx, |window, _| {
+            let card = window.find("permission-prompt").bounds();
+            let lines = window.find("permission-edit");
+            assert_eq!(lines.label(), Some("Added 1 line, removed 2 lines"));
+            assert!(lines.bounds().bottom() <= card.bottom(), "inside the card");
+        });
+    }
+
+    #[gpui_kit::test]
+    fn the_plan_on_the_card_is_formatted(cx: &mut TestAppContext) {
+        let plan = json!({ "plan": "# Add retries\n\nRun:\n\n```sh\nnpm test\n```\n" });
+        let harness = asked_to(cx, "ExitPlanMode", plan);
+        assert!(shown(&harness, cx, "permission-detail"));
+        click(&harness, cx, "copy-code");
+        let copied = cx.read_from_clipboard().and_then(|item| item.text());
+        assert_eq!(copied.as_deref(), Some("npm test"));
+    }
 }

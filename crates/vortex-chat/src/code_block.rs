@@ -15,7 +15,7 @@ use gpui_kit::{
 };
 use vortex_agent::Hunk;
 
-use crate::transcript::EntryId;
+use crate::{tool_format::EditDiff, transcript::EntryId};
 
 /// Rows kept per block; the rest would never be read in a chat.
 const MAX_ROWS: usize = 200;
@@ -267,6 +267,19 @@ fn row_text(entry: EntryId, part: Part, index: usize, text: String) -> Selectabl
     let row = u64::try_from(index).unwrap_or(u64::MAX);
     SelectableText::new((part.line_id(), index), text)
         .document_order(entry << ROW_BITS | (part.first_row() + row))
+}
+
+/// An edit's lines: those taken out, then those put in.
+pub fn edit_lines(diff: &EditDiff) -> Vec<CodeLine> {
+    let removed = diff
+        .removed
+        .iter()
+        .map(|line| CodeLine::new(line.as_str(), LineKind::Removed));
+    let added = diff
+        .added
+        .iter()
+        .map(|line| CodeLine::new(line.as_str(), LineKind::Added));
+    removed.chain(added).collect()
 }
 
 /// Says how many rows past `MAX_ROWS` the box leaves out, if any.

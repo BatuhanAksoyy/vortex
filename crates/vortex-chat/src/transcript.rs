@@ -19,6 +19,8 @@ pub use times::Times;
 
 use vortex_agent::{AgentEvent, BlockKey, Message, PermissionRequest, ToolCall, TurnOutcome};
 
+use crate::failure::SESSION_ENDED;
+
 /// Stable identity of an entry, used for element ids and expansion state.
 pub type EntryId = u64;
 
@@ -355,10 +357,7 @@ impl Transcript {
                 text: "Interrupted".into(),
                 is_error: false,
             }),
-            TurnOutcome::Failed(message) => self.push(Entry::Notice {
-                text: message,
-                is_error: true,
-            }),
+            TurnOutcome::Failed(message) => self.fail(message),
         }
     }
 
@@ -368,8 +367,8 @@ impl Transcript {
         self.pending.clear();
         self.stop_all_subagents();
         let (text, is_error) = match error {
-            Some(error) => (format!("Session ended: {error}"), true),
-            None => ("Session ended".to_owned(), false),
+            Some(error) => (format!("{SESSION_ENDED}: {error}"), true),
+            None => (SESSION_ENDED.to_owned(), false),
         };
         self.push(Entry::Notice { text, is_error })
     }

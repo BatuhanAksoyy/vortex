@@ -156,4 +156,23 @@ mod tool_rows {
         });
         assert_eq!(copied, "listening on 3000");
     }
+
+    #[gpui_kit::test]
+    fn a_failure_is_told_in_a_sentence_with_its_details_a_click_away(cx: &mut TestAppContext) {
+        let harness = Harness::new(cx);
+        harness.type_and_send(cx, "go");
+        let raw = "API Error: 529 {\"type\":\"error\",\"error\":\
+             {\"type\":\"overloaded_error\",\"message\":\"Overloaded\"}}";
+        let failed = vortex_agent::TurnOutcome::Failed(raw.into());
+        harness.emit(cx, AgentEvent::TurnEnded(failed));
+        harness.with_window(cx, |window, cx| {
+            let said = window.find(("notice", 2_u64));
+            assert!(!said.label().unwrap_or_default().contains('{'));
+            assert!(window.try_find(("tool-output", 2_u64)).is_none());
+            window.click(("notice-details", 2_u64), cx);
+        });
+        harness.with_window(cx, |window, _| {
+            assert!(window.try_find(("tool-output", 2_u64)).is_some());
+        });
+    }
 }

@@ -18,7 +18,7 @@ use gpui_kit::{
 };
 use vortex_agent::{Message, SessionCommand};
 
-use super::ChatView;
+use super::{ChatView, remote_controls::RemoteChoice};
 use crate::{scale::ScaledButton as _, transcript::Status};
 
 /// The messages waiting for the running turn to end, oldest first.
@@ -86,6 +86,7 @@ impl ChatView {
         self.busy.waiting.remove(index);
         let change = self.transcript.push_user(shown);
         self.apply_change(change, cx);
+        self.scroll_to_latest(cx);
         if background {
             let notice = "↳ Handed to a subagent in the background".to_owned();
             let change = self.transcript.push_notice(notice);
@@ -102,6 +103,29 @@ impl ChatView {
         if let Some(waiting) = self.busy.waiting.remove(index) {
             self.put_back([waiting.message], window, cx);
         }
+    }
+
+    /// The waiting messages as a phone shows them, the next one first.
+    pub(super) fn remote_waiting(&self) -> Vec<RemoteChoice> {
+        let waiting = self.busy.waiting.iter();
+        waiting
+            .map(|item| RemoteChoice {
+                id: item.id.to_string(),
+                name: preview(&item.message),
+                description: String::new(),
+            })
+            .collect()
+    }
+
+    /// Drops the waiting message `id`, as asked on the phone.
+    pub fn remote_unqueue(&mut self, id: &str, cx: &mut Context<Self>) -> Result<(), String> {
+        let waiting = &mut self.busy.waiting;
+        let Some(index) = waiting.iter().position(|item| item.id.to_string() == id) else {
+            return Err("That message has already been sent.".to_owned());
+        };
+        waiting.remove(index);
+        cx.notify();
+        Ok(())
     }
 
     /// Once the turn has ended, the first waiting message starts the next,

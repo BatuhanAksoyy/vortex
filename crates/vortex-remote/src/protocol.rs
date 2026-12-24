@@ -170,6 +170,10 @@ pub enum ToPhone {
         request: String,
         title: String,
         detail: String,
+        /// Whether `detail` is a file's path and the lines an edit removes
+        /// and adds there, marked `-` and `+`.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        edit: bool,
         /// Set when the agent asks questions rather than for permission; the
         /// phone answers them with `answer_questions`.
         #[serde(default)]
@@ -329,6 +333,11 @@ pub enum FromPhone {
         /// switches the account, another continues the chat there.
         #[serde(default, skip_serializing_if = "String::is_empty")]
         harness: String,
+    },
+    /// Drops the message `message` of the controls' `waiting`.
+    Unqueue {
+        session: String,
+        message: String,
     },
     /// Stops the turn that is running.
     Stop {

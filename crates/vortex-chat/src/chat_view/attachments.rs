@@ -54,8 +54,13 @@ impl ChatView {
             return;
         }
         let message = self.box_message(cx);
+        // While a turn runs, the message waits over the composer, in view.
+        let waits = self.status() == Status::Running;
         if self.submit(message, window, cx) {
             self.clear_box(window, cx);
+            if !waits {
+                self.scroll_to_latest(cx);
+            }
         }
     }
 

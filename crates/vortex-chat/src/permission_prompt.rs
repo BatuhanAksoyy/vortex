@@ -2,28 +2,36 @@
 //! numbered options answered by click, number key or arrows + Enter, and a
 //! field to tell the agent what to do instead.
 
+mod detail;
+
 use std::path::Path;
 
 use gpui_kit::prelude::*;
 use gpui_kit::{
     AnyElement, Context, EventEmitter, FocusHandle, Focusable, FontWeight, KeyDownEvent,
-    SharedString, Subscription, TestSupportExt, Window,
+    SharedString, Subscription, TestSupportExt, WeakEntity, Window,
     component::{
         ActiveTheme, h_flex,
         input::{Input, InputEvent, InputState},
         v_flex,
     },
-    div, px,
+    div,
 };
 use vortex_agent::{Decision, PermissionRequest, Remember, RuleScope};
 
-use crate::{spinner, tool_format};
-
-const DETAIL_MAX_HEIGHT: f32 = 240.;
+use crate::{chat_view::ChatView, spinner, tool_format};
+use detail::Detail;
 
 pub struct Answered {
     pub request_id: String,
     pub decision: Decision,
+}
+
+/// Who asks, and where.
+pub struct Asker<'a> {
+    pub root: &'a Path,
+    pub agent: &'a str,
+    pub chat: WeakEntity<ChatView>,
 }
 
 type PromptOption = (&'static str, &'static str, Decision);
@@ -31,7 +39,9 @@ type PromptOption = (&'static str, &'static str, Decision);
 pub struct PermissionPrompt {
     request: PermissionRequest,
     title: String,
-    detail: String,
+    detail: Detail,
+    /// The chat it asks in, which opens the files a plan links to.
+    chat: WeakEntity<ChatView>,
     selected: usize,
     feedback: gpui_kit::Entity<InputState>,
     focus: FocusHandle,
@@ -43,11 +53,11 @@ impl EventEmitter<Answered> for PermissionPrompt {}
 impl PermissionPrompt {
     pub fn new(
         request: PermissionRequest,
-        root: &Path,
-        agent: &str,
+        asker: Asker,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
+        let Asker { root, agent, chat } = asker;
         let instead = format!("Tell {agent} what to do instead");
         let feedback = cx.new(|cx| InputState::new(window, cx).placeholder(instead));
         let subscription = cx.subscribe_in(&feedback, window, |this, input, event, _, cx| {
@@ -58,10 +68,12 @@ impl PermissionPrompt {
             }
         });
         let (title, detail) = describe(&request, root, agent);
+        let detail = Detail::new(&request, detail);
         Self {
             request,
             title,
             detail,
+            chat,
             selected: 0,
             feedback,
             focus: cx.focus_handle(),
@@ -274,25 +286,6 @@ impl Focusable for PermissionPrompt {
     }
 }
 
-impl PermissionPrompt {
-    /// What the call would do: the command, or the agent's plan; scrolls when
-    /// long so the options stay in view.
-    fn render_detail(&self, cx: &gpui_kit::App) -> impl IntoElement {
-        let theme = cx.theme();
-        div()
-            .id("permission-detail")
-            .max_h(px(DETAIL_MAX_HEIGHT))
-            .overflow_y_scroll()
-            .px_2()
-            .py_1()
-            .rounded(theme.radius)
-            .bg(theme.background)
-            .text_sm()
-            .font_family(theme.mono_font_family.clone())
-            .child(self.detail.clone())
-    }
-}
-
 impl Render for PermissionPrompt {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let options: Vec<AnyElement> = self
@@ -321,9 +314,7 @@ impl Render for PermissionPrompt {
                     .font_weight(FontWeight::SEMIBOLD)
                     .child(self.title.clone()),
             )
-            .when(!self.detail.is_empty(), |this| {
-                this.child(self.render_detail(cx))
-            })
+            .children(self.detail.render(&self.chat, cx))
             .when_some(self.request.description.clone(), |this, description| {
                 this.child(
                     div()

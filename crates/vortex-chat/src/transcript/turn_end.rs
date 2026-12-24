@@ -1,11 +1,11 @@
-//! The lines that sum up: how long a turn took, and where the conversation
-//! stands for a user coming back to it.
+//! The lines a turn ends with: why it failed or how long it took, and where
+//! the conversation stands for a user coming back to it.
 
 use std::time::{Duration, SystemTime};
 
 use vortex_agent::AgentEvent;
 
-use super::{Change, Transcript};
+use super::{Change, Entry, Transcript};
 use crate::clock;
 
 const VERBS: &[&str] = &[
@@ -31,6 +31,29 @@ impl Transcript {
             _ => Change::default(),
         }
     }
+
+    /// Claude's CLI also says why in the agent's name, just before; the
+    /// notice then takes that row's place.
+    pub(super) fn fail(&mut self, text: String) -> Change {
+        let row = self.entries.len().wrapping_sub(1);
+        let said = self.entries.last_mut().map(|(_, entry)| entry);
+        let Some(entry) =
+            said.filter(|entry| matches!(entry, Entry::Text { text: said, .. } if *said == text))
+        else {
+            return self.push(Entry::Notice {
+                text,
+                is_error: true,
+            });
+        };
+        *entry = Entry::Notice {
+            text,
+            is_error: true,
+        };
+        Change {
+            updated: Some(row),
+            appended: 0,
+        }
+    }
 }
 
 /// `✻ Brewed for 4m 36s · done 16:28`; the verb changes with the turn.
@@ -43,7 +66,24 @@ fn done(turn: usize, took: Duration, at: SystemTime, now: SystemTime) -> String 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::transcript::Entry;
+
+    #[test]
+    fn a_failure_the_agent_also_told_is_shown_once() {
+        let mut transcript = Transcript::default();
+        let block = vortex_agent::BlockKey {
+            message_id: "m".into(),
+            index: 0,
+        };
+        let text = "Out of credits".to_owned();
+        transcript.apply(AgentEvent::TextDelta { block, text });
+        let failed = vortex_agent::TurnOutcome::Failed("Out of credits".into());
+        transcript.apply(AgentEvent::TurnEnded(failed));
+        assert_eq!(transcript.len(), 1);
+        assert!(matches!(
+            transcript.entry(0),
+            Some((_, Entry::Notice { is_error: true, .. }))
+        ));
+    }
 
     #[test]
     fn a_turn_ends_with_how_long_it_took() {
