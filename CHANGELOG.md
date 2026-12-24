@@ -1,5 +1,47 @@
 # Changelog
 
+## 1.13.1 — 2026-12-24
+
+### Added
+
+- A session's tab shows whether it works, waits for you, or finished while
+  you were elsewhere.
+- Session commands in the command palette: new, close, next, previous, and
+  next one waiting for you. Give them keys in `keybindings.json`.
+- The permission card shows the lines an edit changes and a formatted plan,
+  and code blocks have a copy button.
+- The Conversations page lists the conversations in the project's
+  worktrees, and opens them there. Closing a worktree's tab says which
+  branch keeps its work.
+- A folder without git can be made a repository from the Git page.
+- The phone lists messages waiting to be sent, and can remove them.
+
+### Fixed
+
+- Closing a window or quitting asks about files you have not saved, and
+  about agents still at work.
+- Saving a file no longer overwrites what an agent wrote to it meanwhile.
+  Both changes are kept, and Vortex asks when they touch the same lines.
+- A permission card that opens while you type no longer takes your keys as
+  its answer.
+- A push that fails is told, and the commit card says where the commit goes
+  and whether it is pushed. It leaves the keyboard to a message you write.
+- A file with conflict markers in it is not marked as resolved without
+  asking. A worktree's merge that clashes names the files.
+- The Git page explains a refused push in a sentence, keeps the list of
+  changes in view, and leaves room for branch names and commit titles.
+- The chat scrolls to the message you send and to a new card, keeps its
+  room in a narrow window, and says when it waits for you.
+- Edits count only the lines that differ, and long ones open whole.
+- Errors read as a sentence, with the details a click away. Searches show
+  what they looked for, and questions and plans read as such.
+- Chats in a worktree go by the project's name.
+- Table headings are readable in Vortex Dark, and tooltips no longer cover
+  the right-click menu.
+- On the phone, requests no longer replace or lose one another, and an
+  answer given while offline is kept. Press Update the relay in Vortex to
+  get this.
+
 ## 1.13.0 — 2026-12-23
 
 ### Added
