@@ -4,6 +4,7 @@
 use std::path::Path;
 
 use anyhow::Context as _;
+use gpui_kit::{App, Entity, Window, component::resizable::ResizableState};
 use serde::{Deserialize, Serialize};
 
 pub const DEFAULT_BAR: f32 = 48.;
@@ -31,13 +32,13 @@ pub enum Aside {
 pub struct SidePanel {
     /// The activity bar's width, in pixels at the default zoom.
     bar_width: f32,
-    /// The panel's width, in pixels; `None` until the user sizes it.
+    /// The panel's width with a file or a diff beside its list, in pixels;
+    /// `None` until the user sizes it.
     pub page_width: Option<f32>,
+    /// The same with the list alone.
+    pub list_width: Option<f32>,
     pub page: Page,
     pub open: bool,
-    /// Whether the panel and the activity bar are put away, whatever `open`
-    /// says.
-    pub hidden: bool,
     /// Which of the panels beside or under the chats are open.
     open_asides: OpenAsides,
     /// The width of the panels on the chats' left and right, and the height
@@ -48,7 +49,56 @@ pub struct SidePanel {
     pub aside_right: Option<f32>,
     pub aside_bottom: Option<f32>,
     pub put_away: PutAway,
+    pub splits: Splits,
 }
+
+/// A divider inside one of the panel's pages.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Split {
+    /// Between the tree and the editor.
+    Tree,
+    /// Between the results of a search and the editor.
+    Results,
+    /// Between the changes and the diff.
+    Changes,
+    /// Between the changes and the history under them.
+    History,
+}
+
+/// How large the part before each divider is, in pixels; `None` until the
+/// user moves it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Splits {
+    tree: Option<f32>,
+    results: Option<f32>,
+    changes: Option<f32>,
+    history: Option<f32>,
+}
+
+impl Splits {
+    pub fn get(&self, split: Split) -> Option<f32> {
+        match split {
+            Split::Tree => self.tree,
+            Split::Results => self.results,
+            Split::Changes => self.changes,
+            Split::History => self.history,
+        }
+    }
+
+    pub fn set(&mut self, split: Split, size: f32) {
+        let kept = match split {
+            Split::Tree => &mut self.tree,
+            Split::Results => &mut self.results,
+            Split::Changes => &mut self.changes,
+            Split::History => &mut self.history,
+        };
+        *kept = Some(size);
+    }
+}
+
+/// The user moved a divider.
+pub struct SplitMoved(pub Split, pub f32);
 
 /// Which panels are open.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -75,14 +125,15 @@ impl Default for SidePanel {
         Self {
             bar_width: DEFAULT_BAR,
             page_width: None,
+            list_width: None,
             page: Page::default(),
             open: false,
-            hidden: false,
             open_asides: OpenAsides::default(),
             aside_left: None,
             aside_right: None,
             aside_bottom: None,
             put_away: PutAway::default(),
+            splits: Splits::default(),
         }
     }
 }
@@ -127,6 +178,17 @@ impl SidePanel {
         }
     }
 
+    /// Keeps the panel's width with a file or a diff beside its list, or
+    /// with the list alone.
+    pub fn set_width(&mut self, wide: bool, width: Option<f32>) {
+        let kept = if wide {
+            &mut self.page_width
+        } else {
+            &mut self.list_width
+        };
+        *kept = width;
+    }
+
     pub fn bar_width(self) -> f32 {
         self.bar_width.clamp(MIN_BAR, MAX_BAR)
     }
@@ -141,6 +203,22 @@ impl SidePanel {
         let text = std::fs::read_to_string(path).ok();
         let kept = text.and_then(|text| serde_json::from_str(&text).ok());
         kept.unwrap_or_default()
+    }
+
+    /// Tells `page` of a divider the user moved, by the size of the part
+    /// at `at` of those it divides.
+    pub fn follow_split<P: gpui_kit::EventEmitter<SplitMoved>>(
+        split: Split,
+        at: usize,
+        page: &gpui_kit::Context<P>,
+    ) -> impl Fn(&Entity<ResizableState>, &mut Window, &mut App) + 'static + use<P> {
+        let page = page.weak_entity();
+        move |state, _, cx| {
+            let size = state.read(cx).sizes().get(at).copied().map(f32::from);
+            if let Some(size) = size {
+                let _ = page.update(cx, |_, cx| cx.emit(SplitMoved(split, size)));
+            }
+        }
     }
 
     pub fn save(self, path: &Path) -> anyhow::Result<()> {
@@ -169,6 +247,8 @@ mod tests {
         panel.open = true;
         panel.set_open(Aside::Terminal, true);
         panel.aside_right = Some(420.);
+        panel.splits.set(Split::Tree, 300.);
+        assert_eq!(panel.splits.get(Split::Tree), Some(300.));
         panel.put_away.toggle_git_diff();
         panel.save(&path).unwrap();
         assert_eq!(SidePanel::load(&path), panel);
@@ -189,6 +269,7 @@ mod tests {
         let loaded: SidePanel = serde_json::from_str(old).unwrap();
         assert!(!loaded.is_open(Aside::Browser) && !loaded.is_open(Aside::Terminal));
         assert_eq!(loaded.page_width, Some(300.));
+        assert_eq!(loaded.list_width, None);
     }
 
     #[test]

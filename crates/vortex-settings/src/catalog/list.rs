@@ -130,6 +130,13 @@ pub const CATALOG: &[Entry] = &[
     ),
     entry(
         Editor,
+        "editor.markdown",
+        "Open Markdown files as",
+        "",
+        Choice(&[("source", "Text"), ("preview", "Preview")]),
+    ),
+    entry(
+        Editor,
         "editor.scroll_beyond_last_line",
         "Scroll past the last line",
         "",

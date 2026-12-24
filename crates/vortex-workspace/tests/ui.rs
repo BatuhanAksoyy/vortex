@@ -102,7 +102,7 @@ mod workspace {
         cx.run_until_parked();
         assert_eq!(cx.update(|cx| workspace.read(cx).active_file(cx)), None);
         assert!(!has(cx, window, "editor-pane"));
-        assert!(has(cx, window, "files-empty"), "the page says what to do");
+        assert!(has(cx, window, "files-tree"), "the tree has the page");
     }
 
     #[gpui_kit::test]
@@ -185,12 +185,18 @@ mod workspace {
         let (window, workspace) = open_workspace(cx, root.clone());
         let window = window.into();
         press(cx, window, &primary("shift-e"));
-        assert!(has(cx, window, "files-empty"));
+        assert!(!has(cx, window, "editor-pane"));
+        let width = |cx: &mut TestAppContext| {
+            let [side, ..] = bounds(cx, window, ["side-panel", "files-tree", "chat"]);
+            side.size.width
+        };
+        let alone = width(cx);
         click_label(cx, window, "src");
         click_label(cx, window, "main.rs");
+        assert!(width(cx) > alone, "with room for the file");
         let active = cx.update(|cx| workspace.read(cx).active_file(cx));
         assert_eq!(active, Some(root.join("src/main.rs")));
-        assert!(!has(cx, window, "files-empty"));
+        assert!(has(cx, window, "editor-pane"));
     }
 
     #[gpui_kit::test]
@@ -222,16 +228,17 @@ mod workspace {
         let (window, _) = open_workspace(cx, dir.path().to_path_buf());
         let window = window.into();
         click(cx, window, "activity-files");
+        assert!(!has(cx, window, "side-toggle-list"), "nothing beside it");
+        click_label(cx, window, "README.md");
         click(cx, window, "side-toggle-list");
         assert!(!has(cx, window, "files-tree"), "folded");
-        assert!(has(cx, window, "files-empty"));
+        assert!(has(cx, window, "editor-pane"));
         click(cx, window, "side-toggle-list");
         assert!(has(cx, window, "files-tree"));
         press(cx, window, &primary("b"));
-        assert!(!has(cx, window, "activity-bar"));
+        assert!(has(cx, window, "activity-bar"), "the bar stays");
         assert!(!has(cx, window, "side-panel"));
         click(cx, window, "toggle-side-panel");
-        assert!(has(cx, window, "activity-bar"));
         assert!(has(cx, window, "files-tree"), "open as it was");
         click(cx, window, "side-close");
         assert!(!has(cx, window, "side-panel"));

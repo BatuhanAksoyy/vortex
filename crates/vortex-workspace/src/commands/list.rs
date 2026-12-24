@@ -6,14 +6,17 @@ use vortex_chat::{
 };
 
 use super::{
-    CheckForUpdates, CloseEditor, CloseOtherSessions, CloseSession, CommandSpec, FocusEditor,
-    FocusNextGroup, FocusPreviousGroup, MoveSessionToNewWindow, NewSession, NewWindow,
-    NewWorktreeSession, NextEditor, NextSession, NextWaitingSession, OpenCommitSettings,
-    OpenDefaultKeybindings, OpenDefaultSettings, OpenFolder, OpenKeybindings, OpenSettings,
-    PreviousEditor, PreviousSession, QuickOpen, Quit, ReopenClosedEditor, ReopenClosedSession,
-    ResetGroupSizes, Save, ShowChat, ShowCommands, ShowFiles, ShowGit, ShowSearch, ShowSettings,
-    ShowShortcuts, SplitEditor, SplitSessionDown, SplitSessionRight, ToggleBrowser, ToggleChanges,
-    ToggleSidePanel, ToggleTabMovesFocus, ToggleTerminal, ZoomIn, ZoomOut, ZoomReset,
+    AddSelectionToMessage, CheckForUpdates, CloseEditor, CloseOtherSessions, CloseSession,
+    CommandSpec, CompareActiveFile, CopyLinesDown, CopyLinesUp, DeleteLines, FocusEditor,
+    FocusNextGroup, FocusPreviousGroup, GoToLine, InsertLineAbove, InsertLineBelow, MoveLinesDown,
+    MoveLinesUp, MoveSessionToNewWindow, NewSession, NewWindow, NewWorktreeSession, NextEditor,
+    NextSession, NextWaitingSession, OpenCommitSettings, OpenDefaultKeybindings,
+    OpenDefaultSettings, OpenFolder, OpenKeybindings, OpenSettings, PreviousEditor,
+    PreviousSession, QuickOpen, Quit, ReopenClosedEditor, ReopenClosedSession, ResetGroupSizes,
+    Save, SelectLine, SelectNextSame, ShowChat, ShowCommands, ShowFiles, ShowGit, ShowSearch,
+    ShowSettings, ShowShortcuts, SplitEditor, SplitSessionDown, SplitSessionRight, ToggleBrowser,
+    ToggleChanges, ToggleComment, ToggleSidePanel, ToggleTabMovesFocus, ToggleTerminal, ZoomIn,
+    ZoomOut, ZoomReset,
 };
 
 pub const COMMANDS: &[CommandSpec] = &[
@@ -205,6 +208,57 @@ pub const COMMANDS: &[CommandSpec] = &[
         "vortex.chat.pasteAsText",
         "Paste into Message as Plain Text",
         || Box::new(PasteAsText),
+    ),
+    spec("workbench.action.gotoLine", "Go to Line…", || {
+        Box::new(GoToLine)
+    }),
+    spec("editor.action.commentLine", "Toggle Comment", || {
+        Box::new(ToggleComment)
+    }),
+    spec("editor.action.moveLinesUpAction", "Move Line Up", || {
+        Box::new(MoveLinesUp)
+    }),
+    spec(
+        "editor.action.moveLinesDownAction",
+        "Move Line Down",
+        || Box::new(MoveLinesDown),
+    ),
+    spec("editor.action.copyLinesUpAction", "Copy Line Up", || {
+        Box::new(CopyLinesUp)
+    }),
+    spec(
+        "editor.action.copyLinesDownAction",
+        "Copy Line Down",
+        || Box::new(CopyLinesDown),
+    ),
+    spec("editor.action.deleteLines", "Delete Line", || {
+        Box::new(DeleteLines)
+    }),
+    spec(
+        "editor.action.insertLineBefore",
+        "Insert Line Above",
+        || Box::new(InsertLineAbove),
+    ),
+    spec("editor.action.insertLineAfter", "Insert Line Below", || {
+        Box::new(InsertLineBelow)
+    }),
+    spec("expandLineSelection", "Select Line", || {
+        Box::new(SelectLine)
+    }),
+    spec(
+        "editor.action.addSelectionToNextFindMatch",
+        "Select Next Occurrence",
+        || Box::new(SelectNextSame),
+    ),
+    spec(
+        "vortex.addSelectionToMessage",
+        "Add Selection to Message",
+        || Box::new(AddSelectionToMessage),
+    ),
+    spec(
+        "workbench.files.action.compareFileWith",
+        "Compare Active File With…",
+        || Box::new(CompareActiveFile),
     ),
 ];
 

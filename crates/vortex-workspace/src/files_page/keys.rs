@@ -4,6 +4,7 @@
 use gpui_kit::{Context, KeyDownEvent, Window};
 
 use super::{FilesPage, path_id};
+use crate::editor_pane::Keyboard;
 
 impl FilesPage {
     /// Gives the tree the keyboard, on the file it shows as selected.
@@ -39,7 +40,7 @@ impl FilesPage {
         let keystroke = &event.keystroke;
         match keystroke.key.as_str() {
             "enter" if !self.is_folder(&path_id(&selected)) => {
-                self.open(&selected, window, cx);
+                self.open(&selected, Keyboard::Taken, window, cx);
             }
             "f2" => self.ask_rename(&selected, window, cx),
             "delete" => self.ask_delete(&selected, window, cx),

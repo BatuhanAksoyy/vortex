@@ -33,16 +33,41 @@ pub enum Attachment {
         title: String,
         text: String,
     },
+    /// Lines of a file, which go after it with where they are from.
+    Lines {
+        title: String,
+        text: String,
+    },
     /// A long text pasted into the box, which also goes after it.
     Pasted(String),
 }
 
 impl Attachment {
+    /// The lines `from` to `to` of `file`, counted from 1, which say `text`.
+    pub(crate) fn lines(file: &str, [from, to]: [usize; 2], text: &str) -> Self {
+        let name = file.rsplit('/').next().unwrap_or(file);
+        let (short, long) = if from == to {
+            (format!("{from}"), format!("line {from}"))
+        } else {
+            (format!("{from}-{to}"), format!("lines {from}-{to}"))
+        };
+        // Longer than any fence in the text, so none ends it early.
+        let mut fence = "```".to_owned();
+        while text.contains(&fence) {
+            fence.push('`');
+        }
+        let text = text.trim_end_matches(['\r', '\n']);
+        Self::Lines {
+            title: format!("{name}:{short}"),
+            text: format!("From {file}, {long}:\n{fence}\n{text}\n{fence}"),
+        }
+    }
+
     pub(crate) fn title(&self) -> String {
         match self {
             Self::Picture { name, .. } => name.clone(),
             Self::File(path) => file_name(path),
-            Self::Note { title, .. } => title.clone(),
+            Self::Note { title, .. } | Self::Lines { title, .. } => title.clone(),
             Self::Pasted(text) => format!("Pasted text, {}", extent(text)),
         }
     }
@@ -60,7 +85,9 @@ impl Attachment {
         match self {
             Self::Picture { name, .. } => name.clone(),
             Self::File(path) => path.display().to_string(),
-            Self::Note { text, .. } => text.chars().take(MAX_TIP).collect(),
+            Self::Note { text, .. } | Self::Lines { text, .. } => {
+                text.chars().take(MAX_TIP).collect()
+            }
             Self::Pasted(_) => "Open to read or edit".into(),
         }
     }
@@ -73,7 +100,7 @@ impl Attachment {
             },
             Self::File(_) => Icon::new(IconName::File),
             Self::Note { .. } => Icon::new(Lucide::Globe),
-            Self::Pasted(_) => Icon::new(Lucide::FileText),
+            Self::Lines { .. } | Self::Pasted(_) => Icon::new(Lucide::FileText),
         };
         AttachmentMedia::new().child(icon)
     }
@@ -107,7 +134,9 @@ pub(crate) fn message(text: String, attachments: &[Attachment]) -> Message {
         match attachment {
             Attachment::Picture { picture, .. } => message.pictures.push(picture.clone()),
             Attachment::File(path) => message.files.push(path.clone()),
-            Attachment::Note { text, .. } | Attachment::Pasted(text) => {
+            Attachment::Note { text, .. }
+            | Attachment::Lines { text, .. }
+            | Attachment::Pasted(text) => {
                 if !message.text.is_empty() {
                     message.text.push_str("\n\n");
                 }
@@ -176,6 +205,18 @@ mod tests {
         };
         let message = message("Fix this".into(), &[note("a"), note("b")]);
         assert_eq!(message.text, "Fix this\n\na\n\nb");
+    }
+
+    #[test]
+    fn lines_of_a_file_say_where_they_are_from() {
+        let lines = Attachment::lines("src/a.md", [3, 4], "```\nx\n");
+        assert_eq!(lines.title(), "a.md:3-4");
+        let message = message("Why?".into(), &[lines]);
+        assert_eq!(
+            message.text,
+            "Why?\n\nFrom src/a.md, lines 3-4:\n````\n```\nx\n````"
+        );
+        assert_eq!(Attachment::lines("a", [3, 3], "x").title(), "a:3");
     }
 
     #[test]

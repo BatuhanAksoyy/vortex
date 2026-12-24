@@ -54,11 +54,14 @@ impl Workspace {
         } else {
             (None, toggles.map(IntoElement::into_any_element))
         };
+        let editor = self.project(cx).map(|it| it.read(cx).active_editor(cx));
+        let status = editor.and_then(|editor| editor.read(cx).status(cx));
         StatusBar::new()
             .when_some(first, StatusBar::left)
             .left(self.process_meter.clone())
             .left(root.display().to_string())
             .right(active_file.unwrap_or_default())
+            .when_some(status, StatusBar::right)
             .when_some(self.shown_cli_version(cx), |bar, version| {
                 bar.right(version)
             })

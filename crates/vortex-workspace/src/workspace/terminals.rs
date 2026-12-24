@@ -3,10 +3,13 @@
 //! under the chats while the dock shows more than one, each shown chat has
 //! its own terminal under it instead of one for the active chat.
 
-use std::collections::HashSet;
+use std::{collections::HashSet, path::PathBuf};
 
 use gpui_kit::prelude::*;
-use gpui_kit::{App, Context, Entity, EntityId, Window};
+use gpui_kit::{
+    App, Context, Entity, EntityId, Window,
+    component::{WindowExt as _, notification::Notification},
+};
 use vortex_settings::BrowserPlace;
 
 use super::Workspace;
@@ -175,13 +178,38 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Result<(), &'static str> {
+        self.in_terminals(window, cx, |tabs, window, cx| {
+            tabs.run_visible(command, finished, window, cx);
+        })
+    }
+
+    /// Opens a tab of the terminal in `folder`.
+    pub fn open_terminal_in(
+        &mut self,
+        folder: PathBuf,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let opened = self.in_terminals(window, cx, |tabs, window, cx| {
+            tabs.open_in(folder, window, cx);
+        });
+        if let Err(told) = opened {
+            window.push_notification(Notification::info(told), cx);
+        }
+    }
+
+    /// Shows the active session's terminal once `act` is done to it.
+    fn in_terminals(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        act: impl FnOnce(&mut TerminalTabs, &mut Window, &mut Context<TerminalTabs>),
+    ) -> Result<(), &'static str> {
         let Some(chat) = self.active_chat.clone() else {
             return Err("Open a session first: the terminal belongs to it.");
         };
         let tabs = self.chat_terminals(&chat, window, cx);
-        tabs.update(cx, |tabs, cx| {
-            tabs.run_visible(command, finished, window, cx);
-        });
+        tabs.update(cx, |tabs, cx| act(tabs, window, cx));
         self.terminal_split.hidden.remove(&chat.entity_id());
         self.side_panel.set_open(Aside::Terminal, true);
         self.uncover_chats(cx);

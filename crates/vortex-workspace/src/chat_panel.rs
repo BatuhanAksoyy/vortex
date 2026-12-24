@@ -13,6 +13,8 @@ mod turn_commit;
 mod work_strip;
 mod worktree;
 
+use std::rc::Rc;
+
 use gpui_kit::prelude::*;
 use gpui_kit::{
     App, Context, Entity, EventEmitter, FocusHandle, Focusable, MouseButton, Pixels, SharedString,
@@ -35,6 +37,7 @@ mod tab_menu;
 pub use event::ChatPanelEvent;
 pub(crate) use mark::Mark;
 pub(crate) use title::tab_title;
+pub use turn_commit::others::Uncommitted;
 
 use crate::{
     commit_review::CommitReview, conversation_picker::ConversationPicker, project::Project,
@@ -117,10 +120,26 @@ impl ChatPanel {
             terminal_under: None,
             _subscriptions: subscriptions,
         };
+        this.watch_unsaved(cx);
         this.read_worktree(cx);
         this.settings_changed(cx);
         this.follow_repo(cx);
         this
+    }
+
+    fn watch_unsaved(&self, cx: &mut Context<Self>) {
+        let panel = cx.entity().downgrade();
+        let unsaved = move |cx: &App| {
+            let Some(panel) = panel.upgrade() else {
+                return Vec::new();
+            };
+            let files = panel.read(cx).project.read(cx).unsaved(cx).into_iter();
+            files
+                .map(|document| document.read(cx).title().clone())
+                .collect()
+        };
+        self.chat
+            .update(cx, |chat, _| chat.watch_unsaved(Rc::new(unsaved)));
     }
 
     pub fn set_alone(&mut self, alone: bool, cx: &mut Context<Self>) {

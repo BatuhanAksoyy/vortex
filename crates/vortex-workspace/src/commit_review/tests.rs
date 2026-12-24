@@ -144,3 +144,23 @@ fn a_rejected_commit_tells_the_agent(cx: &mut TestAppContext) {
     assert!(reply.error && text(&reply).contains("rejected"));
     assert_eq!(git(repo.path(), &["rev-list", "--count", "HEAD"]), "1");
 }
+
+#[gpui_kit::test]
+async fn a_file_unticked_stays_out_of_the_commit(cx: &mut TestAppContext) {
+    let repo = repository();
+    let (window, answer) = review(cx, repo.path(), "Add b", &[]);
+    cx.update_window(window, |_, window, cx| {
+        window.click(("commit-review-file", 0_usize), cx);
+    })
+    .expect("window");
+    cx.run_until_parked();
+    click(cx, window, "commit-review-commit");
+    cx.wait_for(window, std::time::Duration::from_secs(5), |_, _| {
+        !answer.is_empty()
+    })
+    .await;
+    let reply = answer.try_recv().expect("answered");
+    assert!(text(&reply).contains("Left out of it"), "{}", text(&reply));
+    assert!(text(&reply).ends_with("a.txt"), "{}", text(&reply));
+    assert_eq!(git(repo.path(), &["status", "--porcelain"]), "M a.txt");
+}

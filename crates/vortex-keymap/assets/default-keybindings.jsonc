@@ -42,5 +42,16 @@
   { "key": "alt+up", "command": "vortex.chat.previousMessage", "when": "inChat" },
   { "key": "alt+down", "command": "vortex.chat.nextMessage", "when": "inChat" },
   { "key": "ctrl+shift+v", "mac": "cmd+shift+v", "command": "vortex.chat.pasteAsText", "when": "inChat" },
+  { "key": "ctrl+g", "command": "workbench.action.gotoLine", "when": "editorTextFocus" },
+  { "key": "ctrl+/", "mac": "cmd+/", "command": "editor.action.commentLine", "when": "editorTextFocus" },
+  { "key": "alt+up", "command": "editor.action.moveLinesUpAction", "when": "editorTextFocus" },
+  { "key": "alt+down", "command": "editor.action.moveLinesDownAction", "when": "editorTextFocus" },
+  { "key": "shift+alt+up", "linux": "ctrl+shift+alt+up", "command": "editor.action.copyLinesUpAction", "when": "editorTextFocus" },
+  { "key": "shift+alt+down", "linux": "ctrl+shift+alt+down", "command": "editor.action.copyLinesDownAction", "when": "editorTextFocus" },
+  { "key": "ctrl+shift+k", "mac": "cmd+shift+k", "command": "editor.action.deleteLines", "when": "editorTextFocus" },
+  { "key": "ctrl+shift+enter", "mac": "cmd+shift+enter", "command": "editor.action.insertLineBefore", "when": "editorTextFocus" },
+  { "key": "ctrl+enter", "mac": "cmd+enter", "command": "editor.action.insertLineAfter", "when": "editorTextFocus" },
+  { "key": "ctrl+l", "mac": "cmd+l", "command": "expandLineSelection", "when": "editorTextFocus" },
+  { "key": "ctrl+d", "mac": "cmd+d", "command": "editor.action.addSelectionToNextFindMatch", "when": "editorTextFocus" },
   { "key": "ctrl+q", "mac": "cmd+q", "command": "workbench.action.quit" }
 ]

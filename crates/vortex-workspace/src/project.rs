@@ -2,6 +2,8 @@
 //! status. Sessions in one folder share it, so a file is open, and edited,
 //! once.
 
+mod open_files;
+
 use std::{
     path::{Path, PathBuf},
     sync::Arc,
@@ -14,14 +16,17 @@ use gpui_kit::{
 };
 use vortex_project::ListOptions;
 
+pub use open_files::OpenFiles;
+
 use crate::{
     config,
-    editor_pane::{EditorPane, Saved},
+    editor_pane::{Document, EditorPane, Request, Saved},
     files_page::{FilesChanged, FilesPage},
     git_page::{GitPage, GitPageEvent},
     repo_status::{RepoStatus, StatusRead},
     search_page::SearchPage,
     session_list::{SessionList, SessionListEvent},
+    side_panel::{Split, SplitMoved},
 };
 
 pub(crate) const MAX_ENTRIES: usize = 100_000;
@@ -41,6 +46,8 @@ pub enum ProjectEvent {
     CommitSettings,
     /// The Git page's diff is put away and the user picked something to see.
     ShowGitDiff,
+    /// The user moved a divider inside a page.
+    SplitMoved(Split, f32),
 }
 
 pub struct Project {
@@ -52,10 +59,13 @@ pub struct Project {
     git_page: Entity<GitPage>,
     search_page: Entity<SearchPage>,
     files: Arc<[PathBuf]>,
+    /// What the settings hid as the files were listed last.
+    excluded: Vec<String>,
     /// Lists the files; replaced by the next scan, so a slow one cannot
     /// land after it.
     scan: Option<Task<()>>,
-    _subscriptions: [Subscription; 6],
+    keeping: Option<open_files::Keeping>,
+    _subscriptions: [Subscription; 9],
 }
 
 impl EventEmitter<ProjectEvent> for Project {}
@@ -75,14 +85,15 @@ impl Project {
                 SessionListEvent::Loaded => cx.emit(ProjectEvent::SessionsListed),
                 SessionListEvent::AskedAgain => cx.emit(ProjectEvent::SessionsAskedAgain),
             }),
-            cx.subscribe(&editor, |this, _, _: &Saved, cx| {
-                this.repo.update(cx, RepoStatus::refresh);
+            cx.subscribe_in(&editor, window, |this, _, saved, window, cx| {
+                this.on_saved(*saved, window, cx);
             }),
-            cx.subscribe(&aside, |this, _, _: &Saved, cx| {
-                this.repo.update(cx, RepoStatus::refresh);
+            cx.subscribe_in(&aside, window, |this, _, saved, window, cx| {
+                this.on_saved(*saved, window, cx);
             }),
             // Read together: what a file is compared with may have changed.
             cx.subscribe_in(&repo, window, |this, _, _: &StatusRead, window, cx| {
+                this.follow_renames(cx);
                 for editor in this.editors(cx) {
                     editor.update(cx, |editor, cx| editor.refresh(window, cx));
                 }
@@ -94,6 +105,9 @@ impl Project {
                     this.refresh(window, cx);
                 },
             ),
+            follow_splits(&files_page, cx),
+            follow_splits(&search_page, cx),
+            follow_splits(&git_page, cx),
             cx.subscribe(&git_page, |_, _, event, cx| match event {
                 GitPageEvent::OpenFile(path) => cx.emit(ProjectEvent::OpenFile(path.clone())),
                 GitPageEvent::CommitSettings => cx.emit(ProjectEvent::CommitSettings),
@@ -111,8 +125,17 @@ impl Project {
             git_page,
             search_page,
             files: Arc::from([]),
+            excluded: Vec::new(),
             scan: None,
+            keeping: None,
             _subscriptions: subscriptions,
+        }
+    }
+
+    fn on_saved(&mut self, saved: Saved, window: &mut Window, cx: &mut Context<Self>) {
+        self.repo.update(cx, RepoStatus::refresh);
+        if saved.anew {
+            self.scan_files(window, cx);
         }
     }
 
@@ -143,6 +166,55 @@ impl Project {
     /// Both editor panes of the Files page.
     pub fn editors(&self, cx: &gpui_kit::App) -> [Entity<EditorPane>; 2] {
         self.files_page.read(cx).editors()
+    }
+
+    /// The files edited and not saved.
+    pub fn unsaved(&self, cx: &gpui_kit::App) -> Vec<Entity<Document>> {
+        let editors = self.editors(cx).into_iter();
+        editors
+            .flat_map(|editor| editor.read(cx).unsaved(cx))
+            .collect()
+    }
+
+    pub fn save_all(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        for document in self.unsaved(cx) {
+            let save = document.update(cx, |document, cx| document.save(window, cx));
+            save.detach();
+        }
+    }
+
+    /// `path` below the folder as it was opened: git names files by the
+    /// repository's real path.
+    fn shown(&self, path: PathBuf) -> PathBuf {
+        let Ok(real) = vortex_sys::canonical(&self.root) else {
+            return path;
+        };
+        match path.strip_prefix(real) {
+            Ok(relative) => self.root.join(relative),
+            Err(_) => path,
+        }
+    }
+
+    /// Follows the files git says were renamed, so that what is typed next
+    /// goes to where they are now.
+    fn follow_renames(&self, cx: &mut Context<Self>) {
+        let Some(status) = self.repo.read(cx).status() else {
+            return;
+        };
+        let renamed: Vec<_> = status
+            .changes
+            .iter()
+            .filter_map(|change| {
+                let from = status.root.join(change.original.as_ref()?);
+                Some((from, status.root.join(&change.path)))
+            })
+            .filter(|(from, to)| !from.exists() && to.exists())
+            .collect();
+        for (from, to) in renamed {
+            let (from, to) = (self.shown(from), self.shown(to));
+            self.files_page
+                .update(cx, |page, cx| page.renamed_file(&from, &to, cx));
+        }
     }
 
     pub fn files_page(&self) -> &Entity<FilesPage> {
@@ -176,10 +248,21 @@ impl Project {
         self.scan_files(window, cx);
     }
 
+    pub fn apply_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        for editor in self.editors(cx) {
+            editor.update(cx, |pane, cx| pane.apply_settings(window, cx));
+        }
+        if self.excluded != config::settings(cx).files.exclude {
+            self.scan_files(window, cx);
+        }
+    }
+
     pub fn scan_files(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let root = self.root.clone();
+        self.excluded
+            .clone_from(&config::settings(cx).files.exclude);
         let options = ListOptions {
-            exclude: config::settings(cx).files.exclude.clone(),
+            exclude: self.excluded.clone(),
             limit: MAX_ENTRIES,
         };
         let scan = cx.background_spawn(async move {
@@ -242,20 +325,24 @@ impl Project {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        // Git names files by the repository's real path.
-        let path = match vortex_sys::canonical(&self.root) {
-            Ok(real) => path
-                .strip_prefix(real)
-                .map_or_else(|_| path.clone(), |relative| self.root.join(relative)),
-            Err(_) => path,
-        };
+        let path = self.shown(path);
         if let Ok(relative) = path.strip_prefix(&self.root) {
             self.files_page
                 .update(cx, |files, cx| files.reveal(relative, cx));
         }
-        self.files_page
-            .update(cx, |files, cx| files.open_in_editor(path, line, window, cx));
+        self.files_page.update(cx, |files, cx| {
+            files.open_in_editor(Request::at(path, line), window, cx);
+        });
     }
+}
+
+fn follow_splits<P: EventEmitter<SplitMoved>>(
+    page: &Entity<P>,
+    cx: &mut Context<Project>,
+) -> Subscription {
+    cx.subscribe(page, |_, _, moved: &SplitMoved, cx| {
+        cx.emit(ProjectEvent::SplitMoved(moved.0, moved.1));
+    })
 }
 
 pub fn folder_name(root: &Path) -> String {

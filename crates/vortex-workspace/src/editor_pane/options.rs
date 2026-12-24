@@ -4,15 +4,20 @@ use gpui_kit::{
     Context, Window,
     component::input::{EditorState, TabSize},
 };
+use vortex_project::Indent;
 use vortex_settings::{EditorSettings, ScrollBeyond, Whitespace};
 
 /// `editor` built as the settings say.
-pub(super) fn built(editor: EditorState, settings: &EditorSettings) -> EditorState {
+pub(super) fn built(
+    editor: EditorState,
+    settings: &EditorSettings,
+    indent: Option<Indent>,
+) -> EditorState {
     editor
         .line_number(settings.line_numbers)
         .indent_guides(settings.indent_guides)
         .soft_wrap(settings.soft_wrap)
-        .tab_size(tab_size(settings))
+        .tab_size(tab_size(settings, indent))
         .folding(settings.gutter.folds)
         .auto_close(settings.typing.auto_close_brackets)
         .smart_indent(settings.typing.auto_indent)
@@ -24,13 +29,14 @@ pub(super) fn built(editor: EditorState, settings: &EditorSettings) -> EditorSta
 pub(super) fn apply(
     editor: &mut EditorState,
     settings: &EditorSettings,
+    indent: Option<Indent>,
     window: &mut Window,
     cx: &mut Context<EditorState>,
 ) {
     editor.set_line_number(settings.line_numbers, window, cx);
     editor.set_soft_wrap(settings.soft_wrap, window, cx);
     editor.set_indent_guides(settings.indent_guides, window, cx);
-    editor.set_tab_size(tab_size(settings), cx);
+    editor.set_tab_size(tab_size(settings, indent), cx);
     editor.set_folding(settings.gutter.folds, window, cx);
     editor.set_auto_close(settings.typing.auto_close_brackets, window, cx);
     editor.set_smart_indent(settings.typing.auto_indent, window, cx);
@@ -39,10 +45,16 @@ pub(super) fn apply(
     editor.set_scroll_beyond_last_line(beyond(settings), window, cx);
 }
 
-fn tab_size(settings: &EditorSettings) -> TabSize {
+/// How a file indented by `indent` is written on; by the settings when it
+/// does not say.
+fn tab_size(settings: &EditorSettings, indent: Option<Indent>) -> TabSize {
+    let own = usize::from(settings.tab_size);
     TabSize {
-        tab_size: usize::from(settings.tab_size),
-        hard_tabs: false,
+        tab_size: match indent {
+            Some(Indent::Spaces(width)) => width,
+            Some(Indent::Tab) | None => own,
+        },
+        hard_tabs: indent == Some(Indent::Tab),
     }
 }
 

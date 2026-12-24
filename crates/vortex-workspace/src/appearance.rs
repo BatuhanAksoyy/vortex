@@ -183,6 +183,28 @@ mod tests {
     }
 
     #[gpui_kit::test]
+    fn what_is_selected_stands_out_in_every_theme(cx: &mut gpui_kit::TestAppContext) {
+        cx.update(|cx| {
+            gpui_kit::init(cx);
+            register_themes(cx);
+            let themes = ThemeRegistry::global(cx).sorted_themes();
+            let themes: Vec<_> = themes.into_iter().cloned().collect();
+            for config in themes {
+                if config.is_default {
+                    continue;
+                }
+                gpui_kit::component::Theme::global_mut(cx).apply_config(&config);
+                let theme = gpui_kit::component::Theme::global(cx);
+                let on_page = |color| contrast(theme.background.blend(color), theme.background);
+                let selection = on_page(theme.selection);
+                assert!(selection >= 1.4, "text in {}: {selection}", config.name);
+                let (row, hover) = (on_page(theme.list_active), on_page(theme.list_hover));
+                assert!(row > hover, "a row in {}: {row}, {hover}", config.name);
+            }
+        });
+    }
+
+    #[gpui_kit::test]
     fn table_headings_stand_out_from_their_background(cx: &mut gpui_kit::TestAppContext) {
         cx.update(|cx| {
             gpui_kit::init(cx);

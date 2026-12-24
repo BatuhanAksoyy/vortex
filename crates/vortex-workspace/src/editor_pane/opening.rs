@@ -12,12 +12,15 @@ use gpui_kit::{
         notification::Notification,
     },
 };
+use vortex_settings::MarkdownView;
 
 use super::{
-    Document, EditorPane,
+    Document, EditorPane, Keyboard,
     document::{Contents, file_title},
-    reading::{Opened, read_opened},
+    preview::Kind,
+    reading::read_opened,
 };
+use crate::config;
 
 /// More lines than a pane shows, which keeps the cursor in its middle.
 const MIDDLE: Option<usize> = Some(1000);
@@ -40,6 +43,27 @@ impl From<u32> for Spot {
     }
 }
 
+/// What to open and how.
+pub struct Request {
+    pub path: PathBuf,
+    pub spot: Option<Spot>,
+    pub keyboard: Keyboard,
+    /// A Markdown file shows as it reads.
+    pub preview: bool,
+}
+
+impl Request {
+    /// `path` with the cursor in `line`, from 0, ready to be typed in.
+    pub fn at(path: PathBuf, line: Option<u32>) -> Self {
+        Self {
+            path,
+            spot: line.map(Spot::from),
+            keyboard: Keyboard::Taken,
+            preview: false,
+        }
+    }
+}
+
 impl EditorPane {
     /// Opens `path` with the cursor at `spot`.
     pub fn open_at(
@@ -49,41 +73,89 @@ impl EditorPane {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let open = self
-            .documents()
-            .position(|document| document.read(cx).path() == Some(&path));
-        if let Some(ix) = open {
-            self.activate(ix, window, cx);
-            self.go_to(spot, window, cx);
+        let request = Request {
+            spot,
+            ..Request::at(path, None)
+        };
+        self.open(request, window, cx);
+    }
+
+    pub fn open(&mut self, mut request: Request, window: &mut Window, cx: &mut Context<Self>) {
+        // One path for a file, whatever way a link led to it.
+        request.path = vortex_sys::tidied(&request.path);
+        if self.show_open(&request, window, cx) {
             return;
         }
         let read = cx.background_spawn({
-            let path = path.clone();
+            let path = request.path.clone();
             async move { read_opened(&path) }
         });
         cx.spawn_in(window, async move |this, cx| {
             let result = read.await;
             let _ = this.update_in(cx, |this, window, cx| match result {
-                Ok(Opened { text, lossy }) => {
-                    let contents = Contents {
-                        title: file_title(&path),
-                        language: vortex_project::language_for_path(&path).unwrap_or("text"),
-                        path: Some(path),
-                        text,
-                        lossy,
-                    };
-                    this.add_tab(contents, window, cx);
-                    this.go_to(spot, window, cx);
-                }
+                Ok(read) => this.add_file(&request, read, window, cx),
                 Err(error) => {
                     // Nothing else shows that the file was asked for.
-                    let message = format!("Cannot open {}: {error:#}", path.display());
+                    let message = format!("Cannot open {}: {error:#}", request.path.display());
                     let failed = Notification::error(message).autohide(false);
                     window.push_notification(failed, cx);
                 }
             });
         })
         .detach();
+    }
+
+    pub(super) fn add_file(
+        &mut self,
+        request: &Request,
+        (kind, text): (Kind, String),
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        // Opened twice in a row, the second read ends after the first.
+        if self.show_open(request, window, cx) {
+            return;
+        }
+        let path = &request.path;
+        let contents = Contents {
+            title: file_title(path),
+            language: vortex_project::language_for_path(path).unwrap_or("text"),
+            path: Some(path.clone()),
+            text,
+            kind,
+        };
+        let read_first = config::settings(cx).editor.markdown == MarkdownView::Preview;
+        let document = cx.new(|cx| Document::new(contents, window, cx));
+        if read_first && request.spot.is_none() {
+            document.update(cx, |document, cx| document.set_preview(true, cx));
+        }
+        self.push_tab(document, window, cx);
+        self.show_open(request, window, cx);
+    }
+
+    /// Shows the tab of the file asked for; `false` when it has none.
+    pub(super) fn show_open(
+        &mut self,
+        request: &Request,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let open = self
+            .documents()
+            .position(|document| document.read(cx).path() == Some(&request.path));
+        let Some(ix) = open else {
+            return false;
+        };
+        let document = self.tabs[ix].document.clone();
+        document.update(cx, |document, cx| {
+            if request.preview {
+                document.set_preview(true, cx);
+            } else if let Some(spot) = &request.spot {
+                document.go_to(spot, window, cx);
+            }
+        });
+        self.show_tab(ix, request.keyboard, window, cx);
+        true
     }
 
     /// Opens a read-only JSON document that has no file on disk.
@@ -106,30 +178,20 @@ impl EditorPane {
             title: title.into(),
             path: None,
             text: text.to_owned(),
-            lossy: false,
+            kind: Kind::Text,
             language: "json",
         };
         self.add_tab(contents, window, cx);
     }
 
-    fn add_tab(&mut self, contents: Contents, window: &mut Window, cx: &mut Context<Self>) {
-        // Opened twice in a row, the second read ends after the first.
-        let open = contents.path.as_deref().and_then(|path| {
-            self.documents()
-                .position(|document| document.read(cx).path() == Some(path))
-        });
-        if let Some(ix) = open {
-            self.activate(ix, window, cx);
-            return;
-        }
+    pub(super) fn add_tab(
+        &mut self,
+        contents: Contents,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let document = cx.new(|cx| Document::new(contents, window, cx));
         self.adopt(document, window, cx);
-    }
-
-    fn go_to(&self, spot: Option<Spot>, window: &mut Window, cx: &mut Context<Self>) {
-        if let (Some(spot), Some(document)) = (spot, self.active_document()) {
-            document.update(cx, |document, cx| document.go_to(&spot, window, cx));
-        }
     }
 }
 
@@ -147,6 +209,9 @@ impl Document {
 
     /// Selects `spot` and shows it with the lines around it.
     pub fn go_to(&mut self, spot: &Spot, window: &mut Window, cx: &mut Context<Self>) {
+        if self.shows_preview() {
+            self.set_preview(false, cx);
+        }
         self.editor.update(cx, |editor, cx| {
             let line = Position::new(spot.line, 0);
             editor.set_cursor_position(line, window, cx);

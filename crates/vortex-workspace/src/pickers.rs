@@ -24,8 +24,27 @@ use crate::{
 const MAX_RESULTS: usize = 200;
 const DIALOG_WIDTH_REMS: f32 = 40.0;
 
-pub enum QuickOpenEvent {
-    Open(PathBuf),
+/// What was picked.
+pub struct Picked {
+    /// `None` is the file the editor shows.
+    pub file: Option<PathBuf>,
+    /// From 0.
+    pub line: Option<u32>,
+}
+
+/// `name:13` as the file wanted and the line in it, from 0. A colon with no
+/// number after it belongs to a line still being typed.
+fn wanted(query: &str) -> (&str, Option<u32>) {
+    let Some((name, line)) = query.rsplit_once(':') else {
+        return (query, None);
+    };
+    if line.is_empty() {
+        return (name, None);
+    }
+    match line.trim().parse::<u32>() {
+        Ok(line) => (name, Some(line.saturating_sub(1))),
+        Err(_) => (query, None),
+    }
 }
 
 pub struct QuickOpen {
@@ -33,13 +52,19 @@ pub struct QuickOpen {
     files: Arc<[PathBuf]>,
     matches: Vec<usize>,
     query: String,
+    placeholder: &'static str,
     _listed: Subscription,
 }
 
-impl EventEmitter<QuickOpenEvent> for QuickOpen {}
+impl EventEmitter<Picked> for QuickOpen {}
 
 impl QuickOpen {
-    pub fn new(project: &Entity<Project>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn new(
+        project: &Entity<Project>,
+        placeholder: &'static str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let listed = cx.observe(project, |this, project, cx| {
             let files = project.read(cx).files();
             if this.files != files {
@@ -53,6 +78,7 @@ impl QuickOpen {
             files: project.read(cx).files(),
             matches: Vec::new(),
             query: String::new(),
+            placeholder,
             _listed: listed,
         };
         this.search();
@@ -63,9 +89,23 @@ impl QuickOpen {
         self.state.update(cx, |state, cx| state.focus(window, cx));
     }
 
+    /// Starts with `query`, as if it had been typed.
+    pub fn ask_for(&mut self, query: &str, window: &mut Window, cx: &mut Context<Self>) {
+        query.clone_into(&mut self.query);
+        self.search();
+        let query = query.to_owned();
+        self.state
+            .update(cx, |state, cx| state.set_query(query, window, cx));
+    }
+
     fn search(&mut self) {
+        let (name, _) = wanted(&self.query);
+        if name.is_empty() && self.query.starts_with(':') {
+            self.matches.clear();
+            return;
+        }
         let candidates: Vec<&std::path::Path> = self.files.iter().map(PathBuf::as_path).collect();
-        self.matches = vortex_project::fuzzy_match(&self.query, &candidates, MAX_RESULTS)
+        self.matches = vortex_project::fuzzy_match(name, &candidates, MAX_RESULTS)
             .into_iter()
             .map(|m| m.index)
             .collect();
@@ -74,9 +114,24 @@ impl QuickOpen {
 
 impl QuickOpen {
     fn confirm(&self, row: usize, cx: &mut Context<Self>) {
-        if let Some(&ix) = self.matches.get(row) {
-            cx.emit(QuickOpenEvent::Open(self.files[ix].clone()));
+        let (_, line) = wanted(&self.query);
+        let file = self.matches.get(row).map(|&ix| self.files[ix].clone());
+        if file.is_some() || line.is_some() {
+            cx.emit(Picked { file, line });
         }
+    }
+
+    /// What `:13` alone does, in place of files.
+    fn line_item(&self) -> Option<CommandItem> {
+        if !self.query.starts_with(':') {
+            return None;
+        }
+        let (_, line) = wanted(&self.query);
+        let label = line.map_or_else(
+            || "Type the number of a line".to_owned(),
+            |line| format!("Go to line {}", line + 1),
+        );
+        Some(CommandItem::new().label(label))
     }
 }
 
@@ -92,7 +147,8 @@ impl Render for QuickOpen {
         let command = Command::new(&self.state)
             .filterable(false)
             .bordered(false)
-            .placeholder("Search files by name")
+            .placeholder(self.placeholder)
+            .items(self.line_item())
             .items(items)
             .on_query(move |query, _, cx| {
                 let _ = on_query.update(cx, |this, cx| {
@@ -193,4 +249,18 @@ pub fn open_in_dialog<V: Render>(view: Entity<V>, window: &mut Window, cx: &mut 
             .w(window.rem_size() * DIALOG_WIDTH_REMS)
             .content(move |content, _, _| content.child(view.clone()))
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::wanted;
+
+    #[test]
+    fn a_line_is_told_from_the_name_before_it() {
+        assert_eq!(wanted("main.rs:13"), ("main.rs", Some(12)));
+        assert_eq!(wanted("main.rs:"), ("main.rs", None));
+        assert_eq!(wanted(":7"), ("", Some(6)));
+        assert_eq!(wanted("a:b"), ("a:b", None));
+        assert_eq!(wanted("main"), ("main", None));
+    }
 }

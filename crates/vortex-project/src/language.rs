@@ -63,6 +63,31 @@ fn lookup(table: &[(&[&str], &'static str)], key: &str) -> Option<&'static str> 
         .map(|(_, language)| *language)
 }
 
+/// How a language sets a comment apart.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CommentMarks {
+    pub before: &'static str,
+    /// Empty where a comment ends with its line.
+    pub after: &'static str,
+}
+
+/// How `language`, named as [`language_for_path`] does, writes a line that
+/// is a comment; `None` for one without comments.
+#[must_use]
+pub fn comment_marks(language: &str) -> Option<CommentMarks> {
+    let (before, after) = match language {
+        "make" | "cmake" | "toml" | "bash" | "python" | "ruby" | "elixir" | "yaml" | "graphql" => {
+            ("#", "")
+        }
+        "lua" | "sql" => ("--", ""),
+        "css" => ("/*", "*/"),
+        "markdown" | "html" | "svelte" | "astro" | "ejs" | "erb" => ("<!--", "-->"),
+        "diff" | "text" => return None,
+        _ => ("//", ""),
+    };
+    Some(CommentMarks { before, after })
+}
+
 #[cfg(test)]
 mod tests {
     use super::language_for_path;
@@ -82,6 +107,16 @@ mod tests {
             language_for_path(Path::new("x/CMakeLists.txt")),
             Some("cmake")
         );
+    }
+
+    #[test]
+    fn every_language_but_two_has_comments() {
+        let tables = super::BY_FILE_NAME.iter().chain(super::BY_EXTENSION);
+        for (_, language) in tables {
+            let marks = super::comment_marks(language);
+            assert_eq!(marks.is_none(), *language == "diff", "{language}");
+        }
+        assert_eq!(super::comment_marks("python").unwrap().before, "#");
     }
 
     #[test]

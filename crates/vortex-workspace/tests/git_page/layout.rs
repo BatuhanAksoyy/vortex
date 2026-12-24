@@ -134,6 +134,7 @@ async fn what_is_put_away_stays_away_in_the_next_window(cx: &mut TestAppContext)
     let (window, _) = open_workspace_keeping(cx, dir.path().to_path_buf(), Some(data.path()));
     let window = window.into();
     click(cx, window, "activity-files");
+    click_label(cx, window, "README.md");
     click(cx, window, "side-toggle-list");
     assert!(!has(cx, window, "files-tree"));
     click(cx, window, "activity-git");

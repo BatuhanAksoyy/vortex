@@ -43,6 +43,8 @@ pub fn ask(
     let title = question.title.clone();
     let prompt = cx.new(|cx| NamePrompt::new(question, Rc::new(submit), window, cx));
     let input = prompt.read(cx).input.clone();
+    // Typing replaces the name and keeps what kind of file it is.
+    let stem = stem(&input.read(cx).value()).len();
     window.open_dialog(cx, move |dialog, _, _| {
         dialog
             .title(title.clone())
@@ -51,7 +53,16 @@ pub fn ask(
             // error; the prompt closes it itself.
             .on_ok(|_, _, _| false)
     });
-    input.update(cx, |input, cx| input.focus(window, cx));
+    input.update(cx, |input, cx| {
+        input.focus(window, cx);
+        input.set_selected_range(0..stem, cx);
+    });
+}
+
+/// `name` without its extension.
+fn stem(name: &str) -> &str {
+    let dot = name.rfind('.').filter(|at| *at > 0);
+    dot.map_or(name, |at| &name[..at])
 }
 
 impl NamePrompt {
@@ -122,5 +133,17 @@ impl Render for NamePrompt {
                             .on_click(cx.listener(|this, _, window, cx| this.submit(window, cx))),
                     ),
             )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::stem;
+
+    #[test]
+    fn a_new_name_takes_the_place_of_all_but_the_extension() {
+        assert_eq!(stem("list.test.ts"), "list.test");
+        assert_eq!(stem(".env"), ".env");
+        assert_eq!(stem("src"), "src");
     }
 }

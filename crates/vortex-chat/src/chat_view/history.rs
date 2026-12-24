@@ -46,6 +46,8 @@ pub enum ChatEvent {
         /// From 0.
         line: Option<u32>,
     },
+    /// The user wants the files edited and not saved to be saved.
+    SaveFiles,
     /// The user asked to install the CLI of harness `agent`, missing here.
     InstallAgent(&'static str),
     /// The user wants to sign an account in at `command`, which needs a

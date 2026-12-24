@@ -5,12 +5,15 @@
 use std::path::Path;
 
 use async_channel::Receiver;
-use gpui_kit::{Context, Entity, Task, WeakEntity, Window};
+use gpui_kit::{App, Context, Entity, Task, WeakEntity, Window};
 use vortex_bridge::{Bridge, Call, Reply, Request};
 
 use super::Workspace;
 use crate::{
-    browser::BrowserTabs, chat_panel::ChatPanel, commit_review::CommitCall, side_panel::Aside,
+    browser::BrowserTabs,
+    chat_panel::{ChatPanel, Uncommitted},
+    commit_review::CommitCall,
+    side_panel::Aside,
 };
 
 pub(super) struct AgentTools {
@@ -75,6 +78,15 @@ impl Workspace {
         }
     }
 
+    /// What the chats beside `panel` changed and did not commit.
+    fn others_uncommitted(&self, panel: &Entity<ChatPanel>, cx: &App) -> Vec<Uncommitted> {
+        let others = self.chats.iter().map(|tab| &tab.panel);
+        others
+            .filter(|other| *other != panel)
+            .filter_map(|other| other.read(cx).uncommitted(cx))
+            .collect()
+    }
+
     fn on_tool_call(&mut self, call: Call, window: &mut Window, cx: &mut Context<Self>) {
         let chats = self
             .agent_tools
@@ -94,16 +106,16 @@ impl Workspace {
                 message,
                 paths,
                 folder,
-            } => panel.update(cx, |panel, cx| {
-                let reply = call.reply;
+            } => {
                 let call = CommitCall {
                     message,
                     paths,
                     folder,
-                    reply,
+                    others: self.others_uncommitted(&panel, cx),
+                    reply: call.reply,
                 };
-                panel.ask_commit(call, window, cx);
-            }),
+                panel.update(cx, |panel, cx| panel.ask_commit(call, window, cx));
+            }
             Request::Settings(request) => {
                 let project = panel.read(cx).chat().read(cx).cwd().to_owned();
                 let reply = self.settings_call(request, &project, window, cx);

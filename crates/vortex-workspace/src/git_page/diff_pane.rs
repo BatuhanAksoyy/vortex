@@ -49,13 +49,8 @@ impl GitPage {
 
     /// What shows in place of a diff.
     fn note(&self, cx: &Context<Self>) -> Option<String> {
-        match self.repo.read(cx).reading() {
-            None => return Some("Reading the repository…".to_owned()),
-            Some(Err(error)) => return Some(error.clone()),
-            Some(Ok(_)) if self.selected.is_none() && self.picked_commit.is_none() => {
-                return Some("Nothing has changed since the last commit.".to_owned());
-            }
-            Some(Ok(_)) => {}
+        if let Some(Err(error)) = self.repo.read(cx).reading() {
+            return Some(error.clone());
         }
         if let Err(error) = self.patch.as_ref()? {
             return Some(error.clone());

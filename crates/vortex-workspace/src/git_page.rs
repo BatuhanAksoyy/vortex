@@ -29,7 +29,10 @@ use gpui_kit::{
 };
 use vortex_git::{Area, Branch, Change, Commit};
 
-use crate::repo_status::{RepoStatus, StatusRead};
+use crate::{
+    repo_status::{RepoStatus, StatusRead},
+    side_panel::{SidePanel, Split, SplitMoved, Splits},
+};
 
 const LIST_WIDTH_REMS: f32 = 17.0;
 /// The history can be dragged down to little more than its heading, which
@@ -76,10 +79,13 @@ pub struct GitPage {
     /// The list beside the diff, and the changes above the history; held
     /// here, not by the window, so they outlive the panel being closed.
     splits: [Entity<ResizableState>; 2],
+    /// The dividers as the last start left them.
+    kept_splits: Splits,
     _subscriptions: [Subscription; 2],
 }
 
 impl EventEmitter<GitPageEvent> for GitPage {}
+impl EventEmitter<SplitMoved> for GitPage {}
 
 impl GitPage {
     pub fn new(repo: Entity<RepoStatus>, window: &mut Window, cx: &mut Context<Self>) -> Self {
@@ -108,6 +114,7 @@ impl GitPage {
             branch_load: None,
             new_branch: None,
             splits: [(); 2].map(|()| cx.new(|_| ResizableState::default())),
+            kept_splits: Splits::default(),
             _subscriptions: [status_read, typed],
         }
     }
@@ -225,6 +232,21 @@ impl GitPage {
         changes.iter().position(|change| change == selected)
     }
 
+    pub fn set_splits(&mut self, splits: Splits) {
+        self.kept_splits = splits;
+    }
+
+    /// Whether something is picked to be shown beside the list.
+    pub fn has_diff(&self, cx: &gpui_kit::App) -> bool {
+        self.selected.is_some()
+            || self.picked_commit.is_some()
+            || matches!(self.repo.read(cx).reading(), Some(Err(_)))
+    }
+
+    pub fn shows_diff(&self, cx: &gpui_kit::App) -> bool {
+        self.has_diff(cx) && !self.diff_hidden
+    }
+
     /// Puts away the list of changes, leaving the diff, or the diff,
     /// leaving the list, as the side panel keeps them.
     pub fn hide_sides(&mut self, (list, diff): (bool, bool), cx: &mut Context<Self>) {
@@ -277,27 +299,36 @@ impl Render for GitPage {
         if let Some(note) = self.render_no_repository(cx) {
             return page.child(note);
         }
-        let list = (!self.list_hidden).then(|| {
+        let list_hidden = self.list_hidden && self.shows_diff(cx);
+        let list = (!list_hidden).then(|| {
             v_resizable("git-sides")
                 .with_state(&self.splits[1])
+                .on_resize(SidePanel::follow_split(Split::History, 1, cx))
                 .child(resizable_panel().child(self.render_changes(cx)))
                 .child(
                     resizable_panel()
+                        .when_some(self.kept_splits.get(Split::History), |it, height| {
+                            it.size(px(height))
+                        })
                         .size_range(px(HISTORY_LEAST)..Pixels::MAX)
                         .child(self.render_history(cx)),
                 )
         });
-        if self.diff_hidden {
+        if !self.shows_diff(cx) {
+            // Never both put away.
             return page.children(list);
         }
+        let width = self.kept_splits.get(Split::Changes);
+        let width = width.map_or(window.rem_size() * LIST_WIDTH_REMS, px);
         page.child(
             h_resizable("git-panels")
+                .on_resize(SidePanel::follow_split(Split::Changes, 0, cx))
                 .with_state(&self.splits[0])
                 .child(
                     resizable_panel()
-                        .size(window.rem_size() * LIST_WIDTH_REMS)
+                        .size(width)
                         .fixed()
-                        .visible(!self.list_hidden)
+                        .visible(!list_hidden)
                         .children(list),
                 )
                 .child(resizable_panel().child(self.render_diff(cx))),

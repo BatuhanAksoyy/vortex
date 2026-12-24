@@ -5,7 +5,7 @@ use std::time::SystemTime;
 
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    App, Context, SharedString, TestSupportExt,
+    AnyElement, App, Context, SharedString, TestSupportExt,
     component::{
         ActiveTheme, Sizable,
         button::{Button, ButtonVariants},
@@ -17,7 +17,11 @@ use super::{ChatView, accounts_panel::short_title, trouble::Remedy};
 use crate::{backends::title, clock};
 
 /// A strip over the composer that says what stands in the way.
-fn notice(id: &'static str, text: String, cx: &App) -> impl ParentElement + IntoElement + use<> {
+pub(super) fn notice(
+    id: &'static str,
+    text: String,
+    cx: &App,
+) -> impl ParentElement + IntoElement + use<> {
     h_flex()
         .id(id)
         .test_support()
@@ -36,9 +40,20 @@ fn notice(id: &'static str, text: String, cx: &App) -> impl ParentElement + Into
 }
 
 impl ChatView {
+    /// What keeps messages from being answered, over the composer.
+    pub(super) fn render_limit_notices(&self, cx: &Context<Self>) -> Vec<AnyElement> {
+        let notices = [
+            self.render_sign_in_notice(cx)
+                .map(IntoElement::into_any_element),
+            self.render_limit_notice(cx)
+                .map(IntoElement::into_any_element),
+        ];
+        notices.into_iter().flatten().collect()
+    }
+
     /// Shown above the composer while a usage limit stops messages; the
     /// conversation stays readable.
-    pub(super) fn render_limit_notice(&self, cx: &Context<Self>) -> Option<impl IntoElement> {
+    fn render_limit_notice(&self, cx: &Context<Self>) -> Option<impl IntoElement> {
         let now = SystemTime::now();
         let limited = self.agent.limit_at(now)?;
         let text = match limited.until {
@@ -57,10 +72,7 @@ impl ChatView {
 
     /// Shown above the composer while the agent has no sign-in, so that no
     /// message has to fail to say so; a failed one offers it itself.
-    pub(super) fn render_sign_in_notice(
-        &self,
-        cx: &Context<Self>,
-    ) -> Option<impl IntoElement + use<>> {
+    fn render_sign_in_notice(&self, cx: &Context<Self>) -> Option<impl IntoElement + use<>> {
         if !self.agent.is_signed_out() || self.remedy().is_some() {
             return None;
         }

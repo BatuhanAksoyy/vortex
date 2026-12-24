@@ -11,9 +11,13 @@ use ignore::{
 
 use crate::tree::{TreeNode, leaves};
 
+/// Never listed, whatever the settings hide: git's own folder, and what
+/// macOS leaves in every one.
+const ALWAYS_HIDDEN: [&str; 2] = [".git", ".DS_Store"];
+
 #[derive(Debug, Clone)]
 pub struct ListOptions {
-    /// Glob patterns hidden in addition to `.gitignore` rules.
+    /// Glob patterns hidden besides [`ALWAYS_HIDDEN`].
     pub exclude: Vec<String>,
     /// Upper bound on returned entries, so a huge tree cannot stall the UI.
     pub limit: usize,
@@ -33,6 +37,10 @@ pub struct FileEntry {
     /// Hidden from git by an ignore rule: listed to be seen and opened, and
     /// left out of [`FileList::files`].
     pub ignored: bool,
+    /// A folder not walked into: an ignored one, whose files alone would pass
+    /// any limit, or a link, which can lead back above itself.
+    /// [`list_folder`] reads one.
+    pub unread: bool,
 }
 
 impl FileList {
@@ -46,8 +54,7 @@ impl FileList {
 
 /// Lists the project honoring `.gitignore`, `.ignore` and global git excludes.
 /// Dotfiles are shown (as in VSCode); `options.exclude` hides more. What git
-/// ignores is listed too, marked so, but an ignored folder is not walked into:
-/// a build folder alone would pass any limit. [`list_folder`] reads one.
+/// ignores is listed too, marked so.
 pub fn list_files(root: &Path, options: &ListOptions) -> anyhow::Result<FileList> {
     let excluded = overrides(root, &options.exclude)?;
     let walker = WalkBuilder::new(root)
@@ -68,10 +75,12 @@ pub fn list_files(root: &Path, options: &ListOptions) -> anyhow::Result<FileList
             list.truncated = true;
             break;
         }
+        let linked = entry.path_is_symlink() && entry.path().is_dir();
         list.entries.push(FileEntry {
             path: relative.to_path_buf(),
-            is_dir: entry.file_type().is_some_and(|t| t.is_dir()),
+            is_dir: linked || entry.file_type().is_some_and(|t| t.is_dir()),
             ignored: false,
+            unread: linked,
         });
     }
     add_ignored(root, &excluded, options.limit, &mut list);
@@ -79,21 +88,32 @@ pub fn list_files(root: &Path, options: &ListOptions) -> anyhow::Result<FileList
     Ok(list)
 }
 
-/// What is directly in the ignored folder `folder` of the project, folders
-/// first, as the tree lists them.
+/// What is directly in the folder `folder` of the project that was not walked
+/// into, folders first, as the tree lists them.
 pub fn list_folder(
     root: &Path,
     folder: &Path,
     options: &ListOptions,
 ) -> anyhow::Result<Vec<TreeNode>> {
     let excluded = overrides(root, &options.exclude)?;
+    let parts = folder
+        .ancestors()
+        .filter(|part| !part.as_os_str().is_empty());
+    let linked = parts
+        .map(|part| root.join(part))
+        .any(|part| part.is_symlink());
     let entries = children(root, folder, &excluded).take(options.limit);
+    let entries = entries.map(|entry| FileEntry {
+        ignored: !linked,
+        ..entry
+    });
     Ok(leaves(entries.collect()))
 }
 
 fn overrides(root: &Path, exclude: &[String]) -> anyhow::Result<Override> {
     let mut overrides = OverrideBuilder::new(root);
-    for pattern in exclude {
+    let hidden = ALWAYS_HIDDEN.into_iter();
+    for pattern in hidden.chain(exclude.iter().map(String::as_str)) {
         overrides
             .add(&format!("!{pattern}"))
             .with_context(|| format!("invalid exclude pattern `{pattern}`"))?;
@@ -104,7 +124,7 @@ fn overrides(root: &Path, exclude: &[String]) -> anyhow::Result<Override> {
 /// Adds what the walk skipped as ignored beside what it listed.
 fn add_ignored(root: &Path, excluded: &Override, limit: usize, list: &mut FileList) {
     let listed: HashSet<PathBuf> = list.entries.iter().map(|e| e.path.clone()).collect();
-    let folders = list.entries.iter().filter(|e| e.is_dir);
+    let folders = list.entries.iter().filter(|e| e.is_dir && !e.unread);
     let folders: Vec<PathBuf> = std::iter::once(PathBuf::new())
         .chain(folders.map(|e| e.path.clone()))
         .collect();
@@ -133,7 +153,7 @@ fn children<'a>(
         .flatten()
         .filter_map(move |entry| {
             let path = entry.path();
-            let is_dir = entry.file_type().is_ok_and(|t| t.is_dir());
+            let is_dir = path.is_dir();
             if excluded.matched(&path, is_dir).is_ignore() {
                 return None;
             }
@@ -141,6 +161,7 @@ fn children<'a>(
                 path: path.strip_prefix(root).ok()?.to_path_buf(),
                 is_dir,
                 ignored: true,
+                unread: is_dir,
             })
         })
 }
@@ -174,6 +195,8 @@ mod tests {
         touch(root, ".env.example");
         touch(root, "notes.tmp");
 
+        touch(root, ".git/HEAD");
+
         let list = list_files(root, &options(&["*.tmp"], 100)).unwrap();
         let files: Vec<PathBuf> = list.files().map(Path::to_path_buf).collect();
         assert_eq!(
@@ -181,6 +204,27 @@ mod tests {
             [".env.example", ".gitignore", "src/main.rs"].map(PathBuf::from)
         );
         assert!(!list.truncated);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_link_to_a_folder_is_a_folder_read_when_opened() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        touch(root, "src/main.rs");
+        std::os::unix::fs::symlink(root, root.join("src/back")).unwrap();
+        let options = options(&[], 100);
+        let list = list_files(root, &options).unwrap();
+        let back = list
+            .entries
+            .iter()
+            .find(|entry| entry.path.ends_with("back"));
+        assert!(back.is_some_and(|back| back.is_dir && back.unread && !back.ignored));
+        assert_eq!(list.entries.len(), 3, "not walked into");
+        let inside = super::list_folder(root, Path::new("src/back/src"), &options).unwrap();
+        let names: Vec<&str> = inside.iter().map(|node| node.name.as_str()).collect();
+        assert_eq!(names, ["back", "main.rs"]);
+        assert!(!inside[1].ignored);
     }
 
     #[test]

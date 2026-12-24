@@ -4,7 +4,7 @@
 use std::{
     io::Write as _,
     path::Path,
-    process::{Command, Stdio},
+    process::{Command, Output, Stdio},
 };
 use vortex_sys::NoConsole as _;
 
@@ -54,24 +54,51 @@ pub fn commit_paths(project: &Path, message: &str, paths: &[String]) -> anyhow::
     // Without paths, `add --all` takes the whole repository, not only what
     // is below `project`.
     let mut add = vec!["add", "--all"];
-    if !paths.is_empty() {
+    if paths.is_empty() {
+        git(project, &add, &[0])?;
+        return commit_with(project, message, &[]);
+    }
+    let paths: Vec<&str> = paths.iter().map(String::as_str).collect();
+    let mut known: Vec<&str> = Vec::new();
+    for path in &paths {
+        if !is_gone(project, path)? {
+            known.push(path);
+        }
+    }
+    if !known.is_empty() {
         add.push("--");
-        add.extend(paths.iter().map(String::as_str));
+        add.extend(known);
+        git(project, &add, &[0])?;
     }
-    git(project, &add, &[0])?;
-    let mut only: Vec<&str> = Vec::new();
-    if !paths.is_empty() {
-        only.push("--");
-        only.extend(paths.iter().map(String::as_str));
-    }
+    let mut only = vec!["--"];
+    only.extend(paths);
     commit_with(project, message, &only)
 }
 
+/// Whether `path` is on disk no more and its removal is staged, as with a
+/// renamed file's old name. `git add` refuses such a path.
+fn is_gone(project: &Path, path: &str) -> anyhow::Result<bool> {
+    if project.join(path).symlink_metadata().is_ok() {
+        return Ok(false);
+    }
+    let staged = git(project, &["ls-files", "--", path], &[0])?;
+    Ok(staged.stdout.is_empty())
+}
+
 fn commit_with(root: &Path, message: &str, extra: &[&str]) -> anyhow::Result<String> {
+    let mut args = vec!["commit", "--quiet", "--file=-", "--cleanup=strip"];
+    args.extend(extra);
+    git_fed(root, &args, message.as_bytes())?;
+    let head = git(root, &["rev-parse", "HEAD"], &[0])?;
+    Ok(String::from_utf8_lossy(&head.stdout).trim().to_owned())
+}
+
+/// Runs `git`, which reads `input`.
+pub(crate) fn git_fed(root: &Path, args: &[&str], input: &[u8]) -> anyhow::Result<Output> {
     let mut child = Command::new("git")
         .no_console()
-        .args(["commit", "--quiet", "--file=-", "--cleanup=strip"])
-        .args(extra)
+        .arg("--literal-pathspecs")
+        .args(args)
         .env("LC_ALL", "C")
         .current_dir(root)
         .stdin(Stdio::piped())
@@ -80,23 +107,20 @@ fn commit_with(root: &Path, message: &str, extra: &[&str]) -> anyhow::Result<Str
         .spawn()
         .context("cannot run git")?;
     if let Some(mut stdin) = child.stdin.take() {
-        stdin
-            .write_all(message.as_bytes())
-            .context("cannot write the message")?;
+        stdin.write_all(input).context("cannot write to git")?;
     }
     let output = child.wait_with_output().context("cannot run git")?;
-    if !output.status.success() {
-        // Hooks often explain a refusal on stdout.
-        let said = [&output.stderr, &output.stdout].map(|bytes| String::from_utf8_lossy(bytes));
-        let said: Vec<&str> = said
-            .iter()
-            .map(|text| text.trim())
-            .filter(|text| !text.is_empty())
-            .collect();
-        bail!("{}", said.join("\n"));
+    if output.status.success() {
+        return Ok(output);
     }
-    let head = git(root, &["rev-parse", "HEAD"], &[0])?;
-    Ok(String::from_utf8_lossy(&head.stdout).trim().to_owned())
+    // Hooks often explain a refusal on stdout.
+    let said = [&output.stderr, &output.stdout].map(|bytes| String::from_utf8_lossy(bytes));
+    let said: Vec<&str> = said
+        .iter()
+        .map(|text| text.trim())
+        .filter(|text| !text.is_empty())
+        .collect();
+    bail!("{}", said.join("\n"))
 }
 
 /// Pushes the checked-out branch to the branch it tracks, or, with none,
@@ -134,7 +158,7 @@ pub fn init(folder: &Path) -> anyhow::Result<()> {
 }
 
 /// The paths a change touches, where a staged rename came from as well.
-fn paths(changes: &[Change]) -> Vec<String> {
+pub(crate) fn paths(changes: &[Change]) -> Vec<String> {
     let mut paths = Vec::new();
     for change in changes {
         if change.area == Area::Staged {

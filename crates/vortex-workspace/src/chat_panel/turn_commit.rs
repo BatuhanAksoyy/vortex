@@ -8,6 +8,7 @@
 //! agent may work on a branch of its own.
 
 mod checkouts;
+pub(super) mod others;
 mod writing;
 
 use std::{

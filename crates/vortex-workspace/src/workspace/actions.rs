@@ -13,27 +13,68 @@ use super::Workspace;
 use crate::{
     config,
     editor_pane::EditorPane,
-    pickers::{self, CommandPalette, QuickOpen, QuickOpenEvent},
+    pickers::{self, CommandPalette, Picked, QuickOpen},
     side_panel::Page,
 };
 
+/// A file to ask for.
+pub(super) struct Ask {
+    pub placeholder: &'static str,
+    /// What the search starts with.
+    pub query: &'static str,
+    /// Gets the file with its whole path.
+    pub then: fn(&mut Workspace, Picked, &mut Window, &mut Context<Workspace>),
+}
+
+fn go_to(query: &'static str) -> Ask {
+    Ask {
+        placeholder: "Search files by name",
+        query,
+        then: Workspace::go_to_picked,
+    }
+}
+
 impl Workspace {
     pub fn quick_open(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.pick_file(&go_to(""), window, cx);
+    }
+
+    /// Asks for the number of the line to go to in the file shown.
+    pub fn go_to_line(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.pick_file(&go_to(":"), window, cx);
+    }
+
+    fn go_to_picked(&mut self, picked: Picked, window: &mut Window, cx: &mut Context<Self>) {
+        let shown = || self.active_file(cx);
+        if let Some(path) = picked.file.or_else(shown) {
+            self.open_absolute_at(path, picked.line, window, cx);
+        }
+    }
+
+    /// Asks for a file of the project.
+    pub(super) fn pick_file(&mut self, asked: &Ask, window: &mut Window, cx: &mut Context<Self>) {
+        let then = asked.then;
         let Some(project) = self.project(cx).cloned() else {
             Self::needs_project(window, cx);
             return;
         };
         project.update(cx, |project, cx| project.scan_files(window, cx));
-        let view = cx.new(|cx| QuickOpen::new(&project, window, cx));
+        let view = cx.new(|cx| {
+            let mut view = QuickOpen::new(&project, asked.placeholder, window, cx);
+            view.ask_for(asked.query, window, cx);
+            view
+        });
         cx.subscribe_in(
             &view,
             window,
-            move |this, _, event, window, cx| match event {
-                QuickOpenEvent::Open(relative) => {
-                    window.close_dialog(cx);
-                    let root = project.read(cx).root().to_owned();
-                    this.open_absolute(root.join(relative), window, cx);
-                }
+            move |this, _, picked: &Picked, window, cx| {
+                window.close_dialog(cx);
+                let root = project.read(cx).root();
+                let picked = Picked {
+                    file: picked.file.as_ref().map(|relative| root.join(relative)),
+                    line: picked.line,
+                };
+                then(this, picked, window, cx);
             },
         )
         .detach();
@@ -164,7 +205,7 @@ impl Workspace {
     }
 
     /// Runs `command` on the active session's editor.
-    pub(super) fn with_editor(
+    pub(crate) fn with_editor(
         &self,
         window: &mut Window,
         cx: &mut Context<Self>,

@@ -32,6 +32,9 @@
     },
     // "none", or "all": spaces and tabs are drawn as faint dots and arrows.
     "show_whitespace": "none",
+    // What a Markdown file opens as: its "source", or a "preview" of how it
+    // reads. The button over the editor switches between them.
+    "markdown": "source",
     // "half_page" past the last line, or "off" to stop there.
     "scroll_beyond_last_line": "half_page"
   },
@@ -64,8 +67,9 @@
     "colors": { "claude": "", "codex": "" }
   },
   "files": {
-    // Hidden from the file tree and quick open, in addition to .gitignore rules.
-    "exclude": [".git", ".DS_Store"],
+    // Hidden from the file tree and quick open, besides .git, .DS_Store and what
+    // .gitignore names.
+    "exclude": [],
     // "off", or "after_delay": an edited file is saved once typing has
     // stopped for `auto_save_delay` milliseconds.
     "auto_save": "off",

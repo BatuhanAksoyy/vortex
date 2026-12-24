@@ -11,12 +11,13 @@ mod lines;
 mod log;
 mod merge;
 mod message;
+mod parts;
 mod status;
 mod worktree;
 mod write;
 
 use std::{
-    path::Path,
+    path::{Path, PathBuf},
     process::{Command, Output},
 };
 
@@ -31,6 +32,7 @@ pub use lines::{LineChange, LineKind, LineMap, base_text, line_changes, patch};
 pub use log::{Commit, Stat, log, show, stat};
 pub use merge::{conflict_markers, merge_texts};
 pub use message::MessageRules;
+pub use parts::{FilePatch, Part, PartAct, Spot, Version, apply_part, discard};
 pub use status::{Area, Change, Kind, Status};
 pub use worktree::{
     Worktree, create_worktree, discard_worktree, kept_worktrees, main_checkout_of, merge_worktree,
@@ -49,12 +51,20 @@ const PLAIN_DIFF: [&str; 7] = [
     "--dst-prefix=b/",
 ];
 
+/// The top folder of the repository `folder` lies in.
+///
+/// # Errors
+/// When `git` cannot run or `folder` is not in a repository.
+pub fn top_folder(folder: &Path) -> anyhow::Result<PathBuf> {
+    Ok(vortex_sys::native(&line(folder, "--show-toplevel")?))
+}
+
 /// The branch and every change in the repository `project` lies in.
 ///
 /// # Errors
 /// When `git` cannot run or `project` is not in a repository.
 pub fn status(project: &Path) -> anyhow::Result<Status> {
-    let root = vortex_sys::native(&line(project, "--show-toplevel")?);
+    let root = top_folder(project)?;
     let prefix = vortex_sys::native(&line(project, "--show-prefix")?);
     let args = [
         "status",

@@ -66,8 +66,9 @@ fn going_to_a_page_brings_a_hidden_panel_back(cx: &mut TestAppContext) {
     let dir = project();
     let (window, _) = open_workspace(cx, dir.path().to_path_buf());
     let window = window.into();
+    click(cx, window, "activity-git");
     press(cx, window, &primary("b"));
-    assert_eq!(count(cx, window, "activity-files"), 0, "hidden");
+    assert_eq!(count(cx, window, "side-panel"), 0, "hidden");
     press(cx, window, &primary("shift-e"));
     assert_eq!(count(cx, window, "side-panel"), 1);
 }

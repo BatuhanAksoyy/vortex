@@ -21,7 +21,7 @@ use vortex_git::LineChange;
 
 use geometry::Geometry;
 
-const WIDTH: f32 = 110.;
+pub(super) const WIDTH: f32 = 110.;
 const MAX_COLUMNS: usize = 120;
 const TAB_COLUMNS: usize = 4;
 /// Typing redraws it once it pauses.

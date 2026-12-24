@@ -1,5 +1,5 @@
-//! Folders git ignores: the listing does not walk into one, so it is read
-//! when the user opens it.
+//! The tree's items, and the folders the listing does not walk into, those
+//! git ignores and links, each read when the user opens it.
 
 use std::{
     collections::{HashMap, HashSet},
@@ -21,6 +21,7 @@ pub(super) type Loaded = HashMap<SharedString, Vec<TreeNode>>;
 pub(super) struct Kinds {
     pub folders: HashSet<SharedString>,
     pub ignored: HashSet<SharedString>,
+    unread: HashSet<SharedString>,
 }
 
 impl Kinds {
@@ -36,6 +37,9 @@ impl Kinds {
             if node.ignored {
                 self.ignored.insert(id.clone());
             }
+            if node.unread {
+                self.unread.insert(id.clone());
+            }
             if node.is_dir {
                 self.add(children(node, loaded).unwrap_or_default(), loaded);
                 self.folders.insert(id);
@@ -44,9 +48,9 @@ impl Kinds {
     }
 }
 
-/// A folder's entries; `None` for an ignored one not read yet.
+/// A folder's entries; `None` for one not read yet.
 fn children<'a>(node: &'a TreeNode, loaded: &'a Loaded) -> Option<&'a [TreeNode]> {
-    if node.ignored && node.is_dir {
+    if node.unread {
         loaded.get(&path_id(&node.path)).map(Vec::as_slice)
     } else {
         Some(&node.children)
@@ -68,29 +72,43 @@ pub(super) fn items(
     nodes
         .iter()
         .map(|node| {
+            let (node, name) = compact(node);
             let id = path_id(&node.path);
             let mut under = match children(node, loaded) {
                 Some(nodes) => items(nodes, expanded, loaded),
                 None => Vec::new(),
             };
             // A tree item opens only while it has something under it.
-            if under.is_empty() && node.ignored && node.is_dir {
+            if under.is_empty() && node.unread {
                 let read = loaded.contains_key(&id);
                 let said = if read { "Empty" } else { "Loading…" };
                 under.push(TreeItem::new(format!("{id}/"), said));
             }
             let open = expanded.contains(&id);
-            TreeItem::new(id, node.name.clone())
-                .children(under)
-                .expanded(open)
+            TreeItem::new(id, name).children(under).expanded(open)
         })
         .collect()
 }
 
+/// The folder a chain of folders with nothing else in them ends in, and the
+/// chain as one name: `src/main/java`.
+fn compact(node: &TreeNode) -> (&TreeNode, String) {
+    let (mut last, mut name) = (node, node.name.clone());
+    while !last.unread
+        && let [only] = last.children.as_slice()
+        && only.is_dir
+        && !only.unread
+    {
+        last = only;
+        name = format!("{name}/{}", only.name);
+    }
+    (last, name)
+}
+
 impl FilesPage {
-    /// Reads the ignored folder `id` again, or for the first time.
+    /// Reads the folder `id`, not walked into, again or for the first time.
     pub(super) fn read_ignored(&self, id: SharedString, cx: &mut Context<Self>) {
-        if !self.kinds.ignored.contains(&id) || !self.kinds.folders.contains(&id) {
+        if !self.kinds.unread.contains(&id) {
             return;
         }
         let root = self.root.clone();

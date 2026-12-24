@@ -1,7 +1,7 @@
 //! A session's terminals, in tabs: the user's and those the chat's agent
 //! opened, which say so.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use gpui_kit::prelude::*;
 use gpui_kit::{
@@ -120,10 +120,28 @@ impl TerminalTabs {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Entity<TerminalPanel> {
+        let folder = self.folder.clone();
+        self.add(folder.as_deref(), opener, window, cx)
+    }
+
+    /// Opens a tab with its shell in `folder`, ready to type in.
+    pub fn open_in(&mut self, folder: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+        // Shells run only where the session's own would.
+        let folder = self.folder.as_ref().map(|_| folder);
+        self.add(folder.as_deref(), None, window, cx);
+        self.focus_content(window, cx);
+    }
+
+    fn add(
+        &mut self,
+        folder: Option<&Path>,
+        opener: Option<&'static str>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Entity<TerminalPanel> {
         let number = self.next;
         self.next += 1;
-        let folder = self.folder.clone();
-        let panel = cx.new(|cx| TerminalPanel::new(folder.as_deref(), number, opener, window, cx));
+        let panel = cx.new(|cx| TerminalPanel::new(folder, number, opener, window, cx));
         let exited = cx.subscribe_in(
             &panel,
             window,

@@ -47,6 +47,40 @@ pub fn rename(path: &Path, name: &str) -> anyhow::Result<PathBuf> {
     Ok(to)
 }
 
+/// Moves the file or folder at `path` into `folder`, under its own name.
+///
+/// # Errors
+/// When the name is taken there, or the disk refuses.
+pub fn move_into(path: &Path, folder: &Path) -> anyhow::Result<PathBuf> {
+    ensure!(!folder.starts_with(path), "it cannot go into itself");
+    let name = path.file_name().context("it has no name")?;
+    let name = name.to_string_lossy();
+    let to = new_path(folder, &name)?;
+    fs::rename(path, &to).with_context(|| format!("cannot move {name}"))?;
+    Ok(to)
+}
+
+/// Copies the file at `path` beside it, as `name copy.ext`.
+///
+/// # Errors
+/// When the disk refuses.
+pub fn duplicate(path: &Path) -> anyhow::Result<PathBuf> {
+    let folder = path.parent().context("it has no folder")?;
+    let stem = path.file_stem().context("it has no name")?;
+    let stem = stem.to_string_lossy();
+    let extension = path
+        .extension()
+        .map(|it| format!(".{}", it.to_string_lossy()));
+    let extension = extension.unwrap_or_default();
+    let mut names = std::iter::once(format!("{stem} copy{extension}"))
+        .chain((2..).map(|number| format!("{stem} copy {number}{extension}")))
+        .map(|name| folder.join(name));
+    let free = names.find(|path| fs::symlink_metadata(path).is_err());
+    let to = free.context("no name is free")?;
+    fs::copy(path, &to).with_context(|| format!("cannot copy {stem}{extension}"))?;
+    Ok(to)
+}
+
 /// Moves the file or folder at `path` to the system's trash.
 ///
 /// # Errors
@@ -122,6 +156,32 @@ mod tests {
         for name in ["", "  ", "../up", "/root", "a/../../b"] {
             assert!(create_file(dir.path(), name).is_err(), "{name}");
         }
+    }
+
+    #[test]
+    fn a_copy_takes_the_next_free_name() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = create_file(dir.path(), "a.test.ts").unwrap();
+        fs::write(&file, "kept").unwrap();
+        let copy = duplicate(&file).unwrap();
+        assert_eq!(copy, dir.path().join("a.test copy.ts"));
+        assert_eq!(fs::read_to_string(copy).unwrap(), "kept");
+        let second = duplicate(&file).unwrap();
+        assert_eq!(second, dir.path().join("a.test copy 2.ts"));
+        let bare = create_file(dir.path(), ".env").unwrap();
+        assert_eq!(duplicate(&bare).unwrap(), dir.path().join(".env copy"));
+    }
+
+    #[test]
+    fn a_file_moves_into_a_folder_that_has_none_like_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = create_file(dir.path(), "one").unwrap();
+        let folder = create_folder(dir.path(), "in").unwrap();
+        assert!(move_into(&folder, &folder).is_err(), "into itself");
+        let moved = move_into(&file, &folder).unwrap();
+        assert_eq!(moved, folder.join("one"));
+        create_file(dir.path(), "one").unwrap();
+        assert!(move_into(&file, &folder).is_err(), "taken");
     }
 
     #[test]

@@ -246,18 +246,7 @@ impl Workspace {
             return;
         };
         match event {
-            ChatEvent::SessionChanged => {
-                // Its turn ended, or it shows another conversation.
-                self.refresh_project(window, cx);
-                let (project, backends) = (panel.read(cx).project().clone(), self.backends.clone());
-                project.update(cx, |project, cx| {
-                    // Going to a file by name needs the ones the turn made,
-                    // whether or not the panel shows them.
-                    project.scan_files(window, cx);
-                    project.reload_sessions(&backends, cx);
-                });
-                self.save_layout(cx);
-            }
+            ChatEvent::SessionChanged => self.on_session_changed(&panel, window, cx),
             ChatEvent::AccountChanged => {
                 self.sync_brand(cx);
                 self.save_layout(cx);
@@ -269,12 +258,46 @@ impl Workspace {
             | ChatEvent::ProviderSignedIn(_)
             | ChatEvent::RunInTerminal { .. } => self.on_cli_request(event, window, cx),
             ChatEvent::LookChanged(look) => self.keep_chat_look(look, window, cx),
-            ChatEvent::OpenFile { path, line } => {
-                self.activate(Some(panel), window, cx);
-                self.open_absolute_at(path.clone(), *line, window, cx);
+            ChatEvent::OpenFile { .. } | ChatEvent::SaveFiles => {
+                self.on_files_request(panel, event, window, cx);
             }
             ChatEvent::TurnEnded { .. } => self.move_if_waiting(&panel, window, cx),
             ChatEvent::TurnStarted => {}
+        }
+    }
+
+    /// A chat's turn ended, or it shows another conversation.
+    fn on_session_changed(
+        &mut self,
+        panel: &Entity<ChatPanel>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.refresh_project(window, cx);
+        let (project, backends) = (panel.read(cx).project().clone(), self.backends.clone());
+        project.update(cx, |project, cx| {
+            // Going to a file by name needs the ones the turn made, whether
+            // or not the panel shows them.
+            project.scan_files(window, cx);
+            project.reload_sessions(&backends, cx);
+        });
+        self.save_layout(cx);
+    }
+
+    /// A chat asks for something to be done with its project's files.
+    fn on_files_request(
+        &mut self,
+        panel: Entity<ChatPanel>,
+        event: &ChatEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let ChatEvent::OpenFile { path, line } = event {
+            self.activate(Some(panel), window, cx);
+            self.open_absolute_at(path.clone(), *line, window, cx);
+        } else {
+            let project = panel.read(cx).project().clone();
+            project.update(cx, |project, cx| project.save_all(window, cx));
         }
     }
 

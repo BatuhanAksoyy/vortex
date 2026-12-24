@@ -22,6 +22,8 @@ pub(super) struct Drafting {
     /// What the draft is kept under while there is no conversation yet.
     blank_key: Option<String>,
     settling: Option<Task<()>>,
+    /// The files a message is written beside; see `unsaved`.
+    pub(super) unsaved: Option<super::unsaved::UnsavedFiles>,
 }
 
 impl ChatView {
@@ -110,7 +112,7 @@ impl ChatView {
             match attachment {
                 Attachment::Pasted(text) => draft.pasted.push(text.clone()),
                 Attachment::File(path) => draft.files.push(path.clone()),
-                Attachment::Picture { .. } | Attachment::Note { .. } => {
+                Attachment::Picture { .. } | Attachment::Note { .. } | Attachment::Lines { .. } => {
                     draft.others.push(attachment.clone());
                 }
             }

@@ -320,9 +320,9 @@ impl Render for ChatView {
                         .flex()
                         .flex_col()
                         .min_h_0()
-                        .children(self.render_sign_in_notice(cx))
-                        .children(self.render_limit_notice(cx))
+                        .children(self.render_limit_notices(cx))
                         .children(self.render_while_running(cx))
+                        .children(self.render_unsaved_notice(cx))
                         .child(
                             v_flex()
                                 .min_h_0()

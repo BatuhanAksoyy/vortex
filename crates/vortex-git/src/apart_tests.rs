@@ -63,3 +63,16 @@ fn a_push_behind_its_remote_says_so_in_a_sentence() {
         format!("{upstream} has newer commits. Pull them first.")
     );
 }
+
+#[test]
+fn a_renamed_file_is_committed_with_its_old_name() {
+    let dir = repository();
+    let root = dir.path();
+    run(root, &["mv", "old.txt", "new.txt"]);
+    fs::write(root.join("kept.txt"), "one\n").expect("write");
+    let paths = ["new.txt", "old.txt"].map(str::to_owned);
+    crate::commit_paths(root, "Rename", &paths).expect("commit");
+    let left = crate::status(root).expect("status").changes;
+    let left: Vec<_> = left.iter().map(|change| change.path.as_path()).collect();
+    assert_eq!(left, [std::path::Path::new("kept.txt")]);
+}

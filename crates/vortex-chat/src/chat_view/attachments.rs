@@ -106,6 +106,18 @@ impl ChatView {
         .detach();
     }
 
+    /// Attaches the lines `from` to `to` of `file`, counted from 1, which
+    /// say `text`.
+    pub fn attach_lines(
+        &mut self,
+        file: &str,
+        lines: [usize; 2],
+        text: &str,
+        cx: &mut Context<Self>,
+    ) {
+        self.attach(vec![Attachment::lines(file, lines, text)], cx);
+    }
+
     /// Takes back a withdrawn message's attachments, so it can be sent again.
     pub(super) fn restore_attachments(&mut self, message: Message, cx: &mut Context<Self>) {
         let pictures = message
@@ -226,7 +238,7 @@ impl ChatView {
                     this.open_pasted(index, window, cx);
                 }));
             }
-            Attachment::File(_) | Attachment::Note { .. } => {}
+            Attachment::File(_) | Attachment::Note { .. } | Attachment::Lines { .. } => {}
         }
         div()
             .id(SharedString::from(format!("chat-attachment-{index}")))

@@ -26,7 +26,12 @@ impl Tabbing {
         let before = cx.intercept_keystrokes(move |event, window, cx| {
             let _ = pane.update(cx, |pane, cx| pane.before_key(event, window, cx));
         });
-        let after = cx.observe_keystrokes(|pane, _, window, cx| {
+        let after = cx.observe_keystrokes(|pane, event, window, cx| {
+            if let (Some(action), Some(document)) = (&event.action, pane.active_document())
+                && pane.has_keyboard(window, cx)
+            {
+                document.update(cx, |document, _| document.ran(action.as_ref()));
+            }
             if std::mem::take(&mut pane.tabbing.arriving) && pane.has_keyboard(window, cx) {
                 pane.tabbing.moves_on = true;
                 cx.notify();

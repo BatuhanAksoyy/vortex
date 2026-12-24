@@ -48,6 +48,7 @@ pub struct EditorSettings {
     pub gutter: GutterSettings,
     pub typing: TypingSettings,
     pub show_whitespace: Whitespace,
+    pub markdown: MarkdownView,
     pub scroll_beyond_last_line: ScrollBeyond,
 }
 
@@ -61,6 +62,14 @@ pub struct GutterSettings {
 pub struct TypingSettings {
     pub auto_close_brackets: bool,
     pub auto_indent: bool,
+}
+
+/// What a Markdown file opens as.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MarkdownView {
+    Source,
+    Preview,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]

@@ -49,6 +49,9 @@ impl Workspace {
             project.sessions().update(cx, |sessions, _| {
                 sessions.keep_names_in(data_dir.as_deref());
             });
+            if let Some(data) = &data_dir {
+                project.keep_files_in(data, window, cx);
+            }
         });
         let subscription = cx.subscribe_in(&project, window, Self::on_project);
         self.projects.push((project.clone(), subscription));
@@ -73,6 +76,10 @@ impl Workspace {
             ProjectEvent::SessionsListed => {
                 self.restore_layout(window, cx);
                 self.sync_titles(project, cx);
+            }
+            ProjectEvent::SplitMoved(split, size) => {
+                self.side_panel.splits.set(*split, *size);
+                self.save_side_panel(cx);
             }
             ProjectEvent::OpenFile(path) => self.open_absolute(path.clone(), window, cx),
             ProjectEvent::ShowGitDiff => {

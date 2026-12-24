@@ -13,15 +13,20 @@ mod files {
 
     use super::project::*;
 
+    mod kept;
     mod keyboard;
+    mod lines;
     mod outside_changes;
+    mod tree;
     mod unsaved;
+    mod viewing;
 
     const WAIT: Duration = Duration::from_secs(5);
 
     fn open_readme(cx: &mut TestAppContext, window: AnyWindowHandle) {
         click(cx, window, "activity-files");
         click_label(cx, window, "README.md");
+        press(cx, window, "enter");
     }
 
     #[gpui_kit::test]
@@ -94,6 +99,7 @@ mod files {
         assert!(!kept.contains("lost"), "{kept}");
 
         click_label(cx, window, "README.md");
+        press(cx, window, "enter");
         type_text(cx, window, "kept");
         press(cx, window, &primary("w"));
         click(cx, window, "save-changes");
@@ -111,6 +117,8 @@ mod files {
         let (window, _) = open_workspace(cx, dir.path().to_path_buf());
         let window = window.into();
         open_readme(cx, window);
+        assert!(!has(cx, window, "minimap"), "the code needs the room");
+        click(cx, window, "side-maximize");
         assert!(has(cx, window, "minimap"));
         // The button is off until the changes are found.
         for _ in 0..100 {

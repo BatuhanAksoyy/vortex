@@ -52,6 +52,13 @@ impl GitPage {
         let theme = cx.theme();
         let status = self.repo.read(cx).status();
         let rows = status.map_or_else(Vec::new, |status| self.rows(status, cx));
+        let none = match self.repo.read(cx).reading() {
+            None => Some("Reading the repository…"),
+            Some(Ok(status)) if status.changes.is_empty() => {
+                Some("Nothing has changed since the last commit.")
+            }
+            Some(_) => None,
+        };
         v_flex()
             .id("git-changes")
             .test_support()
@@ -74,6 +81,16 @@ impl GitPage {
                     .pb_2()
                     .overflow_y_scroll()
                     .text_sm()
+                    .children(none.map(|told| {
+                        div()
+                            .id("git-no-changes")
+                            .test_support()
+                            .aria_label(told)
+                            .px_3()
+                            .py_2()
+                            .text_color(theme.muted_foreground)
+                            .child(told)
+                    }))
                     .children(rows),
             )
     }

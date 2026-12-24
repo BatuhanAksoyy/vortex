@@ -81,16 +81,16 @@ impl Workspace {
             return None;
         }
         let right = layout.side_panel == Side::Right;
-        let icon = match (self.side_panel.hidden, right) {
+        let icon = match (!self.side_open(), right) {
             (true, false) => Lucide::PanelLeftOpen,
             (false, false) => Lucide::PanelLeftClose,
             (true, true) => Lucide::PanelRightOpen,
             (false, true) => Lucide::PanelRightClose,
         };
-        let tooltip = if self.side_panel.hidden {
-            "Show Side Panel"
-        } else {
+        let tooltip = if self.side_open() {
             "Hide Side Panel"
+        } else {
+            "Show Side Panel"
         };
         let toggle = Button::new("toggle-side-panel")
             .ghost()
@@ -141,7 +141,7 @@ impl Workspace {
         let layout = &config::window_settings(self.shown_root.as_deref(), cx).layout;
         // Without a project the pages have nothing to show; the start page
         // offers the gear's settings and updates itself.
-        if self.side_panel.hidden || !layout.activity_bar || self.project(cx).is_none() {
+        if !layout.activity_bar || self.project(cx).is_none() {
             return None;
         }
         let right = layout.side_panel == Side::Right;

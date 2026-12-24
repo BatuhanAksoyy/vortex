@@ -1,7 +1,10 @@
 //! The chat's agent asking for a commit: a message that breaks the rules
 //! goes back to it, and with `git.commit.review` on the user decides.
 
-use std::path::{Path, PathBuf};
+use std::{
+    collections::BTreeSet,
+    path::{Path, PathBuf},
+};
 
 use anyhow::bail;
 use async_channel::Sender;
@@ -11,11 +14,23 @@ use vortex_bridge::Reply;
 use vortex_git::Status;
 use vortex_settings::PushPolicy;
 
-use super::ChatPanel;
+use super::{
+    ChatPanel,
+    turn_commit::others::{Uncommitted, tell_apart},
+};
 use crate::{
     commit_review::{self, CommitCall, CommitReview, CommitReviewEvent, Pending},
     pushing::push_in_background,
 };
+
+/// What there is to commit, and whose it is.
+struct Read {
+    status: Status,
+    folder: PathBuf,
+    /// The files this chat changed.
+    own: BTreeSet<PathBuf>,
+    others: Vec<Uncommitted>,
+}
 
 const WAITING: &str = "Another commit from this chat waits for the user.";
 
@@ -25,6 +40,7 @@ impl ChatPanel {
             message,
             paths,
             folder,
+            others,
             reply,
         } = call;
         self.turn.committed = true;
@@ -56,14 +72,22 @@ impl ChatPanel {
             rules,
             push: crate::pushing::wanted(PushPolicy::AfterCommit, &settings.git.push),
         };
+        let own = self.own_work();
         let read = cx.background_spawn(async move {
             let folder = commit_folder(&project, folder.as_deref())?;
-            Ok((vortex_git::status(&folder)?, folder))
+            let status = vortex_git::status(&folder)?;
+            let own = own.by_now(&status);
+            Ok(Read {
+                status,
+                folder,
+                own,
+                others,
+            })
         });
         cx.spawn_in(window, async move |this, cx| {
-            let status = read.await;
+            let read = read.await;
             let _ = this.update_in(cx, |this, window, cx| {
-                this.open_review(status, asked, window, cx);
+                this.open_review(read, asked, window, cx);
             });
         })
         .detach();
@@ -71,12 +95,17 @@ impl ChatPanel {
 
     fn open_review(
         &mut self,
-        read: anyhow::Result<(Status, PathBuf)>,
+        read: anyhow::Result<Read>,
         mut asked: Pending,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let (status, folder) = match read {
+        let Read {
+            status,
+            folder,
+            own,
+            others,
+        } = match read {
             Ok(read) => read,
             Err(error) => {
                 let _ = asked.reply.try_send(Reply::failed(format!("{error:#}")));
@@ -93,6 +122,8 @@ impl ChatPanel {
             .map(|path| target(&status, path))
             .collect();
         asked.files = commit_review::files(&status, &targets);
+        let by_name = !targets.is_empty();
+        tell_apart(&mut asked.files, &status.root, &own, &others, by_name);
         asked.branch = status.branch;
         if asked.files.is_empty() {
             let nothing = Reply::failed(format!(
@@ -149,6 +180,7 @@ impl ChatPanel {
         let Pending {
             project,
             paths,
+            files,
             sent,
             cleaned,
             reply,
@@ -158,8 +190,8 @@ impl ChatPanel {
         self.made_commit = true;
         let root = project.clone();
         let commit = cx.background_spawn(async move {
-            let id = vortex_git::commit_paths(&root, &cleaned, &paths)?;
-            Ok(commit_review::committed_reply(&id, &cleaned, &sent))
+            let id = commit_review::commit_taken(&root, &cleaned, &paths, &files)?;
+            Ok(commit_review::committed_reply(&id, &cleaned, &sent, &files))
         });
         cx.spawn_in(window, async move |this, cx| {
             let made = answer(commit, reply).await;

@@ -4,22 +4,15 @@ use std::time::Duration;
 
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyElement, App, Context, Entity, FontWeight, Pixels, Task, TestSupportExt, Window,
-    assets::IconName as Lucide,
-    component::{
-        ActiveTheme, IconName,
-        button::{Button, ButtonVariants as _},
-        h_flex,
-        resizable::{ResizableState, h_resizable, resizable_panel},
-        v_flex,
-    },
-    div, px,
+    AnyElement, App, Context, Entity, Pixels, Task, Window,
+    component::resizable::{ResizableState, h_resizable, resizable_panel},
+    px,
 };
-use vortex_chat::scale::{BAR_HEIGHT, ScaledButton as _};
 
 use super::Workspace;
 use crate::{
-    project::Project,
+    editor_pane,
+    files_page::TREE_WIDTH_REMS,
     repo_status::RepoStatus,
     side_panel::{MAX_BAR, Page},
 };
@@ -32,6 +25,16 @@ const GIT_POLL: Duration = Duration::from_secs(3);
 const DEFAULT_SHARE: f32 = 0.35;
 /// Narrower, neither the chat nor a panel can be used.
 pub(super) const MIN_WIDTH: f32 = 280.;
+/// The same for a list on its own.
+const MIN_LIST: f32 = 180.;
+/// A list on its own, until the user sizes it.
+const DEFAULT_LIST: f32 = 280.;
+/// What is left to a chat by a panel that the user has not sized.
+const COMFORTABLE_CHAT: f32 = 420.;
+
+fn least(wide: bool) -> f32 {
+    if wide { MIN_WIDTH } else { MIN_LIST }
+}
 
 impl Workspace {
     pub(super) fn show_page(&mut self, page: Page, window: &mut Window, cx: &mut Context<Self>) {
@@ -41,7 +44,6 @@ impl Workspace {
         };
         self.side_panel.page = page;
         self.side_panel.open = true;
-        self.side_panel.hidden = false;
         self.save_side_panel(cx);
         self.refresh_project(window, cx);
         match page {
@@ -75,7 +77,7 @@ impl Workspace {
         }
     }
 
-    fn close_side(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn close_side(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.side_panel.open = false;
         self.save_side_panel(cx);
         self.focus_active_chat(window, cx);
@@ -111,22 +113,19 @@ impl Workspace {
         self.show_page(Page::Search, window, cx);
     }
 
-    /// Hides the panel and the bar that opens it, or shows them again.
+    /// Closes the panel, or opens it on the page it was closed on.
     pub fn toggle_side_panel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.side_panel.hidden = !self.side_panel.hidden;
-        self.save_side_panel(cx);
-        self.refresh_project(window, cx);
-        cx.notify();
+        self.press_activity(self.side_panel.page, window, cx);
     }
 
-    fn toggle_maximized(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn toggle_maximized(&mut self, cx: &mut Context<Self>) {
         self.side_maximized = !self.side_maximized;
         self.set_browser_maximized(false, cx);
         cx.notify();
     }
 
     pub(super) fn side_open(&self) -> bool {
-        self.side_panel.open && !self.side_panel.hidden
+        self.side_panel.open
     }
 
     /// Reads the active project again while the panel shows it.
@@ -186,7 +185,7 @@ impl Workspace {
         self.lay_out_pages(cx);
     }
 
-    fn toggle_list(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn toggle_list(&mut self, cx: &mut Context<Self>) {
         match self.side_panel.page {
             Page::Files => self.side_panel.put_away.tree ^= true,
             Page::Git => self.side_panel.put_away.toggle_git_list(),
@@ -199,13 +198,21 @@ impl Workspace {
     /// Puts away in every project's pages what the side panel keeps away,
     /// so moving to another project or window keeps the same layout.
     pub(super) fn lay_out_pages(&self, cx: &mut Context<Self>) {
-        let away = self.side_panel.put_away;
+        let (away, splits) = (self.side_panel.put_away, self.side_panel.splits);
         let (tree, git) = (away.tree, away.git());
         for (project, _) in &self.projects {
             let project = project.read(cx);
             let (files, git_page) = (project.files_page().clone(), project.git_page().clone());
-            files.update(cx, |files, cx| files.hide_tree(tree, cx));
-            git_page.update(cx, |page, cx| page.hide_sides(git, cx));
+            let search = project.search_page().clone();
+            files.update(cx, |files, cx| {
+                files.hide_tree(tree, cx);
+                files.set_splits(splits);
+            });
+            git_page.update(cx, |page, cx| {
+                page.hide_sides(git, cx);
+                page.set_splits(splits);
+            });
+            search.update(cx, |page, _| page.set_splits(splits));
         }
     }
 
@@ -226,13 +233,14 @@ impl Workspace {
         }
         let chats = self.render_chats(window, cx);
         let right = self.side_on_right(cx);
+        let wide = self.shows_detail(cx);
         let this = cx.entity().downgrade();
         let resized = move |state: &Entity<ResizableState>, _: &mut Window, cx: &mut App| {
             let sizes = state.read(cx).sizes();
             let width = if right { sizes.get(1) } else { sizes.first() };
             let width = width.copied().map(f32::from);
             let _ = this.update(cx, |this, cx| {
-                this.side_panel.page_width = width;
+                this.side_panel.set_width(wide, width);
                 this.save_side_panel(cx);
             });
         };
@@ -241,17 +249,19 @@ impl Workspace {
         let side = resizable_panel()
             .size(self.side_width(window, cx))
             .fixed()
-            .size_range(px(MIN_WIDTH)..self.side_max_width(window, cx))
+            .size_range(px(least(wide))..self.side_max_width(window, cx))
             .child(side);
         let chats = resizable_panel()
             .size_range(px(MIN_WIDTH * panes)..Pixels::MAX)
             .child(chats);
         let (first, second) = if right { (chats, side) } else { (side, chats) };
-        // Named by side, so moving it starts its sizes afresh.
-        let id = if right {
-            "chats-and-side"
-        } else {
-            "side-and-chats"
+        // Named by side and by what it shows, so each starts its sizes
+        // afresh.
+        let id = match (right, wide) {
+            (true, true) => "chats-and-side",
+            (true, false) => "chats-and-list",
+            (false, true) => "side-and-chats",
+            (false, false) => "list-and-chats",
         };
         h_resizable(id)
             .child(first)
@@ -267,12 +277,42 @@ impl Workspace {
             == vortex_settings::Side::Right
     }
 
+    /// Whether the page has a file or a diff open beside its list, which it
+    /// shows alone otherwise.
+    pub(super) fn shows_detail(&self, cx: &App) -> bool {
+        let Some(project) = self.project(cx) else {
+            return false;
+        };
+        let project = project.read(cx);
+        match self.side_panel.page {
+            Page::Files => project.files_page().read(cx).has_file(cx),
+            Page::Git => project.git_page().read(cx).shows_diff(cx),
+            Page::Search => project.search_page().read(cx).has_file(cx),
+        }
+    }
+
     /// Kept from a wider window, a panel may leave the chat no room, so both
     /// are held to what this one has.
     pub(super) fn side_width(&self, window: &Window, cx: &App) -> Pixels {
         let panes = 1. + f32::from(self.sides_open(cx));
-        let width = self.side_panel.page_width;
-        share(width, px(MIN_WIDTH * panes + MAX_BAR), window)
+        let wide = self.shows_detail(cx);
+        let width = if wide {
+            let kept = self.side_panel.page_width.map(px);
+            kept.unwrap_or_else(|| Self::readable_width(window, cx))
+        } else {
+            px(self.side_panel.list_width.unwrap_or(DEFAULT_LIST))
+        };
+        let room = window.viewport_size().width - px(MIN_WIDTH * panes + MAX_BAR);
+        width.min(room).max(px(least(wide)))
+    }
+
+    /// Enough for a list and lines of code beside it, but not all the room
+    /// a chat reads well in.
+    fn readable_width(window: &Window, cx: &App) -> Pixels {
+        let code = editor_pane::readable_width(cx);
+        let list = window.rem_size() * TREE_WIDTH_REMS;
+        let chat = px(COMFORTABLE_CHAT + MAX_BAR);
+        (list + code).min(window.viewport_size().width - chat)
     }
 
     /// As wide as the panel may get: a window made narrower takes from it
@@ -281,99 +321,6 @@ impl Workspace {
         let panes = 1. + f32::from(self.sides_open(cx));
         let others = px(MIN_WIDTH * panes + self.side_panel.bar_width());
         (window.viewport_size().width - others).max(px(MIN_WIDTH))
-    }
-
-    fn render_side(
-        &self,
-        project: &Entity<Project>,
-        cx: &Context<Self>,
-    ) -> impl IntoElement + use<> {
-        let shown = project.read(cx);
-        let page = match self.side_panel.page {
-            Page::Files => shown.files_page().clone().into_any_element(),
-            Page::Git => shown.git_page().clone().into_any_element(),
-            Page::Search => shown.search_page().clone().into_any_element(),
-        };
-        let right = self.side_on_right(cx);
-        v_flex()
-            .id("side-panel")
-            .test_support()
-            .size_full()
-            .map(|panel| {
-                if right {
-                    panel.border_l_1()
-                } else {
-                    panel.border_r_1()
-                }
-            })
-            .border_color(cx.theme().border)
-            .child(self.render_side_header(shown, cx))
-            .child(div().flex_1().min_h_0().child(page))
-    }
-
-    fn render_side_header(
-        &self,
-        project: &Project,
-        cx: &Context<Self>,
-    ) -> impl IntoElement + use<> {
-        let theme = cx.theme();
-        let (title, list) = match self.side_panel.page {
-            Page::Files => ("Files", "Show or Hide the Tree"),
-            Page::Git => ("Changes", "Show or Hide the List"),
-            Page::Search => ("Search", "Show or Hide the Results"),
-        };
-        let (icon, resize) = if self.side_maximized {
-            (Lucide::Minimize, "Show the Chat")
-        } else {
-            (Lucide::Maximize, "Fill the Window")
-        };
-        let button = |id, tooltip| Button::new(id).ghost().tooltip(tooltip);
-        h_flex()
-            .flex_none()
-            .gap_1()
-            .px_2()
-            .h(BAR_HEIGHT)
-            .border_b_1()
-            .border_color(theme.border)
-            .child(
-                button("side-toggle-list", list)
-                    .control_icon(Lucide::PanelLeft)
-                    .on_click(cx.listener(|this, _, _, cx| this.toggle_list(cx))),
-            )
-            .child(div().font_weight(FontWeight::SEMIBOLD).child(title))
-            .child(
-                div()
-                    .id("side-project")
-                    .test_support()
-                    .aria_label(gpui_kit::SharedString::from(format!(
-                        "Showing {}",
-                        project.name()
-                    )))
-                    .flex_1()
-                    .min_w_0()
-                    .truncate()
-                    .pl_1()
-                    .text_sm()
-                    .text_color(theme.muted_foreground)
-                    .child(project.name()),
-            )
-            .when(self.side_panel.page == Page::Git, |this| {
-                this.child(
-                    button("side-toggle-diff", "Show or Hide the Diff")
-                        .control_icon(Lucide::PanelRight)
-                        .on_click(cx.listener(|this, _, _, cx| this.toggle_diff(cx))),
-                )
-            })
-            .child(
-                button("side-maximize", resize)
-                    .control_icon(icon)
-                    .on_click(cx.listener(|this, _, _, cx| this.toggle_maximized(cx))),
-            )
-            .child(
-                button("side-close", "Close Panel")
-                    .control_icon(IconName::Close)
-                    .on_click(cx.listener(|this, _, window, cx| this.close_side(window, cx))),
-            )
     }
 }
 

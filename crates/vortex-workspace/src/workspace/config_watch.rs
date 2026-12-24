@@ -92,9 +92,7 @@ impl Workspace {
     /// Passes the app's settings on to this window's editors and chats.
     fn apply_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         for (project, _) in &self.projects {
-            for editor in project.read(cx).editors(cx) {
-                editor.update(cx, |pane, cx| pane.apply_settings(window, cx));
-            }
+            project.update(cx, |project, cx| project.apply_settings(window, cx));
         }
         for tab in &self.chats {
             tab.panel.update(cx, ChatPanel::settings_changed);

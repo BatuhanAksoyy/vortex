@@ -21,6 +21,7 @@ pub(super) struct Work {
 
 /// What each checkout's changed files held, by its top folder; the
 /// project's first.
+#[derive(Clone)]
 pub(super) struct Snapshot(Vec<(PathBuf, Fingerprint)>);
 
 /// The project's status, then each nested checkout's. One that cannot be

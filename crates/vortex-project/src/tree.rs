@@ -1,4 +1,5 @@
 use std::{
+    cmp::Ordering,
     collections::BTreeMap,
     path::{Path, PathBuf},
 };
@@ -6,13 +7,15 @@ use std::{
 use crate::files::{FileEntry, FileList};
 
 /// A file tree node. Children are sorted directories first, then by name,
-/// case-insensitively.
+/// whatever its case, with numbers in it by their value.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TreeNode {
     pub name: String,
     pub path: PathBuf,
     pub is_dir: bool,
     pub ignored: bool,
+    /// A folder whose children are not known until it is read.
+    pub unread: bool,
     pub children: Vec<TreeNode>,
 }
 
@@ -20,6 +23,7 @@ pub struct TreeNode {
 struct Builder {
     is_dir: bool,
     ignored: bool,
+    unread: bool,
     children: BTreeMap<String, Builder>,
 }
 
@@ -38,6 +42,7 @@ pub fn build_tree(list: &FileList) -> Vec<TreeNode> {
             node = node.children.entry(name).or_default();
             node.is_dir |= index < last_index || entry.is_dir;
             node.ignored |= index == last_index && entry.ignored;
+            node.unread |= index == last_index && entry.unread;
         }
     }
     finish(root.children, Path::new(""))
@@ -52,6 +57,7 @@ fn finish(children: BTreeMap<String, Builder>, parent: &Path) -> Vec<TreeNode> {
                 children: finish(builder.children, &path),
                 is_dir: builder.is_dir,
                 ignored: builder.ignored,
+                unread: builder.unread,
                 name,
                 path,
             }
@@ -72,6 +78,7 @@ pub(crate) fn leaves(entries: Vec<FileEntry>) -> Vec<TreeNode> {
                 .map_or_else(String::new, |name| name.to_string_lossy().into_owned()),
             is_dir: entry.is_dir,
             ignored: entry.ignored,
+            unread: entry.unread,
             path: entry.path,
             children: Vec::new(),
         })
@@ -84,8 +91,42 @@ fn sort(nodes: &mut [TreeNode]) {
     nodes.sort_by(|a, b| {
         b.is_dir
             .cmp(&a.is_dir)
-            .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
+            .then_with(|| natural(&a.name.to_lowercase(), &b.name.to_lowercase()))
     });
+}
+
+/// By letters, but by value where both have a number: `step9`, `step10`.
+fn natural(a: &str, b: &str) -> Ordering {
+    let (mut a, mut b) = (a, b);
+    loop {
+        let (one, other) = (number(a), number(b));
+        if !one.is_empty() && !other.is_empty() {
+            let (value, against) = (one.trim_start_matches('0'), other.trim_start_matches('0'));
+            let by_value = value.len().cmp(&against.len()).then(value.cmp(against));
+            // `01` after `1`, so that no two names are the same.
+            let order = by_value.then(one.len().cmp(&other.len()));
+            if order.is_ne() {
+                return order;
+            }
+            (a, b) = (&a[one.len()..], &b[other.len()..]);
+            continue;
+        }
+        let (mut left, mut right) = (a.chars(), b.chars());
+        let order = match (left.next(), right.next()) {
+            (None, None) => return Ordering::Equal,
+            (one, other) => one.cmp(&other),
+        };
+        if order.is_ne() {
+            return order;
+        }
+        (a, b) = (left.as_str(), right.as_str());
+    }
+}
+
+/// The digits `text` starts with.
+fn number(text: &str) -> &str {
+    let end = text.find(|c: char| !c.is_ascii_digit());
+    &text[..end.unwrap_or(text.len())]
 }
 
 #[cfg(test)]
@@ -102,6 +143,7 @@ mod tests {
                     path: PathBuf::from(path),
                     is_dir: *is_dir,
                     ignored: false,
+                    unread: false,
                 })
                 .collect(),
             truncated: false,
@@ -128,6 +170,21 @@ mod tests {
         assert_eq!(
             src.children[0].children[0].path,
             PathBuf::from("src/app/view.rs")
+        );
+    }
+
+    #[test]
+    fn numbers_in_names_sort_by_their_value() {
+        let names = [
+            "step1", "step10", "Step2", "step20", "step9", "a10b2", "a10b1", "a01", "a1",
+        ];
+        let tree = build_tree(&list(&names.map(|name| (name, false))));
+        let sorted: Vec<&str> = tree.iter().map(|n| n.name.as_str()).collect();
+        assert_eq!(
+            sorted,
+            [
+                "a1", "a01", "a10b1", "a10b2", "step1", "Step2", "step9", "step10", "step20"
+            ]
         );
     }
 

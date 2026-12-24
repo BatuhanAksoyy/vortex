@@ -1,6 +1,8 @@
 //! The Files page, which the side panel shows beside the chats: the
 //! project's files as a tree beside the editor.
 
+mod drags;
+mod header;
 mod ignored;
 mod keys;
 mod operations;
@@ -15,30 +17,30 @@ use std::{
 
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    Context, Entity, EventEmitter, FocusHandle, FontWeight, ScrollStrategy, SharedString,
-    Subscription, TestSupportExt, Window,
-    assets::IconName as Lucide,
+    Context, Entity, EventEmitter, FocusHandle, ScrollStrategy, SharedString, Subscription, Task,
+    Window,
     component::{
-        ActiveTheme,
-        button::{Button, ButtonVariants as _},
-        h_flex,
         resizable::{ResizableState, h_resizable, resizable_panel},
         tree::{TreeEvent, TreeState},
-        v_flex,
     },
-    div,
+    px,
 };
-use vortex_chat::scale::ScaledButton as _;
 use vortex_project::TreeNode;
 
-use crate::{editor_pane::EditorPane, missing_session::not_available, repo_status::RepoStatus};
+use crate::{
+    editor_pane::{self, EditorPane, Keyboard, Request},
+    project::OpenFiles,
+    repo_status::RepoStatus,
+    side_panel::{SidePanel, Split, SplitMoved, Splits},
+};
 
-const TREE_WIDTH_REMS: f32 = 15.0;
+pub const TREE_WIDTH_REMS: f32 = 15.0;
 
 /// The project's files need listing again.
 pub struct FilesChanged;
 
 impl EventEmitter<FilesChanged> for FilesPage {}
+impl EventEmitter<SplitMoved> for FilesPage {}
 
 pub struct FilesPage {
     root: PathBuf,
@@ -56,16 +58,22 @@ pub struct FilesPage {
     loaded: ignored::Loaded,
     /// The folders open, kept when the files are listed again.
     expanded: HashSet<SharedString>,
+    /// The file chosen to compare another with.
+    to_compare: Option<PathBuf>,
     /// A file to select that the tree did not list yet.
     pending: Option<PathBuf>,
     /// The file last selected because the editor showed it.
     followed: Option<PathBuf>,
     tree_hidden: bool,
+    /// Opens what was open at the last start.
+    opening: Option<Task<()>>,
     /// Held here, not by the window, so the split the user sized outlives
     /// the panel being closed.
     tree_split: Entity<ResizableState>,
     /// The same, while the tree is on the right.
     split_right: Entity<ResizableState>,
+    /// The dividers as the last start left them.
+    kept_splits: Splits,
     split: split::Split,
     _subscriptions: [Subscription; 3],
 }
@@ -83,10 +91,17 @@ impl FilesPage {
             cx.observe(&repo, |_, _, cx| cx.notify()),
             cx.subscribe(&tree, |this, _, event: &TreeEvent, cx| match event {
                 TreeEvent::Expanded(id) => {
-                    this.expanded.insert(id.clone());
+                    // Those above too, which show as one with it until
+                    // something is put beside it.
+                    let above = Path::new(id.as_ref()).ancestors().map(path_id);
+                    this.expanded.extend(above);
+                    cx.notify();
                     this.read_ignored(id.clone(), cx);
                 }
-                TreeEvent::Collapsed(id) => drop(this.expanded.remove(id)),
+                TreeEvent::Collapsed(id) => {
+                    this.expanded.remove(id);
+                    cx.notify();
+                }
             }),
         ];
         Self {
@@ -100,14 +115,43 @@ impl FilesPage {
             kinds: Rc::default(),
             loaded: ignored::Loaded::new(),
             expanded: HashSet::new(),
+            to_compare: None,
             pending: None,
             followed: None,
             tree_hidden: false,
+            opening: None,
             tree_split: cx.new(|_| ResizableState::default()),
             split_right: cx.new(|_| ResizableState::default()),
+            kept_splits: Splits::default(),
             split: split::Split::new(aside, cx),
             _subscriptions: subscriptions,
         }
+    }
+
+    /// Opens the files and folders that were open at the last start.
+    pub fn open_kept(&mut self, kept: OpenFiles, window: &mut Window, cx: &mut Context<Self>) {
+        let folders = kept.folders.into_iter().map(SharedString::from);
+        self.expanded.extend(folders);
+        let editors = self.editors().map(|editor| editor.downgrade());
+        self.opening = Some(cx.spawn_in(window, async move |this, cx| {
+            for (editor, tabs) in editors.iter().zip(kept.panes) {
+                editor_pane::open_kept(editor, tabs, cx).await;
+            }
+            let _ = this.update(cx, |this, _| this.opening = None);
+        }));
+    }
+
+    /// What to open at the next start; `None` while what the last one left
+    /// is still being opened.
+    pub fn to_keep(&self, cx: &gpui_kit::App) -> Option<OpenFiles> {
+        if self.opening.is_some() {
+            return None;
+        }
+        let folders = self.expanded.iter().filter(|folder| !folder.is_empty());
+        Some(OpenFiles {
+            panes: self.editors().map(|editor| editor.read(cx).kept_tabs(cx)),
+            folders: folders.map(ToString::to_string).collect(),
+        })
     }
 
     pub fn set_files(&mut self, nodes: Vec<TreeNode>, cx: &mut Context<Self>) {
@@ -153,12 +197,22 @@ impl FilesPage {
         cx.notify();
     }
 
+    /// Whether a file is open beside the tree.
+    pub fn has_file(&self, cx: &gpui_kit::App) -> bool {
+        let mut panes = [&self.editor, self.split.aside()].into_iter();
+        panes.any(|pane| !pane.read(cx).is_empty())
+    }
+
     /// Puts away the tree, leaving the editor, as the side panel keeps it.
     pub fn hide_tree(&mut self, hidden: bool, cx: &mut Context<Self>) {
         if self.tree_hidden != hidden {
             self.tree_hidden = hidden;
             cx.notify();
         }
+    }
+
+    pub fn set_splits(&mut self, splits: Splits) {
+        self.kept_splits = splits;
     }
 
     /// Selects `relative` in the tree, opening the folders above it.
@@ -189,9 +243,18 @@ impl FilesPage {
         cx.notify();
     }
 
-    fn open(&mut self, relative: &Path, window: &mut Window, cx: &mut Context<Self>) {
-        let path = self.root.join(relative);
-        self.open_in_editor(path, None, window, cx);
+    fn open(
+        &mut self,
+        relative: &Path,
+        keyboard: Keyboard,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let request = Request {
+            keyboard,
+            ..Request::at(self.root.join(relative), None)
+        };
+        self.open_in_editor(request, window, cx);
     }
 
     fn is_folder(&self, id: &str) -> bool {
@@ -205,104 +268,6 @@ impl FilesPage {
         }
         Some(PathBuf::from(item.id.as_ref()))
     }
-
-    fn header(&self, cx: &Context<Self>) -> impl IntoElement {
-        let name = self.root.file_name().unwrap_or(self.root.as_os_str());
-        let button = |id, icon, tooltip| {
-            let button = Button::new(id).ghost();
-            button.control_icon(icon).tooltip(tooltip)
-        };
-        h_flex()
-            .id("files-header")
-            .test_support()
-            .flex_none()
-            .gap_0p5()
-            .pl_3()
-            .pr_1()
-            .py_1()
-            .border_b_1()
-            .border_color(cx.theme().border)
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .truncate()
-                    .text_sm()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child(name.to_string_lossy().into_owned()),
-            )
-            .child(
-                button("files-new-file", Lucide::FilePlus, "New File…").on_click(cx.listener(
-                    |this, _, window, cx| this.ask_new_file(&this.target(cx), window, cx),
-                )),
-            )
-            .child(
-                button("files-new-folder", Lucide::FolderPlus, "New Folder…").on_click(
-                    cx.listener(|this, _, window, cx| {
-                        this.ask_new_folder(&this.target(cx), window, cx);
-                    }),
-                ),
-            )
-            .child(
-                button("files-refresh", Lucide::RefreshCw, "Refresh")
-                    .on_click(cx.listener(|_, _, _, cx| cx.emit(FilesChanged))),
-            )
-            .child(
-                button(
-                    "files-collapse-all",
-                    Lucide::CopyMinus,
-                    "Collapse All Folders",
-                )
-                .on_click(cx.listener(|this, _, _, cx| this.collapse_all(cx))),
-            )
-    }
-
-    fn gone_note(&self, cx: &Context<Self>) -> impl IntoElement {
-        let said = SharedString::from(not_available(&self.root));
-        div()
-            .id("files-gone")
-            .test_support()
-            .aria_label(said.clone())
-            .p_3()
-            .text_sm()
-            .text_color(cx.theme().muted_foreground)
-            .child(said)
-    }
-
-    fn side(&self, cx: &Context<Self>) -> impl IntoElement {
-        let right = crate::config::window_settings(Some(&self.root), cx)
-            .layout
-            .file_tree
-            == vortex_settings::Side::Right;
-        v_flex()
-            .id("files-tree")
-            .test_support()
-            .size_full()
-            .map(|tree| {
-                if right {
-                    tree.border_l_1()
-                } else {
-                    tree.border_r_1()
-                }
-            })
-            .border_color(cx.theme().border)
-            .on_key_down(cx.listener(Self::on_tree_key))
-            .child(self.header(cx))
-            .child(
-                div()
-                    .flex_1()
-                    .min_h_0()
-                    .py_1()
-                    .track_focus(&self.tree_stop)
-                    .map(|side| {
-                        if self.gone {
-                            side.child(self.gone_note(cx))
-                        } else {
-                            side.child(self.render_tree(cx))
-                        }
-                    }),
-            )
-    }
 }
 
 /// A project-relative path as the tree knows it: with `/` between its parts
@@ -314,42 +279,34 @@ pub(super) fn path_id(relative: &Path) -> SharedString {
 impl Render for FilesPage {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.sync_tree_stop(window, cx);
-        let theme = cx.theme();
-        let editor = if self.editor.read(cx).is_empty() {
-            v_flex()
-                .id("files-empty")
-                .test_support()
-                .size_full()
-                .items_center()
-                .justify_center()
-                .text_color(theme.muted_foreground)
-                .child("Select a file to open it.")
-                .into_any_element()
-        } else {
-            self.editor.clone().into_any_element()
-        };
-        let editor = self.render_editors(editor, cx);
+        // The tree has it all until there is a file to show beside it.
+        if !self.has_file(cx) {
+            return self.side(cx).into_any_element();
+        }
+        let editor = self.render_editors(cx);
         let side = (!self.tree_hidden).then(|| self.side(cx));
+        let width = self.kept_splits.get(Split::Tree);
+        let width = width.map_or(window.rem_size() * TREE_WIDTH_REMS, px);
         let tree = resizable_panel()
-            .size(window.rem_size() * TREE_WIDTH_REMS)
+            .size(width)
             .fixed()
             .visible(!self.tree_hidden)
             .children(side);
         let editor = resizable_panel().child(editor);
-        if crate::config::window_settings(Some(&self.root), cx)
-            .layout
-            .file_tree
-            == vortex_settings::Side::Right
-        {
+        if self.tree_on_right(cx) {
             // A split of its own: the sizes are kept by their order.
             return h_resizable("files-page-tree-right")
                 .with_state(&self.split_right)
                 .child(editor)
-                .child(tree);
+                .child(tree)
+                .on_resize(SidePanel::follow_split(Split::Tree, 1, cx))
+                .into_any_element();
         }
         h_resizable("files-page")
             .with_state(&self.tree_split)
             .child(tree)
             .child(editor)
+            .on_resize(SidePanel::follow_split(Split::Tree, 0, cx))
+            .into_any_element()
     }
 }

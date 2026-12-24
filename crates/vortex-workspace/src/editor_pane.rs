@@ -3,17 +3,28 @@
 mod auto_save;
 mod changes;
 mod closing;
+mod comparing;
+mod disk;
 mod document;
+mod kept_tabs;
+mod line_keys;
 mod minimap;
 mod moving;
 mod opening;
 mod options;
+mod picture;
 mod preview;
 mod reading;
 mod replacing;
+mod room;
 mod saving;
+mod status;
 mod tab_menu;
+mod tab_names;
 mod tabbing;
+mod text_menu;
+mod two_files;
+mod unshown;
 
 use std::path::{Path, PathBuf};
 
@@ -36,10 +47,19 @@ use vortex_chat::scale::ScaledButton as _;
 
 use crate::file_icon;
 pub use document::Document;
-pub use opening::Spot;
+pub use kept_tabs::{KeptTabs, open_kept};
+pub use opening::{Request, Spot};
+pub use room::readable_width;
 
 /// A file was written.
-pub struct Saved;
+#[derive(Clone, Copy)]
+pub struct Saved {
+    /// It was not there before.
+    pub anew: bool,
+}
+
+/// The file is gone and the user wants its tab closed.
+pub struct AskClose;
 
 /// A link in a rendered Markdown file led to this local file.
 pub struct OpenLink {
@@ -48,12 +68,30 @@ pub struct OpenLink {
     pub line: Option<u32>,
 }
 
+/// Whether the file shown gets the keyboard.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Keyboard {
+    Taken,
+    LeftWhereItIs,
+}
+
+impl Keyboard {
+    /// A file shown by one click of a list leaves the list its keys.
+    pub fn after_clicks(count: usize) -> Self {
+        if count > 1 {
+            Self::Taken
+        } else {
+            Self::LeftWhereItIs
+        }
+    }
+}
+
 impl EventEmitter<Saved> for EditorPane {}
 
 struct EditorTab {
     id: u64,
     document: Entity<Document>,
-    _subscriptions: [Subscription; 3],
+    _subscriptions: [Subscription; 4],
 }
 
 pub struct EditorPane {
@@ -110,14 +148,26 @@ impl EditorPane {
         self.tabs.iter().map(|tab| &tab.document)
     }
 
+    fn activate(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
+        self.show_tab(ix, Keyboard::Taken, window, cx);
+    }
+
     /// Ignores a stale index: a tab's close button also clicks the tab bar,
     /// which then reports the tab it just removed.
-    fn activate(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
+    fn show_tab(
+        &mut self,
+        ix: usize,
+        keyboard: Keyboard,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let Some(tab) = self.tabs.get(ix) else {
             return;
         };
-        tab.document
-            .update(cx, |document, cx| document.focus(window, cx));
+        if keyboard == Keyboard::Taken {
+            tab.document
+                .update(cx, |document, cx| document.focus(window, cx));
+        }
         self.active = Some(ix);
         self.tab_scroll.scroll_to_item(ix);
         cx.notify();
@@ -142,15 +192,25 @@ impl EditorPane {
         }
     }
 
-    pub fn toggle_preview(&mut self, _: &mut Window, cx: &mut Context<Self>) {
-        if let Some(document) = self.active_document() {
-            document.update(cx, Document::toggle_preview);
-        }
+    pub fn toggle_preview(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.switch_view(Document::toggle_preview, window, cx);
     }
 
-    pub fn toggle_changes(&mut self, _: &mut Window, cx: &mut Context<Self>) {
+    pub fn toggle_changes(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.switch_view(Document::toggle_changes, window, cx);
+    }
+
+    fn switch_view(
+        &self,
+        switch: fn(&mut Document, &mut Context<Document>),
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if let Some(document) = self.active_document() {
-            document.update(cx, Document::toggle_changes);
+            document.update(cx, |document, cx| {
+                switch(document, cx);
+                document.focus(window, cx);
+            });
         }
     }
 
@@ -195,7 +255,11 @@ impl EditorPane {
     }
 
     fn render_tabs(&self, cx: &mut Context<Self>) -> TabBar {
-        let tabs: Vec<Tab> = self.tabs.iter().map(|tab| render_tab(tab, cx)).collect();
+        let folders = self.tab_folders(cx).into_iter();
+        let tabs = self.tabs.iter().zip(folders);
+        let tabs: Vec<Tab> = tabs
+            .map(|(tab, folder)| render_tab(tab, folder, cx))
+            .collect();
         TabBar::new("editor-tabs")
             .track_scroll(&self.tab_scroll)
             .when_some(self.active, TabBar::selected_index)
@@ -212,7 +276,7 @@ impl EditorPane {
 
     fn preview_button(&self, cx: &Context<Self>) -> Option<impl IntoElement + use<>> {
         let document = self.active_document()?.read(cx);
-        if !document.is_markdown() {
+        if !document.is_rendered() {
             return None;
         }
         let shown = document.shows_preview();
@@ -260,13 +324,11 @@ fn renamed_path(path: &Path, from: &Path, to: &Path) -> Option<PathBuf> {
     Some(to.join(inside))
 }
 
-fn render_tab(tab: &EditorTab, cx: &Context<EditorPane>) -> Tab {
+fn render_tab(tab: &EditorTab, folder: Option<String>, cx: &Context<EditorPane>) -> Tab {
     let read = tab.document.read(cx);
-    let title: SharedString = if read.is_dirty() {
-        format!("● {}", read.title()).into()
-    } else {
-        read.title().clone()
-    };
+    let mark = if read.is_dirty() { "● " } else { "" };
+    let gone = if read.is_gone() { " (deleted)" } else { "" };
+    let title = SharedString::from(format!("{mark}{}{gone}", read.title()));
     let icon = file_icon::file(read.title(), cx);
     let closed = tab.document.clone();
     let middle = closed.clone();
@@ -276,6 +338,13 @@ fn render_tab(tab: &EditorTab, cx: &Context<EditorPane>) -> Tab {
             cx.listener(move |this, _, window, cx| this.close(&middle, window, cx)),
         )
         .label(title)
+        .children(folder.map(|folder| {
+            div()
+                .pl_1p5()
+                .text_xs()
+                .text_color(cx.theme().muted_foreground)
+                .child(folder)
+        }))
         .prefix(div().pl_2().child(icon))
         .suffix(
             Button::new(("close-editor-tab", tab.id))

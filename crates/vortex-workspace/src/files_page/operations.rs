@@ -6,10 +6,13 @@ use gpui_kit::{
     App, AppContext as _, Context, Window,
     component::{WindowExt as _, notification::Notification},
 };
-use vortex_chat::alert;
+use vortex_chat::alert::{self, Choice};
 
 use super::{FilesChanged, FilesPage};
-use crate::name_prompt::{self, Question};
+use crate::{
+    editor_pane::Request,
+    name_prompt::{self, Question},
+};
 
 impl FilesPage {
     /// Where a new file goes: the selected folder, or the selected file's.
@@ -76,7 +79,7 @@ impl FilesPage {
 
     fn created(&mut self, path: &Path, window: &mut Window, cx: &mut Context<Self>) {
         self.reveal_new(path, cx);
-        self.open_in_editor(path.to_path_buf(), None, window, cx);
+        self.open_in_editor(Request::at(path.to_path_buf(), None), window, cx);
     }
 
     fn reveal_new(&mut self, path: &Path, cx: &mut Context<Self>) {
@@ -113,6 +116,54 @@ impl FilesPage {
         name_prompt::ask(question, submit, window, cx);
     }
 
+    pub(super) fn duplicate(
+        &mut self,
+        relative: &Path,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match vortex_project::duplicate(&self.root.join(relative)) {
+            Ok(copy) => self.reveal_new(&copy, cx),
+            Err(error) => refused(&error, window, cx),
+        }
+    }
+
+    /// Asks before it moves `path` into `folder`: a drop lands a row off
+    /// easily, and nothing undoes it.
+    pub(super) fn ask_move(
+        path: PathBuf,
+        folder: PathBuf,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let page = cx.entity().downgrade();
+        let named = |path: &Path| {
+            path.file_name()
+                .map(|name| name.to_string_lossy().into_owned())
+        };
+        let title = format!(
+            "Move “{}” into “{}”?",
+            named(&path).unwrap_or_default(),
+            named(&folder).unwrap_or_default()
+        );
+        let act = move |window: &mut Window, cx: &mut App| {
+            let moved = vortex_project::move_into(&path, &folder);
+            let _ = page.update(cx, |page, cx| match moved {
+                Ok(to) => {
+                    page.renamed_file(&path, &to, cx);
+                    page.reveal_new(&to, cx);
+                }
+                Err(error) => refused(&error, window, cx),
+            });
+        };
+        let what = "Files that name it by its path are not changed.";
+        let choices = vec![
+            Choice::cancel("cancel"),
+            Choice::new("ok", "Move", act).main(),
+        ];
+        alert::ask(title, what, choices, window, cx);
+    }
+
     pub(super) fn ask_delete(
         &mut self,
         relative: &Path,
@@ -140,12 +191,13 @@ impl FilesPage {
                     this.deleted_file(&path, window, cx);
                     cx.emit(FilesChanged);
                 }
-                Err(error) => {
-                    let message = format!("{error:#}");
-                    window.push_notification(Notification::error(message), cx);
-                }
+                Err(error) => refused(&error, window, cx),
             });
         })
         .detach();
     }
+}
+
+fn refused(error: &anyhow::Error, window: &mut Window, cx: &mut App) {
+    window.push_notification(Notification::error(format!("{error:#}")), cx);
 }

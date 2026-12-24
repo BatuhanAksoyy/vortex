@@ -1,37 +1,37 @@
-//! One open file: its text, whether it has unsaved changes, and how it
-//! differs from the last commit.
+//! One open file: its text, whether it has unsaved changes, and what of it
+//! the tab shows.
 
-use std::{
-    path::{Path, PathBuf},
-    time::Duration,
-};
+use std::path::{Path, PathBuf};
 
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    Context, Entity, EventEmitter, SharedString, Subscription, Task, TestSupportExt, Window,
+    App, Context, Entity, EventEmitter, FocusHandle, Focusable as _, Pixels, SharedString, Size,
+    Subscription, Task, TestSupportExt, Window,
     component::{
         ActiveTheme as _,
-        diff::{Diff, DiffFile, DiffState},
+        diff::{Diff, DiffState},
         h_flex,
-        input::{Editor, EditorState, InputEvent, Rope},
+        input::{Editor, EditorState, InputEvent, Rope, Search},
         v_flex,
     },
-    div,
+    div, px,
 };
-use vortex_git::LineChange;
+use vortex_project::Indent;
 
 use super::{
-    OpenLink, Saved,
+    AskClose, OpenLink, Saved,
     changes::Marks,
-    minimap::Minimap,
+    disk::Disk,
+    line_keys::Cursors,
+    minimap::{self, Minimap},
     options,
-    preview::{self, Kind},
-    reading::read_text,
+    picture::PictureView,
+    preview::{self, Kind, Rendered},
+    room::{measured, readable_width},
+    status::EditorStatus,
+    text_menu, unshown,
 };
 use crate::config;
-
-/// Typing is compared with the last commit once it pauses.
-const COMPARE_DEBOUNCE: Duration = Duration::from_millis(150);
 
 /// What to open a document with.
 pub struct Contents {
@@ -40,69 +40,99 @@ pub struct Contents {
     pub path: Option<PathBuf>,
     pub text: String,
     pub language: &'static str,
-    /// Not UTF-8, so shown read-only with what could be read.
-    pub lossy: bool,
+    pub kind: Kind,
+}
+
+/// What of a document is shown.
+pub(super) enum View {
+    Text,
+    /// A Markdown file or an SVG as it reads or looks.
+    Rendered,
+    /// The changes since the last commit.
+    Changes(Entity<DiffState>),
+    /// How the text differs from the file, which was changed meanwhile.
+    Clash(Entity<DiffState>),
 }
 
 pub struct Document {
     title: SharedString,
     path: Option<PathBuf>,
-    kind: Kind,
-    /// A Markdown file shown rendered in place of its source.
-    previewing: bool,
+    pub(super) kind: Kind,
+    pub(super) view: View,
+    language: &'static str,
     pub(super) editor: Entity<EditorState>,
+    pub(super) cursors: Cursors,
+    pub(super) status: Entity<EditorStatus>,
+    /// Has the keyboard while something other than the text shows.
+    page: FocusHandle,
     /// The text on disk, which undoing back to makes it unchanged again.
     saved: Rope,
     dirty: bool,
+    /// What became of the file while it was open.
+    pub(super) disk: Disk,
+    /// How the file itself is indented, if anything says.
+    pub(super) indent: Option<Indent>,
     /// The text in the last commit; `None` when the file is not in it.
-    base: Option<SharedString>,
-    marks: Marks,
-    minimap: Entity<Minimap>,
-    changed: bool,
-    /// The changes since the last commit, shown in place of the text.
-    diff: Option<Entity<DiffState>>,
-    base_load: Option<Task<()>>,
-    compare: Option<Task<()>>,
-    reload: Option<Task<()>>,
+    pub(super) base: Option<SharedString>,
+    pub(super) marks: Marks,
+    pub(super) minimap: Entity<Minimap>,
+    room: Size<Pixels>,
+    pub(super) changed: bool,
+    pub(super) picture: Option<Entity<PictureView>>,
+    /// A Markdown file as it reads.
+    pub(super) rendered: Rendered,
+    pub(super) base_load: Option<Task<()>>,
+    pub(super) comparing: Option<Task<()>>,
+    pub(super) reload: Option<Task<()>>,
     pub(super) auto_save: Option<Task<()>>,
     _edited: Subscription,
 }
 
 impl EventEmitter<Saved> for Document {}
 impl EventEmitter<OpenLink> for Document {}
+impl EventEmitter<AskClose> for Document {}
 
 impl Document {
     pub fn new(contents: Contents, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let settings = config::settings(cx).editor.clone();
+        let path = contents.path;
+        let indent = path
+            .as_deref()
+            .and_then(|path| vortex_project::indent_for(path, &contents.text));
         let editor = cx.new(|cx| {
             let editor = EditorState::new(window, cx).language(contents.language);
-            options::built(editor, &settings).default_value(contents.text)
+            options::built(editor, &settings, indent).default_value(contents.text)
         });
-        let edited = cx.subscribe(&editor, |this, _, event: &InputEvent, cx| {
+        let edited = cx.subscribe_in(&editor, window, |this, _, event, window, cx| {
             if matches!(event, InputEvent::Change) {
-                this.text_changed(cx);
+                this.text_changed(window, cx);
             }
         });
-        let kind = if contents.lossy {
-            Kind::NotUtf8
-        } else {
-            Kind::of(contents.path.as_deref())
-        };
+        let document = cx.weak_entity();
+        let picture = path.clone().filter(|_| contents.kind.is_picture());
         let mut this = Self {
             title: contents.title,
-            kind,
-            previewing: false,
-            path: contents.path,
+            view: contents.kind.first_view(),
+            kind: contents.kind,
+            path,
+            language: contents.language,
             saved: editor.read(cx).text().clone(),
             dirty: false,
+            disk: Disk::default(),
+            indent,
             base: None,
             marks: Marks::new(&editor, cx),
             minimap: cx.new(|cx| Minimap::new(editor.clone(), contents.language, cx)),
+            room: Size::default(),
             changed: false,
-            diff: None,
+            cursors: Cursors::default(),
+            status: cx.new(|cx| EditorStatus::new(document, &editor, cx)),
+            page: cx.focus_handle(),
+            picture: picture.map(|path| cx.new(|cx| PictureView::new(path, cx))),
+            rendered: Rendered::new(cx),
             editor,
             base_load: None,
-            compare: None,
+            comparing: None,
             reload: None,
             auto_save: None,
             _edited: edited,
@@ -119,6 +149,10 @@ impl Document {
         self.path.as_deref()
     }
 
+    pub fn language(&self) -> &'static str {
+        self.language
+    }
+
     pub fn is_dirty(&self) -> bool {
         self.dirty
     }
@@ -129,84 +163,110 @@ impl Document {
     }
 
     pub fn shows_changes(&self) -> bool {
-        self.diff.is_some()
+        matches!(self.view, View::Changes(_))
     }
 
-    pub fn is_markdown(&self) -> bool {
-        self.kind == Kind::Markdown
+    /// Whether it can be shown both as text and as it reads or looks.
+    pub fn is_rendered(&self) -> bool {
+        matches!(self.kind, Kind::Markdown | Kind::Svg)
     }
 
     pub fn shows_preview(&self) -> bool {
-        self.previewing
+        matches!(self.view, View::Rendered)
     }
 
-    /// Switches a Markdown file between its source and how it reads.
+    /// Switches a Markdown file or an SVG between its source and how it
+    /// reads or looks.
     pub fn toggle_preview(&mut self, cx: &mut Context<Self>) {
-        self.previewing = !self.previewing && self.is_markdown();
-        self.diff = None;
+        let shown = self.shows_preview();
+        self.set_preview(!shown, cx);
+    }
+
+    pub fn set_preview(&mut self, shown: bool, cx: &mut Context<Self>) {
+        self.view = if shown && self.is_rendered() {
+            View::Rendered
+        } else {
+            View::Text
+        };
+        self.show_rendered(cx);
         cx.notify();
     }
 
-    /// The file, unless it is a picture or not UTF-8, which are never read
-    /// again or written as text.
+    /// The file, unless it is one never read again or written as text.
     pub(super) fn text_path(&self) -> Option<PathBuf> {
-        let text = !matches!(self.kind, Kind::Image | Kind::NotUtf8);
-        self.path.clone().filter(|_| text)
+        self.path.clone().filter(|_| self.kind.is_text())
+    }
+
+    /// Whether it shows its text rather than something made of it.
+    pub(super) fn shows_text(&self) -> bool {
+        matches!(self.view, View::Text)
+            && (self.kind.is_text() || matches!(self.kind, Kind::NotUtf8))
     }
 
     pub fn focus(&self, window: &mut Window, cx: &mut Context<Self>) {
-        self.editor
-            .update(cx, |editor, cx| editor.focus(window, cx));
+        if self.shows_text() {
+            self.editor
+                .update(cx, |editor, cx| editor.focus(window, cx));
+        } else {
+            self.page.focus(window, cx);
+        }
     }
 
-    pub fn is_focused(&self, window: &Window, cx: &gpui_kit::App) -> bool {
-        gpui_kit::Focusable::focus_handle(&self.editor, cx).is_focused(window)
+    /// Whether its text has the keyboard.
+    pub fn is_focused(&self, window: &Window, cx: &App) -> bool {
+        self.editor.focus_handle(cx).is_focused(window)
+    }
+
+    /// Searches the text of what is shown as something else.
+    fn find_in_source(&mut self, _: &Search, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.kind.is_text() {
+            return;
+        }
+        self.view = View::Text;
+        self.focus(window, cx);
+        cx.notify();
+        // Once the text is drawn, which is there to search then.
+        cx.on_next_frame(window, |_, window, cx| {
+            window.dispatch_action(Box::new(Search), cx);
+        });
     }
 
     /// Follows the file to the path it was renamed to.
     pub fn moved_to(&mut self, path: PathBuf, cx: &mut Context<Self>) {
         self.title = file_title(&path);
-        if self.kind != Kind::NotUtf8 {
+        if self.kind.is_text() {
             self.kind = Kind::of(Some(&path));
         }
-        self.previewing &= self.is_markdown();
+        if !self.is_rendered() && self.shows_preview() {
+            self.view = View::Text;
+        }
+        if let Some(picture) = &self.picture {
+            picture.update(cx, |picture, cx| picture.moved_to(path.clone(), cx));
+        }
         self.path = Some(path);
+        self.disk = Disk::default();
         self.load_base(cx);
         cx.notify();
     }
 
     pub fn apply_settings(&self, window: &mut Window, cx: &mut Context<Self>) {
         let settings = config::settings(cx).editor.clone();
+        let indent = self.indent;
         self.editor.update(cx, |editor, cx| {
-            options::apply(editor, &settings, window, cx);
+            options::apply(editor, &settings, indent, window, cx);
         });
         // The minimap is shown by the settings it reads when drawn.
         cx.notify();
     }
 
-    /// Reads the file and the last commit again: agents and other programs
-    /// change both. Unsaved changes are kept.
-    pub fn refresh(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.load_base(cx);
-        let Some(path) = self.text_path().filter(|_| !self.dirty) else {
-            return;
-        };
-        let read = cx.background_spawn(async move { read_text(&path) });
-        self.reload = Some(cx.spawn_in(window, async move |this, cx| {
-            if let Ok(text) = read.await {
-                let _ = this.update_in(cx, |this, window, cx| this.show_disk(&text, window, cx));
-            }
-        }));
-    }
-
-    fn show_disk(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
-        let disk = Rope::from(text);
-        if self.dirty || same(&disk, &self.saved) {
-            return;
-        }
-        self.replace_text(text, window, cx);
-        self.saved = self.editor.read(cx).text().clone();
-        self.text_changed(cx);
+    pub(super) fn set_indent(
+        &mut self,
+        indent: Indent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.indent = Some(indent);
+        self.apply_settings(window, cx);
     }
 
     /// The text as it was last read from the file or written to it.
@@ -214,20 +274,22 @@ impl Document {
         &self.saved
     }
 
-    fn text_changed(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn text_changed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.check_dirty(cx);
-        self.save_after_typing(cx);
+        self.save_after_typing(window, cx);
         self.minimap.update(cx, Minimap::text_changed);
         self.compare(cx);
+        self.show_rendered(cx);
     }
 
-    pub(super) fn text(&self, cx: &gpui_kit::App) -> Rope {
+    pub(super) fn text(&self, cx: &App) -> Rope {
         self.editor.read(cx).text().clone()
     }
 
     /// `text` is on disk now.
     pub(super) fn saved_as(&mut self, text: Rope, cx: &mut Context<Self>) {
         self.saved = text;
+        self.set_disk(Disk::AsKnown, cx);
         self.check_dirty(cx);
     }
 
@@ -239,112 +301,82 @@ impl Document {
         }
     }
 
-    fn load_base(&mut self, cx: &mut Context<Self>) {
-        let Some(path) = self.text_path() else {
-            return;
-        };
-        let read = cx.background_spawn(async move { vortex_git::base_text(&path) });
-        self.base_load = Some(cx.spawn(async move |this, cx| {
-            let base = read.await;
-            let _ = this.update(cx, |this, cx| {
-                this.base = base.map(SharedString::from);
-                this.compare(cx);
-            });
-        }));
-    }
-
-    /// Finds what changed since the last commit.
-    fn compare(&mut self, cx: &mut Context<Self>) {
-        let text = self.editor.read(cx).text().clone();
-        let base = self.base.clone();
-        self.compare = Some(cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(COMPARE_DEBOUNCE).await;
-            let find = cx.background_spawn(async move {
-                let text = text.to_string();
-                let changes = base.map(|base| vortex_git::line_changes(&base, &text));
-                (changes.unwrap_or_default(), text)
-            });
-            let (changes, text) = find.await;
-            let _ = this.update(cx, |this, cx| this.show_changes(changes, &text, cx));
-        }));
-    }
-
-    fn show_changes(&mut self, changes: Vec<LineChange>, text: &str, cx: &mut Context<Self>) {
-        self.marks.set(&changes, text, cx);
-        self.changed = !changes.is_empty();
-        self.minimap
-            .update(cx, |minimap, cx| minimap.set_changes(changes, cx));
-        if !self.changed {
-            self.diff = None;
-        }
-        if let Some(diff) = &self.diff {
-            let files = self.diff_files(text);
-            diff.update(cx, |diff, cx| diff.set_files(files, cx));
-        }
-        cx.notify();
-    }
-
-    /// Switches between the text and its changes since the last commit.
-    pub fn toggle_changes(&mut self, cx: &mut Context<Self>) {
-        self.previewing = false;
-        self.diff = if self.diff.is_none() && self.changed {
-            let files = self.diff_files(&self.editor.read(cx).text().to_string());
-            Some(cx.new(|cx| DiffState::new(files, cx)))
-        } else {
-            None
-        };
-        cx.notify();
-    }
-
-    fn diff_files(&self, text: &str) -> Vec<DiffFile> {
-        let base = self.base.as_deref().unwrap_or_default();
-        let patch = vortex_git::patch(&self.title, base, text);
-        DiffFile::parse(&patch).unwrap_or_default()
-    }
-}
-
-impl Render for Document {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render_text(&self, cx: &Context<Self>) -> impl IntoElement + use<> {
         let theme = cx.theme();
-        if let (Kind::Image, Some(path)) = (self.kind, &self.path) {
-            return preview::image(path, cx);
-        }
-        if self.previewing {
-            let text = self.editor.read(cx).text().to_string();
-            return preview::markdown(text.into(), self.path.as_deref(), cx.weak_entity());
-        }
-        if let Some(diff) = &self.diff {
-            let diff = Diff::new(diff).header_visible(false).size_full();
-            return div()
-                .id("editor-changes")
-                .test_support()
-                .size_full()
-                .child(diff)
-                .into_any_element();
-        }
+        let (state, edited) = (self.editor.clone(), self.text_path().is_some());
         let editor = Editor::new(&self.editor)
-            .readonly(self.path.is_none() || self.kind == Kind::NotUtf8)
+            .readonly(!edited)
+            .context_menu(move |menu, _, cx| text_menu::items(menu, &state, edited, cx))
             .bordered(false)
             .size_full()
             .aria_label(format!("Editor {}", self.title))
             .font_family(theme.mono_font_family.clone())
             .text_size(theme.mono_font_size);
-        let minimap = config::settings(cx).editor.minimap.enabled;
-        let body = h_flex()
+        // Only what is left over once the code itself reads well.
+        let spare = self.room.width - readable_width(cx);
+        let minimap = config::settings(cx).editor.minimap.enabled && spare > px(minimap::WIDTH);
+        h_flex()
+            .relative()
             .size_full()
-            .child(div().flex_1().min_w_0().h_full().child(editor))
-            .when(minimap, |this| this.child(self.minimap.clone()));
-        v_flex()
-            .size_full()
-            .when(self.kind == Kind::NotUtf8, |this| {
-                this.child(preview::not_utf8(cx))
-            })
-            .child(div().flex_1().min_h_0().child(body))
-            .into_any_element()
+            .child(measured(self.room, |this, room| this.room = room, cx))
+            .child(
+                Self::with_line_keys(cx)
+                    .flex_1()
+                    .min_w_0()
+                    .h_full()
+                    .child(editor),
+            )
+            .when(minimap, |this| this.child(self.minimap.clone()))
     }
 }
 
-fn same(one: &Rope, other: &Rope) -> bool {
+impl Render for Document {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let body = match (&self.kind, &self.view) {
+            (Kind::Unshown(why), _) => {
+                unshown::page(self.path.as_deref(), why, cx).into_any_element()
+            }
+            (Kind::Compared(diff), _) | (_, View::Changes(diff) | View::Clash(diff)) => {
+                changes(diff).into_any_element()
+            }
+            (Kind::Markdown, View::Rendered) => {
+                preview::markdown(&self.rendered, self.path.as_deref(), cx).into_any_element()
+            }
+            _ => match self.picture.as_ref().filter(|_| self.shows_picture()) {
+                Some(picture) => picture.clone().into_any_element(),
+                None => self.render_text(cx).into_any_element(),
+            },
+        };
+        v_flex()
+            .size_full()
+            .when(matches!(self.kind, Kind::NotUtf8), |this| {
+                this.child(preview::not_utf8(cx))
+            })
+            .children(self.render_disk(cx))
+            .child(
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .when(!self.shows_text(), |this| {
+                        // As the text box, whose key for Find counts here.
+                        this.key_context("Input")
+                            .track_focus(&self.page)
+                            .on_action(cx.listener(Self::find_in_source))
+                    })
+                    .child(body),
+            )
+    }
+}
+
+fn changes(diff: &Entity<DiffState>) -> impl IntoElement + use<> {
+    div()
+        .id("editor-changes")
+        .test_support()
+        .size_full()
+        .child(Diff::new(diff).header_visible(false).size_full())
+}
+
+pub(super) fn same(one: &Rope, other: &Rope) -> bool {
     one.len() == other.len() && one == other
 }
 

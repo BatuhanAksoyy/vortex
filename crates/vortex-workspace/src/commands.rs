@@ -14,7 +14,9 @@ use vortex_chat::{
     ChatView, GoToEnd, GoToStart, NextMessage, PageDown, PageUp, PasteAsText, PreviousMessage,
 };
 
-use crate::workspace::Workspace;
+use vortex_project::LineChange;
+
+use crate::{editor_pane::EditorPane, workspace::Workspace};
 pub use list::COMMANDS;
 pub use text::{TEXT_COMMANDS, TextCommand};
 
@@ -67,6 +69,19 @@ actions!(
         ReopenClosedEditor,
         FocusEditor,
         ToggleTabMovesFocus,
+        GoToLine,
+        MoveLinesUp,
+        MoveLinesDown,
+        CopyLinesUp,
+        CopyLinesDown,
+        DeleteLines,
+        InsertLineAbove,
+        InsertLineBelow,
+        ToggleComment,
+        SelectLine,
+        SelectNextSame,
+        AddSelectionToMessage,
+        CompareActiveFile,
     ]
 );
 
@@ -79,6 +94,16 @@ pub struct ShowSession(pub u64);
 #[derive(Clone, Debug, PartialEq, Eq, Action)]
 #[action(namespace = vortex, no_json)]
 pub struct OpenProject(pub std::path::PathBuf);
+
+/// Puts files with the message being written in the active chat.
+#[derive(Clone, Debug, PartialEq, Eq, Action)]
+#[action(namespace = vortex, no_json)]
+pub struct AddToMessage(pub Vec<std::path::PathBuf>);
+
+/// Opens a tab of the active session's terminal in a folder.
+#[derive(Clone, Debug, PartialEq, Eq, Action)]
+#[action(namespace = vortex, no_json)]
+pub struct OpenTerminalIn(pub std::path::PathBuf);
 
 pub struct CommandSpec {
     /// VSCode command id where an equivalent exists, so VSCode keybindings apply.
@@ -110,6 +135,7 @@ type Handler = fn(&mut Workspace, &mut Window, &mut Context<Workspace>);
 pub fn register(cx: &mut App) {
     register_for_chat(cx);
     register_for_sessions(cx);
+    register_for_text(cx);
     on::<QuickOpen>(cx, Workspace::quick_open);
     on::<ShowCommands>(cx, Workspace::show_commands);
     on::<ShowChat>(cx, Workspace::show_chat);
@@ -182,6 +208,55 @@ fn register_for_sessions(cx: &mut App) {
         let folder = action.0.clone();
         with_workspace(cx, move |workspace, window, cx| {
             workspace.open_folder(&folder, window, cx);
+        });
+    });
+}
+
+/// What the editor does to the text it shows.
+fn register_for_text(cx: &mut App) {
+    on::<GoToLine>(cx, Workspace::go_to_line);
+    on::<MoveLinesUp>(cx, |workspace, window, cx| {
+        workspace.change_lines(LineChange::MoveUp, window, cx);
+    });
+    on::<MoveLinesDown>(cx, |workspace, window, cx| {
+        workspace.change_lines(LineChange::MoveDown, window, cx);
+    });
+    on::<CopyLinesUp>(cx, |workspace, window, cx| {
+        workspace.change_lines(LineChange::CopyUp, window, cx);
+    });
+    on::<CopyLinesDown>(cx, |workspace, window, cx| {
+        workspace.change_lines(LineChange::CopyDown, window, cx);
+    });
+    on::<DeleteLines>(cx, |workspace, window, cx| {
+        workspace.change_lines(LineChange::Delete, window, cx);
+    });
+    on::<InsertLineAbove>(cx, |workspace, window, cx| {
+        workspace.change_lines(LineChange::InsertAbove, window, cx);
+    });
+    on::<InsertLineBelow>(cx, |workspace, window, cx| {
+        workspace.change_lines(LineChange::InsertBelow, window, cx);
+    });
+    on::<ToggleComment>(cx, |workspace, window, cx| {
+        workspace.with_editor(window, cx, EditorPane::toggle_comment);
+    });
+    on::<SelectLine>(cx, |workspace, window, cx| {
+        workspace.with_editor(window, cx, EditorPane::select_line);
+    });
+    on::<SelectNextSame>(cx, |workspace, window, cx| {
+        workspace.with_editor(window, cx, EditorPane::select_next_same);
+    });
+    on::<AddSelectionToMessage>(cx, Workspace::add_selection_to_message);
+    on::<CompareActiveFile>(cx, Workspace::compare_active_file);
+    cx.on_action(|action: &AddToMessage, cx: &mut App| {
+        let paths = action.0.clone();
+        with_workspace(cx, move |workspace, window, cx| {
+            workspace.add_to_message(paths, window, cx);
+        });
+    });
+    cx.on_action(|action: &OpenTerminalIn, cx: &mut App| {
+        let folder = action.0.clone();
+        with_workspace(cx, move |workspace, window, cx| {
+            workspace.open_terminal_in(folder, window, cx);
         });
     });
 }

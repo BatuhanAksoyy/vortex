@@ -58,7 +58,7 @@ impl EditorPane {
             .iter()
             .any(|document| document.read(cx).is_dirty())
         {
-            ask(documents, window, cx);
+            self.ask_to_save(documents, window, cx);
         } else {
             self.remove_these(&documents, window, cx);
         }
@@ -114,6 +114,42 @@ impl EditorPane {
     }
 }
 
+impl EditorPane {
+    fn ask_to_save(
+        &self,
+        documents: Vec<Entity<Document>>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let mut unsaved = documents
+            .iter()
+            .filter(|document| document.read(cx).is_dirty());
+        let title = match (unsaved.next(), unsaved.count()) {
+            (Some(document), 0) => self.name_of(document, cx),
+            (_, more) => format!("{} files", more + 1),
+        };
+        let pane = cx.entity().downgrade();
+        let (saved, discarded) = ((pane.clone(), documents.clone()), (pane, documents));
+        let discard = Choice::new("discard-changes", "Don't Save", move |window, cx| {
+            let (pane, documents) = &discarded;
+            let _ = pane.update(cx, |pane, cx| pane.remove_these(documents, window, cx));
+        });
+        let save = Choice::new("save-changes", "Save", move |window, cx| {
+            let (pane, documents) = &saved;
+            let _ = pane.update(cx, |_, cx| {
+                save_these(documents.clone(), window, cx);
+            });
+        });
+        alert::ask(
+            format!("Save the changes to {title}?"),
+            "They will be lost if you don't save them.",
+            vec![discard, Choice::cancel("cancel-close"), save.main()],
+            window,
+            cx,
+        );
+    }
+}
+
 /// Saves `documents` and closes them, one after another as each may ask
 /// something.
 fn save_these(documents: Vec<Entity<Document>>, window: &mut Window, cx: &mut Context<EditorPane>) {
@@ -144,33 +180,4 @@ async fn save_and_close(
     if save.await {
         let _ = pane.update_in(cx, |pane, window, cx| pane.remove(document, window, cx));
     }
-}
-
-fn ask(documents: Vec<Entity<Document>>, window: &mut Window, cx: &mut Context<EditorPane>) {
-    let mut unsaved = documents
-        .iter()
-        .filter(|document| document.read(cx).is_dirty());
-    let title = match (unsaved.next(), unsaved.count()) {
-        (Some(document), 0) => document.read(cx).title().to_string(),
-        (_, more) => format!("{} files", more + 1),
-    };
-    let pane = cx.entity().downgrade();
-    let (saved, discarded) = ((pane.clone(), documents.clone()), (pane, documents));
-    let discard = Choice::new("discard-changes", "Don't Save", move |window, cx| {
-        let (pane, documents) = &discarded;
-        let _ = pane.update(cx, |pane, cx| pane.remove_these(documents, window, cx));
-    });
-    let save = Choice::new("save-changes", "Save", move |window, cx| {
-        let (pane, documents) = &saved;
-        let _ = pane.update(cx, |_, cx| {
-            save_these(documents.clone(), window, cx);
-        });
-    });
-    alert::ask(
-        format!("Save the changes to {title}?"),
-        "They will be lost if you don't save them.",
-        vec![discard, Choice::cancel("cancel-close"), save.main()],
-        window,
-        cx,
-    );
 }

@@ -2,17 +2,21 @@
 //! across, and the pane puts itself away when its last file closes. A file
 //! is open in one pane only, so its text is never kept twice.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use gpui_kit::prelude::*;
 use gpui_kit::{
     AnyElement, App, Context, Entity, Subscription, TestSupportExt, Window,
-    component::resizable::{ResizableState, h_resizable, resizable_panel},
+    component::{
+        ActiveTheme as _,
+        resizable::{ResizableState, h_resizable, resizable_panel},
+        v_flex,
+    },
     div,
 };
 
 use super::FilesPage;
-use crate::editor_pane::{EditorPane, Spot};
+use crate::editor_pane::{EditorPane, Request};
 
 pub(super) struct Split {
     aside: Entity<EditorPane>,
@@ -34,6 +38,12 @@ impl Split {
     }
 }
 
+impl Split {
+    pub(super) fn aside(&self) -> &Entity<EditorPane> {
+        &self.aside
+    }
+}
+
 impl FilesPage {
     /// The pane the editor's commands go to.
     pub fn active_editor(&self, cx: &App) -> &Entity<EditorPane> {
@@ -50,7 +60,7 @@ impl FilesPage {
         [self.editor.clone(), self.split.aside.clone()]
     }
 
-    pub(super) fn renamed_file(&self, from: &Path, to: &Path, cx: &mut Context<Self>) {
+    pub fn renamed_file(&self, from: &Path, to: &Path, cx: &mut Context<Self>) {
         for editor in self.editors() {
             editor.update(cx, |editor, cx| editor.renamed(from, to, cx));
         }
@@ -84,33 +94,61 @@ impl FilesPage {
         cx.notify();
     }
 
-    /// Opens `path` in the active pane at `line`, or shows it in the pane
-    /// it is open in.
+    /// Opens a file in the active pane, or shows it in the pane it is open
+    /// in.
     pub fn open_in_editor(
         &mut self,
-        path: PathBuf,
-        line: Option<u32>,
+        request: Request,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         let other = self.other_editor(cx).clone();
-        let pane = if other.read(cx).shows(&path, cx) {
+        let pane = if other.read(cx).shows(&request.path, cx) {
             self.split.aside_active = other == self.split.aside;
             other
         } else {
             self.active_editor(cx).clone()
         };
-        pane.update(cx, |pane, cx| {
-            pane.open_at(path, line.map(Spot::from), window, cx);
-        });
+        pane.update(cx, |pane, cx| pane.open(request, window, cx));
         cx.notify();
     }
 
-    /// The editor, and the one beside it while it holds a file.
-    pub(super) fn render_editors(&self, main: AnyElement, cx: &Context<Self>) -> AnyElement {
+    /// Shows how the file chosen to compare becomes `other`.
+    pub(super) fn compare_chosen_with(
+        &mut self,
+        other: &Path,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(one) = self.to_compare.take() else {
+            return;
+        };
+        let files = [one.as_path(), other].map(|relative| self.root.join(relative));
+        let editor = self.active_editor(cx).clone();
+        editor.update(cx, |_, cx| EditorPane::compare(files, window, cx));
+    }
+
+    /// The editors that hold a file.
+    pub(super) fn render_editors(&self, cx: &Context<Self>) -> AnyElement {
+        let main = self.editor.clone().into_any_element();
         if self.split.aside.read(cx).is_empty() {
             return main;
         }
+        // Left empty by the split, to be clicked and opened a file in.
+        let main = if self.editor.read(cx).is_empty() {
+            let theme = cx.theme();
+            v_flex()
+                .id("files-empty")
+                .test_support()
+                .size_full()
+                .items_center()
+                .justify_center()
+                .text_color(theme.muted_foreground)
+                .child("Select a file to open it.")
+                .into_any_element()
+        } else {
+            main
+        };
         let pane = |element: AnyElement, aside: bool| {
             div()
                 .id(if aside { "files-aside" } else { "files-main" })

@@ -3,29 +3,23 @@
 //! message can be edited first; it is held to the settings' rules again on
 //! the way out.
 
+mod view;
+
 use std::path::{Path, PathBuf};
 
 use async_channel::Sender;
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    Context, Entity, EventEmitter, FocusHandle, FontWeight, KeyDownEvent, SharedString,
-    Subscription, Task, TestSupportExt, Window,
-    component::{
-        ActiveTheme, Disableable as _,
-        button::{Button, ButtonVariants as _},
-        h_flex,
-        input::{InputEvent, Textarea, TextareaState},
-        v_flex,
-    },
-    div, px,
+    Context, Entity, EventEmitter, FocusHandle, KeyDownEvent, SharedString, Subscription, Task,
+    Window,
+    component::input::{InputEvent, TextareaState},
 };
 use vortex_bridge::Reply;
-use vortex_chat::scale::{ScaledButton as _, ScaledText as _};
 use vortex_git::{MessageRules, Status};
 use vortex_settings::{CommitSettings, PushSettings};
 
-const WIDTH: f32 = 420.;
-const FILES_HEIGHT: f32 = 160.;
+use crate::chat_panel::Uncommitted;
+
 const MESSAGE_ROWS: (usize, usize) = (3, 10);
 
 /// The rules from the settings.
@@ -54,9 +48,15 @@ pub(crate) fn checked(message: &str, rules: &MessageRules) -> Result<String, Str
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct File {
     pub path: String,
+    /// Where it was renamed from.
+    pub original: Option<String>,
     pub letter: char,
     pub added: usize,
     pub removed: usize,
+    /// The other session that changed it, and not this one.
+    pub session: Option<SharedString>,
+    /// Whether the commit takes it.
+    pub taken: bool,
 }
 
 /// The changes in `status` under `targets`, paths from the repository's
@@ -80,13 +80,36 @@ pub(crate) fn files(status: &Status, targets: &[PathBuf]) -> Vec<File> {
             }
             None => files.push(File {
                 path,
+                original: original.map(vortex_sys::slashed),
                 letter: change.kind.letter(),
                 added,
                 removed,
+                session: None,
+                taken: true,
             }),
         }
     }
     files
+}
+
+/// Commits `files` in `project`, which the agent asked for by `paths`: as it
+/// asked while all are taken, else only those that are. Returns the
+/// commit's id.
+pub(crate) fn commit_taken(
+    project: &Path,
+    message: &str,
+    paths: &[String],
+    files: &[File],
+) -> anyhow::Result<String> {
+    if files.iter().all(|file| file.taken) {
+        return vortex_git::commit_paths(project, message, paths);
+    }
+    let taken = files.iter().filter(|file| file.taken);
+    let taken = taken.flat_map(|file| std::iter::once(&file.path).chain(&file.original));
+    let taken: Vec<String> = taken.cloned().collect();
+    // Named from the repository's top, which `project` may lie below.
+    let top = vortex_git::top_folder(project)?;
+    vortex_git::commit_paths(&top, message, &taken)
 }
 
 pub enum CommitReviewEvent {
@@ -118,6 +141,8 @@ pub struct CommitCall {
     pub paths: Vec<String>,
     /// Another checkout of the project's repository to commit in.
     pub folder: Option<String>,
+    /// What the other sessions changed and did not commit.
+    pub others: Vec<Uncommitted>,
     pub reply: Sender<Reply>,
 }
 
@@ -175,7 +200,7 @@ impl CommitReview {
     }
 
     fn commit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.committing.is_some() {
+        if self.committing.is_some() || self.taken() == 0 {
             return;
         }
         let message = match checked(&self.message.read(cx).value(), &self.rules) {
@@ -186,10 +211,11 @@ impl CommitReview {
                 return;
             }
         };
-        let (project, paths) = (self.project.clone(), self.paths.clone());
+        let project = self.project.clone();
+        let (paths, files) = (self.paths.clone(), self.files.clone());
         let sent = message.clone();
         let running =
-            cx.background_spawn(async move { vortex_git::commit_paths(&project, &sent, &paths) });
+            cx.background_spawn(async move { commit_taken(&project, &sent, &paths, &files) });
         self.committing = Some(cx.spawn_in(window, async move |this, cx| {
             let result = running.await.map_err(|error| format!("{error:#}"));
             let _ = this.update_in(cx, |this, window, cx| {
@@ -209,9 +235,9 @@ impl CommitReview {
         self.committing = None;
         match result {
             Ok(id) => {
-                let _ = self
-                    .reply
-                    .try_send(committed_reply(&id, message, &self.asked));
+                let _ =
+                    self.reply
+                        .try_send(committed_reply(&id, message, &self.asked, &self.files));
                 if let Some(push) = self.push.clone() {
                     crate::pushing::push_in_background(self.project.clone(), push, window, cx);
                 }
@@ -240,155 +266,25 @@ impl CommitReview {
 
 /// What the agent hears of a commit made: its id, and the message when it
 /// is not the one sent.
-pub(crate) fn committed_reply(id: &str, message: &str, asked: &str) -> Reply {
+pub(crate) fn committed_reply(id: &str, message: &str, asked: &str, files: &[File]) -> Reply {
     let short = id.get(..7).unwrap_or(id);
     let subject = message.lines().next().unwrap_or_default();
-    if message == asked.trim() {
-        Reply::text(format!("Committed {short}: {subject}"))
+    let mut said = if message == asked.trim() {
+        format!("Committed {short}: {subject}")
     } else {
-        Reply::text(format!("Committed {short} with this message:\n\n{message}"))
+        format!("Committed {short} with this message:\n\n{message}")
+    };
+    let left: Vec<&str> = files
+        .iter()
+        .filter(|file| !file.taken)
+        .map(|file| file.path.as_str())
+        .collect();
+    if !left.is_empty() {
+        let left = left.join(", ");
+        said.push_str("\n\nLeft out of it, as the user chose or another session changed them: ");
+        said.push_str(&left);
     }
-}
-
-impl Render for CommitReview {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = cx.theme();
-        let title = self.title();
-        let stays = self.stays().map(|note| {
-            div()
-                .id("commit-review-stays")
-                .test_support()
-                .aria_label(note.clone())
-                .text_caption()
-                .text_color(theme.muted_foreground)
-                .child(note)
-        });
-        v_flex()
-            .id("commit-review")
-            .test_support()
-            .track_focus(&self.focus)
-            .on_key_down(cx.listener(Self::on_key))
-            .w(px(WIDTH))
-            .max_w_full()
-            .gap_3()
-            .p_4()
-            .rounded(theme.radius_lg)
-            .border_1()
-            .border_color(theme.border)
-            .bg(theme.popover)
-            .text_color(theme.popover_foreground)
-            .shadow_lg()
-            .child(
-                div()
-                    .id("commit-review-title")
-                    .test_support()
-                    .aria_label(SharedString::from(title.clone()))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child(title),
-            )
-            .children(stays)
-            .child(self.render_files(cx))
-            .child(Textarea::new(&self.message).aria_label("Commit message"))
-            .children(self.error.clone().map(|error| {
-                div()
-                    .id("commit-review-error")
-                    .test_support()
-                    .aria_label(error.clone())
-                    .text_caption()
-                    .text_color(theme.danger)
-                    .child(error)
-            }))
-            .child(self.render_buttons(cx))
-    }
-}
-
-impl CommitReview {
-    /// Whether committing pushes the branch as well.
-    fn pushes(&self) -> bool {
-        let push = self.push.as_ref().zip(self.branch.as_deref());
-        push.is_some_and(|(push, branch)| !crate::pushing::is_protected(branch, push))
-    }
-
-    /// What committing does: `Commit 2 files to work and push?`.
-    fn title(&self) -> String {
-        let files = match self.files.len() {
-            1 => "1 file".to_owned(),
-            count => format!("{count} files"),
-        };
-        let to = self.branch.as_ref().map(|branch| format!(" to {branch}"));
-        let push = if self.pushes() { " and push" } else { "" };
-        format!("Commit {files}{}{push}?", to.unwrap_or_default())
-    }
-
-    /// Says so when the settings ask for a push that is not made.
-    fn stays(&self) -> Option<SharedString> {
-        let branch = self.branch.as_ref()?;
-        let held = self.push.is_some() && !self.pushes();
-        held.then(|| {
-            format!("{branch} is protected, so it is pushed only from the Git page.").into()
-        })
-    }
-
-    fn render_files(&self, cx: &Context<Self>) -> impl IntoElement + use<> {
-        let theme = cx.theme();
-        let rows = self.files.iter().map(|file| {
-            h_flex()
-                .gap_2()
-                .text_caption()
-                .child(
-                    div()
-                        .flex_none()
-                        .w_4()
-                        .text_color(theme.muted_foreground)
-                        .child(file.letter.to_string()),
-                )
-                .child(div().flex_1().min_w_0().truncate().child(file.path.clone()))
-                .child(
-                    div()
-                        .flex_none()
-                        .text_color(theme.success)
-                        .child(format!("+{}", file.added)),
-                )
-                .child(
-                    div()
-                        .flex_none()
-                        .text_color(theme.danger)
-                        .child(format!("−{}", file.removed)),
-                )
-        });
-        v_flex()
-            .id("commit-review-files")
-            .test_support()
-            .max_h(px(FILES_HEIGHT))
-            .overflow_y_scroll()
-            .gap_0p5()
-            .children(rows)
-    }
-
-    fn render_buttons(&self, cx: &Context<Self>) -> impl IntoElement + use<> {
-        h_flex()
-            .justify_end()
-            .gap_2()
-            .child(
-                Button::new("commit-review-reject")
-                    .control()
-                    .label("Reject")
-                    .disabled(self.committing.is_some())
-                    .on_click(cx.listener(|this, _, _, cx| this.reject(cx))),
-            )
-            .child(
-                Button::new("commit-review-commit")
-                    .primary()
-                    .control()
-                    .label(if self.pushes() {
-                        "Commit and Push"
-                    } else {
-                        "Commit"
-                    })
-                    .loading(self.committing.is_some())
-                    .on_click(cx.listener(|this, _, window, cx| this.commit(window, cx))),
-            )
-    }
+    Reply::text(said)
 }
 
 #[cfg(test)]

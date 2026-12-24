@@ -15,18 +15,21 @@ use std::{
 
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    Context, Entity, FocusHandle, Focusable, ScrollStrategy, Subscription, Task, TestSupportExt,
-    UniformListScrollHandle, Window,
+    Context, Entity, EventEmitter, FocusHandle, Focusable, ScrollStrategy, Subscription, Task,
+    TestSupportExt, UniformListScrollHandle, Window,
     component::{
-        ActiveTheme,
         input::{InputEvent, InputState},
         resizable::{ResizableState, h_resizable, resizable_panel},
         v_flex,
     },
+    px,
 };
 use vortex_project::Found;
 
-use crate::editor_pane::{EditorPane, Spot};
+use crate::{
+    editor_pane::{EditorPane, Spot},
+    side_panel::{SidePanel, Split, SplitMoved, Splits},
+};
 
 const LIST_WIDTH_REMS: f32 = 20.0;
 /// Typing faster than this searches once, at the end.
@@ -57,6 +60,8 @@ pub struct SearchPage {
     /// Held here, not by the window, so the split the user sized outlives
     /// the panel being closed.
     split: Entity<ResizableState>,
+    /// The dividers as the last start left them.
+    kept_splits: Splits,
     _query: Subscription,
 }
 
@@ -90,6 +95,7 @@ impl SearchPage {
             scroll: UniformListScrollHandle::new(),
             focus: cx.focus_handle(),
             split: cx.new(|_| ResizableState::default()),
+            kept_splits: Splits::default(),
             _query: typed,
         }
     }
@@ -207,24 +213,32 @@ impl Focusable for SearchPage {
     }
 }
 
+impl EventEmitter<SplitMoved> for SearchPage {}
+
+impl SearchPage {
+    pub fn set_splits(&mut self, splits: Splits) {
+        self.kept_splits = splits;
+    }
+
+    /// Whether a result is open beside the list.
+    pub fn has_file(&self, cx: &gpui_kit::App) -> bool {
+        !self.editor.read(cx).is_empty()
+    }
+}
+
 impl Render for SearchPage {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let editor = if self.editor.read(cx).is_empty() {
-            v_flex()
-                .size_full()
-                .items_center()
-                .justify_center()
-                .text_color(cx.theme().muted_foreground)
-                .child("Pick a result to open it.")
-                .into_any_element()
-        } else {
-            self.editor.clone().into_any_element()
-        };
+        // The results have it all until one is open beside them.
+        if !self.has_file(cx) {
+            return self.render_results(cx).into_any_element();
+        }
+        let width = self.kept_splits.get(Split::Results);
+        let width = width.map_or(window.rem_size() * LIST_WIDTH_REMS, px);
         h_resizable("search-page")
             .with_state(&self.split)
             .child(
                 resizable_panel()
-                    .size(window.rem_size() * LIST_WIDTH_REMS)
+                    .size(width)
                     .fixed()
                     .child(self.render_results(cx)),
             )
@@ -234,9 +248,11 @@ impl Render for SearchPage {
                         .id("search-editor")
                         .test_support()
                         .size_full()
-                        .child(editor),
+                        .child(self.editor.clone()),
                 ),
             )
+            .on_resize(SidePanel::follow_split(Split::Results, 0, cx))
+            .into_any_element()
     }
 }
 
