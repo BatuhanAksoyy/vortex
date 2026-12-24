@@ -10,7 +10,7 @@ use gpui_kit::{
         ActiveTheme, Sizable as _,
         button::{Button, ButtonVariants as _},
         h_flex,
-        input::Input,
+        input::{Input, MoveDown, MoveUp},
         v_flex,
     },
     div, uniform_list,
@@ -36,6 +36,8 @@ impl SearchPage {
             .id("search-side")
             .test_support()
             .track_focus(&self.focus)
+            .capture_action(cx.listener(|this, _: &MoveDown, _, cx| this.step(true, cx)))
+            .capture_action(cx.listener(|this, _: &MoveUp, _, cx| this.step(false, cx)))
             .size_full()
             .border_r_1()
             .border_color(theme.border)
@@ -71,8 +73,21 @@ impl SearchPage {
             (false, _) if self.found.truncated => {
                 format!("The first {MAX_HITS} results, in {files} files.")
             }
-            (false, 1) => "1 result.".to_owned(),
-            (false, _) => format!("{hits} results in {} {}.", files, plural(files, "file")),
+            (false, _) => {
+                let (matches, files) = (self.found.matches, count(files, "file"));
+                let lines = count(hits, "line");
+                format!("{} on {lines} in {files}.", count(matches, "result"))
+            }
+        };
+        let text = match (self.running.is_some(), self.found.skipped.as_slice()) {
+            (true, _) | (_, []) => text,
+            (_, [one]) => format!(
+                "{text} {} is over 2 MB and was not searched.",
+                vortex_sys::slashed(one)
+            ),
+            (_, more) => {
+                format!("{text} {} files over 2 MB were not searched.", more.len())
+            }
         };
         div()
             .id("search-summary")
@@ -142,8 +157,9 @@ impl SearchPage {
             background_color: Some(theme.warning.opacity(0.3)),
             ..HighlightStyle::default()
         };
+        let matches = found.matches.iter();
         let text = StyledText::new(found.text.clone())
-            .with_highlights([(found.start..found.end, highlight)]);
+            .with_highlights(matches.map(|at| (at.clone(), highlight)));
         h_flex()
             .id(("search-hit", hit))
             .test_support()
@@ -169,10 +185,10 @@ impl SearchPage {
     }
 }
 
-fn plural(count: usize, noun: &str) -> String {
+fn count(count: usize, noun: &str) -> String {
     if count == 1 {
-        noun.to_owned()
+        format!("1 {noun}")
     } else {
-        format!("{noun}s")
+        format!("{count} {noun}s")
     }
 }

@@ -5,7 +5,7 @@ use std::path::PathBuf;
 
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    Context, Entity, EventEmitter, SharedString, Subscription, TestSupportExt, Window,
+    App, Context, Entity, EventEmitter, SharedString, Subscription, TestSupportExt, Window,
     assets::IconName as Lucide,
     component::{
         ActiveTheme, Icon, IconName, Sizable as _, WindowExt as _,
@@ -80,6 +80,12 @@ impl TerminalTabs {
 
     pub fn count(&self) -> usize {
         self.tabs.len()
+    }
+
+    /// How many run a program that closing them would end.
+    pub fn busy(&self, cx: &App) -> usize {
+        let busy = self.tabs.iter().filter(|tab| tab.read(cx).is_busy());
+        busy.count()
     }
 
     pub fn is_unseen(&self) -> bool {

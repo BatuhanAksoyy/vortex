@@ -6,7 +6,6 @@ use std::{
     time::Duration,
 };
 
-use anyhow::Context as _;
 use gpui_kit::prelude::*;
 use gpui_kit::{
     Context, Entity, EventEmitter, SharedString, Subscription, Task, TestSupportExt, Window,
@@ -14,7 +13,8 @@ use gpui_kit::{
         ActiveTheme as _,
         diff::{Diff, DiffFile, DiffState},
         h_flex,
-        input::{Editor, EditorState, InputEvent, Position, Rope},
+        input::{Editor, EditorState, InputEvent, Rope},
+        v_flex,
     },
     div,
 };
@@ -26,11 +26,10 @@ use super::{
     minimap::Minimap,
     options,
     preview::{self, Kind},
+    reading::read_text,
 };
 use crate::config;
 
-const MAX_FILE_BYTES: u64 = 8 * 1024 * 1024;
-const BINARY_SNIFF_BYTES: usize = 8 * 1024;
 /// Typing is compared with the last commit once it pauses.
 const COMPARE_DEBOUNCE: Duration = Duration::from_millis(150);
 
@@ -41,6 +40,8 @@ pub struct Contents {
     pub path: Option<PathBuf>,
     pub text: String,
     pub language: &'static str,
+    /// Not UTF-8, so shown read-only with what could be read.
+    pub lossy: bool,
 }
 
 pub struct Document {
@@ -49,7 +50,7 @@ pub struct Document {
     kind: Kind,
     /// A Markdown file shown rendered in place of its source.
     previewing: bool,
-    editor: Entity<EditorState>,
+    pub(super) editor: Entity<EditorState>,
     /// The text on disk, which undoing back to makes it unchanged again.
     saved: Rope,
     dirty: bool,
@@ -82,9 +83,14 @@ impl Document {
                 this.text_changed(cx);
             }
         });
+        let kind = if contents.lossy {
+            Kind::NotUtf8
+        } else {
+            Kind::of(contents.path.as_deref())
+        };
         let mut this = Self {
             title: contents.title,
-            kind: Kind::of(contents.path.as_deref()),
+            kind,
             previewing: false,
             path: contents.path,
             saved: editor.read(cx).text().clone(),
@@ -141,10 +147,11 @@ impl Document {
         cx.notify();
     }
 
-    /// The file, unless it is a picture, which is never read or written as
-    /// text.
+    /// The file, unless it is a picture or not UTF-8, which are never read
+    /// again or written as text.
     pub(super) fn text_path(&self) -> Option<PathBuf> {
-        self.path.clone().filter(|_| self.kind != Kind::Image)
+        let text = !matches!(self.kind, Kind::Image | Kind::NotUtf8);
+        self.path.clone().filter(|_| text)
     }
 
     pub fn focus(&self, window: &mut Window, cx: &mut Context<Self>) {
@@ -152,16 +159,12 @@ impl Document {
             .update(cx, |editor, cx| editor.focus(window, cx));
     }
 
-    pub fn go_to_line(&self, line: u32, window: &mut Window, cx: &mut Context<Self>) {
-        self.editor.update(cx, |editor, cx| {
-            editor.set_cursor_position(Position::new(line, 0), window, cx);
-        });
-    }
-
     /// Follows the file to the path it was renamed to.
     pub fn moved_to(&mut self, path: PathBuf, cx: &mut Context<Self>) {
         self.title = file_title(&path);
-        self.kind = Kind::of(Some(&path));
+        if self.kind != Kind::NotUtf8 {
+            self.kind = Kind::of(Some(&path));
+        }
         self.previewing &= self.is_markdown();
         self.path = Some(path);
         self.load_base(cx);
@@ -197,23 +200,9 @@ impl Document {
         if self.dirty || same(&disk, &self.saved) {
             return;
         }
-        self.replace_text(text.to_owned(), window, cx);
+        self.replace_text(text, window, cx);
         self.saved = self.editor.read(cx).text().clone();
         self.text_changed(cx);
-    }
-
-    /// Shows `text` in place of what the editor holds, scrolled as it was.
-    pub(super) fn replace_text(
-        &mut self,
-        text: String,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.editor.update(cx, |editor, cx| {
-            let scroll = editor.scroll_offset();
-            editor.set_value(text, window, cx);
-            editor.set_scroll_offset(scroll, cx);
-        });
     }
 
     /// The text as it was last read from the file or written to it.
@@ -330,17 +319,23 @@ impl Render for Document {
                 .into_any_element();
         }
         let editor = Editor::new(&self.editor)
-            .readonly(self.path.is_none())
+            .readonly(self.path.is_none() || self.kind == Kind::NotUtf8)
             .bordered(false)
             .size_full()
             .aria_label(format!("Editor {}", self.title))
             .font_family(theme.mono_font_family.clone())
             .text_size(theme.mono_font_size);
         let minimap = config::settings(cx).editor.minimap.enabled;
-        h_flex()
+        let body = h_flex()
             .size_full()
             .child(div().flex_1().min_w_0().h_full().child(editor))
-            .when(minimap, |this| this.child(self.minimap.clone()))
+            .when(minimap, |this| this.child(self.minimap.clone()));
+        v_flex()
+            .size_full()
+            .when(self.kind == Kind::NotUtf8, |this| {
+                this.child(preview::not_utf8(cx))
+            })
+            .child(div().flex_1().min_h_0().child(body))
             .into_any_element()
     }
 }
@@ -356,24 +351,4 @@ pub fn file_title(path: &Path) -> SharedString {
             |n| n.to_string_lossy().into_owned(),
         )
         .into()
-}
-
-/// What a file opens with: its text, or none for a picture.
-pub fn read_opened(path: &Path) -> anyhow::Result<String> {
-    if Kind::of(Some(path)) == Kind::Image {
-        return Ok(String::new());
-    }
-    read_text(path)
-}
-
-pub(super) fn read_text(path: &Path) -> anyhow::Result<String> {
-    let size = std::fs::metadata(path).context("cannot read file")?.len();
-    if size > MAX_FILE_BYTES {
-        anyhow::bail!("file is larger than {} MB", MAX_FILE_BYTES / 1024 / 1024);
-    }
-    let bytes = std::fs::read(path).context("cannot read file")?;
-    if bytes.iter().take(BINARY_SNIFF_BYTES).any(|b| *b == 0) {
-        anyhow::bail!("binary file");
-    }
-    String::from_utf8(bytes).context("file is not UTF-8 text")
 }

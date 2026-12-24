@@ -8,11 +8,7 @@ use browsers::Slot;
 use gpui_kit::prelude::*;
 use gpui_kit::{
     Context, Entity, EntityId, FocusHandle, Focusable, Subscription, Task, Window,
-    component::{
-        ActiveTheme,
-        dock::{DockArea, DockEvent},
-        h_flex, v_flex,
-    },
+    component::{ActiveTheme, dock::DockArea, h_flex, v_flex},
 };
 use vortex_accounts::Accounts;
 use vortex_agent::AgentBackend;
@@ -131,6 +127,8 @@ pub struct Workspace {
     /// The settings page, shown over the panels and chats while open.
     settings_page: Option<(Entity<SettingsPage>, Subscription)>,
     shortcuts_page: Option<(Entity<ShortcutsPage>, Subscription)>,
+    /// Quick open or the command palette, alive while its dialog is open.
+    picker: Option<gpui_kit::AnyWeakEntity>,
     focus_handle: FocusHandle,
     /// Dropping the task stops the watcher, so it is replaced, not detached,
     /// when another folder is opened.
@@ -162,14 +160,7 @@ impl Workspace {
             cx.subscribe_in(&meter, window, |this, _, event, window, cx| match event {
                 ProcessMeterEvent::Open => this.open_processes(window, cx),
             }),
-            cx.subscribe_in(&dock, window, |this, _, event, window, cx| {
-                if matches!(event, DockEvent::LayoutChanged) {
-                    this.follow_dock(window, cx);
-                    // A split or a closed group changes which chats show.
-                    this.sync_terminal(window, cx);
-                    this.save_layout(cx);
-                }
-            }),
+            Self::watch_dock(&dock, window, cx),
         ];
         subscriptions.extend(Self::watch_window(window, cx));
         window.on_window_should_close(cx, closing::may_close);
@@ -215,6 +206,7 @@ impl Workspace {
             processes_page: None,
             settings_page: None,
             shortcuts_page: None,
+            picker: None,
             focus_handle: cx.focus_handle(),
             config_watch: None,
             _subscriptions: subscriptions,

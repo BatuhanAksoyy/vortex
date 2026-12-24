@@ -6,8 +6,11 @@ mod closing;
 mod document;
 mod minimap;
 mod moving;
+mod opening;
 mod options;
 mod preview;
+mod reading;
+mod replacing;
 mod saving;
 mod tab_menu;
 
@@ -15,15 +18,14 @@ use std::path::{Path, PathBuf};
 
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    Context, Entity, EventEmitter, FocusHandle, Focusable, MouseButton, SharedString, Subscription,
-    TestSupportExt, Window,
+    Context, Entity, EventEmitter, FocusHandle, Focusable, MouseButton, ScrollHandle, SharedString,
+    Subscription, TestSupportExt, Window,
     assets::IconName as Lucide,
     base::Selectable as _,
     component::{
-        ActiveTheme, Disableable as _, IconName, WindowExt,
+        ActiveTheme, Disableable as _, IconName,
         button::{Button, ButtonVariants},
         h_flex,
-        notification::Notification,
         tab::{Tab, TabBar},
         v_flex,
     },
@@ -33,7 +35,7 @@ use vortex_chat::scale::ScaledButton as _;
 
 use crate::file_icon;
 pub use document::Document;
-use document::{Contents, file_title, read_opened};
+pub use opening::Spot;
 
 /// A file was written.
 pub struct Saved;
@@ -57,6 +59,8 @@ pub struct EditorPane {
     next_id: u64,
     /// The file whose tab was right-clicked, until its menu is built.
     menu_for: Option<Entity<Document>>,
+    /// Brings the active tab into view.
+    tab_scroll: ScrollHandle,
     focus_handle: FocusHandle,
 }
 
@@ -68,6 +72,7 @@ impl EditorPane {
             active: None,
             next_id: 0,
             menu_for: None,
+            tab_scroll: ScrollHandle::new(),
             focus_handle: cx.focus_handle(),
         }
     }
@@ -95,95 +100,8 @@ impl EditorPane {
         self.tabs.iter().map(|tab| &tab.document)
     }
 
-    /// Opens `path` with the cursor at the start of `line`, from 0.
-    pub fn open_at(
-        &mut self,
-        path: PathBuf,
-        line: Option<u32>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let open = self
-            .documents()
-            .position(|document| document.read(cx).path() == Some(&path));
-        if let Some(ix) = open {
-            self.activate(ix, window, cx);
-            self.go_to_line(line, window, cx);
-            return;
-        }
-        let read = cx.background_spawn({
-            let path = path.clone();
-            async move { read_opened(&path) }
-        });
-        cx.spawn_in(window, async move |this, cx| {
-            let result = read.await;
-            let _ = this.update_in(cx, |this, window, cx| match result {
-                Ok(text) => {
-                    let contents = Contents {
-                        title: file_title(&path),
-                        language: vortex_project::language_for_path(&path).unwrap_or("text"),
-                        path: Some(path),
-                        text,
-                    };
-                    this.add_tab(contents, window, cx);
-                    this.go_to_line(line, window, cx);
-                }
-                Err(error) => {
-                    let message = format!("Cannot open {}: {error:#}", path.display());
-                    window.push_notification(Notification::error(message), cx);
-                }
-            });
-        })
-        .detach();
-    }
-
-    /// Opens a read-only JSON document that has no file on disk.
-    pub fn open_virtual_json(
-        &mut self,
-        title: &'static str,
-        text: &'static str,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let open = self.documents().position(|document| {
-            let document = document.read(cx);
-            document.path().is_none() && document.title() == title
-        });
-        if let Some(ix) = open {
-            self.activate(ix, window, cx);
-            return;
-        }
-        let contents = Contents {
-            title: title.into(),
-            path: None,
-            text: text.to_owned(),
-            language: "json",
-        };
-        self.add_tab(contents, window, cx);
-    }
-
-    fn add_tab(&mut self, contents: Contents, window: &mut Window, cx: &mut Context<Self>) {
-        // Opened twice in a row, the second read ends after the first.
-        let open = contents.path.as_deref().and_then(|path| {
-            self.documents()
-                .position(|document| document.read(cx).path() == Some(path))
-        });
-        if let Some(ix) = open {
-            self.activate(ix, window, cx);
-            return;
-        }
-        let document = cx.new(|cx| Document::new(contents, window, cx));
-        self.adopt(document, window, cx);
-    }
-
     /// Ignores a stale index: a tab's close button also clicks the tab bar,
     /// which then reports the tab it just removed.
-    fn go_to_line(&self, line: Option<u32>, window: &mut Window, cx: &mut Context<Self>) {
-        if let (Some(line), Some(document)) = (line, self.active_document()) {
-            document.update(cx, |document, cx| document.go_to_line(line, window, cx));
-        }
-    }
-
     fn activate(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
         let Some(tab) = self.tabs.get(ix) else {
             return;
@@ -191,6 +109,7 @@ impl EditorPane {
         tab.document
             .update(cx, |document, cx| document.focus(window, cx));
         self.active = Some(ix);
+        self.tab_scroll.scroll_to_item(ix);
         cx.notify();
     }
 
@@ -268,6 +187,7 @@ impl EditorPane {
     fn render_tabs(&self, cx: &mut Context<Self>) -> TabBar {
         let tabs: Vec<Tab> = self.tabs.iter().map(|tab| render_tab(tab, cx)).collect();
         TabBar::new("editor-tabs")
+            .track_scroll(&self.tab_scroll)
             .when_some(self.active, TabBar::selected_index)
             .on_click(cx.listener(|this, ix: &usize, window, cx| this.activate(*ix, window, cx)))
             .children(tabs)

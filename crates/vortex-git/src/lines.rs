@@ -59,6 +59,34 @@ pub fn line_changes(base: &str, text: &str) -> Vec<LineChange> {
         .collect()
 }
 
+/// Where the lines of one text are in another it was changed to.
+pub struct LineMap(Vec<DiffOp>);
+
+impl LineMap {
+    #[must_use]
+    pub fn new(base: &str, text: &str) -> Self {
+        let old: Vec<&str> = base.lines().collect();
+        let new: Vec<&str> = text.lines().collect();
+        let deadline = Some(Instant::now() + TIME_LIMIT);
+        let ops = capture_diff_slices_deadline(Algorithm::Myers, &old, &new, deadline);
+        Self(ops)
+    }
+
+    /// Where `line` of the first text, from 0, is in the second; for one
+    /// that changed or went, the line now in its place.
+    #[must_use]
+    pub fn follow(&self, line: usize) -> usize {
+        let holding = self.0.iter().find(|op| op.old_range().contains(&line));
+        let Some(op) = holding else {
+            // Past the last line, as the cursor after a closing newline is.
+            let end = self.0.last();
+            return end.map_or(line, |op| op.new_range().end + (line - op.old_range().end));
+        };
+        let (old, new) = (op.old_range(), op.new_range());
+        new.start + (line - old.start).min(new.len().saturating_sub(1))
+    }
+}
+
 /// The patch from `base` to `text` of the file called `path`; empty when
 /// they are the same.
 #[must_use]
@@ -91,6 +119,15 @@ mod tests {
             ]
         );
         assert_eq!(line_changes("a\r\nb\r\n", "a\nb\n"), []);
+    }
+
+    #[test]
+    fn a_line_is_followed_through_what_changed_around_it() {
+        let map = LineMap::new("a\nb\nc\nd\n", "new\na\nB\nc\n");
+        assert_eq!([0, 1, 2].map(|line| map.follow(line)), [1, 2, 3]);
+        assert_eq!(map.follow(3), 4, "gone, so what took its place");
+        assert_eq!(map.follow(4), 4, "after the last line");
+        assert_eq!(LineMap::new("", "").follow(0), 0);
     }
 
     #[test]

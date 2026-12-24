@@ -11,7 +11,7 @@ use gpui_kit::{
 };
 use vortex_terminal::{Cursor, CursorShape, Decoration, Ink, Screen, Size, Span, Spot, Style};
 
-use super::TerminalPanel;
+use super::{TerminalPanel, contrast};
 
 const LINE_HEIGHT: f32 = 1.3;
 /// Space between the panel's edges and the text.
@@ -245,13 +245,22 @@ impl Drawing {
         if span.style.background != Ink::Background {
             window.paint_quad(fill(place, self.palette.color(span.style.background)));
         }
-        let color = self.foreground(&span.style);
+        let color = self.foreground(span);
         let shaped = self.shape(&span.text, &span.style, color, window);
         self.paint_line(&shaped, place.origin, window, cx);
     }
 
-    fn foreground(&self, style: &Style) -> Hsla {
-        let color = self.palette.color(style.foreground);
+    /// A color the program mixed itself is drawn as it is, and text in the
+    /// color of what is under it stays hidden.
+    fn foreground(&self, span: &Span) -> Hsla {
+        let style = &span.style;
+        let mut color = self.palette.color(style.foreground);
+        let named = !matches!(style.foreground, Ink::Rgb(..));
+        let hidden = style.foreground == style.background;
+        if named && !hidden && !contrast::is_drawing(&span.text) {
+            let under = self.palette.color(style.background);
+            color = contrast::readable(color, self.palette.background.blend(under));
+        }
         if style.faint {
             color.opacity(FAINT)
         } else {

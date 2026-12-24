@@ -149,6 +149,11 @@ impl Minimap {
 
 impl Render for Minimap {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // The find bar spans the editor and has no room to give in a narrow
+        // pane; the minimap shows nothing of what is found.
+        if self.editor.read(cx).search_session().open {
+            return div().into_any_element();
+        }
         div()
             .id("minimap")
             .test_support()
@@ -161,6 +166,7 @@ impl Render for Minimap {
             .on_mouse_down(MouseButton::Left, cx.listener(Self::on_press))
             .on_scroll(cx.listener(Self::on_wheel))
             .child(self.drawing(cx))
+            .into_any_element()
     }
 }
 

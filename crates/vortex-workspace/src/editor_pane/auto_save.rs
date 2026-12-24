@@ -5,7 +5,7 @@ use std::time::Duration;
 use gpui_kit::{AppContext as _, Context, component::input::Rope};
 use vortex_settings::AutoSave;
 
-use super::{Saved, document::Document, saving};
+use super::{Saved, document::Document, reading::write_text, saving};
 use crate::config;
 
 impl Document {
@@ -33,7 +33,7 @@ impl Document {
             let write = cx.background_spawn(async move {
                 // Bringing two changes together is for a save the user sees.
                 let safe = saving::unchanged(&file, &known.to_string());
-                safe.then(|| std::fs::write(&file, text.to_string()))
+                safe.then(|| write_text(&file, &text.to_string()))
                     .transpose()
             });
             match write.await {

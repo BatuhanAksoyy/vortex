@@ -208,6 +208,7 @@ impl Project {
                 self.search_page.update(cx, |page, _| page.set_files(files));
                 self.files_page
                     .update(cx, |page, cx| page.set_files(tree, cx));
+                cx.notify();
                 if truncated && first {
                     let message = format!("Showing the first {MAX_ENTRIES} entries.");
                     window.push_notification(Notification::info(message), cx);

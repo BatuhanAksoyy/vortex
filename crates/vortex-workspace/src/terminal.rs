@@ -3,6 +3,7 @@
 //! the chat's agent others.
 
 mod agent;
+mod contrast;
 mod grid;
 mod input;
 mod moving;

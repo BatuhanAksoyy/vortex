@@ -1,6 +1,7 @@
 //! Asks before a tab, a window or Vortex is closed with something that would
 //! be lost: a session whose turn still runs stops there, with the messages
-//! waiting for the turn, and files edited but not saved go back to what is
+//! waiting for the turn, programs in its terminals end, and files edited
+//! but not saved go back to what is
 //! on disk.
 
 use gpui_kit::{
@@ -22,24 +23,27 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if !panel.read(cx).is_working(cx) {
+        let asked = Asked {
+            title: "Close this session?",
+            verb: "Close",
+            agents: usize::from(panel.read(cx).is_working(cx)),
+            programs: panel.read(cx).programs(cx),
+            unsaved: Vec::new(),
+        };
+        if asked.loses_nothing() {
             self.close_chat(panel, window, cx);
             return;
         }
         let (workspace, closed) = (cx.entity().downgrade(), panel.clone());
-        ask(
-            Asked {
-                title: "Close this session?",
-                verb: "Close",
-                agents: 1,
-                unsaved: Vec::new(),
-            },
-            window,
-            cx,
-            move |window, cx| {
-                let _ = workspace.update(cx, |this, cx| this.close_chat(&closed, window, cx));
-            },
-        );
+        ask(asked, window, cx, move |window, cx| {
+            let _ = workspace.update(cx, |this, cx| this.close_chat(&closed, window, cx));
+        });
+    }
+
+    /// The programs this window's terminals run.
+    fn programs(&self, cx: &App) -> usize {
+        let chats = self.chats.iter().map(|tab| tab.panel.read(cx));
+        chats.map(|chat| chat.programs(cx)).sum()
     }
 
     /// The files edited in this window and not saved.
@@ -109,6 +113,8 @@ struct Asked {
     verb: &'static str,
     /// The sessions at work.
     agents: usize,
+    /// The programs running in terminals.
+    programs: usize,
     unsaved: Vec<Entity<Document>>,
 }
 
@@ -126,12 +132,15 @@ impl Asked {
             title,
             verb,
             agents: remote::hub(cx).read(cx).working(window, cx),
+            programs: windows::workspaces(window, cx)
+                .map(|workspace| workspace.read(cx).programs(cx))
+                .sum(),
             unsaved,
         }
     }
 
     fn loses_nothing(&self) -> bool {
-        self.agents == 0 && self.unsaved.is_empty()
+        self.agents == 0 && self.programs == 0 && self.unsaved.is_empty()
     }
 
     fn description(&self, cx: &App) -> String {
@@ -150,7 +159,14 @@ impl Asked {
             [one] => format!("{} has changes that are not saved.", one.read(cx).title()),
             more => format!("{} files have changes that are not saved.", more.len()),
         };
-        format!("{files} {agents}").trim().to_owned()
+        let programs = match self.programs {
+            0 => String::new(),
+            1 => "A program is still running in a terminal and ends too.".to_owned(),
+            count => format!("{count} programs are still running in terminals and end too."),
+        };
+        let said = [files, agents, programs];
+        let said: Vec<String> = said.into_iter().filter(|part| !part.is_empty()).collect();
+        said.join(" ")
     }
 }
 

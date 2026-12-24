@@ -4,6 +4,7 @@
 mod results;
 
 use std::{
+    ops::Range,
     path::PathBuf,
     sync::{
         Arc,
@@ -14,7 +15,7 @@ use std::{
 
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    Context, Entity, FocusHandle, Focusable, Subscription, Task, TestSupportExt,
+    Context, Entity, FocusHandle, Focusable, ScrollStrategy, Subscription, Task, TestSupportExt,
     UniformListScrollHandle, Window,
     component::{
         ActiveTheme,
@@ -25,7 +26,7 @@ use gpui_kit::{
 };
 use vortex_project::Found;
 
-use crate::editor_pane::EditorPane;
+use crate::editor_pane::{EditorPane, Spot};
 
 const LIST_WIDTH_REMS: f32 = 20.0;
 /// Typing faster than this searches once, at the end.
@@ -46,7 +47,7 @@ pub struct SearchPage {
     match_case: bool,
     found: Found,
     rows: Vec<Row>,
-    /// The hit last opened.
+    /// The hit last opened or gone to with the arrows, which Enter opens.
     picked: Option<usize>,
     /// The search running, and how to stop it.
     running: Option<(Task<()>, Arc<AtomicBool>)>,
@@ -67,8 +68,11 @@ impl SearchPage {
         cx: &mut Context<Self>,
     ) -> Self {
         let query = cx.new(|cx| InputState::new(window, cx).placeholder("Search in files"));
-        let typed = cx.subscribe(&query, |this, _, event: &InputEvent, cx| match event {
-            InputEvent::PressEnter { .. } => this.search(cx),
+        let typed = cx.subscribe_in(&query, window, |this, _, event, window, cx| match event {
+            InputEvent::PressEnter { .. } => match this.picked {
+                Some(hit) => this.open(hit, window, cx),
+                None => this.search(cx),
+            },
             InputEvent::Change => this.search_soon(cx),
             InputEvent::Blur | InputEvent::Focus => {}
         });
@@ -104,6 +108,8 @@ impl SearchPage {
     }
 
     fn search_soon(&mut self, cx: &mut Context<Self>) {
+        // What is listed is no longer what is asked for.
+        self.picked = None;
         self.typing = cx.spawn(async move |this, cx| {
             cx.background_executor().timer(TYPING).await;
             let _ = this.update(cx, Self::search);
@@ -134,7 +140,7 @@ impl SearchPage {
         self.rows = rows(&found);
         self.found = found;
         self.picked = None;
-        self.scroll.scroll_to_item(0, gpui_kit::ScrollStrategy::Top);
+        self.scroll.scroll_to_item(0, ScrollStrategy::Top);
         cx.notify();
     }
 
@@ -147,11 +153,34 @@ impl SearchPage {
         let Some(found) = self.found.hits.get(hit) else {
             return;
         };
-        let (path, line) = (self.root.join(&found.path), found.line);
+        let path = self.root.join(&found.path);
+        let length = found.matches.first().map_or(0, Range::len);
+        let spot = Spot {
+            line: found.line,
+            columns: found.column..found.column + length,
+        };
         self.picked = Some(hit);
         self.editor.update(cx, |editor, cx| {
-            editor.open_at(path, Some(line), window, cx);
+            editor.open_at(path, Some(spot), window, cx);
         });
+        cx.notify();
+    }
+
+    /// Goes to the hit after the picked one, or before it. The keyboard
+    /// stays in the box, so typing goes on with the search.
+    fn step(&mut self, forward: bool, cx: &mut Context<Self>) {
+        let next = match (self.picked, forward) {
+            (Some(hit), true) => hit + 1,
+            (Some(hit), false) => hit.saturating_sub(1),
+            (None, _) => 0,
+        };
+        if next >= self.found.hits.len() {
+            return;
+        }
+        self.picked = Some(next);
+        if let Some(row) = self.rows.iter().position(|row| *row == Row::Hit(next)) {
+            self.scroll.scroll_to_item(row, ScrollStrategy::Nearest);
+        }
         cx.notify();
     }
 }
@@ -221,8 +250,8 @@ mod tests {
             path: path.into(),
             line: 0,
             text: String::new(),
-            start: 0,
-            end: 0,
+            column: 0,
+            matches: Vec::new(),
         }
     }
 
@@ -230,7 +259,7 @@ mod tests {
     fn hits_are_grouped_under_their_file() {
         let found = Found {
             hits: vec![hit("a"), hit("a"), hit("b")],
-            truncated: false,
+            ..Found::default()
         };
         let expected = [
             Row::File { first: 0, count: 2 },

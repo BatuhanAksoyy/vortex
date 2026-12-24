@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    Context, Window,
+    Context, Entity, Window,
     component::{WindowExt, notification::Notification},
 };
 
@@ -23,8 +23,8 @@ impl Workspace {
             Self::needs_project(window, cx);
             return;
         };
-        let files = project.read(cx).files();
-        let view = cx.new(|cx| QuickOpen::new(files, window, cx));
+        project.update(cx, |project, cx| project.scan_files(window, cx));
+        let view = cx.new(|cx| QuickOpen::new(&project, window, cx));
         cx.subscribe_in(
             &view,
             window,
@@ -37,13 +37,28 @@ impl Workspace {
             },
         )
         .detach();
-        pickers::open_in_dialog(view.clone(), window, cx);
+        self.show_picker(view.clone(), window, cx);
         view.update(cx, |view, cx| view.focus(window, cx));
+    }
+
+    /// Shows `view` in place of the picker still open, if any.
+    fn show_picker<V: Render>(
+        &mut self,
+        view: Entity<V>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let open = self.picker.take();
+        if open.is_some_and(|open| open.upgrade().is_some()) {
+            window.close_dialog(cx);
+        }
+        self.picker = Some(view.downgrade().into());
+        pickers::open_in_dialog(view, window, cx);
     }
 
     pub fn show_commands(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let view = cx.new(|cx| CommandPalette::new(window, cx));
-        pickers::open_in_dialog(view.clone(), window, cx);
+        self.show_picker(view.clone(), window, cx);
         view.update(cx, |view, cx| view.focus(window, cx));
     }
 

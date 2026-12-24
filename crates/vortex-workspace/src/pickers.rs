@@ -4,7 +4,7 @@
 use std::{path::PathBuf, sync::Arc};
 
 use gpui_kit::{
-    App, Context, Entity, EventEmitter, SharedString, TestSupportExt, Window,
+    App, Context, Entity, EventEmitter, SharedString, Subscription, TestSupportExt, Window,
     component::{
         WindowExt,
         command::{Command, CommandItem, CommandState},
@@ -14,7 +14,7 @@ use gpui_kit::{
     rems,
 };
 
-use crate::commands::COMMANDS;
+use crate::{commands::COMMANDS, project::Project};
 
 const MAX_RESULTS: usize = 200;
 const DIALOG_WIDTH_REMS: f32 = 40.0;
@@ -27,18 +27,30 @@ pub struct QuickOpen {
     state: Entity<CommandState>,
     files: Arc<[PathBuf]>,
     matches: Vec<usize>,
+    query: String,
+    _listed: Subscription,
 }
 
 impl EventEmitter<QuickOpenEvent> for QuickOpen {}
 
 impl QuickOpen {
-    pub fn new(files: Arc<[PathBuf]>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn new(project: &Entity<Project>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let listed = cx.observe(project, |this, project, cx| {
+            let files = project.read(cx).files();
+            if this.files != files {
+                this.files = files;
+                this.search();
+                cx.notify();
+            }
+        });
         let mut this = Self {
             state: cx.new(|cx| CommandState::new(window, cx)),
-            files,
+            files: project.read(cx).files(),
             matches: Vec::new(),
+            query: String::new(),
+            _listed: listed,
         };
-        this.search("");
+        this.search();
         this
     }
 
@@ -46,9 +58,9 @@ impl QuickOpen {
         self.state.update(cx, |state, cx| state.focus(window, cx));
     }
 
-    fn search(&mut self, query: &str) {
+    fn search(&mut self) {
         let candidates: Vec<&std::path::Path> = self.files.iter().map(PathBuf::as_path).collect();
-        self.matches = vortex_project::fuzzy_match(query, &candidates, MAX_RESULTS)
+        self.matches = vortex_project::fuzzy_match(&self.query, &candidates, MAX_RESULTS)
             .into_iter()
             .map(|m| m.index)
             .collect();
@@ -79,7 +91,8 @@ impl Render for QuickOpen {
             .items(items)
             .on_query(move |query, _, cx| {
                 let _ = on_query.update(cx, |this, cx| {
-                    this.search(query);
+                    query.clone_into(&mut this.query);
+                    this.search();
                     cx.notify();
                 });
             })
@@ -115,13 +128,14 @@ impl Render for CommandPalette {
                 .keywords([spec.id])
                 .action(spec.action())
         });
-        Command::new(&self.state)
+        let command = Command::new(&self.state)
             .bordered(false)
             .highlight_matches(true)
             .placeholder("Type a command")
             .items(items)
             .on_confirm(|_, window, cx| window.close_dialog(cx))
-            .max_h(rems(28.))
+            .max_h(rems(28.));
+        div().id("command-palette").test_support().child(command)
     }
 }
 

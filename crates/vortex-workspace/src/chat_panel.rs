@@ -210,9 +210,10 @@ impl BasePanel for ChatPanel {
         "ChatPanel"
     }
 
-    /// Not by the dock while a turn runs, which it would end unasked.
+    /// Not by the dock while a turn runs or a terminal is open, which it
+    /// would end unasked.
     fn closable(&self, cx: &App) -> bool {
-        !self.is_working(cx)
+        !self.is_working(cx) && !self.has_terminals(cx)
     }
 
     fn set_active(&mut self, active: bool, _: &mut Window, cx: &mut Context<Self>) {
@@ -239,10 +240,7 @@ impl Panel for ChatPanel {
     /// button where the dock draws none.
     fn title(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let running = self.is_working(cx);
-        let terminals = self
-            .terminals
-            .as_ref()
-            .is_some_and(|(tabs, _)| tabs.read(cx).count() > 0);
+        let terminals = self.has_terminals(cx);
         let (panel, chat) = (cx.entity().downgrade(), self.chat.clone());
         let name = self.name_parts(cx);
         h_flex()
@@ -266,7 +264,7 @@ impl Panel for ChatPanel {
                         .tooltip(|window, cx| Tooltip::new("Has terminals").build(window, cx)),
                 )
             })
-            .when(self.alone || running, |this| {
+            .when(self.alone || running || terminals, |this| {
                 this.child(Self::close_button(cx))
             })
             .context_menu(move |menu, _, cx| tab_menu::build(menu, &panel, &chat, cx))
@@ -293,6 +291,17 @@ impl ChatPanel {
     /// Whether a turn runs, which ends with the tab.
     pub fn is_working(&self, cx: &App) -> bool {
         self.chat.read(cx).status() == Status::Running
+    }
+
+    fn has_terminals(&self, cx: &App) -> bool {
+        let terminals = self.terminals.as_ref();
+        terminals.is_some_and(|(tabs, _)| tabs.read(cx).count() > 0)
+    }
+
+    /// The programs its terminals run, which end with the tab.
+    pub fn programs(&self, cx: &App) -> usize {
+        let terminals = self.terminals.as_ref();
+        terminals.map_or(0, |(tabs, _)| tabs.read(cx).busy(cx))
     }
 
     fn close_button(cx: &Context<Self>) -> Button {

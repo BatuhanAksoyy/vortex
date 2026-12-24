@@ -20,8 +20,11 @@ mod workspace {
     mod middle_click;
     mod narrow_tabs;
     mod phone_session;
+    mod picking;
     mod remote_setup;
+    mod searching;
     mod split_terminals;
+    mod terminal_programs;
     mod two_windows;
     mod updates;
     #[gpui_kit::test]

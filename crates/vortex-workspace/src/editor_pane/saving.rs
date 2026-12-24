@@ -17,7 +17,8 @@ use gpui_kit::{
 
 use super::{
     Saved,
-    document::{Document, read_text},
+    document::Document,
+    reading::{read_text, write_text},
 };
 
 /// How the file on disk stands to the text about to replace it.
@@ -70,7 +71,7 @@ impl Document {
             let found = look.await;
             let write = this.update_in(cx, |this, window, cx| match found {
                 OnDisk::AsKnown => this.write(text, window, cx),
-                OnDisk::Merged(merged) => this.save_merged(&text, merged, window, cx),
+                OnDisk::Merged(merged) => this.save_merged(&text, &merged, window, cx),
                 OnDisk::Clashes(disk) => {
                     this.ask_which(disk, window, cx);
                     Task::ready(false)
@@ -86,7 +87,7 @@ impl Document {
     fn save_merged(
         &mut self,
         text: &Rope,
-        merged: String,
+        merged: &str,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Task<bool> {
@@ -108,7 +109,7 @@ impl Document {
             return Task::ready(false);
         };
         let written = text.clone();
-        let write = cx.background_spawn(async move { std::fs::write(&path, text.to_string()) });
+        let write = cx.background_spawn(async move { write_text(&path, &text.to_string()) });
         cx.spawn_in(window, async move |this, cx| {
             let result = write.await;
             this.update_in(cx, |this, window, cx| match result {
@@ -127,7 +128,7 @@ impl Document {
         })
     }
 
-    fn take_disk(&mut self, disk: String, window: &mut Window, cx: &mut Context<Self>) {
+    fn take_disk(&mut self, disk: &str, window: &mut Window, cx: &mut Context<Self>) {
         self.replace_text(disk, window, cx);
         self.saved_as(self.text(cx), cx);
     }
@@ -143,7 +144,7 @@ impl Document {
             let (mine, theirs, disk) = (view.clone(), view.clone(), disk.clone());
             let take = move |_: &ClickEvent, window: &mut Window, cx: &mut App| {
                 window.close_dialog(cx);
-                let _ = theirs.update(cx, |this, cx| this.take_disk(disk.clone(), window, cx));
+                let _ = theirs.update(cx, |this, cx| this.take_disk(&disk, window, cx));
             };
             let keep = move |_: &ClickEvent, window: &mut Window, cx: &mut App| {
                 window.close_dialog(cx);

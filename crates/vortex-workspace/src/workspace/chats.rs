@@ -6,7 +6,8 @@ use gpui_kit::{
     AppContext as _, Context, Entity, Focusable as _, SharedString, Subscription, WeakEntity,
     Window,
     component::dock::{
-        DockArea, DockPlacement, DockSkin, NodeId, PaneNode, PaneRef, PanelId, PanelStyle,
+        DockArea, DockEvent, DockPlacement, DockSkin, NodeId, PaneNode, PaneRef, PanelId,
+        PanelStyle,
     },
 };
 use vortex_chat::{ChatEvent, ChatView, Status};
@@ -38,6 +39,21 @@ pub(super) fn new_dock(window: &mut Window, cx: &mut gpui_kit::App) -> Entity<Do
 }
 
 impl Workspace {
+    pub(super) fn watch_dock(
+        dock: &Entity<DockArea>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Subscription {
+        cx.subscribe_in(dock, window, |this, _, event, window, cx| {
+            if matches!(event, DockEvent::LayoutChanged) {
+                this.follow_dock(window, cx);
+                // A split or a closed group changes which chats show.
+                this.sync_terminal(window, cx);
+                this.save_layout(cx);
+            }
+        })
+    }
+
     /// A chat in `project`, not yet placed in the dock.
     pub(super) fn new_chat_panel(
         &mut self,
@@ -285,7 +301,12 @@ impl Workspace {
                 // Its turn ended, or it shows another conversation.
                 self.refresh_project(window, cx);
                 let (project, backends) = (panel.read(cx).project().clone(), self.backends.clone());
-                project.update(cx, |project, cx| project.reload_sessions(&backends, cx));
+                project.update(cx, |project, cx| {
+                    // Going to a file by name needs the ones the turn made,
+                    // whether or not the panel shows them.
+                    project.scan_files(window, cx);
+                    project.reload_sessions(&backends, cx);
+                });
                 self.save_layout(cx);
             }
             ChatEvent::AccountChanged => {

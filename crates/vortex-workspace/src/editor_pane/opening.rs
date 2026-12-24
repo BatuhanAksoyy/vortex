@@ -1,0 +1,154 @@
+//! Opening a file in a tab of its own, or the tab that has it, at a place in
+//! it.
+
+use std::{ops::Range, path::PathBuf};
+
+use gpui_kit::prelude::*;
+use gpui_kit::{
+    Context, Window,
+    component::{
+        WindowExt as _,
+        input::{EditorState, Position},
+        notification::Notification,
+    },
+};
+
+use super::{
+    Document, EditorPane,
+    document::{Contents, file_title},
+    reading::{Opened, read_opened},
+};
+
+/// More lines than a pane shows, which keeps the cursor in its middle.
+const MIDDLE: Option<usize> = Some(1000);
+
+/// A place in a file.
+#[derive(Clone, Debug, Default)]
+pub struct Spot {
+    /// From 0.
+    pub line: u32,
+    /// What to select in the line, in bytes; empty puts the cursor there.
+    pub columns: Range<usize>,
+}
+
+impl From<u32> for Spot {
+    fn from(line: u32) -> Self {
+        Self {
+            line,
+            columns: 0..0,
+        }
+    }
+}
+
+impl EditorPane {
+    /// Opens `path` with the cursor at `spot`.
+    pub fn open_at(
+        &mut self,
+        path: PathBuf,
+        spot: Option<Spot>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let open = self
+            .documents()
+            .position(|document| document.read(cx).path() == Some(&path));
+        if let Some(ix) = open {
+            self.activate(ix, window, cx);
+            self.go_to(spot, window, cx);
+            return;
+        }
+        let read = cx.background_spawn({
+            let path = path.clone();
+            async move { read_opened(&path) }
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let result = read.await;
+            let _ = this.update_in(cx, |this, window, cx| match result {
+                Ok(Opened { text, lossy }) => {
+                    let contents = Contents {
+                        title: file_title(&path),
+                        language: vortex_project::language_for_path(&path).unwrap_or("text"),
+                        path: Some(path),
+                        text,
+                        lossy,
+                    };
+                    this.add_tab(contents, window, cx);
+                    this.go_to(spot, window, cx);
+                }
+                Err(error) => {
+                    // Nothing else shows that the file was asked for.
+                    let message = format!("Cannot open {}: {error:#}", path.display());
+                    let failed = Notification::error(message).autohide(false);
+                    window.push_notification(failed, cx);
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// Opens a read-only JSON document that has no file on disk.
+    pub fn open_virtual_json(
+        &mut self,
+        title: &'static str,
+        text: &'static str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let open = self.documents().position(|document| {
+            let document = document.read(cx);
+            document.path().is_none() && document.title() == title
+        });
+        if let Some(ix) = open {
+            self.activate(ix, window, cx);
+            return;
+        }
+        let contents = Contents {
+            title: title.into(),
+            path: None,
+            text: text.to_owned(),
+            lossy: false,
+            language: "json",
+        };
+        self.add_tab(contents, window, cx);
+    }
+
+    fn add_tab(&mut self, contents: Contents, window: &mut Window, cx: &mut Context<Self>) {
+        // Opened twice in a row, the second read ends after the first.
+        let open = contents.path.as_deref().and_then(|path| {
+            self.documents()
+                .position(|document| document.read(cx).path() == Some(path))
+        });
+        if let Some(ix) = open {
+            self.activate(ix, window, cx);
+            return;
+        }
+        let document = cx.new(|cx| Document::new(contents, window, cx));
+        self.adopt(document, window, cx);
+    }
+
+    fn go_to(&self, spot: Option<Spot>, window: &mut Window, cx: &mut Context<Self>) {
+        if let (Some(spot), Some(document)) = (spot, self.active_document()) {
+            document.update(cx, |document, cx| document.go_to(&spot, window, cx));
+        }
+    }
+}
+
+impl Document {
+    /// Selects `spot` and shows it with the lines around it.
+    pub fn go_to(&mut self, spot: &Spot, window: &mut Window, cx: &mut Context<Self>) {
+        self.editor.update(cx, |editor, cx| {
+            let line = Position::new(spot.line, 0);
+            editor.set_cursor_position(line, window, cx);
+            let start = editor.cursor();
+            editor.set_cursor_surrounding_lines(MIDDLE, window, cx);
+            editor.set_selected_range(start + spot.columns.start..start + spot.columns.end, cx);
+            // Drawn once in the middle, it is let go of: the cursor may
+            // move about the pane again.
+            cx.on_next_frame(window, |_, window, cx| cx.on_next_frame(window, let_go));
+        });
+    }
+}
+
+fn let_go(editor: &mut EditorState, window: &mut Window, cx: &mut Context<EditorState>) {
+    editor.set_cursor_surrounding_lines(None, window, cx);
+}

@@ -13,6 +13,7 @@ mod files {
 
     use super::project::*;
 
+    mod outside_changes;
     mod unsaved;
 
     const WAIT: Duration = Duration::from_secs(5);

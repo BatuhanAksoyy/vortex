@@ -12,7 +12,7 @@ use gpui_kit::{
 };
 
 use super::FilesPage;
-use crate::editor_pane::EditorPane;
+use crate::editor_pane::{EditorPane, Spot};
 
 pub(super) struct Split {
     aside: Entity<EditorPane>,
@@ -100,7 +100,9 @@ impl FilesPage {
         } else {
             self.active_editor(cx).clone()
         };
-        pane.update(cx, |pane, cx| pane.open_at(path, line, window, cx));
+        pane.update(cx, |pane, cx| {
+            pane.open_at(path, line.map(Spot::from), window, cx);
+        });
         cx.notify();
     }
 

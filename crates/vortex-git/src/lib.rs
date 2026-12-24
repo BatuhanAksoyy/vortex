@@ -27,7 +27,7 @@ pub use branches::{Branch, branches, create_branch, switch};
 pub use counts::Counts;
 pub use fingerprint::Fingerprint;
 pub use graph::{Edge, GraphRow, graph};
-pub use lines::{LineChange, LineKind, base_text, line_changes, patch};
+pub use lines::{LineChange, LineKind, LineMap, base_text, line_changes, patch};
 pub use log::{Commit, Stat, log, show, stat};
 pub use merge::{conflict_markers, merge_texts};
 pub use message::MessageRules;

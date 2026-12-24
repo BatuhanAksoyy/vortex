@@ -22,6 +22,8 @@ pub enum Kind {
     Markdown,
     /// Shown as a picture; never read or written as text.
     Image,
+    /// Shown read-only with what could be read.
+    NotUtf8,
 }
 
 impl Kind {
@@ -117,6 +119,20 @@ fn image_source(uri: &SharedUri, folder: Option<&Path>) -> ImageSource {
         Some(folder) if path.is_relative() => ImageSource::from(folder.join(path)),
         _ => ImageSource::from(path),
     }
+}
+
+/// Says why a file shown with its unreadable bytes replaced takes no edits.
+pub fn not_utf8(cx: &App) -> impl IntoElement {
+    div()
+        .id("editor-not-utf8")
+        .test_support()
+        .flex_none()
+        .px_3()
+        .py_1()
+        .text_xs()
+        .bg(cx.theme().muted)
+        .text_color(cx.theme().muted_foreground)
+        .child("This file is not UTF-8 text, so it is shown read-only.")
 }
 
 #[cfg(test)]
