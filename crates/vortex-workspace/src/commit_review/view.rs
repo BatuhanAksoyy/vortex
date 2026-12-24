@@ -8,7 +8,7 @@ use gpui_kit::{
         button::{Button, ButtonVariants as _},
         checkbox::Checkbox,
         h_flex,
-        input::Textarea,
+        input::{Input, Textarea},
         v_flex,
     },
     div, px,
@@ -58,7 +58,9 @@ impl Render for CommitReview {
             )
             .children(stays)
             .child(self.render_files(cx))
+            .children(self.render_unsaved(cx))
             .child(Textarea::new(&self.message).aria_label("Commit message"))
+            .child(Input::new(&self.note).aria_label("Note for the agent"))
             .children(self.error.clone().map(|error| {
                 div()
                     .id("commit-review-error")
@@ -160,6 +162,42 @@ impl CommitReview {
             .overflow_y_scroll()
             .gap_0p5()
             .children(rows)
+    }
+
+    /// Names what is typed in the project's files and not on disk, which the
+    /// commit would leave out.
+    fn render_unsaved(&self, cx: &Context<Self>) -> Option<impl IntoElement + use<>> {
+        let project = self.editing.clone()?;
+        let unsaved = project.read(cx).unsaved(cx);
+        let said = match unsaved.as_slice() {
+            [] => return None,
+            [one] => format!("{} has changes that are not saved.", one.read(cx).title()),
+            more => format!("{} files have changes that are not saved.", more.len()),
+        };
+        let said = SharedString::from(said);
+        Some(
+            h_flex()
+                .gap_2()
+                .child(
+                    div()
+                        .id("commit-review-unsaved")
+                        .test_support()
+                        .aria_label(said.clone())
+                        .flex_1()
+                        .text_caption()
+                        .text_color(cx.theme().warning)
+                        .child(said),
+                )
+                .child(
+                    Button::new("commit-review-save")
+                        .ghost()
+                        .control()
+                        .label("Save")
+                        .on_click(move |_, window, cx| {
+                            project.update(cx, |project, cx| project.save_all(window, cx));
+                        }),
+                ),
+        )
     }
 
     fn render_buttons(&self, cx: &Context<Self>) -> impl IntoElement + use<> {

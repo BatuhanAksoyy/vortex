@@ -150,9 +150,9 @@ mod conversations {
         cx.run_until_parked();
         cx.update_window(window, |_, window, cx| {
             window.render_frame(cx);
-            // New, in a worktree, two splits, to a new window, —, three
+            // New, two in a worktree, two splits, to a new window, —, three
             // that close, —, then rename.
-            window.within("popup-menu").click(10_usize, cx);
+            window.within("popup-menu").click(11_usize, cx);
         })
         .expect("window");
         cx.run_until_parked();

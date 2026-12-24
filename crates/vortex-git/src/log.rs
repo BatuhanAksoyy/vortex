@@ -35,8 +35,8 @@ impl Commit {
     }
 }
 
-/// The newest `most` commits of the checked-out branch and the other local
-/// ones, each after every commit made on it; none in a repository without
+/// The newest `most` commits of the checked-out branch, of what it tracks and
+/// of the other local ones, each after every commit made on it; none in a repository without
 /// commits.
 ///
 /// # Errors
@@ -63,6 +63,14 @@ pub fn log(root: &Path, most: usize) -> anyhow::Result<Vec<Commit>> {
         "HEAD",
         "--branches",
     ];
+    let mut args = args.to_vec();
+    // What was fetched and waits to be pulled. A branch that tracks none
+    // makes git fail.
+    let tracked = ["rev-parse", "--verify", "--quiet", "@{upstream}"];
+    let tracked = git(root, &tracked, &[0, 1, 128])?;
+    if tracked.status.success() {
+        args.push("@{upstream}");
+    }
     // 128 is also what git exits with before the first commit.
     let output = git(root, &args, &[0, 128])?;
     if !output.status.success() {

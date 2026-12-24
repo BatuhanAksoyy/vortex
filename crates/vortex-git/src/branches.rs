@@ -34,6 +34,26 @@ pub fn branches(root: &Path) -> anyhow::Result<Vec<Branch>> {
     Ok(parse(&String::from_utf8_lossy(&output.stdout)))
 }
 
+/// The branches known of the remotes, such as `origin/main`, the most
+/// recently committed to first.
+///
+/// # Errors
+/// When `git` cannot run or `root` is not in a repository.
+pub fn remote_branches(root: &Path) -> anyhow::Result<Vec<String>> {
+    let format = format!("--format=%(symref){FIELD}%(refname:short)");
+    let args = [
+        "for-each-ref",
+        "--sort=-committerdate",
+        &format,
+        "refs/remotes",
+    ];
+    let output = git(root, &args, &[0])?;
+    let names = String::from_utf8_lossy(&output.stdout).into_owned();
+    // `origin/HEAD` only points at another one.
+    let own = names.lines().filter_map(|line| line.strip_prefix(FIELD));
+    Ok(own.map(str::to_owned).collect())
+}
+
 fn parse(output: &str) -> Vec<Branch> {
     output
         .lines()

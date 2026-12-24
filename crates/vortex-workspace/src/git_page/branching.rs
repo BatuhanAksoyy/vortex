@@ -33,31 +33,6 @@ pub(super) struct NewBranch {
 }
 
 impl GitPage {
-    pub(super) fn read_branches(&mut self, cx: &mut Context<Self>) {
-        let root = self
-            .repo
-            .read(cx)
-            .status()
-            .map(|status| status.root.clone());
-        let Some(root) = root else {
-            return;
-        };
-        let read = cx.background_spawn(async move { vortex_git::branches(&root) });
-        self.branch_load = Some(cx.spawn(async move |this, cx| {
-            let Ok(branches) = read.await else {
-                return;
-            };
-            let _ = this.update(cx, |this, cx| this.show_branches(branches, cx));
-        }));
-    }
-
-    fn show_branches(&mut self, branches: Vec<Branch>, cx: &mut Context<Self>) {
-        if self.branches != branches {
-            self.branches = branches;
-            cx.notify();
-        }
-    }
-
     fn switch_branch(&mut self, name: String, window: &mut Window, cx: &mut Context<Self>) {
         self.write(window, cx, Done::Staging, move |root| {
             vortex_git::switch(root, &name)
@@ -105,7 +80,7 @@ impl GitPage {
 
     /// The branch checked out; a click lists the others to switch to.
     pub(super) fn render_branch_menu(&self, branch: &str, cx: &Context<Self>) -> impl IntoElement {
-        let branches = self.branches.clone();
+        let branches = self.about.branches.clone();
         let view = cx.entity().downgrade();
         let menu = Button::new("git-branch")
             .ghost()

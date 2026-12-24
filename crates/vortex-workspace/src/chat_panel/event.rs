@@ -48,6 +48,8 @@ pub enum ChatPanelEvent {
     /// The tab's "New session in a worktree" button: another chat in the
     /// same group, on a branch and worktree of its own.
     NewWorktree,
+    /// The same, asking first where it starts and what it is called.
+    NewWorktreeFrom,
     /// The user answered, on the phone, the question about a site the
     /// chat's browser waits on.
     SiteAnswer(bool),

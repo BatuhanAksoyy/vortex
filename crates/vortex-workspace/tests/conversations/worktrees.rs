@@ -26,7 +26,7 @@ async fn a_conversation_held_in_a_worktree_opens_there(cx: &mut TestAppContext) 
     let tree = vortex_sys::canonical(data.path())
         .expect("canonical")
         .join(WORKTREE);
-    vortex_git::create_worktree(&root, &tree, "kept").expect("worktree");
+    vortex_git::create_worktree(&root, &tree, "kept", None).expect("worktree");
 
     let backend = Stored::default();
     let window = open_in(cx, backend.clone(), None, no_accounts(), Some(root));

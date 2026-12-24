@@ -18,62 +18,113 @@ use gpui_kit::{
     px,
 };
 use serde_json::Value;
+use vortex_git::MessageRules;
 use vortex_settings::{Layers, Scope};
 
 use crate::chat_panel::ChatPanel;
 use controls::Controls;
 
-/// A setting on the page: the id its controls are named after, its label
-/// and its key.
+/// A setting on the page: the id its controls are named after, what it is
+/// called and does, and its key.
 pub(crate) struct Field {
     name: &'static str,
-    label: &'static str,
     key: &'static [&'static str],
+    /// Its label and what it does; `None` for one the settings page has
+    /// too, which is called the same here.
+    words: Option<[&'static str; 2]>,
 }
 
 impl Field {
-    const fn new(name: &'static str, label: &'static str, key: &'static [&'static str]) -> Self {
-        Self { name, label, key }
+    const fn new(
+        name: &'static str,
+        key: &'static [&'static str],
+        words: [&'static str; 2],
+    ) -> Self {
+        let words = Some(words);
+        Self { name, key, words }
+    }
+
+    const fn shared(name: &'static str, key: &'static [&'static str]) -> Self {
+        let words = None;
+        Self { name, key, words }
+    }
+
+    fn entry(&self) -> Option<&'static vortex_settings::Entry> {
+        vortex_settings::find(&self.key.join("."))
+    }
+
+    fn words(&self) -> [&'static str; 2] {
+        let entry = || self.entry().map(|entry| [entry.title, entry.description]);
+        self.words.or_else(entry).unwrap_or([self.name, ""])
     }
 }
 
-pub(crate) const ENABLED: Field = Field::new(
-    "enabled",
-    "Commit the chat's work for it",
-    &["git", "commit", "enabled"],
+pub(crate) const ENABLED: Field = Field::shared("enabled", &["git", "commit", "enabled"]);
+pub(crate) const TRIGGER: Field = Field::new(
+    "trigger",
+    &["git", "commit", "trigger"],
+    ["When to commit", "Only while Vortex commits a chat's work."],
 );
-pub(crate) const TRIGGER: Field = Field::new("trigger", "When", &["git", "commit", "trigger"]);
-pub(crate) const REVIEW: Field =
-    Field::new("review", "Review each commit", &["git", "commit", "review"]);
-pub(crate) const PUSH: Field = Field::new("push", "Push", &["git", "push", "policy"]);
+pub(crate) const REVIEW: Field = Field::shared("review", &["git", "commit", "review"]);
+pub(crate) const PUSH: Field = Field::shared("push", &["git", "push", "policy"]);
 pub(crate) const AGENT: Field = Field::new(
     "agent",
-    "Writer's agent",
     &["git", "commit", "writer", "agent"],
+    ["Writer's agent", ""],
 );
 pub(crate) const MODEL: Field = Field::new(
     "writer",
-    "Judges the work and writes the message",
     &["git", "commit", "writer", "model"],
+    [
+        "Message written by",
+        "The agent and model that write a message when Vortex commits, and judge whether the \
+         work is done.",
+    ],
 );
 pub(crate) const DIRECTIVES: Field = Field::new(
     "directives",
-    "Directives",
     &["git", "commit", "instructions"],
+    [
+        "Instructions",
+        "Told to whoever writes a message, one per line, such as: Write in English.",
+    ],
 );
-pub(crate) const REQUIRE: Field =
-    Field::new("require", "Must match", &["git", "commit", "require"]);
-pub(crate) const FORBID: Field =
-    Field::new("forbid", "Must not match", &["git", "commit", "forbid"]);
+pub(crate) const REQUIRE: Field = Field::new(
+    "require",
+    &["git", "commit", "require"],
+    [
+        "Message must contain",
+        "Regular expressions, one per line. A message without one of them is sent back.",
+    ],
+);
+pub(crate) const FORBID: Field = Field::new(
+    "forbid",
+    &["git", "commit", "forbid"],
+    [
+        "Message must not contain",
+        "Regular expressions, one per line. A message with one of them is sent back.",
+    ],
+);
+const STRIP: Field = Field::new(
+    "strip",
+    &["git", "commit", "strip"],
+    ["Lines taken out", ""],
+);
 pub(crate) const SUBJECT_MAX: Field = Field::new(
     "subject-max",
-    "First line's most characters",
     &["git", "commit", "subject_max"],
+    [
+        "Subject line limit",
+        "The most characters in a message's first line. 0 for no limit.",
+    ],
 );
 pub(crate) const CONVENTIONAL: Field = Field::new(
     "conventional",
-    "Conventional Commits",
     &["git", "commit", "conventional"],
+    [
+        "Conventional Commits",
+        "The first line must read type(scope): subject, such as fix(login): Keep the name.",
+    ],
 );
 
 const WIDTH: f32 = 440.;
@@ -235,10 +286,24 @@ impl CommitSettingsPage {
     }
 
     fn lines(&self, field: &Field) -> String {
-        let lines = self.value(field).and_then(Value::as_array);
-        let lines = lines.map_or(&[][..], Vec::as_slice);
-        let lines: Vec<&str> = lines.iter().filter_map(Value::as_str).collect();
-        lines.join("\n")
+        self.texts(field).join("\n")
+    }
+
+    fn texts(&self, field: &Field) -> Vec<String> {
+        let texts = self.value(field).and_then(Value::as_array);
+        let texts = texts.into_iter().flatten().filter_map(Value::as_str);
+        texts.map(str::to_owned).collect()
+    }
+
+    /// What the rules of the tab make of `message`: the message as it would
+    /// be committed, or what is wrong with it.
+    fn tried(&self, message: &str) -> Result<String, String> {
+        let limit = self.value(&SUBJECT_MAX).and_then(Value::as_u64);
+        let limit = usize::try_from(limit.unwrap_or_default()).unwrap_or(usize::MAX);
+        let strip = self.texts(&STRIP);
+        let rules = MessageRules::new(&strip, limit, self.flag(&CONVENTIONAL))?
+            .with_checks(&self.texts(&REQUIRE), &self.texts(&FORBID))?;
+        crate::commit_review::checked(message, &rules)
     }
 
     pub(crate) fn flag(&self, field: &Field) -> bool {

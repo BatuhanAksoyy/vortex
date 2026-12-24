@@ -13,6 +13,7 @@ use super::Workspace;
 use crate::{
     editor_pane,
     files_page::TREE_WIDTH_REMS,
+    git_page::GitPage,
     repo_status::RepoStatus,
     side_panel::{MAX_BAR, Page},
 };
@@ -156,8 +157,10 @@ impl Workspace {
         let Some(project) = self.project(cx) else {
             return;
         };
-        let repo = project.read(cx).repo().clone();
+        let project = project.read(cx);
+        let (repo, page) = (project.repo().clone(), project.git_page().clone());
         repo.update(cx, RepoStatus::poll);
+        page.update(cx, GitPage::fetch_in_time);
     }
 
     fn git_in_view(&self) -> bool {

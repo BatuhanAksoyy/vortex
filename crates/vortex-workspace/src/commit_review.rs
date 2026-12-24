@@ -10,15 +10,15 @@ use std::path::{Path, PathBuf};
 use async_channel::Sender;
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    Context, Entity, EventEmitter, FocusHandle, KeyDownEvent, SharedString, Subscription, Task,
-    Window,
-    component::input::{InputEvent, TextareaState},
+    App, Context, Entity, EventEmitter, FocusHandle, KeyDownEvent, SharedString, Subscription,
+    Task, Window,
+    component::input::{InputEvent, InputState, TextareaState},
 };
 use vortex_bridge::Reply;
 use vortex_git::{MessageRules, Status};
 use vortex_settings::{CommitSettings, PushSettings};
 
-use crate::chat_panel::Uncommitted;
+use crate::{chat_panel::Uncommitted, project::Project};
 
 const MESSAGE_ROWS: (usize, usize) = (3, 10);
 
@@ -125,7 +125,13 @@ pub struct CommitReview {
     asked: String,
     rules: MessageRules,
     push: Option<PushSettings>,
+    /// The project, whose editors may hold what is not saved.
+    editing: Option<Entity<Project>>,
     message: Entity<TextareaState>,
+    /// The message as it was offered.
+    offered: String,
+    /// What the agent is told when the user rejects it.
+    note: Entity<InputState>,
     reply: Sender<Reply>,
     error: Option<SharedString>,
     committing: Option<Task<()>>,
@@ -160,6 +166,7 @@ pub(crate) struct Pending {
     pub rules: MessageRules,
     /// Where it goes once committed; `None` keeps it here.
     pub push: Option<PushSettings>,
+    pub editing: Option<Entity<Project>>,
 }
 
 impl CommitReview {
@@ -168,7 +175,10 @@ impl CommitReview {
         let message = cx.new(|cx| {
             TextareaState::new(window, cx)
                 .auto_grow(MESSAGE_ROWS.0, MESSAGE_ROWS.1)
-                .default_value(cleaned)
+                .default_value(cleaned.clone())
+        });
+        let note = cx.new(|cx| {
+            InputState::new(window, cx).placeholder("A note for the agent, if you reject it")
         });
         let typed = cx.subscribe_in(&message, window, |this, _, event, window, cx| {
             if let InputEvent::PressEnter {
@@ -186,7 +196,10 @@ impl CommitReview {
             asked: asked.sent,
             rules: asked.rules,
             push: asked.push,
+            editing: asked.editing,
             message,
+            offered: cleaned,
+            note,
             reply: asked.reply,
             error: None,
             committing: None,
@@ -250,15 +263,41 @@ impl CommitReview {
     }
 
     fn reject(&mut self, cx: &mut Context<Self>) {
-        let _ = self.reply.try_send(Reply::failed(
-            "The user rejected the commit; nothing was committed. Ask them what they want changed.",
-        ));
+        let _ = self.reply.try_send(Reply::failed(self.rejection(cx)));
         cx.emit(CommitReviewEvent::Closed { committed: false });
     }
 
-    fn on_key(&mut self, event: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
-        if event.keystroke.key == "escape" {
-            cx.stop_propagation();
+    /// What the agent hears of it, with what the user wrote meanwhile.
+    fn rejection(&self, cx: &App) -> String {
+        let mut said = "The user rejected the commit; nothing was committed.".to_owned();
+        let note = self.note.read(cx).value();
+        if note.trim().is_empty() {
+            said.push_str(" Ask them what they want changed.");
+        } else {
+            said.push_str(" They said: ");
+            said.push_str(note.trim());
+        }
+        if self.is_edited(cx) {
+            said.push_str("\n\nThey had changed the message, so start from it:\n\n");
+            said.push_str(self.message.read(cx).value().trim());
+        }
+        said
+    }
+
+    fn is_edited(&self, cx: &App) -> bool {
+        self.message.read(cx).value().trim() != self.offered.trim()
+    }
+
+    fn on_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        if event.keystroke.key != "escape" {
+            return;
+        }
+        cx.stop_propagation();
+        // Pressed out of habit to leave a text, it must not throw it away.
+        let writing = !self.focus.is_focused(window) && self.is_edited(cx);
+        if writing {
+            self.focus.focus(window, cx);
+        } else {
             self.reject(cx);
         }
     }

@@ -343,6 +343,24 @@ pub const CATALOG: &[Entry] = &[
         ]),
     ),
     entry(
+        Git,
+        "git.auto_fetch",
+        "Fetch by itself",
+        "Read the remote every few minutes while the Git page is open, so it knows \
+         what waits to be pulled.",
+        Toggle,
+    ),
+    entry(
+        Git,
+        "git.worktrees",
+        "Where worktrees are kept",
+        "The folder new sessions' worktrees are made in. Those that are there stay.",
+        Choice(&[
+            ("vortex", "With Vortex's data"),
+            ("beside_project", "Beside the project"),
+        ]),
+    ),
+    entry(
         Updates,
         "update.check",
         "Check for updates",

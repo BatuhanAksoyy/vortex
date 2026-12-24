@@ -19,7 +19,7 @@ use super::{ChatPanel, ChatPanelEvent};
 type Act = fn(&mut ChatPanel, &mut Window, &mut Context<ChatPanel>);
 
 /// Each action: its button's id, icon and words, and what it does.
-const ACTIONS: [(&str, IconName, &str, Act); 4] = [
+const ACTIONS: [(&str, IconName, &str, Act); 5] = [
     ("chat-new-tab", IconName::Plus, "New session", |_, _, cx| {
         cx.emit(ChatPanelEvent::NewTab);
     }),
@@ -30,8 +30,14 @@ const ACTIONS: [(&str, IconName, &str, Act); 4] = [
         |_, _, cx| cx.emit(ChatPanelEvent::NewWorktree),
     ),
     (
+        "chat-worktree-from",
+        IconName::GitBranchPlus,
+        "New session in a worktree from…",
+        |_, _, cx| cx.emit(ChatPanelEvent::NewWorktreeFrom),
+    ),
+    (
         "chat-commit-settings",
-        IconName::GitCommitHorizontal,
+        IconName::Settings2,
         "Commit settings",
         |this, window, cx| this.open_commit_settings(window, cx),
     ),

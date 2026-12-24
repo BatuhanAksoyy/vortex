@@ -1,13 +1,12 @@
 //! A picture in a tab: fitted to it or at a scale of the user's own, moved
 //! about by dragging, with its size and kind under it.
 
-use std::{path::PathBuf, sync::Arc, time::SystemTime};
+use std::{path::PathBuf, time::SystemTime};
 
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    Context, DevicePixels, Image, ImageFormat, ImageSource, Modifiers, MouseButton, MouseMoveEvent,
-    ObjectFit, Pixels, Point, RenderImage, ScrollEvent, ScrollHandle, SharedString, Size, Task,
-    TestSupportExt, Window,
+    Context, ImageSource, Modifiers, MouseButton, MouseMoveEvent, ObjectFit, Pixels, Point,
+    ScrollEvent, ScrollHandle, Size, Task, TestSupportExt, Window,
     base::Selectable as _,
     checkerboard,
     component::{
@@ -18,8 +17,11 @@ use gpui_kit::{
     div, img, px, size,
 };
 
-use super::{room::measured, unshown::size_label};
-use crate::commands::AddToMessage;
+use super::room::measured;
+use crate::{
+    commands::AddToMessage,
+    still::{Still, format_of},
+};
 
 /// Room around the picture.
 const MARGIN: Pixels = px(16.);
@@ -31,18 +33,10 @@ const MOST: f32 = 32.;
 const STEP: f32 = 1.25;
 const CHECKS: f32 = 8.;
 
-struct Shown {
-    image: Arc<RenderImage>,
-    /// In pixels of its own.
-    size: Size<f32>,
-    /// `800 × 5000 · PNG · 212 KB`
-    facts: SharedString,
-}
-
 pub struct PictureView {
     path: PathBuf,
     /// `None` until it is read; `Err` for one that cannot be shown.
-    shown: Option<Result<Shown, ()>>,
+    shown: Option<Result<Still, ()>>,
     read_at: Option<SystemTime>,
     /// `None` fits it to the tab.
     scale: Option<f32>,
@@ -57,8 +51,7 @@ impl PictureView {
     pub fn new(path: PathBuf, cx: &mut Context<Self>) -> Self {
         cx.on_release(|this, cx| {
             if let Some(Ok(shown)) = this.shown.take() {
-                // GPUI keeps what it drew until told.
-                cx.drop_image(shown.image, None);
+                shown.drop_drawn(cx);
             }
         })
         .detach();
@@ -97,26 +90,17 @@ impl PictureView {
             .ok();
         let read = cx.background_spawn(async move {
             let format = format_of(&path)?;
-            let bytes = std::fs::read(&path).ok()?;
-            let length = u64::try_from(bytes.len()).unwrap_or(u64::MAX);
-            let image = Image::from_bytes(format, bytes)
-                .to_image_data(renderer)
-                .ok()?;
-            Some((format, length, image))
+            Still::read(format, std::fs::read(&path).ok()?, renderer)
         });
         self.load = Some(cx.spawn(async move |this, cx| {
             let read = read.await;
-            let _ = this.update(cx, |this, cx| {
-                let shown = read.map(|(format, length, image)| shown(format, length, image));
-                this.show(shown.ok_or(()), cx);
-            });
+            let _ = this.update(cx, |this, cx| this.show(read.ok_or(()), cx));
         }));
     }
 
-    fn show(&mut self, shown: Result<Shown, ()>, cx: &mut Context<Self>) {
+    fn show(&mut self, shown: Result<Still, ()>, cx: &mut Context<Self>) {
         if let Some(Ok(before)) = self.shown.replace(shown) {
-            // GPUI keeps what it drew until told.
-            cx.drop_image(before.image, None);
+            before.drop_drawn(cx);
         }
         cx.notify();
     }
@@ -172,7 +156,7 @@ impl PictureView {
         }
     }
 
-    fn render_picture(&self, shown: &Shown, cx: &Context<Self>) -> impl IntoElement + use<> {
+    fn render_picture(&self, shown: &Still, cx: &Context<Self>) -> impl IntoElement + use<> {
         let scale = self.scale(shown.size);
         let (width, height) = (px(shown.size.width * scale), px(shown.size.height * scale));
         let checks = cx.theme().foreground.opacity(0.08);
@@ -212,7 +196,7 @@ impl PictureView {
             )
     }
 
-    fn render_bar(&self, shown: &Shown, cx: &Context<Self>) -> impl IntoElement + use<> {
+    fn render_bar(&self, shown: &Still, cx: &Context<Self>) -> impl IntoElement + use<> {
         let scale = self.scale(shown.size);
         let path = self.path.clone();
         let step = |id, icon, tooltip, times: f32| {
@@ -305,45 +289,6 @@ impl Render for PictureView {
             )
             .children(bar)
     }
-}
-
-fn shown(format: ImageFormat, length: u64, image: Arc<RenderImage>) -> Shown {
-    // More than a picture that can be drawn has.
-    let side = |side: DevicePixels| f32::from(u16::try_from(side.0).unwrap_or(u16::MAX));
-    let drawn = image.size(0).map(side);
-    // Drawn at twice its size, to stay sharp.
-    let own = if format == ImageFormat::Svg {
-        drawn.map(|side| side / 2.)
-    } else {
-        drawn
-    };
-    let facts = format!(
-        "{:.0} × {:.0} · {} · {}",
-        own.width,
-        own.height,
-        format.extension().to_uppercase(),
-        size_label(length)
-    );
-    Shown {
-        image,
-        size: own,
-        facts: facts.into(),
-    }
-}
-
-fn format_of(path: &std::path::Path) -> Option<ImageFormat> {
-    let extension = path.extension()?.to_str()?.to_ascii_lowercase();
-    Some(match extension.as_str() {
-        "png" => ImageFormat::Png,
-        "jpg" | "jpeg" => ImageFormat::Jpeg,
-        "gif" => ImageFormat::Gif,
-        "webp" => ImageFormat::Webp,
-        "svg" => ImageFormat::Svg,
-        "bmp" => ImageFormat::Bmp,
-        "ico" => ImageFormat::Ico,
-        "tif" | "tiff" => ImageFormat::Tiff,
-        _ => return None,
-    })
 }
 
 /// The scale at which a picture of size `own` fits `room`: never larger than

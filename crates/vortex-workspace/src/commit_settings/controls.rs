@@ -9,6 +9,7 @@ use gpui_kit::{
     },
 };
 use serde_json::Value;
+use vortex_settings::Kind;
 
 use super::{
     AGENT, CommitSettingsPage, DIRECTIVES, FORBID, Field, MODEL, PUSH, REQUIRE, SUBJECT_MAX,
@@ -16,6 +17,7 @@ use super::{
 };
 
 const ROWS: (usize, usize) = (2, 6);
+const SAMPLE: &str = "Keep the cursor in place when a file reloads";
 
 /// A value of a setting with a fixed set, under the name the user reads.
 #[derive(Clone)]
@@ -71,6 +73,8 @@ pub(crate) struct Controls {
     pub require: Entity<TextareaState>,
     pub forbid: Entity<TextareaState>,
     pub subject_max: Entity<InputState>,
+    /// A message to try the rules on.
+    pub tried: Entity<TextareaState>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -82,15 +86,10 @@ impl Controls {
         cx: &mut Context<CommitSettingsPage>,
     ) -> Self {
         let trigger = choices(&[
-            ("agent", "When asked"),
-            ("task_done", "When the work is done"),
+            ("agent", "When you or the agent ask"),
+            ("task_done", "Also when the work is done"),
         ]);
-        let push = choices(&[
-            ("never", "Never"),
-            ("manual", "By hand"),
-            ("after_commit", "After each commit"),
-            ("session_end", "When the chat closes"),
-        ]);
+        let push = choices(PUSH.choices());
         let agents: Vec<SharedString> = agents.into_iter().map(Into::into).collect();
         let models: Vec<SharedString> = models.into_iter().map(Into::into).collect();
         let names = |all: &[SharedString]| SearchableVec::new(all.to_vec());
@@ -99,13 +98,10 @@ impl Controls {
         let agent = cx.new(|cx| SelectState::new(names(&agents), None, window, cx));
         let model =
             cx.new(|cx| SelectState::new(names(&models), None, window, cx).searchable(true));
-        let [directives, require, forbid] = [
-            "One per line, such as: Write in English",
-            "Regular expressions, one per line",
-            "Regular expressions, one per line",
-        ]
-        .map(|placeholder| text_lines(placeholder, window, cx));
-        let subject_max = cx.new(|cx| InputState::new(window, cx).placeholder("0 for no limit"));
+        let [directives, require, forbid] = [(); 3].map(|()| text_lines(window, cx));
+        let subject_max = cx.new(|cx| InputState::new(window, cx).placeholder("0"));
+        let tried = text_lines(window, cx);
+        tried.update(cx, |tried, cx| tried.set_value(SAMPLE, window, cx));
         let subscriptions = vec![
             on_pick(&trigger, &TRIGGER, window, cx),
             on_pick(&push, &PUSH, window, cx),
@@ -114,6 +110,11 @@ impl Controls {
             on_leave(&directives, &DIRECTIVES, window, cx),
             on_leave(&require, &REQUIRE, window, cx),
             on_leave(&forbid, &FORBID, window, cx),
+            cx.subscribe(&tried, |_, _, event, cx| {
+                if matches!(event, InputEvent::Change) {
+                    cx.notify();
+                }
+            }),
             cx.subscribe_in(&subject_max, window, |this, _, event, window, cx| {
                 if matches!(event, InputEvent::Blur | InputEvent::PressEnter { .. }) {
                     this.save_subject_max(window, cx);
@@ -131,6 +132,7 @@ impl Controls {
             require,
             forbid,
             subject_max,
+            tried,
             _subscriptions: subscriptions,
         }
     }
@@ -156,16 +158,8 @@ impl Controls {
     }
 }
 
-fn text_lines(
-    placeholder: &'static str,
-    window: &mut Window,
-    cx: &mut Context<CommitSettingsPage>,
-) -> Entity<TextareaState> {
-    cx.new(|cx| {
-        TextareaState::new(window, cx)
-            .auto_grow(ROWS.0, ROWS.1)
-            .placeholder(placeholder)
-    })
+fn text_lines(window: &mut Window, cx: &mut Context<CommitSettingsPage>) -> Entity<TextareaState> {
+    cx.new(|cx| TextareaState::new(window, cx).auto_grow(ROWS.0, ROWS.1))
 }
 
 /// Saves what is picked in `select` as `field`.
@@ -203,6 +197,16 @@ fn on_leave(
             this.save_lines(field, &text, window, cx);
         }
     })
+}
+
+impl Field {
+    /// The values the settings page offers for it, each with its label.
+    fn choices(&self) -> &'static [(&'static str, &'static str)] {
+        match self.entry().map(|entry| entry.kind) {
+            Some(Kind::Choice(choices)) => choices,
+            _ => &[],
+        }
+    }
 }
 
 impl CommitSettingsPage {

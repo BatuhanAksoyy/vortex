@@ -114,15 +114,22 @@
     "check": true
   },
   "git": {
+    // Read the remote every few minutes while the Git page is open, so it
+    // knows what waits to be pulled.
+    "auto_fetch": false,
+    // Where the worktrees of new sessions are made: "vortex" keeps them with
+    // its own data, "beside_project" in a folder beside the repository, where
+    // other tools find them.
+    "worktrees": "vortex",
     "commit": {
-      // Regular expressions; matching lines are taken out of every commit
-      // message, whoever wrote it.
       // Vortex commits a chat's work for it: the agent commits with Vortex's
       // commit tool, held to these rules and reviewed as set, its own
       // `git commit` and `git push` refused; a strip over the chat counts the
       // files it changed and commits them with a button, and "trigger" may
       // be "task_done". Off, the agent uses git itself.
       "enabled": false,
+      // Regular expressions; matching lines are taken out of every commit
+      // message, whoever wrote it.
       "strip": [
         "(?i)^co-authored-by:.*\\b(claude|codex|openai|anthropic)\\b",
         "(?i)generated with \\[?(claude code|codex)",

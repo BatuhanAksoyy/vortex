@@ -128,8 +128,8 @@ fn a_session_goes_to_another_window(cx: &mut TestAppContext) {
         window.right_click("chat-tab-title", cx);
     });
     update(cx, window, |window, cx| {
-        // After those for a new session, a split and a new window.
-        window.within("popup-menu").click(5_usize, cx);
+        // After those for new sessions, splits and a new window.
+        window.within("popup-menu").click(6_usize, cx);
     });
     assert_eq!(tabs(cx, there), 2);
     assert!(labels(cx, there, "Conversation: Fix the build") > 0);

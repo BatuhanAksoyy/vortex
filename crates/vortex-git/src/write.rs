@@ -123,40 +123,6 @@ pub(crate) fn git_fed(root: &Path, args: &[&str], input: &[u8]) -> anyhow::Resul
     bail!("{}", said.join("\n"))
 }
 
-/// Pushes the checked-out branch to the branch it tracks, or, with none,
-/// to a branch of the same name on `remote`, which it then tracks.
-///
-/// # Errors
-/// When the remote refuses, or `git` cannot run or fails.
-pub fn push(root: &Path, branch: &str, upstream: Option<&str>, remote: &str) -> anyhow::Result<()> {
-    let output = match upstream {
-        Some(_) => git(root, &["push", "--quiet"], &[0]),
-        None => git(
-            root,
-            &["push", "--quiet", "--set-upstream", remote, branch],
-            &[0],
-        ),
-    };
-    output.map(drop).map_err(|error| {
-        let refused = error.to_string();
-        // git's own names for the two ways a branch is behind its remote's.
-        if refused.contains("(fetch first)") || refused.contains("(non-fast-forward)") {
-            let there = upstream.map_or_else(|| format!("{remote}/{branch}"), str::to_owned);
-            error.context(format!("{there} has newer commits. Pull them first."))
-        } else {
-            error
-        }
-    })
-}
-
-/// Makes `folder` a repository of its own, with nothing committed yet.
-///
-/// # Errors
-/// When `git` cannot run or fails.
-pub fn init(folder: &Path) -> anyhow::Result<()> {
-    git(folder, &["init", "--quiet"], &[0]).map(drop)
-}
-
 /// The paths a change touches, where a staged rename came from as well.
 pub(crate) fn paths(changes: &[Change]) -> Vec<String> {
     let mut paths = Vec::new();

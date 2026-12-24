@@ -7,14 +7,15 @@ use std::time::SystemTime;
 use gpui_kit::prelude::*;
 use gpui_kit::{
     AnyElement, App, ClipboardItem, Context, FontWeight, SharedString, TestSupportExt,
+    assets::IconName as Lucide,
     component::{
-        ActiveTheme, h_flex,
+        ActiveTheme, Icon, h_flex,
         menu::{ContextMenuExt as _, PopupMenuItem},
         v_flex,
     },
     div, px, relative,
 };
-use vortex_chat::scale::ScaledText as _;
+use vortex_chat::scale::{ScaledIcon as _, ScaledText as _};
 use vortex_git::{Commit, GraphRow};
 
 use super::{
@@ -102,39 +103,63 @@ impl GitPage {
         v_flex()
             .id("git-history")
             .test_support()
-            .size_full()
-            .border_r_1()
+            .flex_1()
+            .min_h_0()
+            .w_full()
             .border_t_1()
             .border_color(theme.border)
+            .child(self.history_heading(cx))
+            .when(!self.history_folded, |side| {
+                side.child(
+                    v_flex()
+                        .id("git-commits")
+                        .flex_1()
+                        .min_h_0()
+                        .overflow_y_scroll()
+                        .when(rows.is_empty(), |list| {
+                            list.child(
+                                div()
+                                    .p_3()
+                                    .text_sm()
+                                    .text_color(theme.muted_foreground)
+                                    .child("No commits yet."),
+                            )
+                        })
+                        .children(rows),
+                )
+            })
+    }
+
+    /// Folds the list away and back.
+    fn history_heading(&self, cx: &Context<Self>) -> impl IntoElement + use<> {
+        let theme = cx.theme();
+        h_flex()
+            .id("git-history-heading")
+            .test_support()
+            .flex_none()
+            .gap_1p5()
+            .px_2()
+            .py_1p5()
+            .border_b_1()
+            .border_color(theme.border)
+            .bg(theme.secondary)
+            .text_sm()
+            .font_weight(FontWeight::SEMIBOLD)
+            .cursor_pointer()
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.history_folded ^= true;
+                cx.notify();
+            }))
             .child(
-                div()
-                    .flex_none()
-                    .px_3()
-                    .py_1p5()
-                    .border_b_1()
-                    .border_color(theme.border)
-                    .bg(theme.secondary)
-                    .text_sm()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child("History"),
+                Icon::new(if self.history_folded {
+                    Lucide::ChevronRight
+                } else {
+                    Lucide::ChevronDown
+                })
+                .in_row()
+                .text_color(theme.muted_foreground),
             )
-            .child(
-                v_flex()
-                    .id("git-commits")
-                    .flex_1()
-                    .min_h_0()
-                    .overflow_y_scroll()
-                    .when(rows.is_empty(), |list| {
-                        list.child(
-                            div()
-                                .p_3()
-                                .text_sm()
-                                .text_color(theme.muted_foreground)
-                                .child("No commits yet."),
-                        )
-                    })
-                    .children(rows),
-            )
+            .child("History")
     }
 
     fn commit_row(

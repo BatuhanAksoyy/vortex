@@ -296,6 +296,7 @@ impl Plan {
             // The push settings are for the project's own branch, not for
             // one the agent made itself.
             push: self.push.filter(|_| !work.nested),
+            editing: None,
         }
     }
 }

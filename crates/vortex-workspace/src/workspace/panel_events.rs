@@ -33,6 +33,7 @@ impl Workspace {
             ChatPanelEvent::PickProject => self.pick_project(window, cx),
             ChatPanelEvent::BrowseProjects => self.prompt_open_folder(window, cx),
             ChatPanelEvent::NewWorktree => self.new_worktree_chat(panel, window, cx),
+            ChatPanelEvent::NewWorktreeFrom => Self::ask_worktree(panel, window, cx),
             _ => self.on_leaving(panel, event, window, cx),
         }
     }

@@ -20,7 +20,7 @@ pub use model::{
     CommitTrigger, EditorSettings, FilesSettings, GitSettings, GutterSettings, HarnessColors,
     LayoutSettings, MarkdownView, MinimapSettings, PushPolicy, PushSettings, ScrollBeyond,
     Settings, Side, ThemeMode, ThemeSettings, TypingSettings, UiSettings, UpdateSettings,
-    UsageMeter, Whitespace, WriterSettings, parse_color,
+    UsageMeter, Whitespace, WorktreeFolder, WriterSettings, parse_color,
 };
 pub use paths::{
     project_settings_paths, user_config_dir, user_keybindings_path, user_settings_path,

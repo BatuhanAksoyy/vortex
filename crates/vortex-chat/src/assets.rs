@@ -21,6 +21,7 @@ gpui_kit::assets::icon_assets!(
         Circle,
         Coins,
         CircleArrowUp,
+        CloudDownload,
         Columns2,
         CopyMinus,
         Cpu,
@@ -35,6 +36,7 @@ gpui_kit::assets::icon_assets!(
         FolderTree,
         Gauge,
         GitBranch,
+        GitBranchPlus,
         GitCommitHorizontal,
         Globe,
         Image,
@@ -56,6 +58,7 @@ gpui_kit::assets::icon_assets!(
         Puzzle,
         RefreshCw,
         Rows2,
+        Settings2,
         Smartphone,
         Sparkles,
         SquareCode,
@@ -151,9 +154,11 @@ mod tests {
         path + ".svg"
     }
 
-    /// The icons `text` names as `Lucide::…`.
+    /// The icons `text` names as `Lucide::…` or `IconName::…`.
     fn named_icons(text: &str) -> impl Iterator<Item = String> + '_ {
-        text.split("Lucide::").skip(1).filter_map(|rest| {
+        let sets = ["Lucide::", "IconName::"];
+        let named = sets.map(|set| text.split(set).skip(1));
+        named.into_iter().flatten().filter_map(|rest| {
             let name: String = rest
                 .chars()
                 .take_while(char::is_ascii_alphanumeric)

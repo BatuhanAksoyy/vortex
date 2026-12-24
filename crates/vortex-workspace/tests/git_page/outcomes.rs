@@ -79,11 +79,10 @@ async fn a_push_that_is_refused_says_why_and_can_be_dismissed(cx: &mut TestAppCo
     git(&other, &["commit", "-q", "--allow-empty", "-m", "Theirs"]);
     git(&other, &["push", "-q"]);
     git(root, &["commit", "-q", "--allow-empty", "-m", "Mine"]);
-    git(root, &["fetch", "-q"]);
 
     let window = git_page(cx, root).await;
     click(cx, window, "git-push");
-    click_label(cx, window, "Push");
+    click(cx, window, "ok");
     shown(cx, window, "git-write-error").await;
     let (label, height, rows) = cx
         .update_window(window, |_, window, cx| {

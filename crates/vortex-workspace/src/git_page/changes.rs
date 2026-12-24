@@ -1,5 +1,5 @@
-//! The Git page's left side: the branch, how much changed, and the changes
-//! in one section per area.
+//! The Git page's left side under its header: the changes in one section per
+//! area.
 
 use gpui_kit::prelude::*;
 use gpui_kit::{
@@ -7,24 +7,15 @@ use gpui_kit::{
     Window,
     assets::IconName as Lucide,
     component::{
-        ActiveTheme, Icon, Theme,
-        button::{Button, ButtonVariants as _},
-        h_flex,
-        menu::ContextMenuExt as _,
-        tooltip::Tooltip,
-        v_flex,
+        ActiveTheme, Icon, Theme, h_flex, menu::ContextMenuExt as _, tooltip::Tooltip, v_flex,
     },
     div,
 };
-use vortex_chat::scale::{ScaledButton as _, ScaledIcon as _, ScaledText as _};
+use vortex_chat::scale::{ScaledIcon as _, ScaledText as _};
 use vortex_git::{Area, Change, Counts, Status};
 
 use super::GitPage;
-use crate::{
-    file_icon,
-    repo_status::{RepoStatus, kind_color},
-    row_tip,
-};
+use crate::{file_icon, repo_status::kind_color, row_tip};
 
 struct Section {
     area: Area,
@@ -62,10 +53,10 @@ impl GitPage {
         v_flex()
             .id("git-changes")
             .test_support()
-            .size_full()
-            .border_r_1()
-            .border_color(theme.border)
-            .child(self.summary(status, cx))
+            .flex_initial()
+            .min_h_0()
+            .w_full()
+            .child(self.render_header(status, cx))
             .when(status.is_some(), |this| {
                 this.child(self.render_commit_box(cx))
             })
@@ -76,7 +67,7 @@ impl GitPage {
                     .track_focus(&self.list_focus)
                     .track_scroll(&self.list_scroll)
                     .on_key_down(cx.listener(Self::on_list_key))
-                    .flex_1()
+                    .flex_initial()
                     .min_h_0()
                     .pb_2()
                     .overflow_y_scroll()
@@ -93,47 +84,6 @@ impl GitPage {
                     }))
                     .children(rows),
             )
-    }
-
-    fn summary(&self, status: Option<&Status>, cx: &Context<Self>) -> impl IntoElement {
-        let theme = cx.theme();
-        let branch = match status {
-            Some(status) => status.branch.as_deref().unwrap_or("No branch"),
-            None => "Git",
-        };
-        let repo = self.repo.clone();
-        v_flex()
-            .flex_none()
-            .gap_1()
-            .px_3()
-            .py_2()
-            .border_b_1()
-            .border_color(theme.border)
-            .child(
-                h_flex()
-                    .gap_1()
-                    .child(Icon::new(Lucide::GitBranch).in_row())
-                    .child(self.render_branch_menu(branch, cx))
-                    .children(status.and_then(|status| self.render_push(status, cx)))
-                    .child(
-                        Button::new("git-commit-settings")
-                            .ghost()
-                            .control_icon(Lucide::Settings)
-                            .tooltip("Commit settings")
-                            .on_click(cx.listener(|_, _, _, cx| {
-                                cx.emit(super::GitPageEvent::CommitSettings);
-                            })),
-                    )
-                    .child(
-                        Button::new("git-refresh")
-                            .ghost()
-                            .control_icon(Lucide::RefreshCw)
-                            .tooltip("Refresh")
-                            .on_click(move |_, _, cx| repo.update(cx, RepoStatus::refresh)),
-                    ),
-            )
-            .children(self.render_new_branch(cx))
-            .children(status.map(|status| totals(status, theme)))
     }
 
     /// The section headings and, under the open ones, their changes, as
@@ -219,6 +169,7 @@ impl GitPage {
                     .text_color(theme.muted_foreground)
                     .child(count.to_string()),
             )
+            .children(self.discard_all_button(id, area, cx))
             .child(self.stage_all_button(id, area, cx))
             .into_any_element()
     }
@@ -286,7 +237,7 @@ impl GitPage {
                     .child(folder.to_owned()),
             )
             .children(counts.map(|counts| line_counts(counts, theme)))
-            .child(self.stage_button(&format!("{section}-{path}"), change, selected, cx))
+            .child(self.row_buttons(&format!("{section}-{path}"), change, selected, cx))
             .into_any_element()
     }
 }
@@ -325,49 +276,6 @@ fn more(hidden: usize, cx: &App) -> AnyElement {
         .text_color(cx.theme().muted_foreground)
         .child(format!("{hidden} more not shown"))
         .into_any_element()
-}
-
-/// `↑2 ↓1`: how far the branch is from its upstream.
-fn distance(status: &Status, theme: &Theme) -> Option<impl IntoElement + use<>> {
-    let parts: Vec<String> = [("↑", status.ahead), ("↓", status.behind)]
-        .into_iter()
-        .filter(|(_, commits)| *commits > 0)
-        .map(|(arrow, commits)| format!("{arrow}{commits}"))
-        .collect();
-    (!parts.is_empty()).then(|| {
-        div()
-            .id("git-distance")
-            .flex_none()
-            .text_caption()
-            .text_color(theme.muted_foreground)
-            .tooltip(|window, cx| {
-                Tooltip::new("Commits to push (↑) and to pull (↓)").build(window, cx)
-            })
-            .child(parts.join(" "))
-    })
-}
-
-fn totals(status: &Status, theme: &Theme) -> impl IntoElement + use<> {
-    let files: std::collections::HashSet<_> =
-        status.changes.iter().map(|change| &change.path).collect();
-    let text = match files.len() {
-        0 => "No changes".to_owned(),
-        1 => "1 file changed".to_owned(),
-        count => format!("{count} files changed"),
-    };
-    let mut total = Counts::default();
-    for counts in status.changes.iter().filter_map(|c| status.counts(c)) {
-        total.added += counts.added;
-        total.removed += counts.removed;
-    }
-    h_flex()
-        .gap_2()
-        .text_caption()
-        .text_color(theme.muted_foreground)
-        .child(text)
-        .child(line_counts(total, theme))
-        .child(div().flex_1())
-        .children(distance(status, theme))
 }
 
 /// `+12 −3`, leaving out a side with none.

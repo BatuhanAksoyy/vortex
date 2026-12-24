@@ -6,20 +6,56 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use anyhow::Context as _;
 use gpui_kit::{AppContext as _, Context, EventEmitter, Hsla, Task, component::Theme};
-use vortex_git::{Kind, Status};
+use vortex_git::{Kind, Status, Trouble};
 
 use crate::missing_session::not_available;
 
 /// The status was read again. Files may differ though the status does not.
 pub struct StatusRead;
 
+/// Why the project's repository could not be read.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Unread {
+    /// `None` when the project's folder is not there.
+    pub trouble: Option<Trouble>,
+    /// In git's own words, except for a folder that is not there.
+    pub said: String,
+}
+
+/// A repository of the project: the one it lies in, or one in a folder
+/// below it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Repository {
+    /// Its folder from the project's, when it is below that.
+    pub below: PathBuf,
+    pub status: Status,
+}
+
+impl Repository {
+    /// `project` when it is not below it.
+    fn name(&self) -> String {
+        if self.below.as_os_str().is_empty() {
+            let root = self.status.root.file_name().unwrap_or_default();
+            root.to_string_lossy().into_owned()
+        } else {
+            vortex_sys::slashed(&self.below)
+        }
+    }
+
+    fn marks(&self) -> impl Iterator<Item = (PathBuf, Kind)> + use<> {
+        let below = self.below.clone();
+        let marks = self.status.marks().into_iter();
+        marks.map(move |(path, kind)| (below.join(path), kind))
+    }
+}
+
 pub struct RepoStatus {
     project: PathBuf,
-    /// `None` until the first reading; an error when the folder is not a
-    /// repository or `git` cannot run.
-    reading: Option<Result<Status, String>>,
+    /// `None` until the first reading. Never empty when it succeeded.
+    reading: Option<Result<Vec<Repository>, Unread>>,
+    /// The folder of the repository the user picked among several.
+    picked: Option<PathBuf>,
     marks: HashMap<PathBuf, Kind>,
     load: Option<Task<()>>,
 }
@@ -31,6 +67,7 @@ impl RepoStatus {
         Self {
             project,
             reading: None,
+            picked: None,
             marks: HashMap::new(),
             load: None,
         }
@@ -49,13 +86,7 @@ impl RepoStatus {
 
     fn read(&mut self, only_changes: bool, cx: &mut Context<Self>) {
         let project = self.project.clone();
-        let read = cx.background_spawn(async move {
-            if !project.is_dir() {
-                anyhow::bail!("{}", not_available(&project));
-            }
-            let status = vortex_git::status(&project).context("Cannot read the repository");
-            status.map(|status| (status.marks(), status))
-        });
+        let read = cx.background_spawn(async move { read(&project) });
         self.load = Some(cx.spawn(async move |this, cx| {
             let reading = read.await;
             let _ = this.update(cx, |this, cx| this.show(reading, only_changes, cx));
@@ -64,18 +95,15 @@ impl RepoStatus {
 
     fn show(
         &mut self,
-        reading: anyhow::Result<(HashMap<PathBuf, Kind>, Status)>,
+        reading: Result<Vec<Repository>, Unread>,
         only_changes: bool,
         cx: &mut Context<Self>,
     ) {
-        let (marks, reading) = match reading {
-            Ok((marks, status)) => (marks, Ok(status)),
-            Err(error) => (HashMap::new(), Err(format!("{error:#}"))),
-        };
         if only_changes && self.reading.as_ref() == Some(&reading) {
             return;
         }
-        self.marks = marks;
+        let found = reading.iter().flatten();
+        self.marks = found.flat_map(Repository::marks).collect();
         self.reading = Some(reading);
         cx.emit(StatusRead);
         cx.notify();
@@ -86,25 +114,89 @@ impl RepoStatus {
         &self.project
     }
 
-    pub fn reading(&self) -> Option<&Result<Status, String>> {
-        self.reading.as_ref()
+    /// The status of the repository shown, once read.
+    pub fn reading(&self) -> Option<Result<&Status, &Unread>> {
+        let found = match self.reading.as_ref()? {
+            Ok(found) => found,
+            Err(unread) => return Some(Err(unread)),
+        };
+        let picked = self.picked.as_ref();
+        let picked = picked.and_then(|picked| found.iter().find(|it| it.below == *picked));
+        // Until the user picks one, the first with work in it.
+        let changed = || found.iter().find(|it| !it.status.changes.is_empty());
+        let shown = picked.or_else(changed).or_else(|| found.first())?;
+        Some(Ok(&shown.status))
     }
 
     /// The last reading, when it succeeded.
     pub fn status(&self) -> Option<&Status> {
-        self.reading.as_ref()?.as_ref().ok()
+        self.reading()?.ok()
     }
 
-    /// Whether the folder was found to be in no repository.
-    pub fn is_missing(&self) -> bool {
-        let failed = self.reading.as_ref().and_then(|read| read.as_ref().err());
-        failed.is_some_and(|error| error.contains("not a git repository"))
+    /// Why the last reading failed.
+    pub fn unread(&self) -> Option<&Unread> {
+        self.reading()?.err()
+    }
+
+    /// The repositories to pick from: their folders, names and how many
+    /// files changed in each. Empty when there is only one.
+    pub fn choices(&self) -> Vec<(PathBuf, String, usize)> {
+        let found = self.reading.iter().flatten().flatten();
+        let choices: Vec<_> = found
+            .map(|it| (it.below.clone(), it.name(), it.status.changes.len()))
+            .collect();
+        if choices.len() > 1 {
+            choices
+        } else {
+            Vec::new()
+        }
+    }
+
+    /// Shows the repository in `folder`, one of the choices.
+    pub fn pick(&mut self, folder: PathBuf, cx: &mut Context<Self>) {
+        self.picked = Some(folder);
+        cx.emit(StatusRead);
+        cx.notify();
     }
 
     /// How the file or folder at `path`, in the project, changed.
     pub fn mark(&self, path: &Path) -> Option<Kind> {
         self.marks.get(path).copied()
     }
+}
+
+/// The repository `project` lies in; with none, those below it.
+fn read(project: &Path) -> Result<Vec<Repository>, Unread> {
+    if !project.is_dir() {
+        return Err(Unread {
+            trouble: None,
+            said: not_available(project),
+        });
+    }
+    let error = match vortex_git::status(project) {
+        Ok(status) => {
+            let below = PathBuf::new();
+            return Ok(vec![Repository { below, status }]);
+        }
+        Err(error) => error,
+    };
+    let trouble = Trouble::of(&error, project);
+    if trouble == Trouble::NoRepository {
+        let below = vortex_git::repositories_below(project).into_iter();
+        let found: Vec<_> = below
+            .filter_map(|below| {
+                let status = vortex_git::status(&project.join(&below)).ok()?;
+                Some(Repository { below, status })
+            })
+            .collect();
+        if !found.is_empty() {
+            return Ok(found);
+        }
+    }
+    Err(Unread {
+        trouble: Some(trouble),
+        said: format!("{error:#}"),
+    })
 }
 
 pub fn kind_color(kind: Kind, theme: &Theme) -> Hsla {

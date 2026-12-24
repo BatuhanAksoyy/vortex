@@ -35,6 +35,10 @@ pub(super) fn build(
             "New Session in a Worktree",
             ChatPanelEvent::NewWorktree,
         ))
+        .item(item(
+            "New Session in a Worktree From…",
+            ChatPanelEvent::NewWorktreeFrom,
+        ))
         .item(item("Split Right", ChatPanelEvent::SplitRight))
         .item(item("Split Down", ChatPanelEvent::SplitDown))
         .item(item(
@@ -51,21 +55,12 @@ pub(super) fn build(
             let _ = panel.update(cx, |_, cx| cx.emit(to.clone()));
         }))
     });
-    let own = panel.upgrade();
-    let own = own.map(|panel| panel.read(cx).project().read(cx).name());
     let menu = menu
         .separator()
         .item(item("Close", ChatPanelEvent::Close))
         .item(item("Close Others", ChatPanelEvent::CloseOthers));
-    let menu = match own {
-        Some(name) => {
-            let panel = panel.clone();
-            let label = SharedString::from(format!("Close All in {name}"));
-            let closes = PopupMenuItem::element(truncated(label));
-            menu.item(closes.on_click(move |_, _, cx| {
-                let _ = panel.update(cx, |_, cx| cx.emit(ChatPanelEvent::CloseProject));
-            }))
-        }
+    let menu = match close_all(panel, cx) {
+        Some(closes) => menu.item(closes),
         None => menu,
     };
     let Some(id) = chat.read(cx).session_id().map(str::to_owned) else {
@@ -80,6 +75,16 @@ pub(super) fn build(
         None => menu,
     };
     menu.item(copy_id(id))
+}
+
+fn close_all(panel: &WeakEntity<ChatPanel>, cx: &App) -> Option<PopupMenuItem> {
+    let name = panel.upgrade()?.read(cx).project().read(cx).name();
+    let label = SharedString::from(format!("Close All in {name}"));
+    let panel = panel.clone();
+    let closes = PopupMenuItem::element(truncated(label));
+    Some(closes.on_click(move |_, _, cx| {
+        let _ = panel.update(cx, |_, cx| cx.emit(ChatPanelEvent::CloseProject));
+    }))
 }
 
 /// Asks for a name for the conversation, which then shows in its tab and

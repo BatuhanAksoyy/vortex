@@ -13,7 +13,7 @@ fn a_merge_that_clashes_names_the_file() {
     crate::commit_paths(root, "Add a", &[]).expect("commit");
     let into = tempfile::tempdir().expect("temp dir");
     let path = into.path().join("clash");
-    let (worktree, _) = crate::create_worktree(root, &path, "clash").expect("create");
+    let (worktree, _) = crate::create_worktree(root, &path, "clash", None).expect("create");
     for (folder, text) in [(root, "main\n"), (path.as_path(), "work\n")] {
         fs::write(folder.join("a.txt"), text).expect("write");
         crate::commit_paths(folder, "Change a", &[]).expect("commit");
@@ -30,7 +30,7 @@ fn the_worktrees_vortex_made_are_listed_but_not_the_one_asked_from() {
     let root = dir.path();
     let into = tempfile::tempdir().expect("temp dir");
     let path = into.path().join("kept");
-    crate::create_worktree(root, &path, "kept").expect("create");
+    crate::create_worktree(root, &path, "kept", None).expect("create");
     let kept = crate::kept_worktrees(root).expect("list");
     assert_eq!(kept.len(), 1, "{kept:?}");
     assert_eq!(kept[0].0, "vortex/kept");

@@ -11,7 +11,7 @@ use gpui_kit::{
 };
 
 use super::document::file_title;
-use crate::menu_label::REVEAL;
+use crate::{menu_label::REVEAL, still::size_label};
 
 pub(super) fn page(path: Option<&Path>, why: &SharedString, cx: &App) -> impl IntoElement + use<> {
     let path = path.unwrap_or(Path::new("")).to_path_buf();
@@ -58,27 +58,4 @@ pub(super) fn page(path: Option<&Path>, why: &SharedString, cx: &App) -> impl In
                         .on_click(move |_, _, cx| cx.reveal_path(&reveal)),
                 ),
         )
-}
-
-/// `212 KB`, `9.8 MB`.
-pub(super) fn size_label(bytes: u64) -> String {
-    const KB: u64 = 1024;
-    const MB: u64 = KB * KB;
-    match bytes {
-        0..KB => format!("{bytes} bytes"),
-        KB..MB => format!("{} KB", bytes.div_ceil(KB)),
-        _ => format!("{}.{} MB", bytes / MB, bytes % MB * 10 / MB),
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::size_label;
-
-    #[test]
-    fn sizes_read_as_people_say_them() {
-        assert_eq!(size_label(12), "12 bytes");
-        assert_eq!(size_label(1025), "2 KB");
-        assert_eq!(size_label(10_276_045), "9.8 MB");
-    }
 }

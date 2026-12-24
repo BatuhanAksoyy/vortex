@@ -71,6 +71,7 @@ impl ChatPanel {
             reply,
             rules,
             push: crate::pushing::wanted(PushPolicy::AfterCommit, &settings.git.push),
+            editing: None,
         };
         let own = self.own_work();
         let read = cx.background_spawn(async move {
@@ -153,6 +154,10 @@ impl ChatPanel {
             self.commit_alone(pending, window, cx);
             return;
         }
+        let pending = Pending {
+            editing: Some(self.project.clone()),
+            ..pending
+        };
         let review = cx.new(|cx| CommitReview::new(pending, window, cx));
         let closed = cx.subscribe_in(&review, window, |this, _, event, window, cx| {
             let CommitReviewEvent::Closed { committed } = event;

@@ -8,36 +8,40 @@ mod changes;
 mod commit_card;
 mod committing;
 mod diff_pane;
+mod discarding;
 mod graph_lanes;
+mod header;
 mod history;
-mod no_repository;
-mod pushing;
+mod hunks;
+mod pictures;
 mod resolving;
+mod sides;
+mod syncing;
+mod unread;
+mod unsaved;
 
-use std::{collections::HashSet, path::PathBuf};
+use std::{collections::HashSet, path::PathBuf, time::Instant};
 
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    Context, Entity, EventEmitter, FocusHandle, KeyDownEvent, Pixels, ScrollHandle, SharedString,
+    Context, Entity, EventEmitter, FocusHandle, KeyDownEvent, ScrollHandle, SharedString,
     Subscription, Task, TestSupportExt, Window,
     component::{
         diff::{DiffFile, DiffState},
         input::TextareaState,
-        resizable::{ResizableState, h_resizable, resizable_panel, v_resizable},
+        resizable::{ResizableState, h_resizable, resizable_panel},
     },
     div, px,
 };
-use vortex_git::{Area, Branch, Change, Commit};
+use vortex_git::{Area, Change, Commit, FilePatch};
 
 use crate::{
+    editor_pane::EditorPane,
     repo_status::{RepoStatus, StatusRead},
     side_panel::{SidePanel, Split, SplitMoved, Splits},
 };
 
 const LIST_WIDTH_REMS: f32 = 17.0;
-/// The history can be dragged down to little more than its heading, which
-/// leaves the changes the room.
-const HISTORY_LEAST: f32 = 32.;
 
 pub enum GitPageEvent {
     /// Show the file at this path in the editor.
@@ -50,6 +54,7 @@ pub enum GitPageEvent {
 
 pub struct GitPage {
     repo: Entity<RepoStatus>,
+    editors: [Entity<EditorPane>; 2],
     selected: Option<Change>,
     /// The sections folded away.
     collapsed: HashSet<Area>,
@@ -63,6 +68,11 @@ pub struct GitPage {
     /// scroll position; `None` while it loads.
     patch: Option<Result<String, String>>,
     diff_load: Option<Task<()>>,
+    /// The patch again, when it can be taken apart.
+    parts: Option<FilePatch>,
+    pictures: pictures::Pictures,
+    /// Whether the diff wraps long lines; `None` as the settings say.
+    wraps: Option<bool>,
     commits: Vec<Commit>,
     /// Where each of `commits` sits in the graph beside them.
     graph: Vec<vortex_git::GraphRow>,
@@ -73,12 +83,17 @@ pub struct GitPage {
     /// The staging or commit running; the others wait for it.
     write: Option<Task<()>>,
     write_error: Option<SharedString>,
-    branches: Vec<Branch>,
-    branch_load: Option<Task<()>>,
+    about: syncing::About,
+    about_load: Option<Task<()>>,
+    /// When the remote was last read by itself, and that reading.
+    fetching: Option<(Instant, Task<()>)>,
     new_branch: Option<branching::NewBranch>,
-    /// The list beside the diff, and the changes above the history; held
-    /// here, not by the window, so they outlive the panel being closed.
-    splits: [Entity<ResizableState>; 2],
+    beginning: unread::Beginning,
+    /// Only the history's heading is shown.
+    history_folded: bool,
+    /// The list beside the diff; held here, not by the window, so it
+    /// outlives the panel being closed.
+    split: Entity<ResizableState>,
     /// The dividers as the last start left them.
     kept_splits: Splits,
     _subscriptions: [Subscription; 2],
@@ -88,12 +103,21 @@ impl EventEmitter<GitPageEvent> for GitPage {}
 impl EventEmitter<SplitMoved> for GitPage {}
 
 impl GitPage {
-    pub fn new(repo: Entity<RepoStatus>, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let status_read = cx.subscribe(&repo, |this, _, _: &StatusRead, cx| this.follow(cx));
+    pub fn new(
+        repo: Entity<RepoStatus>,
+        editors: [Entity<EditorPane>; 2],
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        cx.on_release(Self::drop_pictures).detach();
+        let status_read = cx.subscribe_in(&repo, window, |this, _, _: &StatusRead, window, cx| {
+            this.follow(window, cx);
+        });
         let message = committing::new_message(window, cx);
         let typed = committing::follow_message(&message, window, cx);
         Self {
             repo,
+            editors,
             selected: None,
             collapsed: HashSet::new(),
             list_hidden: false,
@@ -103,6 +127,9 @@ impl GitPage {
             diff: cx.new(|cx| DiffState::new([], cx)),
             patch: None,
             diff_load: None,
+            parts: None,
+            pictures: pictures::Pictures::default(),
+            wraps: None,
             commits: Vec::new(),
             graph: Vec::new(),
             picked_commit: None,
@@ -110,10 +137,13 @@ impl GitPage {
             message,
             write: None,
             write_error: None,
-            branches: Vec::new(),
-            branch_load: None,
+            about: syncing::About::default(),
+            about_load: None,
+            fetching: None,
             new_branch: None,
-            splits: [(); 2].map(|()| cx.new(|_| ResizableState::default())),
+            beginning: unread::Beginning::default(),
+            history_folded: false,
+            split: cx.new(|_| ResizableState::default()),
             kept_splits: Splits::default(),
             _subscriptions: [status_read, typed],
         }
@@ -130,9 +160,10 @@ impl GitPage {
 
     /// Keeps the change picked after a new reading: the same one, or the
     /// same file in another area, as after staging it.
-    fn follow(&mut self, cx: &mut Context<Self>) {
+    fn follow(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.look_for_left_out(cx);
         self.read_log(cx);
-        self.read_branches(cx);
+        self.read_about(window, cx);
         if self.picked_commit.is_some() {
             return;
         }
@@ -206,9 +237,16 @@ impl GitPage {
             Err(error) => Err(format!("Cannot show the diff: {error}")),
         });
         self.patch = Some(parsed.map(|(patch, files)| {
-            self.diff.update(cx, |diff, cx| diff.set_files(files, cx));
+            self.diff.update(cx, |diff, cx| {
+                diff.set_selected_lines(None, cx);
+                diff.set_files(files, cx);
+            });
             patch
         }));
+        let patch = self.patch.as_ref().and_then(|patch| patch.as_ref().ok());
+        let patch = patch.cloned().unwrap_or_default();
+        self.read_parts(&patch);
+        self.read_pictures(cx);
         cx.notify();
     }
 
@@ -238,9 +276,8 @@ impl GitPage {
 
     /// Whether something is picked to be shown beside the list.
     pub fn has_diff(&self, cx: &gpui_kit::App) -> bool {
-        self.selected.is_some()
-            || self.picked_commit.is_some()
-            || matches!(self.repo.read(cx).reading(), Some(Err(_)))
+        self.repo.read(cx).status().is_some()
+            && (self.selected.is_some() || self.picked_commit.is_some())
     }
 
     pub fn shows_diff(&self, cx: &gpui_kit::App) -> bool {
@@ -296,24 +333,11 @@ impl GitPage {
 impl Render for GitPage {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let page = div().id("git-page").test_support().size_full();
-        if let Some(note) = self.render_no_repository(cx) {
+        if let Some(note) = self.render_unread(cx) {
             return page.child(note);
         }
         let list_hidden = self.list_hidden && self.shows_diff(cx);
-        let list = (!list_hidden).then(|| {
-            v_resizable("git-sides")
-                .with_state(&self.splits[1])
-                .on_resize(SidePanel::follow_split(Split::History, 1, cx))
-                .child(resizable_panel().child(self.render_changes(cx)))
-                .child(
-                    resizable_panel()
-                        .when_some(self.kept_splits.get(Split::History), |it, height| {
-                            it.size(px(height))
-                        })
-                        .size_range(px(HISTORY_LEAST)..Pixels::MAX)
-                        .child(self.render_history(cx)),
-                )
-        });
+        let list = (!list_hidden).then(|| self.render_sides(cx));
         if !self.shows_diff(cx) {
             // Never both put away.
             return page.children(list);
@@ -323,7 +347,7 @@ impl Render for GitPage {
         page.child(
             h_resizable("git-panels")
                 .on_resize(SidePanel::follow_split(Split::Changes, 0, cx))
-                .with_state(&self.splits[0])
+                .with_state(&self.split)
                 .child(
                     resizable_panel()
                         .size(width)

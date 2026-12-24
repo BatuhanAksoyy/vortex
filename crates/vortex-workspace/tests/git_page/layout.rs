@@ -65,7 +65,7 @@ async fn the_diff_closes_leaving_the_list_the_whole_page(cx: &mut TestAppContext
         .update_window(window, |_, window, cx| {
             window.render_frame(cx);
             let page = window.find("git-page").bounds().size.width;
-            (page, window.find("git-changes").bounds().size.width)
+            (page, window.find("git-sides").bounds().size.width)
         })
         .expect("window");
     assert_eq!(list, page, "the list fills the page");
@@ -115,7 +115,7 @@ async fn the_history_can_be_dragged_down_to_its_heading(cx: &mut TestAppContext)
         .expect("window")
     };
     let before = history(cx);
-    let grip = gpui_kit::point(before.center().x, before.top());
+    let grip = gpui_kit::point(before.center().x, before.top() + px(2.));
     let down = gpui_kit::point(grip.x, before.bottom() - px(8.));
     cx.update_window(window, |_, window, cx| window.drag(grip, down, cx))
         .expect("window");
@@ -125,6 +125,48 @@ async fn the_history_can_be_dragged_down_to_its_heading(cx: &mut TestAppContext)
         "{:?} is shorter than the default least of 100",
         after.size.height
     );
+}
+
+#[gpui_kit::test]
+async fn the_changes_get_the_height_they_need(cx: &mut TestAppContext) {
+    let dir = changed_project();
+    let root = dir.path();
+    let (window, _) = open_workspace(cx, root.to_path_buf());
+    let window = window.into();
+    click(cx, window, "activity-git");
+    cx.wait_for(window, Duration::from_secs(5), |window, _| {
+        window.try_find("git-history").is_some()
+    })
+    .await;
+    let heights = |cx: &mut TestAppContext| {
+        cx.update_window(window, |_, window, cx| {
+            window.render_frame(cx);
+            ["git-changes", "git-history"].map(|id| window.find(id).bounds().size.height)
+        })
+        .expect("window")
+    };
+    let [changes, history] = heights(cx);
+    assert!(
+        history > changes,
+        "two files need little: {changes:?}, {history:?}"
+    );
+    for at in 0..40 {
+        std::fs::write(root.join(format!("new{at}.txt")), "new\n").expect("write");
+    }
+    click(cx, window, "git-refresh");
+    cx.wait_for(window, Duration::from_secs(5), |window, _| {
+        window.try_find("git-change-untracked-new0.txt").is_some()
+    })
+    .await;
+    let [changes, history] = heights(cx);
+    assert!(
+        changes > history,
+        "many need more: {changes:?}, {history:?}"
+    );
+    assert!(history >= px(100.), "some commits stay: {history:?}");
+    click(cx, window, "git-history-heading");
+    let [_, folded] = heights(cx);
+    assert!(folded <= px(40.), "its heading alone: {folded:?}");
 }
 
 #[gpui_kit::test]

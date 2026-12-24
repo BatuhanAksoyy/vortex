@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::bail;
 
-use crate::{git, line};
+use crate::{checkouts::common_dir, git, line};
 
 /// Before each worktree's branch name.
 const BRANCH_PREFIX: &str = "vortex/";
@@ -30,27 +30,41 @@ pub struct Worktree {
 }
 
 /// Makes a worktree of the repository `project` is in, at `path`, on a new
-/// branch `vortex/<name>` from the commit checked out there. Returns it and
-/// the folder in it that matches `project`.
+/// branch `vortex/<name>` from `start`, a branch here or on a remote; with
+/// none, from the one checked out there. Returns it and the folder in it
+/// that matches `project`.
 ///
 /// # Errors
-/// When no branch is checked out, the branch or folder exists, or `git`
-/// fails.
+/// When there is no branch to start from, the new one or the folder
+/// exists, or `git` fails.
 pub fn create_worktree(
     project: &Path,
     path: &Path,
     name: &str,
+    start: Option<&str>,
 ) -> anyhow::Result<(Worktree, PathBuf)> {
     let main = vortex_sys::native(&line(project, "--show-toplevel")?);
     let prefix = vortex_sys::native(&line(project, "--show-prefix")?);
-    let Ok(base) = current_branch(&main) else {
-        bail!("Check out a branch first; a worktree starts from one.");
+    let base = match (start, current_branch(&main)) {
+        (Some(start), _) => start.to_owned(),
+        (None, Ok(current)) => current,
+        (None, Err(_)) => bail!("Check out a branch first; a worktree starts from one."),
     };
     let branch = format!("{BRANCH_PREFIX}{name}");
     let target = path.to_string_lossy();
     git(
         &main,
-        &["worktree", "add", "--quiet", "-b", &branch, &target],
+        &[
+            "worktree",
+            "add",
+            "--quiet",
+            // It goes into its base by a merge, not by a push to it.
+            "--no-track",
+            "-b",
+            &branch,
+            &target,
+            &base,
+        ],
         &[0],
     )?;
     let key = format!("branch.{branch}.{BASE_KEY}");
@@ -76,11 +90,14 @@ pub fn main_checkout_of(path: &Path) -> Option<PathBuf> {
     let git_dir = path.join(vortex_sys::native(pointer.strip_prefix("gitdir:")?.trim()));
     let head = std::fs::read_to_string(git_dir.join("HEAD")).ok()?;
     let branch = head.trim().strip_prefix("ref: refs/heads/")?;
+    let main = git_dir.ancestors().nth(3).map(Path::to_path_buf);
+    main.filter(|_| is_ours(branch))
+}
+
+/// Whether Vortex made `branch` for a worktree, by its name.
+pub(crate) fn is_ours(branch: &str) -> bool {
     let ours = [BRANCH_PREFIX, OLD_BRANCH_PREFIX];
-    if !ours.iter().any(|prefix| branch.starts_with(prefix)) {
-        return None;
-    }
-    git_dir.ancestors().nth(3).map(Path::to_path_buf)
+    ours.iter().any(|prefix| branch.starts_with(prefix))
 }
 
 /// The Vortex worktree `folder` lies in; `None` for any other folder.
@@ -135,11 +152,11 @@ pub fn merge_worktree(worktree: &Worktree) -> anyhow::Result<()> {
         bail!("Commit or discard the worktree's changes first.");
     }
     let on = current_branch(&worktree.main).unwrap_or_default();
-    if on != worktree.base {
+    let base = local_base(worktree);
+    if on != base {
         bail!(
-            "{} has {on} checked out; check out {} there to merge into it.",
+            "{} has {on} checked out; check out {base} there to merge into it.",
             worktree.main.display(),
-            worktree.base
         );
     }
     let merged = git(
@@ -178,72 +195,15 @@ pub fn discard_worktree(worktree: &Worktree) -> anyhow::Result<()> {
     remove(worktree, true)
 }
 
-/// Whether `folder` is a checkout of the repository `project` is in: its
-/// main checkout or any of its worktrees, a folder inside one too.
-///
-/// # Errors
-/// When `git` cannot run.
-pub fn same_repository(project: &Path, folder: &Path) -> anyhow::Result<bool> {
-    let (Ok(ours), Ok(theirs)) = (common_dir(project), common_dir(folder)) else {
-        return Ok(false);
-    };
-    Ok(vortex_sys::canonical(&ours)? == vortex_sys::canonical(&theirs)?)
-}
-
-/// The other checkouts of the repository `project` is in that lie inside
-/// `project`, such as the worktrees an agent makes under it, each by its
-/// top folder. Worktrees elsewhere, like Vortex's own for other chats, are
-/// left out.
-///
-/// # Errors
-/// When `git` cannot run or `project` is not in a repository.
-pub fn nested_checkouts(project: &Path) -> anyhow::Result<Vec<PathBuf>> {
-    let inside = vortex_sys::canonical(project)?;
-    let listed = git(project, &["worktree", "list", "--porcelain"], &[0])?;
-    let listed = String::from_utf8_lossy(&listed.stdout);
-    let checkouts = (listed.lines())
-        .filter_map(|line| line.strip_prefix("worktree "))
-        .map(vortex_sys::native)
-        .filter(|path| {
-            // A worktree whose folder is gone is still listed until pruned.
-            let found = vortex_sys::canonical(path).ok();
-            found.is_some_and(|found| found != inside && found.starts_with(&inside))
-        });
-    Ok(checkouts.collect())
-}
-
-/// The worktrees Vortex made from the repository `project` is in and that
-/// are still on disk, without the one `project` lies in: the branch of each,
-/// and the folder in it that matches `project`.
-///
-/// # Errors
-/// When `git` cannot run or `project` is not in a repository.
-pub fn kept_worktrees(project: &Path) -> anyhow::Result<Vec<(String, PathBuf)>> {
-    let own = vortex_sys::native(&line(project, "--show-toplevel")?);
-    let prefix = vortex_sys::native(&line(project, "--show-prefix")?);
-    let listed = git(project, &["worktree", "list", "--porcelain"], &[0])?;
-    let listed = String::from_utf8_lossy(&listed.stdout);
-    let kept = listed.split("\n\n").filter_map(|entry| {
-        let field = |name| entry.lines().find_map(|line| line.strip_prefix(name));
-        let path = vortex_sys::native(field("worktree ")?);
-        let branch = field("branch refs/heads/")?;
-        let ours = [BRANCH_PREFIX, OLD_BRANCH_PREFIX];
-        let ours = ours.iter().any(|prefix| branch.starts_with(prefix));
-        (ours && path != own && path.exists()).then(|| (branch.to_owned(), path.join(&prefix)))
-    });
-    Ok(kept.collect())
-}
-
-/// The git folder every worktree of `folder`'s repository shares.
-fn common_dir(folder: &Path) -> anyhow::Result<PathBuf> {
-    let common = git(
-        folder,
-        &["rev-parse", "--path-format=absolute", "--git-common-dir"],
-        &[0],
-    )?;
-    Ok(vortex_sys::native(
-        String::from_utf8_lossy(&common.stdout).trim(),
-    ))
+/// The branch the worktree merges into: for one started from a remote's, the
+/// user's own of that name.
+fn local_base(worktree: &Worktree) -> &str {
+    let base = worktree.base.as_str();
+    let own = format!("refs/heads/{base}");
+    let args = ["show-ref", "--verify", "--quiet", &own];
+    let own = git(&worktree.main, &args, &[0]).is_ok();
+    let named = base.split_once('/').filter(|_| !own);
+    named.map_or(base, |(_, name)| name)
 }
 
 /// Takes the worktree and its branch away when nothing was done on them:
@@ -292,53 +252,29 @@ mod tests {
     use crate::tests::repository;
 
     #[test]
-    fn a_worktree_is_a_checkout_of_the_same_repository() {
+    fn a_worktree_can_start_from_a_remotes_branch() {
         let dir = repository();
         let root = dir.path();
-        std::fs::create_dir(root.join("sub")).expect("mkdir");
+        let run = |args: &[&str]| drop(super::git(root, args, &[0]).expect("git"));
+        run(&["switch", "-q", "-c", "feature"]);
+        std::fs::write(root.join("kept.txt"), "feature\n").expect("write");
+        run(&["commit", "-qam", "Feature"]);
+        run(&["update-ref", "refs/remotes/origin/feature", "HEAD"]);
+        run(&["switch", "-q", "main"]);
+        run(&["branch", "-q", "-D", "feature"]);
         let into = tempfile::tempdir().expect("temp dir");
-        let path = into.path().join("four");
-        let target = path.to_string_lossy();
-        super::git(
-            root,
-            &["worktree", "add", "-q", "-b", "four", &target],
-            &[0],
-        )
-        .expect("add");
-        assert!(super::same_repository(&root.join("sub"), &path).expect("read"));
-        assert!(super::same_repository(&path, root).expect("read"));
-        let other = repository();
-        assert!(!super::same_repository(root, other.path()).expect("read"));
-        let outside = super::same_repository(root, into.path()).expect("read");
-        assert!(!outside, "no repository");
-    }
-
-    #[test]
-    fn only_the_worktrees_inside_the_project_are_nested_in_it() {
-        let dir = repository();
-        let root = dir.path();
-        let add = |path: &std::path::Path, branch: &str| {
-            let target = path.to_string_lossy();
-            let args = ["worktree", "add", "-q", "-b", branch, &target];
-            super::git(root, &args, &[0]).expect("add");
-        };
-        let inside = root.join(".claude/worktrees/fix");
-        add(&inside, "fix");
-        let elsewhere = tempfile::tempdir().expect("temp dir");
-        add(&elsewhere.path().join("other"), "other");
-        let gone = root.join("gone");
-        add(&gone, "gone");
-        std::fs::remove_dir_all(&gone).expect("remove");
-
-        let nested = super::nested_checkouts(root).expect("read");
-        let nested: Vec<_> = nested
-            .iter()
-            .map(|path| path.canonicalize().expect("real"))
-            .collect();
-        assert_eq!(nested, [inside.canonicalize().expect("real")]);
-        assert_eq!(
-            super::nested_checkouts(&inside).expect("read"),
-            Vec::<std::path::PathBuf>::new()
-        );
+        let path = into.path().join("look");
+        let start = Some("origin/feature");
+        let (made, folder) = super::create_worktree(root, &path, "look", start).expect("create");
+        assert_eq!(made.base, "origin/feature");
+        assert_eq!(super::local_base(&made), "feature");
+        let text = std::fs::read_to_string(folder.join("kept.txt")).expect("read");
+        assert_eq!(text, "feature\n");
+        let known = crate::remote_branches(root).expect("read");
+        assert_eq!(known, ["origin/feature"]);
+        let others = crate::other_checkouts(root).expect("read");
+        assert_eq!(others.len(), 1);
+        assert_eq!(others[0].0, "vortex/look");
+        assert!(super::remove_unused_worktree(&made).expect("remove"));
     }
 }

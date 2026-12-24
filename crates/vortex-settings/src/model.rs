@@ -242,8 +242,21 @@ pub struct UpdateSettings {
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 pub struct GitSettings {
+    /// Read the remote every few minutes, to know what waits to be pulled.
+    pub auto_fetch: bool,
+    /// Where the worktrees of new sessions are made.
+    pub worktrees: WorktreeFolder,
     pub commit: CommitSettings,
     pub push: PushSettings,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WorktreeFolder {
+    /// With Vortex's own data.
+    Vortex,
+    /// In `<repository>-worktrees`, beside the repository.
+    BesideProject,
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]

@@ -57,6 +57,42 @@ async fn closing_a_worktree_with_work_says_where_it_is(cx: &mut TestAppContext) 
     assert!(said, "the user is told");
 }
 
+#[gpui_kit::test]
+async fn a_worktree_starts_from_the_branch_and_name_given(cx: &mut TestAppContext) {
+    let (dir, data) = (changed_project(), tempfile::tempdir().expect("tempdir"));
+    let root = dir.path();
+    git(root, &["branch", "older"]);
+    git(root, &["commit", "-qam", "Newer"]);
+    let (window, _) = open_workspace_keeping(cx, root.to_path_buf(), Some(data.path()));
+    let window = window.into();
+    click(cx, window, "chat-worktree-from");
+    cx.wait_for(window, WAIT, |window, _| {
+        window.try_find("new-worktree").is_some()
+    })
+    .await;
+    type_text(cx, window, "look at login");
+    press(cx, window, "enter");
+    cx.wait_for(window, WAIT, |window, _| {
+        window.try_find("chat-worktree").is_some()
+    })
+    .await;
+    let tree = made(data.path());
+    assert_eq!(tree.file_name(), Some("look-at-login".as_ref()));
+    assert!(super::branches(root).contains("vortex/look-at-login"));
+    // It is there to go on in, from the first tab.
+    cx.update_window(window, |_, window, cx| {
+        window.render_frame(cx);
+        window.within("tab-bar").click(0_usize, cx);
+    })
+    .expect("window");
+    cx.run_until_parked();
+    click(cx, window, "chat-worktree-from");
+    cx.wait_for(window, WAIT, |window, _| {
+        window.try_find("worktrees-there").is_some()
+    })
+    .await;
+}
+
 fn shows_notice(window: &mut gpui_kit::Window, cx: &mut gpui_kit::App) -> bool {
     use gpui_kit::component::WindowExt as _;
     !window.notifications(cx).is_empty()

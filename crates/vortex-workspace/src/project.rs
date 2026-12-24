@@ -77,8 +77,8 @@ impl Project {
         let editor = cx.new(|cx| EditorPane::new(root.clone(), cx));
         let aside = cx.new(|cx| EditorPane::new(root.clone(), cx));
         let panes = [editor.clone(), aside.clone()];
-        let files_page = cx.new(|cx| FilesPage::new(root.clone(), panes, repo.clone(), cx));
-        let git_page = cx.new(|cx| GitPage::new(repo.clone(), window, cx));
+        let files_page = cx.new(|cx| FilesPage::new(root.clone(), panes.clone(), repo.clone(), cx));
+        let git_page = cx.new(|cx| GitPage::new(repo.clone(), panes, window, cx));
         let search_page = cx.new(|cx| SearchPage::new(root.clone(), editor.clone(), window, cx));
         let subscriptions = [
             cx.subscribe(&sessions, |_, _, event, cx| match event {

@@ -324,7 +324,7 @@ fn a_worktree_merges_into_its_base_and_goes() {
     let root = dir.path();
     let into = tempfile::tempdir().expect("temp dir");
     let path = into.path().join("one");
-    let (worktree, folder) = super::create_worktree(root, &path, "one").expect("create");
+    let (worktree, folder) = super::create_worktree(root, &path, "one", None).expect("create");
     assert_eq!(
         (worktree.branch.as_str(), worktree.base.as_str()),
         ("vortex/one", "main")
@@ -359,7 +359,7 @@ fn a_discarded_worktree_takes_its_work_along() {
     let root = dir.path();
     let into = tempfile::tempdir().expect("temp dir");
     let path = into.path().join("two");
-    let (worktree, _) = super::create_worktree(root, &path, "two").expect("create");
+    let (worktree, _) = super::create_worktree(root, &path, "two", None).expect("create");
     fs::write(path.join("new.txt"), "new\n").expect("write");
     let main = super::main_checkout_of(&path).expect("made from it");
     assert_eq!(main.canonicalize().ok(), root.canonicalize().ok());
@@ -374,7 +374,7 @@ fn only_an_unused_worktree_goes_unasked() {
     let dir = repository();
     let into = tempfile::tempdir().expect("temp dir");
     let path = into.path().join("three");
-    let (worktree, _) = super::create_worktree(dir.path(), &path, "three").expect("create");
+    let (worktree, _) = super::create_worktree(dir.path(), &path, "three", None).expect("create");
     fs::write(path.join("new.txt"), "new\n").expect("write");
     assert!(
         !super::remove_unused_worktree(&worktree).expect("check"),

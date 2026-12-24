@@ -87,3 +87,24 @@ async fn the_project_tab_writes_the_projects_file(cx: &mut TestAppContext) {
     click(cx, window, "commit-settings-reset-enabled");
     assert_eq!(written(root)["git"]["commit"].get("enabled"), None);
 }
+
+#[gpui_kit::test]
+fn a_message_can_be_tried_on_the_rules(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let root = dir.path();
+    let tried = |cx: &mut TestAppContext| {
+        let window = page(cx, root);
+        cx.update_window(window, |_, window, cx| {
+            window.render_frame(cx);
+            let said = window.find("commit-settings-tried");
+            said.label().unwrap_or_default().to_string()
+        })
+        .expect("window")
+    };
+    assert_eq!(tried(cx), "This message passes.");
+    std::fs::create_dir(root.join(".vortex")).expect("mkdir");
+    let rules = r#"{ "git": { "commit": { "conventional": true } } }"#;
+    std::fs::write(root.join(".vortex/settings.json"), rules).expect("write");
+    let said = tried(cx);
+    assert!(said.contains("type(scope): subject"), "{said}");
+}

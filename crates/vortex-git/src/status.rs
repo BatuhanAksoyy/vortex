@@ -5,7 +5,10 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use crate::counts::{CountMap, Counts};
+use crate::{
+    Ongoing,
+    counts::{CountMap, Counts},
+};
 
 /// The branch checked out and every change in the repository.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -23,6 +26,8 @@ pub struct Status {
     pub behind: usize,
     /// A file staged and changed again since shows once in each area.
     pub changes: Vec<Change>,
+    /// What git stopped in the middle of.
+    pub ongoing: Option<Ongoing>,
     pub(crate) counts: CountMap,
 }
 

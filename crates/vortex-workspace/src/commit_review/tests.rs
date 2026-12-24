@@ -3,7 +3,7 @@ use std::{
     process::Command,
 };
 
-use gpui_kit::test::{TestAppContextExt as _, TestWindowExt as _};
+use gpui_kit::test::{TestAppContextExt as _, TestQueryExt as _, TestWindowExt as _};
 use gpui_kit::{
     AnyWindowHandle, AppContext as _, Bounds, TestAppContext, WindowBounds, WindowOptions, px, size,
 };
@@ -83,6 +83,7 @@ fn review(
         reply,
         rules,
         push: None,
+        editing: None,
     };
     let (window, _) = cx.update(|cx| {
         let options = WindowOptions {
@@ -143,6 +144,34 @@ fn a_rejected_commit_tells_the_agent(cx: &mut TestAppContext) {
     let reply = answer.try_recv().expect("answered");
     assert!(reply.error && text(&reply).contains("rejected"));
     assert_eq!(git(repo.path(), &["rev-list", "--count", "HEAD"]), "1");
+}
+
+#[gpui_kit::test]
+fn escape_does_not_throw_an_edited_message_away(cx: &mut TestAppContext) {
+    let repo = repository();
+    let (window, answer) = review(cx, repo.path(), "Change a", &[]);
+    let press = |cx: &mut TestAppContext, key: &str| {
+        cx.update_window(window, |_, window, cx| {
+            window.render_frame(cx);
+            window.press(key, cx);
+        })
+        .expect("window");
+        cx.run_until_parked();
+    };
+    cx.update_window(window, |_, window, cx| {
+        window.render_frame(cx);
+        let at = window.find_by_label("Commit message").bounds().center();
+        window.drag(at, at, cx);
+        window.input(" better", cx);
+    })
+    .expect("window");
+    cx.run_until_parked();
+    press(cx, "escape");
+    assert!(answer.is_empty(), "only out of the text");
+    press(cx, "escape");
+    let reply = answer.try_recv().expect("answered");
+    assert!(text(&reply).contains("start from it:"), "{}", text(&reply));
+    assert!(text(&reply).contains("better"), "{}", text(&reply));
 }
 
 #[gpui_kit::test]

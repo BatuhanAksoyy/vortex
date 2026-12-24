@@ -17,6 +17,8 @@ mod git_page {
 
     mod layout;
     mod outcomes;
+    mod parts;
+    mod remote;
     mod worktree_ends;
 
     #[gpui_kit::test]
@@ -258,7 +260,7 @@ mod git_page {
             "",
             "not before the user confirms"
         );
-        click_label(cx, window, "Push");
+        click(cx, window, "ok");
         cx.wait_for(window, Duration::from_secs(5), |_, _| {
             remote_branches(remote.path()) == "main"
         })

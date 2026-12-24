@@ -1,14 +1,15 @@
-//! A new chat on a worktree of its own, beside the user's checkout, kept
-//! with Vortex's data: `worktrees/<repository>/<name>`, on branch
-//! `vortex/<name>`.
+//! A new chat on a worktree of its own, beside the user's checkout, on
+//! branch `vortex/<name>`. It is kept with Vortex's data, in
+//! `worktrees/<repository>/<name>`, or beside the project.
 
 use std::{
     hash::{DefaultHasher, Hash as _, Hasher as _},
     path::{Path, PathBuf},
 };
 
+use anyhow::Context as _;
 use gpui_kit::{
-    AppContext as _, Context, Entity, Window,
+    App, AppContext as _, Context, Entity, Window,
     component::{WindowExt as _, notification::Notification},
 };
 
@@ -16,7 +17,13 @@ use super::{
     Workspace,
     chats::{Place, focus},
 };
-use crate::chat_panel::ChatPanel;
+use vortex_settings::WorktreeFolder;
+
+use crate::{
+    chat_panel::ChatPanel,
+    config,
+    new_worktree::{self, Chosen, New, Offered},
+};
 
 impl Workspace {
     pub(super) fn new_worktree_chat(
@@ -25,22 +32,82 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let project = from.read(cx).project().read(cx).root().to_path_buf();
+        self.make_worktree_chat(project, New::default(), window, cx);
+    }
+
+    /// Asks where the worktree starts and what it is called, or which one
+    /// that is there to go on in.
+    pub(super) fn ask_worktree(
+        from: &Entity<ChatPanel>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let project = from.read(cx).project().read(cx).root().to_path_buf();
+        let folder = project.clone();
+        let read = cx.background_spawn(async move { offered(&folder) });
+        cx.spawn_in(window, async move |this, cx| {
+            let offered = read.await;
+            let answer = move |chosen, window: &mut Window, cx: &mut App| {
+                let from = project.clone();
+                let _ = this.update(cx, |this, cx| this.open_chosen(from, chosen, window, cx));
+            };
+            let _ = cx.update(|window, cx| match offered {
+                Ok(offered) => new_worktree::ask(offered, answer, window, cx),
+                Err(error) => {
+                    let error = format!("No worktree: {error:#}");
+                    window.push_notification(Notification::error(error), cx);
+                }
+            });
+        })
+        .detach();
+    }
+
+    fn open_chosen(
+        &mut self,
+        project: PathBuf,
+        chosen: Chosen,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match chosen {
+            Chosen::New(new) => self.make_worktree_chat(project, new, window, cx),
+            Chosen::There(folder) => self.add_chat_in(&folder, window, cx),
+        }
+    }
+
+    fn add_chat_in(&mut self, folder: &Path, window: &mut Window, cx: &mut Context<Self>) {
+        let project = self.project_at(folder, window, cx);
+        let chat = self.add_chat(Place::Tab, &project, window, cx);
+        focus(&chat, window, cx);
+    }
+
+    fn make_worktree_chat(
+        &mut self,
+        project: PathBuf,
+        New { start, name }: New,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let Some(data) = self.data_dir.clone() else {
             let missing = "Worktrees are kept with Vortex's data, which this window has none of.";
             window.push_notification(Notification::error(missing), cx);
             return;
         };
-        let project = from.read(cx).project().read(cx).root().to_path_buf();
-        let name = jiff::Zoned::now().strftime("%Y%m%d-%H%M%S").to_string();
-        let made = cx.background_spawn(async move { make(&project, &data, &name) });
+        let settings = config::settings_at(&project, cx).git.worktrees;
+        let by_time = || jiff::Zoned::now().strftime("%Y%m%d-%H%M%S").to_string();
+        let name = name.map_or_else(by_time, |name| as_branch(&name));
+        let made = cx.background_spawn(async move {
+            let into = match settings {
+                WorktreeFolder::Vortex => with_data(&project, &data)?,
+                WorktreeFolder::BesideProject => beside(&project)?,
+            };
+            make(&project, &into, &name, start.as_deref())
+        });
         cx.spawn_in(window, async move |this, cx| {
             let made = made.await;
             let _ = this.update_in(cx, |this, window, cx| match made {
-                Ok(folder) => {
-                    let project = this.project_at(&folder, window, cx);
-                    let chat = this.add_chat(Place::Tab, &project, window, cx);
-                    focus(&chat, window, cx);
-                }
+                Ok(folder) => this.add_chat_in(&folder, window, cx),
                 Err(error) => {
                     let error = format!("No worktree: {error:#}");
                     window.push_notification(Notification::error(error), cx);
@@ -51,15 +118,60 @@ impl Workspace {
     }
 }
 
-/// Makes the worktree, returning the folder in it that matches `project`.
-fn make(project: &Path, data: &Path, name: &str) -> anyhow::Result<PathBuf> {
-    let main = vortex_git::status(project)?.root;
+fn offered(project: &Path) -> anyhow::Result<Offered> {
+    let branches = vortex_git::branches(project)?;
+    let current = branches.iter().find(|branch| branch.current);
+    let current = current.map(|branch| branch.name.clone());
+    let local = branches.into_iter().map(|branch| branch.name);
+    let remote = vortex_git::remote_branches(project)?;
+    Ok(Offered {
+        current,
+        branches: local.chain(remote).collect(),
+        there: vortex_git::other_checkouts(project)?,
+    })
+}
+
+/// `name` as a branch can be called: words joined by hyphens.
+fn as_branch(name: &str) -> String {
+    let words: Vec<&str> = name.split_whitespace().collect();
+    words.join("-")
+}
+
+/// Where Vortex keeps the worktrees of the repository `project` is in.
+fn with_data(project: &Path, data: &Path) -> anyhow::Result<PathBuf> {
+    let main = vortex_git::top_folder(project)?;
     let mut hasher = DefaultHasher::new();
     main.hash(&mut hasher);
-    let parent = data
+    Ok(data
         .join("worktrees")
-        .join(format!("{:016x}", hasher.finish()));
-    std::fs::create_dir_all(&parent)?;
-    let (_, folder) = vortex_git::create_worktree(project, &parent.join(name), name)?;
+        .join(format!("{:016x}", hasher.finish())))
+}
+
+/// `<repository>-worktrees`, in the folder the repository is in.
+fn beside(project: &Path) -> anyhow::Result<PathBuf> {
+    let main = vortex_git::top_folder(project)?;
+    let name = main.file_name().context("the repository has no name")?;
+    let name = format!("{}-worktrees", name.to_string_lossy());
+    Ok(main.with_file_name(name))
+}
+
+/// Makes the worktree in `into`, returning the folder in it that matches
+/// `project`.
+fn make(project: &Path, into: &Path, name: &str, start: Option<&str>) -> anyhow::Result<PathBuf> {
+    std::fs::create_dir_all(into)?;
+    // A name such as `fix/login` is one folder all the same.
+    let path = into.join(name.replace('/', "-"));
+    let (_, folder) = vortex_git::create_worktree(project, &path, name, start)?;
     Ok(folder)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_name_in_words_becomes_a_branch() {
+        assert_eq!(as_branch(" Fix  the login "), "Fix-the-login");
+        assert_eq!(as_branch("fix/login"), "fix/login");
+    }
 }
