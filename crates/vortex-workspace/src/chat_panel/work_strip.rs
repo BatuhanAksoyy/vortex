@@ -43,14 +43,12 @@ impl ChatPanel {
     }
 
     /// Whether what the button commits is pushed as well, which a protected
-    /// branch is not.
+    /// branch is not, nor one not read yet as far as is known.
     fn pushes(&self, push: &PushSettings, cx: &App) -> bool {
         let repo = self.project.read(cx).repo().read(cx);
-        let branch = repo.status().map(|status| status.branch.as_deref());
-        let stays = branch.is_some_and(|branch| {
-            branch.is_none_or(|branch| crate::pushing::is_protected(branch, push))
-        });
-        push.policy != PushPolicy::Never && !stays
+        let branch = repo.status().and_then(|status| status.branch.as_deref());
+        push.policy != PushPolicy::Never
+            && branch.is_some_and(|branch| !crate::pushing::is_protected(branch, push))
     }
 
     /// `None` while the chat changed nothing that waits for a commit.

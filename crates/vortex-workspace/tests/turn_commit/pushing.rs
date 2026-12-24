@@ -70,6 +70,19 @@ async fn the_card_says_that_a_protected_branch_stays(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+async fn the_button_says_what_it_does_with_the_git_page_never_opened(cx: &mut TestAppContext) {
+    for (branch, label) in [("main", "Commit"), ("work", "Commit & push")] {
+        let (dir, _remote) = pushing_project(branch);
+        let chat = open(cx, dir.path(), "NOT_DONE");
+        turn(cx, &chat, dir.path()).await;
+        cx.wait_for(chat.window, WAIT, move |window, _| {
+            window.find("chat-work-commit").label() == Some(label)
+        })
+        .await;
+    }
+}
+
+#[gpui_kit::test]
 async fn a_push_that_fails_after_the_commit_is_told(cx: &mut TestAppContext) {
     let (dir, remote) = pushing_project("work");
     let chat = reviewed(cx, dir.path()).await;

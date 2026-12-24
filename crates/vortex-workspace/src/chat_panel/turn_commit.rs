@@ -24,7 +24,10 @@ use vortex_git::{MessageRules, Status};
 use vortex_settings::{CommitTrigger, PushPolicy, PushSettings, Settings};
 
 use super::ChatPanel;
-use crate::commit_review::{self, Pending};
+use crate::{
+    commit_review::{self, Pending},
+    repo_status::{RepoStatus, StatusRead},
+};
 use checkouts::{Snapshot, Work, first_work};
 use writing::{Writer, Written};
 
@@ -77,14 +80,15 @@ impl ChatPanel {
     /// right between turns too.
     pub(super) fn follow_repo(&mut self, cx: &mut Context<Self>) {
         let repo = self.project.read(cx).repo().clone();
-        let follow = cx.subscribe(
-            &repo,
-            |this, repo, _: &crate::repo_status::StatusRead, cx| {
-                if let Some(status) = repo.read(cx).status().cloned() {
-                    this.still_changed(std::slice::from_ref(&status), cx);
-                }
-            },
-        );
+        let follow = cx.subscribe(&repo, |this, repo, _: &StatusRead, cx| {
+            if let Some(status) = repo.read(cx).status().cloned() {
+                this.still_changed(std::slice::from_ref(&status), cx);
+            }
+            // The strip's button goes by the branch.
+            if this.touched() > 0 {
+                cx.notify();
+            }
+        });
         self.turn.repo = Some(follow);
     }
 
@@ -180,6 +184,12 @@ impl ChatPanel {
     ) {
         for (root, paths) in changed {
             self.turn.touched.entry(root).or_default().extend(paths);
+        }
+        if self.touched() > 0 {
+            // Read also while the Git page is closed: the strip names what
+            // its button does by the branch, which may be protected.
+            let repo = self.project.read(cx).repo().clone();
+            repo.update(cx, RepoStatus::refresh);
         }
         cx.notify();
         let commit = self.settings(cx).git.commit;
