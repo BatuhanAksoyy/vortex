@@ -31,5 +31,26 @@ impl Transcript {
             Some(call) => runs(call),
             None => !turn_ended,
         });
+        self.mark_asking();
+    }
+
+    /// Has each subagent's card say whether it waits for an answer.
+    pub(in crate::transcript) fn mark_asking(&mut self) {
+        for agent in self.agents.0.values_mut() {
+            let asks =
+                |request: &PermissionRequest| request.subagent.as_ref() == Some(&agent.call.id);
+            agent.asking = self.pending.iter().any(asks);
+        }
+    }
+
+    /// The subagent that `request` comes from.
+    pub fn asker(&self, request: &PermissionRequest) -> Option<&Subagent> {
+        let call = request.subagent.as_ref()?;
+        self.agents.iter().find(|agent| agent.call.id == *call)
+    }
+
+    /// How many requests wait for an answer.
+    pub fn pending_count(&self) -> usize {
+        self.pending.len()
     }
 }

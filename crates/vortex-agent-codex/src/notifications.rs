@@ -10,12 +10,14 @@ use crate::{
     items,
     protocol::{
         AccountRateLimitsUpdatedNotification, AgentMessageDeltaNotification,
-        ItemCompletedNotification, ItemStartedNotification, ModelReroutedNotification, ThreadItem,
-        ThreadTokenUsageUpdatedNotification, TurnCompletedNotification, TurnStartedNotification,
-        TurnStatus,
+        CommandExecutionOutputDeltaNotification, ItemCompletedNotification,
+        ItemStartedNotification, ModelReroutedNotification, ThreadItem,
+        ThreadTokenUsageUpdatedNotification, TurnCompletedNotification, TurnError,
+        TurnStartedNotification, TurnStatus,
     },
     report,
     translate::{Step, Translator, decode},
+    trouble,
 };
 
 /// Which thread a notification is about.
@@ -61,34 +63,29 @@ impl Translator {
             "turn/completed" => self.turn_completed(params),
             "item/started" => decode::<ItemStartedNotification>(params).map_or_default(|started| {
                 self.thought_item_started(&started);
-                self.item_started(&started.item)
+                self.item_started(&started.item, started.started_at_ms)
             }),
             "item/completed" => decode::<ItemCompletedNotification>(params)
                 .map_or_default(|completed| self.item_completed(&completed)),
             "item/agentMessage/delta" => self.text_delta(params),
+            "item/commandExecution/outputDelta" => output_delta(params).into_iter().collect(),
             "item/reasoning/summaryTextDelta" => self.thinking_delta(params),
             "thread/tokenUsage/updated" => self.token_usage(params),
             "account/rateLimits/updated" => decode::<AccountRateLimitsUpdatedNotification>(params)
                 .map_or_default(|updated| {
                     vec![AgentEvent::Usage(report::usage(&updated.rate_limits))]
                 }),
-            "model/rerouted" => decode::<ModelReroutedNotification>(params)
-                .map_or_default(|rerouted| vec![AgentEvent::ModelChanged(rerouted.to_model)]),
-            _ => Vec::new(),
+            _ => troubles(method, params),
         }
     }
 
-    fn item_started(&mut self, item: &ThreadItem) -> Vec<AgentEvent> {
+    fn item_started(&mut self, item: &ThreadItem, started_at: i64) -> Vec<AgentEvent> {
         if let ThreadItem::SubAgentActivity(activity) = item {
-            return self.subagent_activity(activity, false);
+            return self.subagent_begins(activity, started_at);
         }
         if let ThreadItem::FileChange(change) = item {
-            let paths = change
-                .changes
-                .iter()
-                .map(|file| file.path.clone())
-                .collect();
-            self.changed_files.insert(change.id.clone(), paths);
+            let changes = change.changes.iter().map(items::file_change).collect();
+            self.changed_files.insert(change.id.clone(), changes);
         }
         if matches!(item, ThreadItem::ContextCompaction(_)) {
             self.compact_before = Some(self.context.as_ref().map_or(0, |usage| usage.used_tokens));
@@ -113,7 +110,10 @@ impl Translator {
             ThreadItem::Reasoning(thought) => {
                 self.thought_completed(thought, completed.completed_at_ms)
             }
-            ThreadItem::SubAgentActivity(activity) => self.subagent_activity(activity, true),
+            ThreadItem::SubAgentActivity(activity) => {
+                self.subagent_activity(activity, completed.completed_at_ms)
+            }
+            ThreadItem::Plan(plan) => self.plan_written(&plan.id, &plan.text),
             _ => items::completed(item),
         }
     }
@@ -177,10 +177,7 @@ impl Translator {
         let turn = completed.turn;
         let outcome = match turn.status {
             TurnStatus::Interrupted => TurnOutcome::Interrupted,
-            TurnStatus::Failed => TurnOutcome::Failed(
-                turn.error
-                    .map_or_else(|| "The turn failed.".to_owned(), |error| error.message),
-            ),
+            TurnStatus::Failed => TurnOutcome::Failed(why_failed(turn.error.as_ref())),
             _ => TurnOutcome::Completed,
         };
         let mut events = vec![AgentEvent::SpentTokens(self.spent)];
@@ -193,7 +190,48 @@ impl Translator {
         if let Some(compaction) = self.finish_compaction(&outcome) {
             events.push(compaction);
         }
+        let plan = self.ask_about_plan(&outcome);
         events.push(AgentEvent::TurnEnded(outcome));
+        events.extend(plan);
         events
     }
+}
+
+pub fn why_failed(error: Option<&TurnError>) -> String {
+    error.map_or_else(
+        || "The turn failed.".to_owned(),
+        |error| error.message.clone(),
+    )
+}
+
+/// What a running command printed since the last time.
+fn output_delta(params: Value) -> Option<AgentEvent> {
+    let printed = decode::<CommandExecutionOutputDeltaNotification>(params)?;
+    Some(AgentEvent::ToolOutput {
+        id: printed.item_id,
+        text: printed.delta,
+    })
+}
+
+fn rerouted(rerouted: &ModelReroutedNotification) -> Vec<AgentEvent> {
+    let (from, to) = (&rerouted.from_model, &rerouted.to_model);
+    let note = format!("Codex answered this with {to} instead of {from}");
+    vec![
+        AgentEvent::ModelChanged(rerouted.to_model.clone()),
+        AgentEvent::Note(note),
+    ]
+}
+
+/// What Codex says beside its answer.
+fn troubles(method: &str, params: Value) -> Vec<AgentEvent> {
+    let told = match method {
+        "model/rerouted" => {
+            return decode::<ModelReroutedNotification>(params).map_or_default(|it| rerouted(&it));
+        }
+        "error" => trouble::retrying(&params),
+        "warning" | "configWarning" => trouble::warning(&params),
+        "mcpServer/startupStatus/updated" => trouble::server_not_started(&params),
+        _ => None,
+    };
+    told.into_iter().collect()
 }

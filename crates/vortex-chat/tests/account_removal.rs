@@ -58,7 +58,7 @@ mod account_removal {
         cx.run_until_parked();
         harness.with_window(cx, |window, cx| {
             window.render_frame(cx);
-            window.within("popup-menu").click(0usize, cx);
+            window.within("popup-menu").click(1usize, cx);
         });
         cx.run_until_parked();
         harness.with_window(cx, |window, cx| {
@@ -138,7 +138,7 @@ mod account_removal {
         cx.run_until_parked();
         harness.with_window(cx, |window, cx| {
             window.render_frame(cx);
-            window.within("popup-menu").click(0usize, cx);
+            window.within("popup-menu").click(1usize, cx);
         });
         cx.run_until_parked();
         harness.with_window(cx, |window, _| {

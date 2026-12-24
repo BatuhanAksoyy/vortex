@@ -15,6 +15,7 @@ mod items;
 mod notifications;
 mod one_shot;
 mod patch;
+mod plan;
 pub mod protocol;
 mod questions;
 mod report;
@@ -25,6 +26,7 @@ mod subagents;
 mod thoughts;
 mod tools;
 mod translate;
+mod trouble;
 
 pub use install::CodexCli;
 pub use session::CodexBackend;

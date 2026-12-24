@@ -7,7 +7,7 @@ usage: capture.py <case> <out.jsonl>
         | settings
         | running | attach | followup | models | suggestion | thinking | recap
         | nested | stop | background | compact | advisor | queued | aside
-        | chrome
+        | chrome | trouble
 
 "background" has the model start a short shell command in the background and
 end its turn while it runs, to record how the CLI reports a backgrounded
@@ -108,6 +108,11 @@ turn of its own.
 "chrome" runs one turn with `--chrome`, whose model opens a page with Claude in
 Chrome, to record how the CLI asks about a site. The call is allowed; without a
 browser whose extension is signed in, its result says that none is connected.
+"trouble" talks to `stand_in.py` instead of the real server, so it spends no
+usage and needs no account. It starts with an MCP server and a plugin that
+cannot load and a hook that has something to tell, and sends two messages: the
+server is overloaded once before it answers the first, and refuses the
+second's sign-in twice, with one retry allowed.
 "running" sends no prompt, so it spends no usage: it starts a process and
 copies the record the CLI keeps of it under `<config>/sessions/` while it
 runs, which tells other clients the conversation is open.
@@ -144,6 +149,7 @@ PROMPTS = {
     "aside": "Run the shell command `perl -e \"sleep 4\"` with the Bash tool, then run it once more, then reply with the single word done.",
     "chrome": "Open https://example.com with the mcp__claude-in-chrome__navigate tool, then reply with the single word done.",
     "advisor": "Consult the advisor tool once about whether a function named add should take two numbers or a list. Then reply with one sentence saying what it advised.",
+    "trouble": "Reply with the single word ok.",
     "plan": "Plan how to create the file vortex-plan.txt containing the word hi. Keep the plan to one sentence and present it right away without exploring, then carry it out.",
 }
 
@@ -210,6 +216,21 @@ if case == "settings":
 env = {k: v for k, v in os.environ.items() if k not in STRIP}
 if case == "login":
     env["CLAUDE_SECURESTORAGE_CONFIG_DIR"] = os.path.abspath("credentials")
+if case == "trouble":
+    import stand_in
+    refused = {"status": 401, "type": "authentication_error", "message": "invalid x-api-key"}
+    overloaded = {"status": 529, "type": "overloaded_error", "message": "Overloaded"}
+    env = {k: v for k, v in env.items()
+           if not k.startswith(("CLAUDE", "ANTHROPIC")) and "proxy" not in k.lower()}
+    env.update(ANTHROPIC_BASE_URL=stand_in.serve([overloaded, "ok", refused, refused]),
+               ANTHROPIC_API_KEY="stand-in", CLAUDE_CONFIG_DIR=os.path.abspath("config"),
+               CLAUDE_CODE_MAX_RETRIES="1", CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC="1")
+    os.makedirs(".claude", exist_ok=True)
+    with open(".claude/settings.json", "w") as settings:
+        hook = {"type": "command", "command": "echo '{\"systemMessage\": \"the disk is nearly full\"}'"}
+        json.dump({"hooks": {"UserPromptSubmit": [{"hooks": [hook]}]}}, settings)
+    with open("mcp.json", "w") as servers:
+        json.dump({"mcpServers": {"linear": {"command": "/nonexistent/linear"}}}, servers)
 BASE = ["claude", "-p", "--input-format", "stream-json", "--output-format", "stream-json",
         "--verbose", "--include-partial-messages", "--permission-prompt-tool", "stdio",
         "--model", "haiku"]
@@ -322,6 +343,8 @@ proc = subprocess.Popen(
        if case == "advisor" else [])
     + (["--settings", json.dumps({"disableAllHooks": True})] if case == "settings" else [])
     + (["--chrome"] if case == "chrome" else [])
+    + (["--mcp-config", "mcp.json", "--plugin-dir", "/nonexistent/release-notes"]
+       if case == "trouble" else [])
     + (["--resume", resumed] if resumed else []),
     stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
     env=env, text=True, bufsize=1,
@@ -559,6 +582,11 @@ for line in proc.stdout:
     if kind == "result" and case in ("recap", "compact") and not interrupted:
         interrupted = True
         send({"type": "user", "message": {"role": "user", "content": f"/{case}"},
+              "parent_tool_use_id": None, "session_id": ""})
+        continue
+    if kind == "result" and case == "trouble" and not interrupted:
+        interrupted = True
+        send({"type": "user", "message": {"role": "user", "content": PROMPTS[case]},
               "parent_tool_use_id": None, "session_id": ""})
         continue
     # The prediction comes after the turn's result.

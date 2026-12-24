@@ -13,14 +13,20 @@ use gpui_kit::{
     component::{ActiveTheme, h_flex, tooltip::Tooltip},
     div,
 };
-use vortex_agent::{PastSession, Pending};
+use vortex_agent::PastSession;
+
+mod listing;
+
+pub use listing::{Listing, merged};
 
 use crate::session_names::SessionNames;
 use vortex_chat::scale::ScaledText as _;
 
 pub enum SessionListEvent {
-    /// A listing finished, or failed.
+    /// A listing finished.
     Loaded,
+    /// The user wants the conversations read again.
+    AskedAgain,
 }
 
 #[derive(Default)]
@@ -29,7 +35,8 @@ pub struct SessionList {
     /// Conversations with a turn running in one of the chats.
     running: HashSet<String>,
     loaded: bool,
-    error: Option<String>,
+    /// The harnesses whose conversations could not be read.
+    unread: Vec<&'static str>,
     load: Option<Task<()>>,
     names: SessionNames,
 }
@@ -69,7 +76,7 @@ impl SessionList {
         &self.sessions
     }
 
-    /// Whether a listing finished, or failed.
+    /// Whether a listing finished.
     pub fn loaded(&self) -> bool {
         self.loaded
     }
@@ -79,14 +86,19 @@ impl SessionList {
         self.running.contains(id)
     }
 
-    /// What a list says in place of rows: an error, or that there are
-    /// none yet.
+    /// What a list says in place of rows: that there are none yet.
     pub fn note(&self) -> Option<String> {
-        if let Some(error) = &self.error {
-            return Some(error.clone());
-        }
-        (self.loaded && self.sessions.is_empty())
+        (self.loaded && self.sessions.is_empty() && self.unread.is_empty())
             .then(|| "No sessions in this folder yet.".to_owned())
+    }
+
+    /// Whose conversations the list leaves out, as they could not be read.
+    pub fn unread(&self) -> Option<String> {
+        let agents: Vec<&str> = (self.unread.iter())
+            .map(|agent| vortex_chat::agent_title(agent))
+            .collect();
+        (!agents.is_empty())
+            .then(|| format!("{} conversations could not be read.", agents.join(" and ")))
     }
 
     /// Whether the conversation `id` is open in another process; `None`
@@ -100,51 +112,21 @@ impl SessionList {
 
     /// Lists the conversations `sessions` reads, replacing a listing still
     /// under way.
-    pub fn reload(&mut self, sessions: Pending<Vec<PastSession>>, cx: &mut Context<Self>) {
+    pub fn reload(&mut self, listing: Listing, cx: &mut Context<Self>) {
         self.load = Some(cx.spawn(async move |this, cx| {
-            let listed = cx.background_spawn(sessions).await;
+            let listed = cx.background_spawn(listing).await;
             let _ = this.update(cx, |this, cx| this.show(listed, cx));
         }));
     }
 
-    fn show(&mut self, listed: anyhow::Result<Vec<PastSession>>, cx: &mut Context<Self>) {
+    fn show(&mut self, listed: listing::Listed, cx: &mut Context<Self>) {
         self.loaded = true;
-        match listed {
-            Ok(mut sessions) => {
-                self.names.apply(&mut sessions);
-                self.sessions = sessions;
-                self.error = None;
-            }
-            Err(error) => self.error = Some(format!("Cannot list sessions: {error:#}")),
-        }
+        self.sessions = listed.sessions;
+        self.names.apply(&mut self.sessions);
+        self.unread = listed.unread;
         cx.emit(SessionListEvent::Loaded);
         cx.notify();
     }
-}
-
-/// Every listing in one, most recently active first. A harness that cannot
-/// list, such as one not installed, leaves the others' conversations
-/// listed; only when all fail is the listing an error.
-pub fn merged(listings: Vec<Pending<Vec<PastSession>>>) -> Pending<Vec<PastSession>> {
-    Box::pin(async move {
-        let mut sessions = Vec::new();
-        let mut failed = None;
-        let mut any_listed = false;
-        for result in futures::future::join_all(listings).await {
-            match result {
-                Ok(listed) => {
-                    any_listed = true;
-                    sessions.extend(listed);
-                }
-                Err(error) => failed = Some(error),
-            }
-        }
-        if let Some(error) = failed.filter(|_| !any_listed) {
-            return Err(error);
-        }
-        sessions.sort_by_key(|session| std::cmp::Reverse(session.updated_at));
-        Ok(sessions)
-    })
 }
 
 /// Who else has a conversation open.
@@ -293,41 +275,5 @@ mod tests {
         assert_eq!(day_group(days_ago(6), today), "Previous 7 days");
         assert_eq!(day_group(days_ago(7), today), "Previous 30 days");
         assert_eq!(day_group(days_ago(30), today), "Older");
-    }
-
-    fn listed(sessions: &[(&str, u64)], agent: &'static str) -> Pending<Vec<PastSession>> {
-        let sessions = sessions
-            .iter()
-            .map(|(id, at)| PastSession {
-                id: (*id).to_owned(),
-                title: (*id).to_owned(),
-                updated_at: SystemTime::UNIX_EPOCH + Duration::from_secs(*at),
-                open_elsewhere: false,
-                agent,
-            })
-            .collect();
-        Box::pin(async move { Ok(sessions) })
-    }
-
-    fn failed() -> Pending<Vec<PastSession>> {
-        Box::pin(async { Err(anyhow::anyhow!("codex is not installed")) })
-    }
-
-    #[test]
-    fn every_agents_conversations_list_together_newest_first() {
-        let listing = merged(vec![
-            listed(&[("c-old", 1), ("c-new", 30)], "claude"),
-            listed(&[("x-mid", 20)], "codex"),
-            failed(),
-        ]);
-        let sessions = futures::executor::block_on(listing).unwrap();
-        let ids: Vec<_> = sessions.iter().map(|s| (s.id.as_str(), s.agent)).collect();
-        assert_eq!(
-            ids,
-            [("c-new", "claude"), ("x-mid", "codex"), ("c-old", "claude")],
-            "an agent that cannot list leaves the others"
-        );
-        let none = futures::executor::block_on(merged(vec![failed(), failed()]));
-        assert!(none.is_err(), "unless none can");
     }
 }

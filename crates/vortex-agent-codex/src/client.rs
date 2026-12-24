@@ -34,6 +34,8 @@ pub fn command(program: &Path, env: Vec<(String, String)>) -> Command {
 pub fn initialize_params() -> Value {
     json!({
         "clientInfo": { "name": "vortex", "title": "Vortex", "version": env!("CARGO_PKG_VERSION") },
+        // Its plan mode is still marked so.
+        "capabilities": { "experimentalApi": true },
     })
 }
 

@@ -28,6 +28,9 @@ pub(super) struct AccountsPanel {
     pub(super) signing_in: Option<PendingSignIn>,
     pub(super) error: Option<String>,
     pub(super) notice: Option<String>,
+    /// The turn that failed for want of a sign-in goes again once there is
+    /// one.
+    pub(super) then_try_again: bool,
     /// The sign-ins a harness with accounts of its own offers, read when the
     /// panel opens.
     pub(super) providers: Vec<Provider>,

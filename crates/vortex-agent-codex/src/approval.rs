@@ -2,11 +2,13 @@
 //! sandbox, the server's approval requests as permission cards, and the
 //! user's decision as the response.
 
+use std::path::Path;
+
 use serde_json::{Value, json};
-use vortex_agent::{AgentEvent, Decision, PermissionMode, PermissionRequest, Remember, RuleScope};
+use vortex_agent::{AgentEvent, Decision, PermissionMode, PermissionRequest, Remember};
 
 use crate::{
-    items,
+    items::{self, FileChange},
     protocol::{CommandExecutionRequestApprovalParams, FileChangeRequestApprovalParams},
     questions::{self, Asked},
     rpc,
@@ -20,6 +22,10 @@ pub(crate) enum Kind {
     FileChange,
     /// A tool of an MCP server that asks before it runs.
     McpTool,
+    /// Access beyond the sandbox, as the model asked for it.
+    Access(Value),
+    /// The plan a turn ended with; Codex itself asks nothing about it.
+    Plan,
     Questions(Asked),
 }
 
@@ -61,12 +67,21 @@ pub fn sandbox_policy(mode: PermissionMode) -> Value {
 impl Translator {
     pub(crate) fn on_request(&mut self, id: Value, method: &str, params: Value) -> Step {
         let mut events = Vec::new();
+        let thread = params["threadId"].as_str().unwrap_or_default().to_owned();
         let asked = match method {
             "item/commandExecution/requestApproval" => {
                 decode::<CommandExecutionRequestApprovalParams>(params).map(command_card)
             }
-            "item/fileChange/requestApproval" => decode::<FileChangeRequestApprovalParams>(params)
-                .map(|asked| self.change_card(&asked)),
+            "item/fileChange/requestApproval" => {
+                let Some(asked) = decode::<FileChangeRequestApprovalParams>(params) else {
+                    return Step::refused(id, method);
+                };
+                if self.may_change(&asked) {
+                    return Step::answer(rpc::response(id, json!({ "decision": "accept" })));
+                }
+                Some(self.change_card(&asked))
+            }
+            "item/permissions/requestApproval" => Some(access_card(&params)),
             "mcpServer/elicitation/request" => tool_card(&params),
             "item/tool/requestUserInput" => decode(params).map(|asked| {
                 let (call, card, asked) = questions::ask(asked);
@@ -76,12 +91,10 @@ impl Translator {
             _ => None,
         };
         let Some((mut card, kind)) = asked else {
-            return Step {
-                out: vec![rpc::refusal(id, method)],
-                ..Step::default()
-            };
+            return Step::refused(id, method);
         };
         card.id = id.to_string();
+        card.subagent = self.subagents.call(&thread);
         self.approvals.insert(card.id.clone(), (id, kind));
         events.push(AgentEvent::PermissionRequest(card));
         Step {
@@ -90,16 +103,39 @@ impl Translator {
         }
     }
 
+    /// Whether the user no longer wants to be asked about `asked`: they went
+    /// on to accepting edits while the turn runs, which keeps the policy it
+    /// started with.
+    fn may_change(&self, asked: &FileChangeRequestApprovalParams) -> bool {
+        let files = self.changed_files.get(&asked.item_id);
+        let inside = |file: &FileChange| Path::new(&file.path).starts_with(&self.start.cwd);
+        match self.start.mode {
+            PermissionMode::BypassPermissions => true,
+            PermissionMode::EditAutomatically => {
+                asked.grant_root.is_none() && files.is_some_and(|files| files.iter().all(inside))
+            }
+            _ => false,
+        }
+    }
+
     fn change_card(&self, asked: &FileChangeRequestApprovalParams) -> (PermissionRequest, Kind) {
         let files = self.changed_files.get(&asked.item_id);
-        let file = files
-            .and_then(|files| files.first())
-            .cloned()
-            .unwrap_or_default();
+        let files = files.map_or(&[][..], Vec::as_slice);
+        let (tool, input) = match files {
+            [only] => (only.tool, only.input.clone()),
+            several => {
+                let named = several.iter().map(|file| {
+                    let mut input = file.input.clone();
+                    input["tool"] = json!(file.tool);
+                    input
+                });
+                ("Edit", json!({ "changes": named.collect::<Vec<_>>() }))
+            }
+        };
         let card = PermissionRequest {
             id: String::new(),
-            tool: "Edit".to_owned(),
-            input: json!({ "file_path": file }),
+            tool: tool.to_owned(),
+            input,
             description: asked.reason.clone(),
             remember: Some(Remember::AcceptEdits),
             questions: Vec::new(),
@@ -113,34 +149,78 @@ impl Translator {
         let Some((id, kind)) = self.approvals.remove(request_id) else {
             return Step::default();
         };
+        let edits_from_now_on =
+            kind == Kind::FileChange && matches!(decision, Decision::AllowAlways(_));
         let result = match kind {
+            Kind::Plan => return self.plan_decided(request_id.to_owned(), decision),
             Kind::Questions(asked) => return asked.answered(id, decision),
-            Kind::McpTool => {
-                let allowed = !matches!(decision, Decision::Deny { .. });
-                let action = if allowed { "accept" } else { "decline" };
-                json!({ "action": action, "content": null })
-            }
-            Kind::Command(rule) => json!({ "decision": approval(decision, rule) }),
-            Kind::FileChange => json!({ "decision": approval(decision, None) }),
+            Kind::McpTool => json!({ "action": plain_answer(decision), "content": null }),
+            Kind::Access(wanted) => granted(decision, wanted),
+            Kind::Command(rule) => json!({ "decision": command_answer(decision, rule) }),
+            Kind::FileChange => json!({ "decision": plain_answer(decision) }),
         };
-        Step {
-            out: vec![rpc::response(id, result)],
-            ..Step::default()
+        let mut step = Step::answer(rpc::response(id, result));
+        if edits_from_now_on {
+            self.start.mode = PermissionMode::EditAutomatically;
+            step.events.push(AgentEvent::ModeChanged(self.start.mode));
         }
+        step
     }
 }
 
-/// Codex's word for `decision`; `rule` is what an "always" answer to a
-/// command adds.
-fn approval(decision: &Decision, rule: Option<Vec<String>>) -> Value {
+/// Codex's word for a plain yes or no.
+fn plain_answer(decision: &Decision) -> &'static str {
+    match decision {
+        Decision::Deny { .. } => "decline",
+        _ => "accept",
+    }
+}
+
+/// Codex's word for `decision` on a command; `rule` is what an "always"
+/// answer adds.
+fn command_answer(decision: &Decision, rule: Option<Vec<String>>) -> Value {
     match (decision, rule) {
-        (Decision::Allow | Decision::Answer(_), _) => json!("accept"),
-        (Decision::AllowAlways(RuleScope::Project | RuleScope::User), Some(rule)) => {
+        (Decision::AllowAlways(_), Some(rule)) => {
             json!({ "acceptWithExecpolicyAmendment": { "execpolicy_amendment": rule } })
         }
-        (Decision::AllowAlways(_), _) => json!("acceptForSession"),
-        (Decision::Deny { .. }, _) => json!("decline"),
+        _ => json!(plain_answer(decision)),
     }
+}
+
+/// The access the model asked for, or none of it.
+fn granted(decision: &Decision, wanted: Value) -> Value {
+    let (permissions, scope) = match decision {
+        Decision::Deny { .. } => (json!({}), "turn"),
+        Decision::AllowAlways(_) => (wanted, "session"),
+        Decision::Allow | Decision::Answer(_) => (wanted, "turn"),
+    };
+    json!({ "permissions": permissions, "scope": scope })
+}
+
+/// The model asks for more than its sandbox lets it: folders to read or
+/// write in, or the network.
+fn access_card(params: &Value) -> (PermissionRequest, Kind) {
+    let wanted = &params["permissions"];
+    let files = &wanted["fileSystem"];
+    let paths = |kind: &str| {
+        let paths = files[kind].as_array().map_or(&[][..], Vec::as_slice);
+        let paths = paths.iter().filter_map(Value::as_str);
+        paths.map(str::to_owned).collect::<Vec<_>>()
+    };
+    let card = PermissionRequest {
+        id: String::new(),
+        tool: "RequestAccess".to_owned(),
+        input: json!({
+            "write": paths("write"),
+            "read": paths("read"),
+            "network": wanted["network"]["enabled"] == true,
+        }),
+        description: params["reason"].as_str().map(str::to_owned),
+        remember: Some(Remember::Session),
+        questions: Vec::new(),
+        subagent: None,
+    };
+    (card, Kind::Access(wanted.clone()))
 }
 
 /// An MCP tool call Codex asks about, as the same card a call of Claude's
@@ -182,7 +262,7 @@ fn command_card(asked: CommandExecutionRequestApprovalParams) -> (PermissionRequ
         description: asked.reason,
         remember: rule
             .clone()
-            .map(|words| Remember::Rules(vec![words.join(" ")])),
+            .map(|words| Remember::RulesEverywhere(vec![format!("Bash({}:*)", words.join(" "))])),
         questions: Vec::new(),
         subagent: None,
     };

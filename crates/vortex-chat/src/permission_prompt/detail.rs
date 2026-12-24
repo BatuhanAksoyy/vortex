@@ -2,6 +2,8 @@
 //! edit changes, or the agent's plan. Each scrolls when long, so the
 //! options stay in view.
 
+use std::path::Path;
+
 use gpui_kit::prelude::*;
 use gpui_kit::{
     AnyElement, App, TestSupportExt, WeakEntity,
@@ -21,20 +23,30 @@ use crate::{
 const MAX_HEIGHT: f32 = 240.;
 /// A plan is there to be read whole before it is agreed to.
 const PLAN_MAX_HEIGHT: f32 = 420.;
+/// Several files' changes are what is decided on, as a plan is.
+const CHANGES_MAX_HEIGHT: f32 = 420.;
 /// The lines asked about come after every row's in reading order.
 const AFTER_ROWS: u64 = u32::MAX as u64;
 
 pub(super) enum Detail {
     Text(String),
     Edit(EditDiff),
+    /// Several files' changes, each under what is done to its file.
+    Edits(Vec<(String, EditDiff)>),
     Plan(String),
 }
 
 impl Detail {
     /// For `request`, whose argument [`super::describe`] words as `text`.
-    pub(super) fn new(request: &PermissionRequest, text: String) -> Self {
+    pub(super) fn new(request: &PermissionRequest, text: String, root: &Path) -> Self {
         if request.tool == "ExitPlanMode" {
             return Self::Plan(text);
+        }
+        if let Some(changes) = super::wording::changes(&request.input) {
+            let listed = changes
+                .into_iter()
+                .map(|change| super::wording::listed(change, root));
+            return Self::Edits(listed.collect());
         }
         match EditDiff::of(&request.tool, &request.input) {
             Some(diff) => Self::Edit(diff),
@@ -72,8 +84,35 @@ impl Detail {
                 )
             }
             Self::Edit(diff) => Some(edit(diff, cx)),
+            Self::Edits(edits) => Some(several(edits, cx)),
         }
     }
+}
+
+/// Every file's change; the list scrolls past what fits, as does each box.
+fn several(edits: &[(String, EditDiff)], cx: &App) -> AnyElement {
+    let entries = (AFTER_ROWS..).zip(edits);
+    let edits = entries.map(|(entry, (name, diff))| {
+        let lines = code_block::edit_lines(diff);
+        let said = format!("{name} · {}", diff.summary());
+        let shown = (!lines.is_empty())
+            .then(|| code_block::render(entry, Part::AskedAmong, &lines, diff.numbered(), cx));
+        v_flex()
+            .id(("permission-change", entry))
+            .test_support()
+            .aria_label(said.clone())
+            .gap_1()
+            .child(div().text_sm().child(said))
+            .children(shown)
+    });
+    v_flex()
+        .id("permission-changes")
+        .test_support()
+        .max_h(px(CHANGES_MAX_HEIGHT))
+        .overflow_y_scroll()
+        .gap_2()
+        .children(edits)
+        .into_any_element()
 }
 
 fn edit(diff: &EditDiff, cx: &App) -> AnyElement {
@@ -101,7 +140,7 @@ fn edit(diff: &EditDiff, cx: &App) -> AnyElement {
             AFTER_ROWS,
             Part::Asked,
             &lines,
-            diff.whole_file,
+            diff.numbered(),
             cx,
         ))
         .into_any_element()

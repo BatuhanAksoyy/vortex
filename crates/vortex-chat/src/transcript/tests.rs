@@ -1,6 +1,6 @@
 use super::*;
 use serde_json::json;
-use vortex_agent::PastMessage;
+use vortex_agent::{PastMessage, ToolCall};
 
 fn block(index: u64) -> BlockKey {
     BlockKey {
@@ -156,7 +156,7 @@ fn status_follows_the_turn_and_the_process() {
     });
     assert_eq!(transcript.status(), Status::Ended);
     assert!(
-        matches!(transcript.entry(2), Some((_, Entry::Notice { is_error: true, text })) if text.contains("boom"))
+        matches!(transcript.entry(2), Some((_, Entry::Notice { tone: Tone::Failure, text })) if text.contains("boom"))
     );
 }
 

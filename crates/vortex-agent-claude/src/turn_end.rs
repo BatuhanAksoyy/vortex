@@ -39,5 +39,10 @@ fn outcome(result: wire::TurnResult) -> TurnOutcome {
     {
         return TurnOutcome::Interrupted;
     }
-    TurnOutcome::Failed(result.result.unwrap_or(result.subtype))
+    let why = result.result.unwrap_or_else(|| result.errors.join("\n"));
+    TurnOutcome::Failed(if why.trim().is_empty() {
+        "Claude stopped because of an error.".to_owned()
+    } else {
+        why
+    })
 }

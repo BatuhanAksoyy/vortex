@@ -52,6 +52,19 @@ impl Step {
             ..Self::default()
         }
     }
+
+    /// One message back to the server.
+    pub(crate) fn answer(message: Value) -> Self {
+        Self {
+            out: vec![message],
+            ..Self::default()
+        }
+    }
+
+    /// A request of the server's that Vortex does not take.
+    pub(crate) fn refused(id: Value, method: &str) -> Self {
+        Self::answer(rpc::refusal(id, method))
+    }
 }
 
 /// What a request Vortex sent was for, to read its response.
@@ -93,7 +106,9 @@ pub struct Translator {
     /// the server's request id with what it asks about.
     pub(crate) approvals: HashMap<String, (Value, crate::approval::Kind)>,
     /// The files each change item touches, for its approval card.
-    pub(crate) changed_files: HashMap<String, Vec<String>>,
+    pub(crate) changed_files: HashMap<String, Vec<crate::items::FileChange>>,
+    pub(crate) planning: crate::plan::Planning,
+    pub(crate) modes: crate::plan::TurnMode,
     /// The messages and thoughts whose words came as deltas.
     pub(crate) streamed: HashSet<String>,
     models: Option<Vec<ModelOption>>,

@@ -2,10 +2,12 @@
 
 use std::time::{Duration, SystemTime};
 
+use serde_json::Value;
+
 use crate::{
     BlockKey, ContextUsage, Effort, Hooks, Hunk, ModelOption, PermissionMode, PermissionRequest,
-    Picture, PromptTokens, SessionInfo, Skill, SlashCommand, SpentTokens, SubagentEvent, ToolCall,
-    Usage,
+    Picture, PromptTokens, Retry, SessionInfo, Skill, SlashCommand, SpentTokens, SubagentEvent,
+    ToolCall, Usage,
 };
 
 #[derive(Clone, Debug, PartialEq)]
@@ -55,7 +57,24 @@ pub enum AgentEvent {
         /// tools and for a new file.
         patch: Vec<Hunk>,
     },
+    /// More of what call `id` printed, while it runs.
+    ToolOutput {
+        id: String,
+        text: String,
+    },
+    /// What call `id` was given, told again now that the agent knows more.
+    ToolInput {
+        id: String,
+        input: Value,
+    },
     PermissionRequest(PermissionRequest),
+    /// The agent's server did not answer, and the agent asks again.
+    Retrying(Retry),
+    /// Something beside the turn went wrong, such as an MCP server that did
+    /// not start.
+    Warning(String),
+    /// Something the agent tells the user in passing.
+    Note(String),
     Ready(SessionInfo),
     /// The model in use changed; carries the concrete model id.
     ModelChanged(String),

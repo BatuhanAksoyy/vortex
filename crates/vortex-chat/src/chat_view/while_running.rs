@@ -16,7 +16,7 @@ use gpui_kit::{
     },
     div,
 };
-use vortex_agent::{Message, SessionCommand};
+use vortex_agent::{Message, SessionCommand, Steering};
 
 use super::{ChatView, remote_controls::RemoteChoice};
 use crate::{scale::ScaledButton as _, transcript::Status};
@@ -175,9 +175,8 @@ impl ChatView {
         if self.busy.waiting.is_empty() {
             return None;
         }
-        let rows = self.busy.waiting.iter().map(|waiting| {
-            Self::render_waiting(waiting.id, &waiting.message, self.fit.is_compact(), cx)
-        });
+        let rows = (self.busy.waiting.iter())
+            .map(|waiting| self.render_waiting(waiting.id, &waiting.message, cx));
         Some(
             v_flex()
                 .id("waiting-messages")
@@ -189,12 +188,9 @@ impl ChatView {
         )
     }
 
-    fn render_waiting(
-        index: u64,
-        message: &Message,
-        compact: bool,
-        cx: &Context<Self>,
-    ) -> AnyElement {
+    fn render_waiting(&self, index: u64, message: &Message, cx: &Context<Self>) -> AnyElement {
+        let compact = self.fit.is_compact();
+        let steers = self.backend.features().steering == Steering::Taken;
         let id = |name: &str| SharedString::from(format!("waiting-{name}-{index}"));
         let steer = Button::new(id("steer"))
             .outline()
@@ -249,8 +245,7 @@ impl ChatView {
                     .text_color(cx.theme().muted_foreground)
                     .child(SharedString::from(preview(message))),
             )
-            .child(steer)
-            .child(background)
+            .when(steers, |row| row.child(steer).child(background))
             .child(withdraw)
             .into_any_element()
     }

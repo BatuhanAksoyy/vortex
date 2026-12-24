@@ -256,7 +256,11 @@ mod accounts {
             cx,
             Ok(account("Second@example.com", "Claude Max")),
         );
-        assert!(shown(&harness, cx, "Second@example.com is already added."));
+        assert!(shown(
+            &harness,
+            cx,
+            "Second@example.com is already added. Right-click it to sign it in again."
+        ));
         assert!(
             !Path::new(&store).exists(),
             "its credential store is dropped"

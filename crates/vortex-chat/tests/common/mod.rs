@@ -9,8 +9,8 @@ use gpui_kit::{
 };
 use vortex_accounts::Accounts;
 use vortex_agent::{
-    Account, AgentBackend, AgentEvent, PastMessage, PastSession, Pending, Provider, Session,
-    SessionCommand, SessionSpec, SignIn,
+    Account, AgentBackend, AgentEvent, Features, PastMessage, PastSession, Pending, Provider,
+    Refusals, Session, SessionCommand, SessionSpec, SignIn,
 };
 use vortex_chat::{ChatView, Status};
 
@@ -33,6 +33,8 @@ pub struct Script {
     /// The backend keeps its own accounts, as `OpenCode` does, and signs in to
     /// these providers.
     pub own_accounts: Option<Vec<Provider>>,
+    /// How the backend hears a refusal, when not with the answer.
+    pub refusals: Option<Refusals>,
     /// The provider the latest sign-in was started for.
     pub connected: Option<Provider>,
 }
@@ -97,6 +99,13 @@ impl AgentBackend for FakeBackend {
             .find(|(id, _)| id == session_id)
             .map(|(_, messages)| messages.clone());
         Box::pin(async move { stored.ok_or_else(|| anyhow::anyhow!("no stored conversation")) })
+    }
+
+    fn features(&self) -> Features {
+        Features {
+            refusals: self.0.borrow().refusals.unwrap_or(Refusals::Heard),
+            ..Features::ALL
+        }
     }
 
     fn supports_accounts(&self) -> bool {

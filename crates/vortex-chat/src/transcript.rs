@@ -4,20 +4,22 @@
 use std::collections::HashMap;
 
 mod conversation;
+mod doing;
 mod entry;
 mod running;
 mod subagent;
 mod thinking;
 mod times;
+mod tools;
 mod turn_end;
 
 use conversation::{CompactionCause, Dating};
-pub use entry::{Entry, ToolResult};
+pub use entry::{Entry, Tone, ToolResult};
 use subagent::{Holder, Place};
 pub use subagent::{Step, StopAttempt, Subagent, Subagents};
 pub use times::Times;
 
-use vortex_agent::{AgentEvent, BlockKey, Message, PermissionRequest, ToolCall, TurnOutcome};
+use vortex_agent::{AgentEvent, BlockKey, Message, PermissionRequest, TurnOutcome};
 
 use crate::failure::SESSION_ENDED;
 
@@ -61,6 +63,7 @@ pub struct Transcript {
     unclaimed_thinking: u64,
     /// The agent is compacting the conversation.
     compacting: bool,
+    doing: doing::Doing,
     /// Why the compaction under way, or about to start, was asked for.
     compaction_cause: CompactionCause,
     /// When the running turn began.
@@ -141,17 +144,15 @@ impl Transcript {
 
     /// A line from Vortex itself, such as a change of account.
     pub fn push_notice(&mut self, text: String) -> Change {
-        self.push(Entry::Notice {
-            text,
-            is_error: false,
-        })
+        self.notice(text, Tone::Plain)
     }
 
     pub fn push_error(&mut self, text: String) -> Change {
-        self.push(Entry::Notice {
-            text,
-            is_error: true,
-        })
+        self.notice(text, Tone::Error)
+    }
+
+    pub fn notice(&mut self, text: String, tone: Tone) -> Change {
+        self.push(Entry::Notice { text, tone })
     }
 
     pub fn push_user(&mut self, message: Message) -> Change {
@@ -159,6 +160,9 @@ impl Transcript {
         if self.status != Status::Running {
             self.withdrawn = false;
             self.answered = false;
+            // Asked about after its turn ended, as a plan is: the user went
+            // on instead.
+            self.drop_requests(true);
         }
         self.start_running();
         let mut message = message;
@@ -180,10 +184,13 @@ impl Transcript {
             .pending
             .iter()
             .position(|request| request.id == request_id)?;
-        Some(self.pending.remove(index))
+        let request = self.pending.remove(index);
+        self.mark_asking();
+        Some(request)
     }
 
     pub fn apply(&mut self, event: AgentEvent) -> Change {
+        self.follow_doing(&event);
         match event {
             AgentEvent::TextDelta { .. }
             | AgentEvent::ThinkingDelta { .. }
@@ -192,18 +199,20 @@ impl Transcript {
             | AgentEvent::ThoughtTokens { .. }
             | AgentEvent::ToolCall(_)
             | AgentEvent::ToolResult { .. }
+            | AgentEvent::ToolOutput { .. }
+            | AgentEvent::ToolInput { .. }
             | AgentEvent::Subagent(_) => {
                 self.answered = true;
                 self.apply_step(event)
             }
             AgentEvent::PermissionRequest(request) => {
                 self.pending.push(request);
+                self.mark_asking();
                 Change::default()
             }
-            AgentEvent::CommandFailed(text) => self.push(Entry::Notice {
-                text,
-                is_error: true,
-            }),
+            AgentEvent::CommandFailed(text) => self.notice(text, Tone::Error),
+            AgentEvent::Warning(text) => self.notice(text, Tone::Warning),
+            AgentEvent::Note(text) => self.notice(text, Tone::Plain),
             AgentEvent::ConversationReset
             | AgentEvent::Compacting(_)
             | AgentEvent::Compacted(_)
@@ -226,24 +235,8 @@ impl Transcript {
                 self.thought_counted(&message_id, tokens)
             }
             AgentEvent::ThinkingDelta { block, text } => self.append_text(block, text, true),
-            AgentEvent::ToolCall(call) => self.push_tool(call),
-            AgentEvent::ToolResult {
-                id,
-                output,
-                pictures,
-                is_error,
-                patch,
-            } => self.finish_tool(
-                &id,
-                ToolResult {
-                    output,
-                    pictures,
-                    is_error,
-                    patch,
-                },
-            ),
             AgentEvent::Subagent(event) => self.apply_subagent(event),
-            _ => Change::default(),
+            event => self.apply_tool_event(event),
         }
     }
 
@@ -256,6 +249,7 @@ impl Transcript {
         self.agents.clear();
         self.pending.clear();
         self.unclaimed_thinking = 0;
+        self.doing = doing::Doing::default();
     }
 
     fn push(&mut self, entry: Entry) -> Change {
@@ -301,44 +295,6 @@ impl Transcript {
         self.push(entry)
     }
 
-    fn push_tool(&mut self, call: ToolCall) -> Change {
-        if call.parent.is_some()
-            && let Some(change) = self.push_step(call.clone())
-        {
-            return change;
-        }
-        let place = Place {
-            row: self.entries.len(),
-            holder: Holder::Row,
-        };
-        self.tools.insert(call.id.clone(), place);
-        self.push(Entry::Tool { call, result: None })
-    }
-
-    fn finish_tool(&mut self, id: &str, result: ToolResult) -> Change {
-        let Some(&Place { row, holder }) = self.tools.get(id) else {
-            return Change::default();
-        };
-        let changed = match holder {
-            Holder::Row => self.finish_row(row, result),
-            Holder::Step(agent) => self.finish_step(agent, id, result),
-            Holder::Card(agent) => self.finish_call(agent, result),
-        };
-        Change {
-            updated: changed.then_some(row),
-            appended: 0,
-        }
-    }
-
-    fn finish_row(&mut self, row: usize, result: ToolResult) -> bool {
-        let Some((id, Entry::Tool { result: slot, .. })) = self.entries.get_mut(row) else {
-            return false;
-        };
-        *slot = Some(result);
-        self.times.end(*id, self.dating.next());
-        true
-    }
-
     /// The CLI waits on only for what subagents still running asked.
     fn end_turn(&mut self, outcome: TurnOutcome) -> Change {
         self.status = Status::Idle;
@@ -353,10 +309,15 @@ impl Transcript {
         match outcome {
             TurnOutcome::Completed => Change::default(),
             TurnOutcome::Interrupted if withdrawn => Change::default(),
-            TurnOutcome::Interrupted => self.push(Entry::Notice {
-                text: "Interrupted".into(),
-                is_error: false,
-            }),
+            TurnOutcome::Interrupted => {
+                let refused = std::mem::take(&mut self.doing.refused);
+                let why = if refused {
+                    "Stopped because you said no"
+                } else {
+                    "Interrupted"
+                };
+                self.push_notice(why.to_owned())
+            }
             TurnOutcome::Failed(message) => self.fail(message),
         }
     }
@@ -366,11 +327,10 @@ impl Transcript {
         self.compacting = false;
         self.pending.clear();
         self.stop_all_subagents();
-        let (text, is_error) = match error {
-            Some(error) => (format!("{SESSION_ENDED}: {error}"), true),
-            None => (SESSION_ENDED.to_owned(), false),
-        };
-        self.push(Entry::Notice { text, is_error })
+        match error {
+            Some(error) => self.notice(format!("{SESSION_ENDED}: {error}"), Tone::Failure),
+            None => self.push_notice(SESSION_ENDED.to_owned()),
+        }
     }
 }
 

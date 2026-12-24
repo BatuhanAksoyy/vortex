@@ -5,7 +5,7 @@ use std::time::{Duration, SystemTime};
 
 use vortex_agent::AgentEvent;
 
-use super::{Change, Entry, Transcript};
+use super::{Change, Entry, Tone, Transcript};
 use crate::clock;
 
 const VERBS: &[&str] = &[
@@ -40,14 +40,11 @@ impl Transcript {
         let Some(entry) =
             said.filter(|entry| matches!(entry, Entry::Text { text: said, .. } if *said == text))
         else {
-            return self.push(Entry::Notice {
-                text,
-                is_error: true,
-            });
+            return self.notice(text, Tone::Failure);
         };
         *entry = Entry::Notice {
             text,
-            is_error: true,
+            tone: Tone::Failure,
         };
         Change {
             updated: Some(row),
@@ -81,7 +78,13 @@ mod tests {
         assert_eq!(transcript.len(), 1);
         assert!(matches!(
             transcript.entry(0),
-            Some((_, Entry::Notice { is_error: true, .. }))
+            Some((
+                _,
+                Entry::Notice {
+                    tone: Tone::Failure,
+                    ..
+                }
+            ))
         ));
     }
 

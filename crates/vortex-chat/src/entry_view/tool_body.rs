@@ -29,16 +29,18 @@ pub(super) fn render(
     // The header holds a command's first line cut short; opened, the row
     // shows it whole in a box of its own above what it printed.
     let command = command_lines(call, context);
-    if !command.is_empty() {
-        body.push(code_block::render(
-            context.id,
-            Part::Command,
-            &command,
-            false,
-            cx,
-        ));
+    let (part, given) = if command.is_empty() {
+        (Part::Given, given_lines(call, context))
+    } else {
+        (Part::Command, command)
+    };
+    if !given.is_empty() {
+        body.push(code_block::render(context.id, part, &given, false, cx));
     }
-    let Some(result) = result else { return body };
+    let Some(result) = result else {
+        body.extend(so_far(call, context, cx));
+        return body;
+    };
     if let Some(screen) = tool_format::terminal_screen(&call.name, &result.output) {
         body.push(sub_line(screen.heading, result.is_error, cx));
         body.extend(output_box(screen.text, context, cx));
@@ -56,6 +58,33 @@ pub(super) fn render(
         ));
     }
     body
+}
+
+/// Lines of a running command shown until it is done; all, once opened.
+const LATEST_LINES: usize = 5;
+
+/// How long a command has been running, and the last of what it printed.
+fn so_far(call: &ToolCall, context: &EntryContext, cx: &App) -> Vec<AnyElement> {
+    if !tool_format::shows_output(&call.name) {
+        return Vec::new();
+    }
+    let began = context.times.map(|times| times.began);
+    let runs = began.and_then(|began| began.elapsed().ok());
+    let said = match runs.unwrap_or_default() {
+        // Tenths would only flicker.
+        runs if runs.as_secs() < 10 => format!("Running · {}s", runs.as_secs()),
+        runs => format!("Running · {}", crate::clock::took(runs)),
+    };
+    let lines: Vec<&str> = context.printed.trim_end().lines().collect();
+    let shown = if context.toggled {
+        &lines[..]
+    } else {
+        &lines[lines.len().saturating_sub(LATEST_LINES)..]
+    };
+    [sub_line(&said, false, cx)]
+        .into_iter()
+        .chain(output_box(&shown.join("\n"), context, cx))
+        .collect()
 }
 
 /// What the user answered, or the plan they approved, shown once opened.
@@ -115,7 +144,7 @@ fn edit(
     let (lines, numbered, summary) = if patch.is_empty() {
         let diff = EditDiff::of(&call.name, &call.input).unwrap_or_default();
         let lines = code_block::edit_lines(&diff);
-        (lines, diff.whole_file, diff.summary())
+        (lines, diff.numbered(), diff.summary())
     } else {
         let lines = code_block::patch_lines(patch);
         (lines, false, edit_diff::patch_summary(patch))
@@ -131,6 +160,19 @@ fn edit(
     [sub_line(&summary, error.is_some(), cx), box_]
         .into_iter()
         .chain(more.map(IntoElement::into_any_element))
+        .collect()
+}
+
+/// All a connected app's tool was given, once its row is opened: the header
+/// tells one of the arguments.
+fn given_lines(call: &ToolCall, context: &EntryContext) -> Vec<CodeLine> {
+    if !context.toggled || tool_format::mcp_name(&call.name).is_none() {
+        return Vec::new();
+    }
+    let given = tool_format::arguments(&call.input);
+    let lines = given.lines();
+    lines
+        .map(|line| CodeLine::new(line, LineKind::Plain))
         .collect()
 }
 

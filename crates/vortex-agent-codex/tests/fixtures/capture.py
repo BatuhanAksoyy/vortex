@@ -6,6 +6,7 @@ usage: capture.py <case> <out.jsonl>
   case: controls | turn | command | deny | edit | interrupt | resume | history
         | picture | view | fast | thinking | subagent | mcp | mcp_approval | mcp_auto_review
         | question | steer | aside | login | slash | config
+        | trouble | changes | plan | grant | search
 
 "controls" sends no prompt, so it spends no usage: it lists the models and
 reads the account and its rate limits, then starts a thread.
@@ -55,6 +56,20 @@ config as Vortex's settings page does, sets a key, a key in a table and
 takes the model out, then reads it again. Codex refuses a CODEX_HOME under
 /tmp, so run it in a directory under the home folder.
 
+The last five talk to `stand_in.py`, a stand-in for the model, in a CODEX_HOME
+of their own, so they spend no usage and need no account; what the app-server
+says is Codex's own. Run them in a directory under the home folder too.
+"trouble" starts with an MCP server that cannot start and sends two messages:
+the server is overloaded and then hangs up before it answers the first, and
+refuses the sign-in of the second until Codex gives up.
+"changes" has the model change, add and delete a file in one patch, which is
+accepted, then ask for another, which is declined with a word on what to do
+instead, and then run a command that prints a line every half second.
+"plan" runs a turn in Codex's own plan mode, whose answer holds a plan.
+"grant" has the model ask for leave to write in a folder outside its own,
+behind the feature the case turns on.
+"search" has the model search the web.
+
 Run it in an empty directory outside the repository, from a plain terminal,
 then turn the result into a fixture with scrub.py.
 """
@@ -65,12 +80,60 @@ MODEL = "gpt-6-luna"
 
 case, out_path = sys.argv[1], sys.argv[2]
 env = {k: v for k, v in os.environ.items() if k not in STRIP}
-if case in ("login", "config"):
+STAND_IN = ("trouble", "changes", "plan", "grant", "search")
+if case in ("login", "config") + STAND_IN:
     env["CODEX_HOME"] = os.path.abspath("codex-home")
     os.makedirs(env["CODEX_HOME"], exist_ok=True)
 if case == "config":
     with open(os.path.join(env["CODEX_HOME"], "config.toml"), "w") as config:
         config.write('model = "gpt-6-luna"\n\n[tui]\nnotifications = false\n')
+if case in STAND_IN:
+    import stand_in
+    PATCH = """*** Begin Patch
+*** Update File: {0}store.js
+@@
+-let a = 1;
++let a = 2;
+*** Add File: {0}queue.js
++export const queue = [];
++queue.push(1);
+*** Delete File: {0}notes.md
+*** End Patch"""
+    for prefix in ("", "old-"):
+        for name, contents in (("store.js", "let a = 1;\nlet b = 1;\n"), ("notes.md", "hello\n")):
+            with open(prefix + name, "w") as file:
+                file.write(contents)
+    refused = {"status": 401, "message": "invalid key"}
+    plans = {
+        "trouble": [{"status": 503, "message": "overloaded"}, None, "ok"] + [refused] * 9,
+        "changes": [[stand_in.patch(PATCH.format(""))], "done",
+                    [stand_in.patch(PATCH.format("old-"), "call_second")], "I will leave them.",
+                    [stand_in.call("exec_command", cmd="for i in 1 2 3; do echo line $i; sleep 0.5; done")],
+                    "ran"],
+        "plan": ["Let me see.\n<proposed_plan>\n# Offline queue\n\n1. Add queue.js\n2. Flush it when "
+                 "online\n</proposed_plan>", "on it"],
+        "grant": [[stand_in.call("request_permissions", reason="The shared folder holds the assets.",
+                                 permissions={"file_system": {"write": ["/srv/shared"]}})], "granted"],
+        "search": [[{"type": "web_search_call", "id": "ws_1", "status": "completed",
+                     "action": {"type": "search", "query": "gpui tab index",
+                                "queries": ["gpui tab index"]}},
+                    stand_in.message("Found it.")]],
+    }
+    extra = {"trouble": '[mcp_servers.linear]\ncommand = "/nonexistent/linear"\n',
+             "grant": "[features]\nrequest_permissions_tool = true\n"}.get(case, "")
+    env = {k: v for k, v in env.items()
+           if not k.startswith(("CLAUDE", "OPENAI")) and "proxy" not in k.lower()}
+    with open(os.path.join(env["CODEX_HOME"], "config.toml"), "w") as config:
+        config.write(f"""model = "{MODEL}"
+model_provider = "stand_in"
+{extra}
+[model_providers.stand_in]
+name = "Stand-in"
+base_url = "{stand_in.serve(plans[case])}"
+wire_api = "responses"
+stream_max_retries = 2
+request_max_retries = 0
+""")
 log = open(out_path, "w")
 
 
@@ -122,7 +185,10 @@ class Server:
                 return msg
 
     def start(self):
-        self.request("initialize", {"clientInfo": {"name": "vortex", "title": "Vortex", "version": "0.0.0"}})
+        params = {"clientInfo": {"name": "vortex", "title": "Vortex", "version": "0.0.0"}}
+        if case in STAND_IN:
+            params["capabilities"] = {"experimentalApi": True}
+        self.request("initialize", params)
         self.write({"method": "initialized"})
 
     def close(self):
@@ -310,6 +376,33 @@ def run():
             done = server.until("turn/completed")
             if done["params"]["threadId"] == thread_id:
                 break
+    elif case == "trouble":
+        thread_id = thread(server)
+        for _ in range(2):
+            turn(server, thread_id, text("Reply with the single word ok."))
+    elif case == "changes":
+        thread_id = thread(server, approvalPolicy="untrusted", sandbox="workspace-write")
+        turn(server, thread_id, text("Raise a, add a queue and drop the notes."), accept)
+
+        def steer_away(request):
+            server.request("turn/steer", {
+                "threadId": thread_id, "expectedTurnId": request["params"]["turnId"],
+                "input": text("Leave the old files alone.")})
+            return {"decision": "decline"}
+        turn(server, thread_id, text("Now the old ones."), steer_away)
+        turn(server, thread_id, text("Count to three."), accept)
+    elif case == "plan":
+        thread_id = thread(server, approvalPolicy="on-request", sandbox="read-only")
+        for mode, words in (("plan", "Add an offline queue."), ("default", "Implement the plan.")):
+            settings = {"model": MODEL, "reasoning_effort": None, "developer_instructions": None}
+            turn(server, thread_id, text(words),
+                 collaborationMode={"mode": mode, "settings": settings})
+    elif case == "grant":
+        thread_id = thread(server, approvalPolicy="on-request", sandbox="workspace-write")
+        turn(server, thread_id, text("Put the logo in the shared folder."),
+             lambda request: {"permissions": request["params"]["permissions"], "scope": "turn"})
+    elif case == "search":
+        turn(server, thread(server), text("Look up how tab indexes work in gpui."))
     elif case == "subagent":
         thread_id = thread(server)
         server.request("turn/start", {"threadId": thread_id, "input": text(

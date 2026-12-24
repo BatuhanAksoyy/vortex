@@ -128,7 +128,9 @@ impl ChatView {
                     .is_ok()
             {}
         });
+        let account = self.account.as_deref();
         Ok(LiveSession {
+            renewals: account.map_or(0, |id| self.accounts.read(cx).renewals(id)),
             pid: session.pid,
             commands: session.commands,
             _driver: cx.background_spawn(session.driver),
@@ -236,6 +238,9 @@ impl ChatView {
             }
         }
         self.apply_agent_state(&event, cx);
+        let Some(event) = self.hold_warning(event, cx) else {
+            return;
+        };
         self.follow_session(&event, cx);
         self.keep_note(&event, cx);
         self.start_timers(&event, cx);

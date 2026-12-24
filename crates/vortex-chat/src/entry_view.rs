@@ -28,12 +28,12 @@ use gpui_kit::{
 use vortex_agent::{Message, ToolCall};
 
 use crate::{
-    chat_view::{ChatView, RowGeometry},
+    chat_view::{ChatView, Remedy, RowGeometry},
     literal::literal_markdown,
     pictures,
     scale::{ScaledIcon as _, ScaledText as _},
     spinner, subagent_view, tool_format,
-    transcript::{Entry, EntryId, Subagents, ToolResult},
+    transcript::{Entry, EntryId, Subagents, Times, ToolResult},
 };
 
 /// Vertical centre of the first text line, where the dot sits.
@@ -60,6 +60,14 @@ pub struct EntryContext<'a> {
     pub line_below: bool,
     /// The text, with the search's matches, while a search shows them.
     pub found_text: Option<&'a Entity<TextViewState>>,
+    /// The harness's name, for what is said of it.
+    pub agent: &'static str,
+    /// What the row offers, for the failure the conversation ended with.
+    pub remedy: Option<Remedy>,
+    /// What a tool call still running printed so far.
+    pub printed: &'a str,
+    /// When the entry began and ended, as far as known.
+    pub times: Option<Times>,
 }
 
 /// Rows that sit on the timeline; user messages and notices interrupt it.
@@ -73,7 +81,7 @@ pub fn on_timeline(entry: &Entry) -> bool {
 pub fn render(entry: &Entry, context: &EntryContext, cx: &App) -> AnyElement {
     match entry {
         Entry::User(message) => user(message, context, cx),
-        Entry::Notice { text, is_error } => notice::render(text, *is_error, context, cx),
+        Entry::Notice { text, tone } => notice::render(text, *tone, context, cx),
         Entry::Text { text, .. } => {
             let body = context.found_text.map_or_else(
                 || TextView::markdown(("text", context.id), text.clone()),

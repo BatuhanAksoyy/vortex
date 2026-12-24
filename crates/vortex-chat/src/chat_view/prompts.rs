@@ -3,12 +3,13 @@
 
 use gpui_kit::prelude::*;
 use gpui_kit::{Context, Entity, EventEmitter, Focusable, Window};
-use vortex_agent::{Decision, SessionCommand};
+use vortex_agent::{Decision, PermissionRequest, Refusals, SessionCommand};
 
-use super::{ChatView, ShownPrompt};
+use super::{ChatEvent, ChatView, ShownPrompt};
 use crate::{
     permission_prompt::{Asker, CardEvent, PermissionPrompt},
     question_prompt::QuestionPrompt,
+    transcript::Status,
 };
 
 impl ChatView {
@@ -22,12 +23,45 @@ impl ChatView {
         let Some(request) = self.transcript.take_permission(request_id) else {
             return;
         };
+        let words = self.words_unheard(&decision);
+        // A plan is asked about once its turn has ended; agreed to, it is
+        // the next one.
+        let starts = decision == Decision::Allow && request.tool == "ExitPlanMode";
         self.send_command(SessionCommand::Permission {
             request_id: request.id,
             decision,
         });
+        if starts && self.status() != Status::Running {
+            self.transcript.start_running();
+            self.sync_spinner(cx);
+            cx.emit(ChatEvent::TurnStarted);
+        }
+        if let Some(words) = words {
+            self.send_refusal_words(&words, window, cx);
+        }
         self.sync_prompt(window, cx);
         cx.notify();
+    }
+
+    /// What the user said as they turned a request down, when the agent
+    /// does not hear it with the refusal.
+    fn words_unheard(&mut self, decision: &Decision) -> Option<String> {
+        let Decision::Deny { feedback } = decision else {
+            return None;
+        };
+        self.transcript.refused();
+        let heard = self.backend.features().refusals == Refusals::Heard;
+        feedback.clone().filter(|_| !heard)
+    }
+
+    /// Who asks, when it is a subagent, and how many requests wait.
+    pub(crate) fn request_origin(&self, request: &PermissionRequest) -> Option<String> {
+        let asker = self.transcript.asker(request);
+        let asker = asker.map(|agent| format!("From the subagent “{}”", agent.description));
+        let waiting = self.transcript.pending_count();
+        let place = (waiting > 1).then(|| format!("1 of {waiting} waiting for you"));
+        let parts: Vec<String> = asker.into_iter().chain(place).collect();
+        (!parts.is_empty()).then(|| parts.join(" · "))
     }
 
     /// Takes words typed at a card as a message: its box opens below the

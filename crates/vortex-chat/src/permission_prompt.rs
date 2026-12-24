@@ -3,6 +3,7 @@
 //! field to tell the agent what to do instead.
 
 mod detail;
+mod wording;
 
 use std::path::Path;
 
@@ -19,8 +20,9 @@ use gpui_kit::{
 };
 use vortex_agent::{Decision, PermissionRequest, Remember, RuleScope};
 
-use crate::{chat_view::ChatView, spinner, tool_format};
+use crate::{chat_view::ChatView, scale::ScaledText as _, spinner};
 use detail::Detail;
+pub(crate) use wording::{change_lines, describe};
 
 /// What the user does at a card that asks.
 pub enum CardEvent {
@@ -70,7 +72,7 @@ impl PermissionPrompt {
             }
         });
         let (title, detail) = describe(&request, root, agent);
-        let detail = Detail::new(&request, detail);
+        let detail = Detail::new(&request, detail, root);
         Self {
             request,
             title,
@@ -104,6 +106,16 @@ impl PermissionPrompt {
                     always(RuleScope::User),
                 ),
             ]),
+            Some(Remember::RulesEverywhere(_)) => options.push((
+                "permission-everywhere",
+                "Yes, and don't ask again in any project",
+                always(RuleScope::User),
+            )),
+            Some(Remember::Session) => options.push((
+                "permission-session",
+                "Yes, for this session",
+                always(RuleScope::Session),
+            )),
             Some(Remember::ProjectRule) => options.push((
                 "permission-always",
                 "Yes, and don't ask again in this project",
@@ -120,10 +132,14 @@ impl PermissionPrompt {
         options
     }
 
-    /// The rules "don't ask again" would add, e.g. `Bash(npm test:*)`.
+    /// What the rules "don't ask again" would add allow, in words.
     fn rules(&self) -> Option<String> {
         match &self.request.remember {
-            Some(Remember::Rules(names)) if !names.is_empty() => Some(names.join(", ")),
+            Some(Remember::Rules(rules) | Remember::RulesEverywhere(rules))
+                if !rules.is_empty() =>
+            {
+                Some(wording::allowed(rules))
+            }
             _ => None,
         }
     }
@@ -227,74 +243,15 @@ pub(crate) fn typed_text(event: &KeyDownEvent) -> Option<String> {
     (!text.is_empty() && text.chars().all(writes)).then(|| text.clone())
 }
 
-/// The question and the argument it is about, worded by tool.
-pub(crate) fn describe(request: &PermissionRequest, root: &Path, agent: &str) -> (String, String) {
-    if let Some(described) = describe_terminal(request) {
-        return described;
-    }
-    let detail = tool_format::detail(&request.input, root);
-    let file = tool_format::file_name(&request.input);
-    match (request.tool.as_str(), file) {
-        ("Edit" | "MultiEdit" | "Write" | "NotebookEdit", Some(file)) => {
-            (format!("Make this edit to {file}?"), String::new())
-        }
-        ("Bash", _) => {
-            let command = request
-                .input
-                .get("command")
-                .and_then(serde_json::Value::as_str);
-            (
-                format!("Allow {agent} to run this command?"),
-                command.unwrap_or(&detail).to_owned(),
-            )
-        }
-        ("ExitPlanMode", _) => {
-            let plan = request
-                .input
-                .get("plan")
-                .and_then(serde_json::Value::as_str);
-            (
-                "The plan is ready. Start implementing?".to_owned(),
-                plan.unwrap_or_default().to_owned(),
-            )
-        }
-        (tool, _) => (
-            format!("Allow {agent} to use {}?", tool_format::title(tool)),
-            detail,
-        ),
-    }
-}
-
-/// Vortex's terminal tools, which type into a shell the user sees.
-fn describe_terminal(request: &PermissionRequest) -> Option<(String, String)> {
-    let input = &request.input;
-    let text = |key: &str| input.get(key).and_then(serde_json::Value::as_str);
-    let terminal = input.get("terminal").and_then(serde_json::Value::as_u64);
-    match request.tool.as_str() {
-        "mcp__vortex__terminal_run" => {
-            let place = terminal.map_or_else(
-                || "a new terminal".to_owned(),
-                |number| format!("terminal {number}"),
-            );
-            let command = text("command").unwrap_or_default().to_owned();
-            Some((format!("Run this command in {place}?"), command))
-        }
-        "mcp__vortex__terminal_send" => {
-            let keys: Vec<&str> = input
-                .get("keys")
-                .and_then(serde_json::Value::as_array)
-                .map_or_default(|keys| keys.iter().filter_map(serde_json::Value::as_str).collect());
-            let typed = text("text").map(str::to_owned);
-            let pressed = (!keys.is_empty()).then(|| format!("Keys: {}", keys.join(", ")));
-            let detail: Vec<String> = typed.into_iter().chain(pressed).collect();
-            let number = terminal.unwrap_or_default();
-            Some((
-                format!("Type this into terminal {number}?"),
-                detail.join("\n"),
-            ))
-        }
-        _ => None,
-    }
+/// A line that explains the question, found in tests by its text.
+fn line(id: &'static str, text: String, color: gpui_kit::Hsla) -> impl IntoElement + Styled {
+    let text = SharedString::from(text);
+    div()
+        .id(id)
+        .test_support()
+        .aria_label(text.clone())
+        .text_color(color)
+        .child(text)
 }
 
 impl Focusable for PermissionPrompt {
@@ -305,6 +262,8 @@ impl Focusable for PermissionPrompt {
 
 impl Render for PermissionPrompt {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let chat = self.chat.upgrade();
+        let origin = chat.and_then(|chat| chat.read(cx).request_origin(&self.request));
         let options: Vec<AnyElement> = self
             .options()
             .into_iter()
@@ -324,6 +283,10 @@ impl Render for PermissionPrompt {
             .border_1()
             .border_color(spinner::accent(cx))
             .bg(theme.secondary)
+            .children(origin.map(|origin| {
+                let line = line("permission-origin", origin, theme.muted_foreground);
+                line.text_caption()
+            }))
             .child(
                 div()
                     .id("permission-title")
@@ -332,24 +295,15 @@ impl Render for PermissionPrompt {
                     .child(self.title.clone()),
             )
             .children(self.detail.render(&self.chat, cx))
-            .when_some(self.request.description.clone(), |this, description| {
-                this.child(
-                    div()
-                        .text_sm()
-                        .text_color(theme.muted_foreground)
-                        .child(description),
-                )
-            })
-            .when_some(self.rules(), |this, rules| {
-                this.child(
-                    div()
-                        .id("permission-rule")
-                        .test_support()
-                        .text_sm()
-                        .text_color(theme.muted_foreground)
-                        .child(format!("Rule: {rules}")),
-                )
-            })
+            .children(
+                self.request.description.clone().map(|said| {
+                    line("permission-description", said, theme.muted_foreground).text_sm()
+                }),
+            )
+            .children(
+                self.rules()
+                    .map(|rules| line("permission-rule", rules, theme.muted_foreground).text_sm()),
+            )
             .children(options)
             .child(
                 div()

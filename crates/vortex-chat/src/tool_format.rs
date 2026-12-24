@@ -15,6 +15,10 @@ const DETAIL_KEYS: &[&str] = &[
     "path",
     "url",
     "query",
+    // What a connected app is given: a mail, an issue.
+    "to",
+    "subject",
+    "title",
     "description",
     "prompt",
     // SendMessage: what the message asks.
@@ -26,7 +30,8 @@ const DETAIL_KEYS: &[&str] = &[
 ];
 
 /// How a tool is named in its row: MCP tools, which the CLI calls
-/// `mcp__<server>__<tool>`, by their own words, as `Browser Click`.
+/// `mcp__<server>__<tool>`, by their own words after the server's, as
+/// `Linear: Create Issue`; Vortex's own by theirs alone.
 pub fn title(tool: &str) -> String {
     match tool {
         "advisor" => return "Advisor".to_owned(),
@@ -34,13 +39,25 @@ pub fn title(tool: &str) -> String {
         "ExitPlanMode" => return "Plan".to_owned(),
         _ => {}
     }
-    let Some(name) = tool
-        .strip_prefix("mcp__")
-        .and_then(|rest| rest.split_once("__"))
-    else {
+    let Some((server, name)) = mcp_name(tool) else {
         return tool.to_owned();
     };
-    let words = name.1.split(['_', '-']).filter(|word| !word.is_empty());
+    if server == "vortex" {
+        return words(name);
+    }
+    // The servers a claude.ai account brings are named so by the CLI.
+    let server = server.strip_prefix("claude_ai_").unwrap_or(server);
+    format!("{}: {}", words(server), words(name))
+}
+
+/// The server and the tool of an MCP tool's name.
+pub fn mcp_name(tool: &str) -> Option<(&str, &str)> {
+    tool.strip_prefix("mcp__")?.split_once("__")
+}
+
+/// `create_issue` as `Create Issue`.
+fn words(name: &str) -> String {
+    let words = name.split(['_', '-']).filter(|word| !word.is_empty());
     let words: Vec<String> = words
         .map(|word| {
             let mut letters = word.chars();
@@ -50,6 +67,22 @@ pub fn title(tool: &str) -> String {
         })
         .collect();
     words.join(" ")
+}
+
+/// Everything a tool was given, a line for each argument: `to: a@b.c`.
+pub fn arguments(input: &Value) -> String {
+    let Some(given) = input.as_object() else {
+        return String::new();
+    };
+    let given = given.iter().filter(|(_, value)| !value.is_null());
+    let lines: Vec<String> = given
+        .map(|(name, value)| match value.as_str() {
+            Some(text) if text.contains('\n') => format!("{name}:\n{text}"),
+            Some(text) => format!("{name}: {text}"),
+            None => format!("{name}: {value}"),
+        })
+        .collect();
+    lines.join("\n")
 }
 
 /// The argument shown after the tool name, e.g. `npm test` for Bash. Paths
@@ -148,6 +181,8 @@ pub fn summary(tool: &str, output: &str) -> String {
         "advisor" if output.trim().is_empty() => {
             "Advised the model; the advice is not shown".to_owned()
         }
+        // Codex tells what it looked for, not what it found.
+        "WebSearch" if output.trim().is_empty() => "Searched the web".to_owned(),
         _ => output
             .lines()
             .map(str::trim)
@@ -178,9 +213,23 @@ mod tests {
     #[test]
     fn mcp_tools_are_named_by_their_own_words() {
         assert_eq!(title("mcp__vortex__browser_press_key"), "Browser Press Key");
-        assert_eq!(title("mcp__github__list-issues"), "List Issues");
+        assert_eq!(title("mcp__github__list-issues"), "Github: List Issues");
+        assert_eq!(
+            title("mcp__claude_ai_Google_Drive__search_files"),
+            "Google Drive: Search Files"
+        );
         assert_eq!(title("Bash"), "Bash");
         assert_eq!(title("mcp__odd"), "mcp__odd");
+    }
+
+    #[test]
+    fn a_tools_arguments_are_listed_by_name() {
+        let mail = json!({ "to": "a@b.c", "body": "Hi\nthere", "urgent": true, "cc": null });
+        let listed = arguments(&mail);
+        for line in ["to: a@b.c", "body:\nHi\nthere", "urgent: true"] {
+            assert!(listed.contains(line), "{listed}");
+        }
+        assert!(!listed.contains("cc"));
     }
 
     #[test]

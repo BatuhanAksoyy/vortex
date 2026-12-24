@@ -4,7 +4,10 @@
 use std::time::Duration;
 
 use gpui_kit::prelude::*;
-use gpui_kit::{AnyElement, App, Global, Hsla, component::ActiveTheme as _, div, px, rgb, white};
+use gpui_kit::{
+    AnyElement, App, Global, Hsla, SharedString, TestSupportExt as _, component::ActiveTheme as _,
+    div, px, rgb, white,
+};
 
 use crate::entry_view::{EntryContext, timeline_row};
 
@@ -116,6 +119,8 @@ pub fn accent_foreground(cx: &App) -> Hsla {
 pub enum Doing {
     Turn(usize),
     Compacting,
+    /// Waiting to ask its server again, in these words.
+    Retrying(String),
     /// Nothing: the user has something to answer first.
     Waiting,
 }
@@ -123,10 +128,11 @@ pub enum Doing {
 impl Doing {
     /// What the row says, without its ellipsis.
     #[must_use]
-    pub fn words(&self) -> &'static str {
+    pub fn words(&self) -> &str {
         match self {
             Self::Turn(turn) => VERBS[turn % VERBS.len()],
             Self::Compacting => "Compacting the conversation",
+            Self::Retrying(words) => words,
             Self::Waiting => "Waiting for your answer",
         }
     }
@@ -150,6 +156,12 @@ pub fn render(frame: usize, doing: &Doing, context: &EntryContext, cx: &App) -> 
                 .text_color(accent(cx))
                 .child(glyph),
         )
-        .child(div().child(format!("{verb}…")))
+        .child(
+            div()
+                .id("chat-doing")
+                .test_support()
+                .aria_label(SharedString::from(verb.to_owned()))
+                .child(format!("{verb}…")),
+        )
         .into_any_element()
 }

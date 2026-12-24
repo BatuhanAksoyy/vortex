@@ -25,7 +25,11 @@ pub(super) fn cover(
         .inset_0()
         .context_menu(move |menu, _, _| {
             let (id, view) = (id.clone(), view.clone());
-            menu.item(
+            let (again, chat) = (id.clone(), view.clone());
+            let sign_in = PopupMenuItem::new("Sign In Again").on_click(move |_, window, cx| {
+                let _ = chat.update(cx, |view, cx| view.sign_in_again(&again, window, cx));
+            });
+            menu.item(sign_in).item(
                 PopupMenuItem::new("Remove Account")
                     .disabled(in_use)
                     .on_click(move |_, window, cx| {

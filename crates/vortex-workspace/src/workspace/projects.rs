@@ -66,6 +66,10 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         match event {
+            ProjectEvent::SessionsAskedAgain => {
+                let backends = self.backends.clone();
+                project.update(cx, |project, cx| project.reload_sessions(&backends, cx));
+            }
             ProjectEvent::SessionsListed => {
                 self.restore_layout(window, cx);
                 self.sync_titles(project, cx);

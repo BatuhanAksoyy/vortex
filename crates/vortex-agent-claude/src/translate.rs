@@ -29,6 +29,8 @@ pub struct Translator {
     /// Each skill's other names, from the last skills reply.
     skill_handles: HashMap<String, Value>,
     tasks: subagent::Tasks,
+    /// What the session started without, as last told; see `system`.
+    missing: Option<String>,
     recaps: Recaps,
 }
 
@@ -173,7 +175,7 @@ impl Translator {
 
     fn on_decoded(&mut self, line: Line) -> Vec<AgentEvent> {
         match line {
-            Line::System(system) => system::events(system, &mut self.tasks),
+            Line::System(system) => system::events(system, &mut self.tasks, &mut self.missing),
             Line::StreamEvent(event) => stream::event(event).into_iter().collect(),
             Line::Assistant(message) => match self.recaps.output(&message) {
                 Some(recap) => vec![recap],

@@ -100,6 +100,9 @@ impl ChatView {
             }
         };
         let harness = short_title(self.backend.name());
+        if self.is_signed_out() {
+            return format!("{harness} · signed out");
+        }
         if email.is_empty() {
             format!("{harness} account")
         } else {
@@ -354,8 +357,8 @@ fn add_control(shown: &Shown, view: &WeakEntity<ChatView>, cx: &App) -> gpui_kit
             Button::new(id)
                 .ghost()
                 .row_labelled(Icon::new(IconName::Plus), label)
-                .on_click(move |_, _, cx| {
-                    let _ = view.update(cx, |view, cx| view.add_account(agent, cx));
+                .on_click(move |_, window, cx| {
+                    let _ = view.update(cx, |view, cx| view.add_account(agent, window, cx));
                 })
         });
     v_flex().children(buttons).into_any_element()

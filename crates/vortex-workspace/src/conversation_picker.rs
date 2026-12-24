@@ -25,7 +25,7 @@ use gpui_kit::{
 use vortex_agent::PastSession;
 use vortex_chat::scale::{ScaledButton as _, ScaledText as _};
 
-use crate::session_list::{Elsewhere, SessionList, day_group, heading, stamp};
+use crate::session_list::{Elsewhere, SessionList, SessionListEvent, day_group, heading, stamp};
 
 const SEARCH_REMS: f32 = 16.0;
 const NONE_MATCH: &str = "No conversations match the search.";
@@ -217,6 +217,34 @@ impl ConversationPicker {
     }
 }
 
+impl ConversationPicker {
+    /// Says whose conversations are missing, with a way to read them again.
+    fn unread(&self, cx: &Context<Self>) -> Option<impl IntoElement + use<>> {
+        let unread = self.sessions.read(cx).unread()?;
+        let again = Button::new("conversations-again")
+            .ghost()
+            .xsmall()
+            .label("Try Again")
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.sessions
+                    .update(cx, |_, cx| cx.emit(SessionListEvent::AskedAgain));
+            }));
+        Some(
+            h_flex()
+                .id("conversations-unread")
+                .test_support()
+                .aria_label(SharedString::from(unread.clone()))
+                .gap_2()
+                .px_2()
+                .pt_3()
+                .text_caption()
+                .text_color(cx.theme().warning)
+                .child(unread)
+                .child(again),
+        )
+    }
+}
+
 impl Render for ConversationPicker {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme();
@@ -253,6 +281,7 @@ impl Render for ConversationPicker {
                     .p_2()
                     .gap_0p5()
                     .overflow_y_scroll()
+                    .children(self.unread(cx))
                     .children(note)
                     .children(rows),
             )

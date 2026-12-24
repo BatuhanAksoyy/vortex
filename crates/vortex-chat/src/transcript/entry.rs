@@ -33,8 +33,28 @@ pub enum Entry {
     Subagent,
     Notice {
         text: String,
-        is_error: bool,
+        tone: Tone,
     },
+}
+
+/// How a notice reads.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Tone {
+    /// Said in passing.
+    #[default]
+    Plain,
+    /// Something beside the turn went wrong, which goes on.
+    Warning,
+    /// What the user asked of Vortex or the agent was not done.
+    Error,
+    /// The turn or the agent's process failed; the row offers what to do.
+    Failure,
+}
+
+impl Tone {
+    pub fn is_error(self) -> bool {
+        matches!(self, Self::Error | Self::Failure)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

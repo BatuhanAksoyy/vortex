@@ -17,7 +17,7 @@ import getpass, json, re, sys
 
 DROP_SYSTEM = {"hook_started", "hook_response"}
 KEEP_INIT = {"type", "subtype", "session_id", "cwd", "model", "permissionMode",
-             "claude_code_version", "tools", "mcp_servers", "slash_commands", "uuid"}
+             "claude_code_version", "tools", "mcp_servers", "plugin_errors", "slash_commands", "uuid"}
 
 
 def keep(record):
@@ -31,7 +31,7 @@ def shrink(msg):
     if msg.get("type") == "system" and msg.get("subtype") == "init":
         msg = {k: v for k, v in msg.items() if k in KEEP_INIT}
         msg["tools"] = ["Bash", "Edit", "Read", "Task", "Write"]
-        msg["mcp_servers"] = []
+        msg["mcp_servers"] = [server for server in msg["mcp_servers"] if server["status"] == "failed"]
         msg["slash_commands"] = ["compact", "review"]
     if msg.get("type") == "system" and msg.get("subtype") == "commands_changed":
         msg["commands"] = sample_commands(msg["commands"])

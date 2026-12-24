@@ -32,7 +32,7 @@ mod tool_format;
 mod transcript;
 mod usage_share;
 
-pub use agent_setup::{AgentSetup, Setup};
+pub use agent_setup::{AgentSetup, Setup, is_not_found as is_not_installed};
 pub use assets::Assets;
 pub use backends::{Backends, title as agent_title};
 pub use chat_view::{

@@ -165,17 +165,14 @@ fn inner_row(id: EntryId, agents: &Subagents, cx: &Context<AgentsDialog>) -> Any
 }
 
 fn facts(agent: &Subagent, agents: &Subagents, cx: &App) -> impl IntoElement + use<> {
-    let context = agent.request.map_or_else(
-        || "Not reported yet".to_owned(),
-        |request| {
-            let total = request.cached + request.written + request.uncached;
-            format!(
-                "{} tokens in the last request · {} read from cache",
-                tokens(total),
-                tokens(request.cached)
-            )
-        },
-    );
+    let context = agent.request.map(|request| {
+        let total = request.cached + request.written + request.uncached;
+        format!(
+            "{} tokens in the last request · {} read from cache",
+            tokens(total),
+            tokens(request.cached)
+        )
+    });
     let fact = |name: &'static str, value: String| {
         h_flex()
             .id(SharedString::from(format!(
@@ -194,13 +191,17 @@ fn facts(agent: &Subagent, agents: &Subagents, cx: &App) -> impl IntoElement + u
             )
             .child(div().min_w_0().child(value))
     };
-    let unknown = || "Not reported yet".to_owned();
+    // What a finished one did not say, it never will.
+    let told = |value: Option<String>| match value {
+        None if agent.end.is_none() => Some("Not reported yet".to_owned()),
+        value => value,
+    };
     v_flex()
         .gap_1()
         .child(fact("Status", subagent_view::full_status(agent, agents)))
-        .child(fact("Type", agent.kind.clone().unwrap_or_else(unknown)))
-        .child(fact("Model", agent.model.clone().unwrap_or_else(unknown)))
-        .child(fact("Context", context))
+        .children(told(agent.kind.clone()).map(|kind| fact("Type", kind)))
+        .children(told(agent.model.clone()).map(|model| fact("Model", model)))
+        .children(told(context).map(|context| fact("Context", context)))
 }
 
 /// What it was asked, as the chat's first message.

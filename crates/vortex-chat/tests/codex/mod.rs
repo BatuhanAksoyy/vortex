@@ -24,6 +24,8 @@ impl AgentBackend for Codex {
             ultracode: false,
             skills_and_hooks: false,
             prompt_cache: false,
+            steering: vortex_agent::Steering::Taken,
+            refusals: vortex_agent::Refusals::Steered,
         }
     }
 

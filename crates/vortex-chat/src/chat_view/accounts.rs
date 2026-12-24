@@ -1,14 +1,14 @@
-//! Which account the chat runs with: moving the conversation to another
-//! account, and adding one by signing in through the browser.
+//! Which account the chat runs with, and moving the conversation to another
+//! one.
 
 use gpui_kit::{
-    AppContext as _, Context, Subscription, Window,
+    Context, Subscription, Window,
     component::{WindowExt as _, button::ButtonVariant},
 };
-use vortex_accounts::{Account, Accounts, KnownUsage, UsualSignIn, usual_id};
+use vortex_accounts::{Accounts, KnownUsage, UsualSignIn, usual_id};
 use vortex_agent::AgentEvent;
 
-use super::{ChatView, accounts_state::PendingSignIn};
+use super::ChatView;
 use crate::{
     transcript::Status,
     usage_share::{self, AccountKey},
@@ -118,6 +118,8 @@ impl ChatView {
             self.accounts_panel.notice = None;
             self.ask_others_usage(cx);
             self.read_providers(cx);
+        } else if !open && self.accounts_panel.signing_in.is_none() {
+            self.accounts_panel.then_try_again = false;
         }
         self.accounts_panel.open = open;
         cx.notify();
@@ -216,79 +218,6 @@ impl ChatView {
         }
     }
 
-    /// Signs a new account of harness `agent` in; the CLI's sign-in page
-    /// opens in the browser.
-    pub(super) fn add_account(&mut self, agent: &str, cx: &mut Context<Self>) {
-        if self.accounts_panel.signing_in.is_some() {
-            return;
-        }
-        self.accounts_panel.error = None;
-        self.accounts_panel.notice = None;
-        match self.start_sign_in(agent, cx) {
-            Ok(pending) => self.accounts_panel.signing_in = Some(pending),
-            Err(error) => {
-                self.accounts_panel.error = Some(format!("Cannot add an account: {error:#}"));
-            }
-        }
-        cx.notify();
-    }
-
-    fn start_sign_in(&self, agent: &str, cx: &mut Context<Self>) -> anyhow::Result<PendingSignIn> {
-        let backend = match &self.backends {
-            Some(backends) => backends.get(agent),
-            None => self.backend.clone(),
-        };
-        let agent = backend.name();
-        let (id, env) = self.accounts.read(cx).reserve(agent)?;
-        let sign_in = match backend.sign_in(env) {
-            Ok(sign_in) => sign_in,
-            Err(error) => {
-                self.accounts.read(cx).release(&id);
-                return Err(error);
-            }
-        };
-        let url = sign_in.url;
-        let opener = cx.spawn(async move |_, cx| {
-            if let Ok(url) = url.recv().await {
-                cx.update(|cx| cx.open_url(&url));
-            }
-        });
-        let signing_in = cx.background_spawn(sign_in.done);
-        let finished = id.clone();
-        let done = cx.spawn(async move |this, cx| {
-            let result = signing_in.await;
-            let _ = this.update(cx, |this, cx| {
-                this.finish_sign_in(&finished, agent, result, cx);
-            });
-        });
-        Ok(PendingSignIn::new(Some(id), opener, done))
-    }
-
-    fn finish_sign_in(
-        &mut self,
-        id: &str,
-        agent: &str,
-        result: anyhow::Result<vortex_agent::Account>,
-        cx: &mut Context<Self>,
-    ) {
-        self.accounts_panel.signing_in = None;
-        let added = result.and_then(|signed_in| {
-            self.accounts.update(cx, |accounts, cx| {
-                let kept = keep(accounts, id, agent, signed_in);
-                cx.notify();
-                kept
-            })
-        });
-        match added {
-            Ok(notice) => self.accounts_panel.notice = Some(notice),
-            Err(error) => {
-                self.accounts.read(cx).release(id);
-                self.accounts_panel.error = Some(format!("The sign-in failed: {error:#}"));
-            }
-        }
-        cx.notify();
-    }
-
     /// Asks before removing account `id`: its sign-in is deleted and cannot
     /// be brought back, only signed in again.
     pub(super) fn confirm_remove_account(
@@ -345,18 +274,6 @@ impl ChatView {
         cx.notify();
     }
 
-    pub(super) fn cancel_sign_in(&mut self, cx: &mut Context<Self>) {
-        if let Some(id) = self
-            .accounts_panel
-            .signing_in
-            .take()
-            .and_then(|pending| pending.id)
-        {
-            self.accounts.read(cx).release(&id);
-        }
-        cx.notify();
-    }
-
     /// The name the panel and the transcript give added account `id`.
     pub(super) fn account_label(&self, id: &str, cx: &gpui_kit::App) -> String {
         self.accounts
@@ -372,26 +289,4 @@ pub(crate) fn first_added(accounts: &Accounts, agent: &str) -> Option<String> {
         .added_for(agent)
         .next()
         .map(|account| account.id.clone())
-}
-
-/// Adds the account signed in under `id`, unless it is already added; what
-/// to tell the user.
-fn keep(
-    accounts: &mut Accounts,
-    id: &str,
-    agent: &str,
-    signed_in: vortex_agent::Account,
-) -> anyhow::Result<String> {
-    if accounts.find_email(agent, &signed_in.email).is_some() {
-        accounts.release(id);
-        return Ok(format!("{} is already added.", signed_in.email));
-    }
-    let notice = format!("Added {}.", signed_in.email);
-    accounts.add(Account {
-        id: id.to_owned(),
-        email: signed_in.email,
-        plan: signed_in.plan,
-        agent: agent.to_owned(),
-    })?;
-    Ok(notice)
 }

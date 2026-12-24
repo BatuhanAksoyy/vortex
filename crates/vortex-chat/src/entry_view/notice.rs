@@ -1,20 +1,34 @@
-//! A line of Vortex's own between the agent's: a turn's end, or a failure
-//! told in a sentence with the agent's own words behind it.
+//! A line of Vortex's own between the agent's: a turn's end, a warning, or
+//! a failure told in a sentence with the agent's own words behind it and
+//! what to do about it.
 
 use gpui_kit::prelude::*;
-use gpui_kit::{AnyElement, App, SharedString, TestSupportExt, component::ActiveTheme, div};
+use gpui_kit::{
+    AnyElement, App, SharedString, TestSupportExt,
+    component::{ActiveTheme, button::Button, h_flex},
+    div,
+};
 
 use super::{EntryContext, toggle, tool_body::output_box};
-use crate::{failure, scale::ScaledText as _};
+use crate::{
+    chat_view::Remedy,
+    failure,
+    scale::{ScaledButton as _, ScaledText as _},
+    transcript::Tone,
+};
 
-pub(super) fn render(text: &str, is_error: bool, context: &EntryContext, cx: &App) -> AnyElement {
+pub(super) fn render(text: &str, tone: Tone, context: &EntryContext, cx: &App) -> AnyElement {
     let theme = cx.theme();
-    let color = if is_error {
-        theme.danger
-    } else {
-        theme.muted_foreground
+    let color = match tone {
+        Tone::Plain => theme.muted_foreground,
+        Tone::Warning => theme.warning,
+        Tone::Error | Tone::Failure => theme.danger,
     };
-    let sentence = is_error.then(|| failure::sentence(text)).flatten();
+    let sentence = match tone {
+        Tone::Plain | Tone::Warning => None,
+        Tone::Error => failure::sentence(text),
+        Tone::Failure => failure::of_turn(text, context.agent),
+    };
     let details = sentence.is_some();
     let shown = SharedString::from(sentence.unwrap_or_else(|| text.to_owned()));
     div()
@@ -31,7 +45,24 @@ pub(super) fn render(text: &str, is_error: bool, context: &EntryContext, cx: &Ap
                 .child(details_toggle(context, cx))
                 .children(output.flatten())
         })
+        .children(context.remedy.map(|remedy| offer(remedy, context)))
         .into_any_element()
+}
+
+fn offer(remedy: Remedy, context: &EntryContext) -> impl IntoElement + use<> {
+    let view = context.view.clone();
+    let id = match remedy {
+        Remedy::TryAgain => "notice-try-again",
+        Remedy::SignIn => "notice-sign-in",
+        Remedy::Compact => "notice-compact",
+    };
+    let button = Button::new(id)
+        .outline()
+        .control_labelled(remedy.icon(), remedy.label())
+        .on_click(move |_, window, cx| {
+            let _ = view.update(cx, |view, cx| view.apply_remedy(remedy, window, cx));
+        });
+    h_flex().pt_2().child(button)
 }
 
 fn details_toggle(context: &EntryContext, cx: &App) -> impl IntoElement + use<> {

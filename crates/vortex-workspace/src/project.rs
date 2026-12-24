@@ -33,6 +33,8 @@ type Scan = (Arc<[PathBuf]>, Vec<vortex_project::TreeNode>, bool);
 pub enum ProjectEvent {
     /// Its conversations were listed, or could not be.
     SessionsListed,
+    /// The user wants them listed again.
+    SessionsAskedAgain,
     /// A file picked on the Git page, to be shown in the editor.
     OpenFile(PathBuf),
     /// The Git page asked for the commit settings.
@@ -71,6 +73,7 @@ impl Project {
         let subscriptions = [
             cx.subscribe(&sessions, |_, _, event, cx| match event {
                 SessionListEvent::Loaded => cx.emit(ProjectEvent::SessionsListed),
+                SessionListEvent::AskedAgain => cx.emit(ProjectEvent::SessionsAskedAgain),
             }),
             cx.subscribe(&editor, |this, _, _: &Saved, cx| {
                 this.repo.update(cx, RepoStatus::refresh);
@@ -161,11 +164,7 @@ impl Project {
     /// Lists the conversations every harness stored for the folder, as one
     /// list.
     pub fn reload_sessions(&self, backends: &vortex_chat::Backends, cx: &mut Context<Self>) {
-        let listings = backends
-            .iter()
-            .map(|backend| backend.past_sessions(&self.root))
-            .collect();
-        let listing = crate::session_list::merged(listings);
+        let listing = crate::session_list::merged(backends, &self.root);
         self.sessions
             .update(cx, |sessions, cx| sessions.reload(listing, cx));
     }

@@ -6,6 +6,8 @@ use serde_json::Value;
 pub struct PermissionRequest {
     pub id: String,
     pub tool: String,
+    /// The tool's own arguments; for several files changed at once,
+    /// `changes`, each a tool's arguments with its name under `tool`.
     pub input: Value,
     pub description: Option<String>,
     pub remember: Option<Remember>,
@@ -55,6 +57,10 @@ pub enum Remember {
     /// Permission rules for this kind of call, as the agent writes them,
     /// e.g. `Bash(npm test:*)`.
     Rules(Vec<String>),
+    /// Rules the agent keeps for every project, and has no other kind of.
+    RulesEverywhere(Vec<String>),
+    /// Nothing asked about like this again until the agent process ends.
+    Session,
     /// Save the tool’s proposed permission for this project.
     ProjectRule,
     /// Accept file edits without asking for the rest of the session.

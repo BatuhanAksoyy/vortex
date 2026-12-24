@@ -5,7 +5,7 @@ use async_process::{Child, ChildStdin, Stdio};
 use futures::{AsyncBufReadExt as _, AsyncReadExt as _, StreamExt as _, io::BufReader, stream};
 use vortex_agent::{
     AgentBackend, AgentEvent, Features, PastMessage, PastSession, Pending, Program, Provider,
-    Session, SessionCommand, SessionSpec, SignIn,
+    Refusals, Session, SessionCommand, SessionSpec, SignIn, Steering,
 };
 
 use crate::{
@@ -146,6 +146,11 @@ impl AgentBackend for AcpBackend {
             ultracode: false,
             skills_and_hooks: false,
             prompt_cache: false,
+            steering: match self.agent {
+                Agent::OpenCode => Steering::Taken,
+                Agent::Antigravity => Steering::Waits,
+            },
+            refusals: Refusals::EndTurn,
         }
     }
 }

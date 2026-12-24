@@ -6,7 +6,7 @@ use futures::{AsyncBufReadExt as _, AsyncReadExt as _, StreamExt as _, io::BufRe
 use serde_json::Value;
 use vortex_agent::{
     AgentBackend, AgentEvent, Boosts, Features, HarnessSettings, OneShot, PastMessage, PastSession,
-    Pending, Session, SessionCommand, SessionSpec, SignIn,
+    Pending, Refusals, Session, SessionCommand, SessionSpec, SignIn, Steering,
 };
 
 use crate::{
@@ -97,6 +97,9 @@ impl AgentBackend for CodexBackend {
             ultracode: false,
             skills_and_hooks: false,
             prompt_cache: false,
+            steering: Steering::Taken,
+            // Codex takes only a yes or a no.
+            refusals: Refusals::Steered,
         }
     }
 

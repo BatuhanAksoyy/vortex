@@ -48,6 +48,10 @@ impl Translator {
                 sending(self.ask("account/rateLimits/read", Value::Null))
             }
             SessionCommand::RefreshModels => sending(self.ask("model/list", json!({}))),
+            SessionCommand::SetMode(mode) => Step {
+                events: self.pick_mode(mode),
+                ..Step::default()
+            },
             SessionCommand::StopSubagent(call) => self.stop_subagent(&call).map_or_default(sending),
             command => self.answer(command).map_or_default(reporting),
         }
@@ -60,10 +64,6 @@ impl Translator {
             SessionCommand::SetModel(model) => {
                 self.start.model = Some(model.clone());
                 AgentEvent::ModelChanged(model)
-            }
-            SessionCommand::SetMode(mode) => {
-                self.start.mode = mode;
-                AgentEvent::ModeChanged(mode)
             }
             SessionCommand::SetEffort(effort) => {
                 self.start.effort = Some(effort);
@@ -93,7 +93,11 @@ impl Translator {
                 json!({ "threadId": thread, "expectedTurnId": turn, "input": input }),
             )
         } else {
-            let params = self.turn_params(&thread, &input);
+            let mut params = self.turn_params(&thread, &input);
+            self.modes.begins(self.start.mode);
+            if let Some(mode) = self.collaboration_mode() {
+                params["collaborationMode"] = mode;
+            }
             self.ask("turn/start", params)
         };
         sending(out)

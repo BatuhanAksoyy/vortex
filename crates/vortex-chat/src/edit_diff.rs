@@ -28,13 +28,24 @@ pub enum LineKind {
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct EditDiff {
     pub lines: Vec<(LineKind, String)>,
-    /// A Write replaces the whole file, so its lines are numbered from 1.
-    pub whole_file: bool,
+    pub extent: Extent,
+}
+
+/// How much of the file a change's lines are.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Extent {
+    /// Those that change, and some around them.
+    #[default]
+    Parts,
+    /// The whole file as it is written.
+    Written,
+    /// The whole file, which goes.
+    Deleted,
 }
 
 /// Whether `tool` changes files by lines that [`EditDiff::of`] can read.
 pub fn is_edit(tool: &str) -> bool {
-    matches!(tool, "Edit" | "MultiEdit" | "Write")
+    matches!(tool, "Edit" | "MultiEdit" | "Write" | "Delete")
 }
 
 impl EditDiff {
@@ -42,6 +53,7 @@ impl EditDiff {
     pub fn of(tool: &str, input: &Value) -> Option<Self> {
         let mut diff = Self::default();
         match tool {
+            "Edit" if input.get("patch").is_some() => diff.push_patch(text(input.get("patch"))),
             "Edit" => diff.push_edit(input),
             "MultiEdit" => input
                 .get("edits")?
@@ -49,13 +61,41 @@ impl EditDiff {
                 .iter()
                 .for_each(|edit| diff.push_edit(edit)),
             "Write" => {
-                let written = text(input.get("content")).lines();
-                diff.lines = written.map(|line| (LineKind::Added, line.into())).collect();
-                diff.whole_file = true;
+                diff.push_file(LineKind::Added, input);
+                diff.extent = Extent::Written;
+            }
+            "Delete" => {
+                diff.push_file(LineKind::Removed, input);
+                diff.extent = Extent::Deleted;
             }
             _ => return None,
         }
         Some(diff)
+    }
+
+    /// A whole file's lines are numbered from 1.
+    pub fn numbered(&self) -> bool {
+        self.extent != Extent::Parts
+    }
+
+    fn push_file(&mut self, kind: LineKind, input: &Value) {
+        let lines = text(input.get("content")).lines();
+        self.lines = lines.map(|line| (kind, line.into())).collect();
+    }
+
+    /// The lines of a unified diff, which says itself where they stand.
+    fn push_patch(&mut self, patch: &str) {
+        for line in patch.lines() {
+            let (kind, text) = match line.split_at_checked(1) {
+                Some(("@", _)) if self.lines.is_empty() => continue,
+                Some(("@", _)) => (LineKind::Plain, GAP),
+                Some(("+", text)) => (LineKind::Added, text),
+                Some(("-", text)) => (LineKind::Removed, text),
+                Some((" ", text)) => (LineKind::Plain, text),
+                _ => (LineKind::Plain, line),
+            };
+            self.lines.push((kind, text.to_owned()));
+        }
     }
 
     fn push_edit(&mut self, edit: &Value) {
@@ -82,9 +122,11 @@ impl EditDiff {
 
     pub fn summary(&self) -> String {
         let count = |kind| self.lines.iter().filter(|line| line.0 == kind).count();
-        match (count(LineKind::Added), self.whole_file) {
-            (added, true) => format!("Wrote {}", plural(added, "line")),
-            (added, false) => changed(added, count(LineKind::Removed)),
+        let (added, removed) = (count(LineKind::Added), count(LineKind::Removed));
+        match self.extent {
+            Extent::Parts => changed(added, removed),
+            Extent::Written => format!("Wrote {}", plural(added, "line")),
+            Extent::Deleted => format!("Deleted {}", plural(removed, "line")),
         }
     }
 
@@ -189,10 +231,21 @@ mod tests {
         assert_eq!(multi.summary(), "Added 2 lines, removed 1 line");
         let write = EditDiff::of("Write", &json!({ "content": "1\n2" })).unwrap();
         assert_eq!(
-            (write.whole_file, write.summary()),
+            (write.numbered(), write.summary()),
             (true, "Wrote 2 lines".to_owned())
         );
         assert_eq!(EditDiff::of("Bash", &json!({})), None);
+    }
+
+    #[test]
+    fn a_unified_diff_and_a_deleted_file_are_covered() {
+        let patch = "@@ -1,2 +1,2 @@\n a\n-b\n+c\n@@ -9 +9,2 @@\n+d\n";
+        let edit = EditDiff::of("Edit", &json!({ "patch": patch })).unwrap();
+        assert_eq!(edit.summary(), "Added 2 lines, removed 1 line");
+        assert_eq!(edit.marked(200).unwrap(), " a\n-b\n+c\n ⋯\n+d");
+        let gone = EditDiff::of("Delete", &json!({ "content": "x\ny" })).unwrap();
+        assert_eq!(gone.summary(), "Deleted 2 lines");
+        assert_eq!(gone.marked(200).unwrap(), "-x\n-y");
     }
 
     #[test]

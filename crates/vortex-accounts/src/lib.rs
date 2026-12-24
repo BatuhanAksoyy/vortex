@@ -9,6 +9,7 @@
 
 mod codex_home;
 mod keychain;
+mod renew;
 mod usage;
 mod usual;
 
@@ -85,6 +86,8 @@ pub struct Accounts {
     not_before: HashMap<String, SystemTime>,
     /// Until when an account's asks are taken to be refused.
     refused: HashMap<String, SystemTime>,
+    /// How often each account was signed in again since Vortex started.
+    renewals: HashMap<String, u32>,
 }
 
 impl Accounts {
@@ -108,6 +111,7 @@ impl Accounts {
             usual,
             not_before: HashMap::new(),
             refused: HashMap::new(),
+            renewals: HashMap::new(),
         })
     }
 
@@ -121,6 +125,7 @@ impl Accounts {
             usual: HashMap::new(),
             not_before: HashMap::new(),
             refused: HashMap::new(),
+            renewals: HashMap::new(),
         }
     }
 

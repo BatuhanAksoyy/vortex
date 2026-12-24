@@ -47,11 +47,24 @@ pub enum Line {
 #[derive(Debug, Deserialize)]
 #[serde(tag = "subtype", rename_all = "snake_case")]
 pub enum System {
-    Init {
-        session_id: String,
-        model: String,
+    Init(Init),
+    /// The server did not answer; the CLI asks again after the delay.
+    ApiRetry {
+        attempt: u32,
         #[serde(default)]
-        claude_code_version: Option<String>,
+        max_retries: Option<u32>,
+        #[serde(default)]
+        retry_delay_ms: u64,
+        /// The answer's HTTP status; none when no answer came.
+        #[serde(default)]
+        error_status: Option<u16>,
+    },
+    /// What the CLI or a hook has to say, `warning` or lighter in `level`.
+    Informational {
+        #[serde(default)]
+        content: String,
+        #[serde(default)]
+        level: String,
     },
     /// Sent when the session's state changes, e.g. its permission mode,
     /// or while it compacts the conversation: `compacting`, repeated as
@@ -111,6 +124,33 @@ pub enum System {
     },
     #[serde(other)]
     Other,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct Init {
+    pub session_id: String,
+    pub model: String,
+    #[serde(default)]
+    pub claude_code_version: Option<String>,
+    #[serde(default)]
+    pub mcp_servers: Vec<McpServer>,
+    #[serde(default)]
+    pub plugin_errors: Vec<PluginError>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct McpServer {
+    pub name: String,
+    #[serde(default)]
+    pub status: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct PluginError {
+    #[serde(default)]
+    pub plugin: String,
+    #[serde(default)]
+    pub message: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -321,6 +361,9 @@ pub struct TurnResult {
     pub subtype: String,
     #[serde(default)]
     pub result: Option<String>,
+    /// Why a turn failed that has no `result`.
+    #[serde(default)]
+    pub errors: Vec<String>,
     #[serde(default)]
     pub terminal_reason: Option<String>,
     /// Set on turns the API refused, which still end with `success`.

@@ -12,6 +12,10 @@ impl ChatView {
     pub fn provider_signed_in(&mut self, agent: &str, window: &mut Window, cx: &mut Context<Self>) {
         if self.backend.name() == agent && !self.backend.supports_accounts() {
             self.restart_when_idle("Reconnected after sign-in", window, cx);
+            if std::mem::take(&mut self.accounts_panel.then_try_again) {
+                self.set_accounts_open(false, cx);
+                self.try_again(window, cx);
+            }
         }
     }
 

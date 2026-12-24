@@ -27,7 +27,7 @@ impl Transcript {
     }
 
     /// Marks a turn as running; one already running keeps the time it began.
-    pub(super) fn start_running(&mut self) {
+    pub fn start_running(&mut self) {
         if self.status != Status::Running {
             self.running_since = Some(SystemTime::now());
         }

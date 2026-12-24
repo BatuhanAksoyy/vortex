@@ -156,6 +156,7 @@ impl ChatView {
     pub fn new_conversation(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.session = None;
         self.handoff = None;
+        self.held_warnings.clear();
         self.conversation = None;
         self.history_load = None;
         self.transcript = Transcript::default();

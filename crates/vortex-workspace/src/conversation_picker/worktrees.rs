@@ -34,11 +34,8 @@ impl ConversationPicker {
         let found = cx.background_spawn(async move { vortex_git::kept_worktrees(&project) });
         self.kept_load = Some(cx.spawn(async move |this, cx| {
             for (branch, folder) in found.await.unwrap_or_default() {
-                let listings = (backends.iter())
-                    .map(|backend| backend.past_sessions(&folder))
-                    .collect();
-                let listed = cx.background_spawn(merged(listings)).await;
-                let listed = listed.unwrap_or_default();
+                let listing = merged(&backends, &folder);
+                let listed = cx.background_spawn(listing).await.sessions;
                 let _ = this.update(cx, |this, cx| this.add_kept(listed, &folder, &branch, cx));
             }
         }));

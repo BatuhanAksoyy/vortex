@@ -50,6 +50,10 @@ pub enum Part {
     WholeOutput,
     /// An edit on the card that asks for leave to make it.
     Asked,
+    /// One of several there.
+    AskedAmong,
+    /// What a connected app's tool was given.
+    Given,
 }
 
 impl Part {
@@ -57,7 +61,8 @@ impl Part {
         match self {
             Self::Command => "tool-command",
             Self::Output | Self::WholeOutput => "tool-output",
-            Self::Asked => "asked-edit",
+            Self::Asked | Self::AskedAmong => "asked-edit",
+            Self::Given => "tool-given",
         }
     }
 
@@ -65,21 +70,23 @@ impl Part {
         match self {
             Self::Command => "tool-command-copy",
             Self::Output | Self::WholeOutput => "tool-output-copy",
-            Self::Asked => "asked-edit-copy",
+            Self::Asked | Self::AskedAmong => "asked-edit-copy",
+            Self::Given => "tool-given-copy",
         }
     }
 
     fn line_id(self) -> &'static str {
         match self {
             Self::Command => "command-line",
-            Self::Asked => "asked-line",
+            Self::Asked | Self::AskedAmong => "asked-line",
+            Self::Given => "given-line",
             _ => "line",
         }
     }
 
     fn first_row(self) -> u64 {
         match self {
-            Self::Command => 0,
+            Self::Command | Self::Given => 0,
             _ => OUTPUT_ROWS,
         }
     }
@@ -87,7 +94,7 @@ impl Part {
     /// How tall the box may be before it scrolls.
     fn max_height(self) -> Option<Rems> {
         match self {
-            Self::Command | Self::Output => Some(MAX_HEIGHT),
+            Self::Command | Self::Given | Self::Output | Self::AskedAmong => Some(MAX_HEIGHT),
             Self::Asked => Some(ASKED_HEIGHT),
             Self::WholeOutput => None,
         }

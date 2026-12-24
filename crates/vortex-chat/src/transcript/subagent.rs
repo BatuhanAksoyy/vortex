@@ -37,6 +37,8 @@ pub struct Subagent {
     pub steps: Vec<Step>,
     /// What came of the last attempt to stop it.
     pub stop: Option<StopAttempt>,
+    /// It waits for the user to answer a request.
+    pub asking: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -231,6 +233,7 @@ impl Transcript {
             summary: None,
             steps: Vec::new(),
             stop: None,
+            asking: false,
         };
         self.agents.0.insert(card, agent);
         true

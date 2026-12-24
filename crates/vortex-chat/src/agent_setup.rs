@@ -42,7 +42,8 @@ impl AgentSetup {
 }
 
 /// Whether `error`, from starting the agent, says its program is missing.
-pub(crate) fn is_not_found(error: &anyhow::Error) -> bool {
+#[must_use]
+pub fn is_not_found(error: &anyhow::Error) -> bool {
     error.chain().any(|cause| {
         cause
             .downcast_ref::<std::io::Error>()

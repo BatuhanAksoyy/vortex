@@ -14,6 +14,7 @@ use crate::{
     protocol::{
         CommandExecutionStatus, FileUpdateChange, PatchApplyStatus, PatchChangeKind, ThreadItem,
         ThreadItemCommandExecution, ThreadItemFileChange, ThreadItemMcpToolCall,
+        ThreadItemWebSearch, WebSearchAction,
     },
 };
 
@@ -33,14 +34,11 @@ pub fn started(item: &ThreadItem) -> Vec<AgentEvent> {
         }
         ThreadItem::FileChange(change) => (change.changes.iter().enumerate())
             .map(|(index, file)| {
-                let name = match file.kind {
-                    PatchChangeKind::Add => "Write",
-                    _ => "Edit",
-                };
+                let change_of_file = file_change(file);
                 call(
                     &change_id(change, index),
-                    name,
-                    json!({ "file_path": file.path }),
+                    change_of_file.tool,
+                    change_of_file.input,
                 )
             })
             .collect(),
@@ -49,11 +47,7 @@ pub fn started(item: &ThreadItem) -> Vec<AgentEvent> {
             vec![call(&tool.id, &name, tool.arguments.clone())]
         }
         ThreadItem::WebSearch(search) => {
-            vec![call(
-                &search.id,
-                "WebSearch",
-                json!({ "query": search.query }),
-            )]
+            vec![call(&search.id, "WebSearch", searched_for(search))]
         }
         ThreadItem::ImageView(view) => {
             vec![call(&view.id, "Read", json!({ "file_path": view.path }))]
@@ -68,9 +62,60 @@ pub fn completed(item: &ThreadItem) -> Vec<AgentEvent> {
         ThreadItem::CommandExecution(run) => vec![command_result(run)],
         ThreadItem::FileChange(change) => file_results(change),
         ThreadItem::McpToolCall(tool) => vec![tool_result(tool)],
-        ThreadItem::WebSearch(search) => vec![result(&search.id, String::new(), false)],
+        // Codex learns what was searched for only as the search ends.
+        ThreadItem::WebSearch(search) => vec![
+            AgentEvent::ToolInput {
+                id: search.id.clone(),
+                input: searched_for(search),
+            },
+            result(&search.id, String::new(), false),
+        ],
         ThreadItem::ImageView(view) => vec![view_result(&view.id, Path::new(&view.path))],
         _ => Vec::new(),
+    }
+}
+
+/// What the model looked for on the web, or the page it opened there.
+fn searched_for(search: &ThreadItemWebSearch) -> Value {
+    let opened = match &search.action {
+        Some(WebSearchAction::OpenPage(page)) => page.url.as_ref(),
+        Some(WebSearchAction::FindInPage(find)) => find.url.as_ref(),
+        _ => None,
+    };
+    match opened {
+        Some(url) => json!({ "url": url }),
+        None => json!({ "query": search.query }),
+    }
+}
+
+/// How a patch changes one file, as the call of a tool that does just that.
+#[derive(Clone, Debug, PartialEq)]
+pub struct FileChange {
+    pub tool: &'static str,
+    pub path: String,
+    pub input: Value,
+}
+
+pub fn file_change(file: &FileUpdateChange) -> FileChange {
+    let path = &file.path;
+    let (tool, input) = match &file.kind {
+        // Codex gives an added or deleted file's text where a change's diff
+        // would be.
+        PatchChangeKind::Add => (
+            "Write",
+            json!({ "file_path": path, "content": file.diff, "new_file": true }),
+        ),
+        PatchChangeKind::Delete => ("Delete", json!({ "file_path": path, "content": file.diff })),
+        PatchChangeKind::Update(update) => (
+            "Edit",
+            json!({ "file_path": path, "patch": file.diff, "moved_to": update.move_path }),
+        ),
+        PatchChangeKind::Unrecognized => ("Edit", json!({ "file_path": path, "patch": file.diff })),
+    };
+    FileChange {
+        tool,
+        path: path.clone(),
+        input,
     }
 }
 
@@ -141,10 +186,11 @@ fn file_results(change: &ThreadItemFileChange) -> Vec<AgentEvent> {
         .collect()
 }
 
-/// A new file's text shows in the card already; only a change gets hunks.
+/// An added or deleted file's text shows in the row already; only a change
+/// gets hunks.
 fn file_patch(file: &FileUpdateChange) -> Vec<vortex_agent::Hunk> {
     match file.kind {
-        PatchChangeKind::Add => Vec::new(),
+        PatchChangeKind::Add | PatchChangeKind::Delete => Vec::new(),
         _ => patch::hunks(&file.diff),
     }
 }

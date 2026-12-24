@@ -1,6 +1,7 @@
 //! The chat panel's state: one agent session, its transcript, the open
 //! permission prompt and the composer. Layout lives in `layout`.
 
+mod account_sign_in;
 mod accounts;
 pub(crate) use accounts::first_added;
 mod accounts_panel;
@@ -33,6 +34,7 @@ mod picture_viewer;
 mod pinned;
 mod provider_sign_in;
 pub(crate) use pinned::RowGeometry;
+pub(crate) use trouble::Remedy;
 mod idle_compact;
 mod processes_page;
 mod prompts;
@@ -52,6 +54,7 @@ mod skills_panel;
 mod slash_menu;
 mod sleep;
 mod tokens_panel;
+mod trouble;
 mod turn_keys;
 mod usage_ask;
 pub mod while_running;
@@ -78,6 +81,8 @@ use slash_menu::SlashMenu;
 
 /// A running agent process. Dropping it stops the process.
 struct LiveSession {
+    /// How often its account had been signed in again as it started.
+    renewals: u32,
     pid: Option<u32>,
     commands: async_channel::Sender<SessionCommand>,
     _driver: Task<()>,
@@ -179,6 +184,8 @@ pub struct ChatView {
     limit_timer: Option<Task<()>>,
     /// A usage limit cut the last turn off; another account carries it on.
     cut_by_limit: bool,
+    /// What the agent warned of before anything was said here.
+    held_warnings: Vec<String>,
     /// The site the agent's browser waits for the user's leave on, which the
     /// browser panel asks about; the phone is asked too.
     site_ask: Option<String>,
@@ -251,6 +258,7 @@ impl ChatView {
             spinner: None,
             limit_timer: None,
             cut_by_limit: false,
+            held_warnings: Vec::new(),
             site_ask: None,
             cache_timer: None,
             usage_asks: usage_ask::UsageAsks::new(cx),
@@ -311,6 +319,7 @@ impl ChatView {
         let changed = cx.observe_in(accounts, window, |this, _, window, cx| {
             this.leave_removed_account(window, cx);
             this.adopt_added_account(window, cx);
+            this.follow_renewal(window, cx);
             // Another chat with the same account may have learned newer
             // usage.
             this.recall_usage(cx);

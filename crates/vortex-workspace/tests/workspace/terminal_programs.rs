@@ -15,6 +15,8 @@ async fn a_program_in_a_terminal_ends_only_once_agreed_to(cx: &mut TestAppContex
     let started = dir.path().join("started");
     let (window, _) = open_workspace_keeping(cx, dir.path().to_path_buf(), Some(data.path()));
     let window = window.into();
+    // The shell's output wakes the test from its own thread.
+    cx.executor().allow_parking();
     press(cx, window, "ctrl-`");
     cx.executor().timer(Duration::from_secs(1)).await;
     cx.run_until_parked();

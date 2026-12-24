@@ -1,7 +1,9 @@
 //! The CLI's `system` lines: the session starting, its state changing, the
 //! commands on offer, and the subagents it runs.
 
-use vortex_agent::{AgentEvent, Compaction};
+use std::time::{Duration, SystemTime};
+
+use vortex_agent::{AgentEvent, Compaction, Retry, RetryCause};
 
 use crate::{
     control,
@@ -9,7 +11,13 @@ use crate::{
     wire,
 };
 
-pub fn events(system: wire::System, tasks: &mut Tasks) -> Vec<AgentEvent> {
+/// `missing` is what the session was last said to start without: the CLI
+/// says so again before every turn.
+pub fn events(
+    system: wire::System,
+    tasks: &mut Tasks,
+    missing: &mut Option<String>,
+) -> Vec<AgentEvent> {
     let event = match system {
         wire::System::Status {
             permission_mode,
@@ -29,15 +37,19 @@ pub fn events(system: wire::System, tasks: &mut Tasks) -> Vec<AgentEvent> {
                 after: compact_metadata.post_tokens,
             }))
         }
-        wire::System::Init {
-            session_id,
-            model,
-            claude_code_version,
-        } => Some(AgentEvent::Started {
-            session_id,
-            model,
-            cli_version: claude_code_version,
-        }),
+        wire::System::Init(init) => return started(init, missing),
+        wire::System::ApiRetry {
+            attempt,
+            max_retries,
+            retry_delay_ms,
+            error_status,
+        } => Some(AgentEvent::Retrying(Retry {
+            cause: RetryCause::of_status(error_status),
+            attempt,
+            of: max_retries,
+            at: Some(SystemTime::now() + Duration::from_millis(retry_delay_ms)),
+        })),
+        wire::System::Informational { content, level } => said(content, &level),
         wire::System::ThinkingTokens {
             estimated_tokens_delta,
         } => (estimated_tokens_delta > 0)
@@ -50,6 +62,40 @@ pub fn events(system: wire::System, tasks: &mut Tasks) -> Vec<AgentEvent> {
         task => task_event(task, tasks),
     };
     event.into_iter().collect()
+}
+
+fn started(init: wire::Init, missing: &mut Option<String>) -> Vec<AgentEvent> {
+    let now = not_loaded(&init.mcp_servers, &init.plugin_errors);
+    let told = now.clone().filter(|_| now != *missing);
+    *missing = now;
+    let started = AgentEvent::Started {
+        session_id: init.session_id,
+        model: init.model,
+        cli_version: init.claude_code_version,
+    };
+    let told = told.map(AgentEvent::Warning);
+    [started].into_iter().chain(told).collect()
+}
+
+fn said(content: String, level: &str) -> Option<AgentEvent> {
+    match level {
+        _ if content.trim().is_empty() => None,
+        "warning" | "error" => Some(AgentEvent::Warning(content)),
+        _ => Some(AgentEvent::Note(content)),
+    }
+}
+
+/// What the session starts without though it is set up, in one line. A
+/// server that waits for a sign-in is left out: Claude's own connectors do
+/// so for good.
+fn not_loaded(servers: &[wire::McpServer], plugins: &[wire::PluginError]) -> Option<String> {
+    let servers = servers.iter().filter(|server| server.status == "failed");
+    let servers = servers.map(|server| format!("the MCP server {}", server.name));
+    let plugins = plugins
+        .iter()
+        .map(|error| format!("the plugin {} ({})", error.plugin, error.message));
+    let missing: Vec<String> = servers.chain(plugins).collect();
+    (!missing.is_empty()).then(|| format!("Did not load: {}", missing.join(", ")))
 }
 
 /// What a `status` line says: a new permission mode, compacting under way,

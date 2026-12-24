@@ -9,6 +9,31 @@ pub struct Features {
     /// Ultracode: the highest effort short of max, with work spread over
     /// subagents.
     pub ultracode: bool,
+    pub steering: Steering,
+    pub refusals: Refusals,
+}
+
+/// What becomes of a message for the turn that runs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Steering {
+    /// The agent takes it at its next step, also one to hand to a subagent
+    /// in the background.
+    Taken,
+    /// The agent refuses it; it waits for the turn to end.
+    Waits,
+}
+
+/// How an agent hears what the user says as they turn a request down.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Refusals {
+    /// With the refusal itself.
+    Heard,
+    /// It hears only the refusal; the turn goes on and takes the words as a
+    /// message.
+    Steered,
+    /// It hears only the refusal, which ends its turn; the words start the
+    /// next one.
+    EndTurn,
 }
 
 impl Features {
@@ -16,6 +41,8 @@ impl Features {
         skills_and_hooks: true,
         prompt_cache: true,
         ultracode: true,
+        steering: Steering::Taken,
+        refusals: Refusals::Heard,
     };
 }
 

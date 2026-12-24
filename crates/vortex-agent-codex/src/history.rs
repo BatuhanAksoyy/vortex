@@ -4,24 +4,39 @@
 use std::{path::Path, time::Duration};
 
 use serde_json::json;
-use vortex_agent::{AgentEvent, BlockKey, Message, PastMessage, PastSession};
+use vortex_agent::{
+    AgentEvent, BlockKey, Compaction, Message, PastMessage, PastSession, TurnOutcome,
+};
 
 use crate::{
     client::Client,
-    items,
-    protocol::{Thread, ThreadItem, ThreadListResponse, ThreadReadResponse, Turn, UserInput},
+    items, notifications,
+    protocol::{
+        Thread, ThreadItem, ThreadListResponse, ThreadReadResponse, Turn, TurnStatus, UserInput,
+    },
     report,
+    translate::Translator,
 };
 
-/// Threads listed at most; the history shows the recent ones.
-const LISTED: u64 = 100;
+/// Threads asked for at once, the most the app-server gives.
+const PAGE: u64 = 100;
+/// Threads listed at most, the recent ones: each page takes a moment.
+const LISTED: usize = 1000;
 
 pub async fn list(program: &Path, cwd: &Path) -> anyhow::Result<Vec<PastSession>> {
     let mut client = Client::start(program, Vec::new(), None).await?;
-    let params = json!({ "cwd": cwd.to_string_lossy(), "limit": LISTED });
-    let listed: ThreadListResponse =
-        serde_json::from_value(client.request("thread/list", params).await?)?;
-    Ok(listed.data.iter().map(session).collect())
+    let mut sessions = Vec::new();
+    let mut cursor: Option<String> = None;
+    loop {
+        let params = json!({ "cwd": cwd.to_string_lossy(), "limit": PAGE, "cursor": cursor });
+        let listed: ThreadListResponse =
+            serde_json::from_value(client.request("thread/list", params).await?)?;
+        sessions.extend(listed.data.iter().map(session));
+        cursor = listed.next_cursor.filter(|_| !listed.data.is_empty());
+        if cursor.is_none() || sessions.len() >= LISTED {
+            return Ok(sessions);
+        }
+    }
 }
 
 fn session(thread: &Thread) -> PastSession {
@@ -45,12 +60,19 @@ pub async fn read(program: &Path, thread_id: &str) -> anyhow::Result<Vec<PastMes
     let params = json!({ "threadId": thread_id, "includeTurns": true });
     let read: ThreadReadResponse =
         serde_json::from_value(client.request("thread/read", params).await?)?;
-    Ok(read.thread.turns.iter().flat_map(turn_messages).collect())
+    // Remembers the subagents from one turn to the next.
+    let mut translator = Translator::default();
+    let turns = read.thread.turns.iter();
+    Ok(turns
+        .flat_map(|turn| turn_messages(turn, &mut translator))
+        .collect())
 }
 
 /// A stored turn told as a live one would have shown it.
-pub fn turn_messages(turn: &Turn) -> Vec<PastMessage> {
-    let mut messages: Vec<PastMessage> = turn.items.iter().flat_map(item_messages).collect();
+fn turn_messages(turn: &Turn, translator: &mut Translator) -> Vec<PastMessage> {
+    let mut messages: Vec<PastMessage> = (turn.items.iter())
+        .flat_map(|item| item_messages(item, translator))
+        .collect();
     // A stored turn says when it started, which is when its message was
     // sent; a message that joined it while it ran is not told apart.
     let started = turn.started_at.map(report::at);
@@ -65,10 +87,16 @@ pub fn turn_messages(turn: &Turn) -> Vec<PastMessage> {
             ended_at: turn.completed_at.map(report::at),
         }));
     }
+    let ended = match turn.status {
+        TurnStatus::Failed => TurnOutcome::Failed(notifications::why_failed(turn.error.as_ref())),
+        TurnStatus::Interrupted => TurnOutcome::Interrupted,
+        _ => return messages,
+    };
+    messages.push(PastMessage::Agent(AgentEvent::TurnEnded(ended)));
     messages
 }
 
-fn item_messages(item: &ThreadItem) -> Vec<PastMessage> {
+fn item_messages(item: &ThreadItem, translator: &mut Translator) -> Vec<PastMessage> {
     let block = |id: &str| BlockKey {
         message_id: id.to_owned(),
         index: 0,
@@ -90,6 +118,26 @@ fn item_messages(item: &ThreadItem) -> Vec<PastMessage> {
                 text: summary,
             })
         }
+        // Neither says when, so how long a subagent took goes unsaid.
+        ThreadItem::SubAgentActivity(activity) => {
+            let begun = translator.subagent_begins(activity, 0);
+            let ended = translator.subagent_activity(activity, 0);
+            begun
+                .into_iter()
+                .chain(ended)
+                .map(PastMessage::Agent)
+                .collect()
+        }
+        ThreadItem::ContextCompaction(_) => agent(AgentEvent::Compacted(Compaction {
+            automatic: false,
+            before: 0,
+            after: None,
+        })),
+        ThreadItem::Plan(plan) => translator
+            .plan_written(&plan.id, &plan.text)
+            .into_iter()
+            .map(PastMessage::Agent)
+            .collect(),
         _ => (items::started(item).into_iter())
             .chain(items::completed(item))
             .map(PastMessage::Agent)
@@ -135,11 +183,31 @@ mod tests {
             }],
         }))
         .unwrap();
-        let messages = turn_messages(&turn);
+        let messages = turn_messages(&turn, &mut Translator::default());
         let [PastMessage::User(message)] = messages.as_slice() else {
             panic!("one message: {messages:?}");
         };
         assert_eq!(message.text, "hi");
         assert_eq!(message.sent_at, Some(report::at(1_795_701_244)));
+    }
+
+    #[test]
+    fn a_stored_turn_that_failed_says_why() {
+        let turn: Turn = serde_json::from_value(json!({
+            "id": "turn-1",
+            "status": "failed",
+            "error": { "message": "The usage limit was reached." },
+            "items": [{ "type": "contextCompaction", "id": "item-1" }],
+        }))
+        .unwrap();
+        let messages = turn_messages(&turn, &mut Translator::default());
+        let [
+            PastMessage::Agent(AgentEvent::Compacted(_)),
+            PastMessage::Agent(AgentEvent::TurnEnded(TurnOutcome::Failed(why))),
+        ] = messages.as_slice()
+        else {
+            panic!("{messages:?}");
+        };
+        assert_eq!(why, "The usage limit was reached.");
     }
 }

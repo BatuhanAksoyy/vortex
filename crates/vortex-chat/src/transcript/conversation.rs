@@ -3,7 +3,7 @@
 
 use vortex_agent::{AgentEvent, Compaction, PastMessage};
 
-use super::{Change, Entry, Status, Transcript};
+use super::{Change, Entry, Status, Tone, Transcript};
 use crate::agent_state::tokens;
 
 /// Who asked for a compaction, which its line says.
@@ -83,18 +83,15 @@ impl Transcript {
             AgentEvent::Compacted(compaction) => {
                 self.compacting = false;
                 let idle = std::mem::take(&mut self.compaction_cause) == CompactionCause::Idle;
-                self.push(Entry::Notice {
-                    text: line(compaction, idle),
-                    is_error: false,
-                })
+                self.push_notice(line(compaction, idle))
             }
             AgentEvent::CompactFailed => {
                 self.compacting = false;
                 self.compaction_cause = CompactionCause::default();
-                self.push(Entry::Notice {
-                    text: "The conversation could not be compacted".into(),
-                    is_error: true,
-                })
+                self.notice(
+                    "The conversation could not be compacted".to_owned(),
+                    Tone::Error,
+                )
             }
             _ => Change::default(),
         }
@@ -111,6 +108,8 @@ fn line(compaction: Compaction, idle: bool) -> String {
         "Conversation compacted"
     };
     let size = match compaction.after {
+        // A stored conversation does not always say how much there was.
+        _ if compaction.before == 0 => return how.to_owned(),
         Some(after) => format!("{} → {} tokens", tokens(compaction.before), tokens(after)),
         None => format!("{} tokens summarized", tokens(compaction.before)),
     };
@@ -138,7 +137,7 @@ mod tests {
         assert!(!transcript.compacting());
         assert!(matches!(
             transcript.entry(0),
-            Some((_, Entry::Notice { text, is_error: false }))
+            Some((_, Entry::Notice { text, tone: Tone::Plain }))
                 if text == "Context full: conversation compacted automatically · 180.4k → 12k tokens"
         ));
         transcript.apply(AgentEvent::Compacting(true));

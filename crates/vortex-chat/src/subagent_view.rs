@@ -176,6 +176,7 @@ pub fn below_label(total: usize, running: usize) -> Option<String> {
 /// `Reading note.txt · 1 tool · 14.4k tokens · 1.2s`, or how it ended.
 pub fn status(agent: &Subagent) -> String {
     let state = match agent.end {
+        None if agent.asking => "Waiting for you".into(),
         None => agent.activity.clone().unwrap_or_else(|| "Starting…".into()),
         Some(SubagentEnd::Completed) => "Done".into(),
         Some(SubagentEnd::Failed) => "Failed".into(),

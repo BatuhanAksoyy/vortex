@@ -4,6 +4,8 @@
 //! stays pinned the last message the user sent above its view: the latest
 //! once it scrolls away, an earlier one as the user scrolls up past it.
 
+use std::time::SystemTime;
+
 use gpui_kit::prelude::*;
 use gpui_kit::{
     AnyElement, Context, ExternalPaths, Hsla, StyleRefinement, TestSupportExt, Window, canvas,
@@ -23,8 +25,8 @@ use super::{
 };
 use crate::{
     entry_view::{self, EntryContext},
-    spinner,
-    transcript::{EntryId, Status},
+    failure, spinner,
+    transcript::{Entry, EntryId, Status, Tone},
 };
 
 impl ChatView {
@@ -34,6 +36,8 @@ impl ChatView {
             spinner::Doing::Waiting
         } else if self.transcript.compacting() {
             spinner::Doing::Compacting
+        } else if let Some(retry) = self.transcript.retrying() {
+            spinner::Doing::Retrying(failure::waiting(retry, SystemTime::now()))
         } else {
             spinner::Doing::Turn(self.transcript.turns())
         }
@@ -133,6 +137,33 @@ impl ChatView {
         .size_full()
     }
 
+    /// What entry `id` is drawn with; `line` says whether the timeline goes on
+    /// above and below it.
+    fn row_context<'a>(
+        &'a self,
+        id: EntryId,
+        view: &'a gpui_kit::WeakEntity<Self>,
+        line: (bool, bool),
+    ) -> EntryContext<'a> {
+        EntryContext {
+            id,
+            toggled: self.toggled.contains(&id),
+            toggled_cards: &self.toggled,
+            agents: self.transcript.subagents(),
+            view,
+            root: &self.cwd,
+            width_changes: self.transcript_width.get().1,
+            geometry: &self.geometry,
+            line_above: line.0,
+            line_below: line.1,
+            found_text: self.found_text(id),
+            agent: crate::agent_title(self.agent_name()),
+            remedy: None,
+            printed: self.transcript.printed(id),
+            times: self.transcript.times(id),
+        }
+    }
+
     /// Transcript row `index`, or the spinner row after the last entry.
     fn render_row(
         &self,
@@ -153,36 +184,23 @@ impl ChatView {
             if !running {
                 return div().into_any_element();
             }
-            let context = EntryContext {
-                id: 0,
-                toggled: false,
-                toggled_cards: &self.toggled,
-                agents: self.transcript.subagents(),
-                view,
-                root: &self.cwd,
-                width_changes: self.transcript_width.get().1,
-                geometry: &self.geometry,
-                line_above,
-                line_below: false,
-                found_text: None,
-            };
+            let context = self.row_context(0, view, (line_above, false));
             return spinner::render(self.spinner_frame, &self.doing(), &context, cx);
         };
-        let context = EntryContext {
-            id,
-            toggled: self.toggled.contains(&id),
-            toggled_cards: &self.toggled,
-            agents: self.transcript.subagents(),
-            view,
-            root: &self.cwd,
-            width_changes: self.transcript_width.get().1,
-            geometry: &self.geometry,
-            line_above: line_above && entry_view::on_timeline(entry),
-            line_below: line_below && entry_view::on_timeline(entry),
-            found_text: self.found_text(id),
-        };
+        let joined = entry_view::on_timeline(entry);
+        let mut context = self.row_context(id, view, (line_above && joined, line_below && joined));
+        if matches!(
+            entry,
+            Entry::Notice {
+                tone: Tone::Failure,
+                ..
+            }
+        ) {
+            let remedy = self.remedy().filter(|(failed, _)| *failed == id);
+            context.remedy = remedy.map(|(_, remedy)| remedy);
+        }
         let row = entry_view::render(entry, &context, cx);
-        let row = entry_view::stamped(id, entry, self.transcript.times(id), row, cx);
+        let row = entry_view::stamped(id, entry, context.times, row, cx);
         let mark = self.row_mark(id, cx).or_else(|| self.flash(id, cx));
         let row = match mark {
             Some(mark) => marked(id, mark, row, cx),

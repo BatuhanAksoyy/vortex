@@ -2,16 +2,19 @@
 //! same connection; Vortex shows it as an `Agent` call of the main thread, with
 //! the subagent's steps inside it, as it shows Claude's.
 
-use std::collections::HashMap;
+use std::{collections::HashMap, time::Duration};
 
 use serde_json::{Value, json};
-use vortex_agent::{AgentEvent, SubagentChange, SubagentEnd, SubagentEvent, ToolCall};
+use vortex_agent::{
+    AgentEvent, SubagentChange, SubagentEnd, SubagentEvent, SubagentUsage, ToolCall,
+};
 
 use crate::{
     items,
     protocol::{
         ItemCompletedNotification, ItemStartedNotification, SubAgentActivityKind, ThreadItem,
-        ThreadItemSubAgentActivity, TurnCompletedNotification, TurnStartedNotification, TurnStatus,
+        ThreadItemSubAgentActivity, ThreadTokenUsageUpdatedNotification, TurnCompletedNotification,
+        TurnStartedNotification, TurnStatus,
     },
     translate::{Translator, decode},
 };
@@ -25,6 +28,21 @@ pub(crate) struct Child {
     turn: Option<String>,
     /// What it last wrote, its report once it ends.
     said: String,
+    /// When it was started, in Unix milliseconds.
+    started_at: i64,
+    tool_uses: u64,
+    tokens: u64,
+}
+
+impl Child {
+    fn usage(&self, now: i64) -> SubagentUsage {
+        let took = u64::try_from(now.saturating_sub(self.started_at)).unwrap_or_default();
+        SubagentUsage {
+            tokens: self.tokens,
+            tool_uses: self.tool_uses,
+            duration: Duration::from_millis(took),
+        }
+    }
 }
 
 #[derive(Debug, Default)]
@@ -33,6 +51,11 @@ pub(crate) struct Subagents(HashMap<String, Child>);
 impl Subagents {
     pub(crate) fn is_child(&self, thread: &str) -> bool {
         self.0.contains_key(thread)
+    }
+
+    /// The call the chat knows the subagent on `thread` by.
+    pub(crate) fn call(&self, thread: &str) -> Option<String> {
+        self.0.get(thread).map(|child| child.call.clone())
     }
 
     /// The thread and turn to interrupt to stop the subagent the chat knows
@@ -44,25 +67,29 @@ impl Subagents {
 }
 
 impl Translator {
-    /// A main-thread activity: a subagent started, or ended.
+    /// A main-thread activity that ended a subagent, as of `now`.
     pub(crate) fn subagent_activity(
         &mut self,
         activity: &ThreadItemSubAgentActivity,
-        completed: bool,
+        now: i64,
     ) -> Vec<AgentEvent> {
-        match (activity.kind, completed) {
-            (SubAgentActivityKind::Started, false) => self.subagent_started(activity),
-            (SubAgentActivityKind::Completed, true) => {
-                self.subagent_ended(&activity.agent_thread_id, SubagentEnd::Completed)
-            }
-            (SubAgentActivityKind::Interrupted, true) => {
-                self.subagent_ended(&activity.agent_thread_id, SubagentEnd::Stopped)
-            }
-            _ => Vec::new(),
-        }
+        let end = match activity.kind {
+            SubAgentActivityKind::Completed => SubagentEnd::Completed,
+            SubAgentActivityKind::Interrupted => SubagentEnd::Stopped,
+            _ => return Vec::new(),
+        };
+        self.subagent_ended(&activity.agent_thread_id, end, now)
     }
 
-    fn subagent_started(&mut self, activity: &ThreadItemSubAgentActivity) -> Vec<AgentEvent> {
+    /// A main-thread activity that started a subagent.
+    pub(crate) fn subagent_begins(
+        &mut self,
+        activity: &ThreadItemSubAgentActivity,
+        started_at: i64,
+    ) -> Vec<AgentEvent> {
+        if activity.kind != SubAgentActivityKind::Started {
+            return Vec::new();
+        }
         // The path names the task the model gave it, as `/root/heron_word`.
         let name = activity.agent_path.rsplit('/').next().unwrap_or_default();
         let description = name.replace('_', " ");
@@ -73,6 +100,9 @@ impl Translator {
                 call: call.clone(),
                 turn: None,
                 said: String::new(),
+                started_at,
+                tool_uses: 0,
+                tokens: 0,
             },
         );
         let mut events = vec![
@@ -91,15 +121,20 @@ impl Translator {
             ),
         ];
         if let Some(model) = &activity.model {
-            events.push(subagent(&call, SubagentChange::Model(model.clone())));
+            let model = match &activity.reasoning_effort {
+                Some(effort) => format!("{model}, {effort}"),
+                None => model.clone(),
+            };
+            events.push(subagent(&call, SubagentChange::Model(model)));
         }
         events
     }
 
-    fn subagent_ended(&mut self, thread: &str, end: SubagentEnd) -> Vec<AgentEvent> {
+    fn subagent_ended(&mut self, thread: &str, end: SubagentEnd, now: i64) -> Vec<AgentEvent> {
         let Some(child) = self.subagents.0.remove(thread) else {
             return Vec::new();
         };
+        let usage = child.usage(now);
         let summary = child.said;
         vec![
             subagent(
@@ -107,7 +142,7 @@ impl Translator {
                 SubagentChange::Finished {
                     end,
                     summary: summary.clone(),
-                    usage: None,
+                    usage: Some(usage),
                 },
             ),
             AgentEvent::ToolResult {
@@ -139,6 +174,14 @@ impl Translator {
             "turn/completed" => self.child_turn_completed(thread, params),
             "item/started" => decode::<ItemStartedNotification>(params)
                 .map_or_default(|started| self.child_steps(thread, items::started(&started.item))),
+            "thread/tokenUsage/updated" => {
+                let used = decode::<ThreadTokenUsageUpdatedNotification>(params);
+                if let (Some(used), Some(child)) = (used, self.subagents.0.get_mut(thread)) {
+                    let total = used.token_usage.total.total_tokens;
+                    child.tokens = u64::try_from(total).unwrap_or_default();
+                }
+                Vec::new()
+            }
             "item/completed" => decode::<ItemCompletedNotification>(params)
                 .map_or_default(|completed| self.child_item_completed(thread, &completed.item)),
             _ => Vec::new(),
@@ -168,21 +211,25 @@ impl Translator {
         if let Some(child) = self.subagents.0.get_mut(thread) {
             child.turn = None;
         }
-        match completed.turn.status {
-            TurnStatus::Failed => self.subagent_ended(thread, SubagentEnd::Failed),
-            TurnStatus::Interrupted => self.subagent_ended(thread, SubagentEnd::Stopped),
-            _ => Vec::new(),
-        }
+        let end = match completed.turn.status {
+            TurnStatus::Failed => SubagentEnd::Failed,
+            TurnStatus::Interrupted => SubagentEnd::Stopped,
+            _ => return Vec::new(),
+        };
+        // A turn's times are in seconds.
+        let ended_at = completed.turn.completed_at.unwrap_or_default() * 1000;
+        self.subagent_ended(thread, end, ended_at)
     }
 
     /// `events` of a subagent's item, its calls marked as the subagent's.
-    fn child_steps(&self, thread: &str, mut events: Vec<AgentEvent>) -> Vec<AgentEvent> {
-        let Some(child) = self.subagents.0.get(thread) else {
+    fn child_steps(&mut self, thread: &str, mut events: Vec<AgentEvent>) -> Vec<AgentEvent> {
+        let Some(child) = self.subagents.0.get_mut(thread) else {
             return Vec::new();
         };
         for event in &mut events {
             if let AgentEvent::ToolCall(call) = event {
                 call.parent = Some(child.call.clone());
+                child.tool_uses += 1;
             }
         }
         events

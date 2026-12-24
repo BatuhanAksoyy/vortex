@@ -55,6 +55,8 @@ pub enum NativeCommand {
     Hooks,
     /// Switch to the named model, or choose one when no name is given.
     Model(Option<String>),
+    /// Sign the account in again; the agent's own needs a terminal.
+    Login,
     /// Start a new conversation (`/clear`, `/new`, `/reset`).
     Clear,
 }
@@ -74,6 +76,7 @@ pub fn native(text: &str) -> Option<NativeCommand> {
         "model" => Some(NativeCommand::Model(
             (!argument.is_empty()).then(|| argument.to_owned()),
         )),
+        "login" => Some(NativeCommand::Login),
         "clear" | "new" | "reset" => Some(NativeCommand::Clear),
         _ => None,
     }

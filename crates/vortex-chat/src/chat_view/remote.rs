@@ -9,9 +9,9 @@ use vortex_agent::{Decision, Message};
 use super::ChatView;
 use crate::{
     decided,
-    edit_diff::{self, EditDiff, is_edit},
+    edit_diff::{self, EditDiff},
     failure, permission_prompt, slash, tool_format,
-    transcript::{Entry, Status, ToolResult},
+    transcript::{Entry, Status, Tone, ToolResult},
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -137,13 +137,9 @@ impl ChatView {
                             Some(_) => RowStatus::Ok,
                         }),
                     ),
-                    Entry::Notice { text, is_error } => {
-                        let short = is_error.then(|| failure::sentence(text)).flatten();
-                        let (text, detail) = match short {
-                            Some(short) => (short, text.clone()),
-                            None => (text.clone(), String::new()),
-                        };
-                        let status = is_error.then_some(RowStatus::Error);
+                    Entry::Notice { text, tone } => {
+                        let (text, detail) = self.remote_notice(text, *tone);
+                        let status = tone.is_error().then_some(RowStatus::Error);
                         (RowKind::Notice, text, detail, status)
                     }
                     Entry::Subagent => {
@@ -175,6 +171,26 @@ impl ChatView {
                 })
             })
             .collect()
+    }
+
+    /// A notice as the phone tells it, and the agent's own words behind it.
+    fn remote_notice(&self, text: &str, tone: Tone) -> (String, String) {
+        let agent = crate::agent_title(self.agent_name());
+        let short = match tone {
+            Tone::Plain | Tone::Warning => None,
+            Tone::Error => failure::sentence(text),
+            Tone::Failure => failure::of_turn(text, agent),
+        };
+        let signed_out = tone == Tone::Failure && failure::kind(text) == failure::Kind::SignedOut;
+        match short {
+            // A phone has no page to sign in on.
+            Some(short) if signed_out => (
+                format!("{short} Sign in on your computer, in Vortex."),
+                text.to_owned(),
+            ),
+            Some(short) => (short, text.to_owned()),
+            None => (text.to_owned(), String::new()),
+        }
     }
 
     /// Picture `index` of row `id`, for the phone: its type and file.
@@ -293,12 +309,15 @@ impl ChatView {
             });
         }
         let (title, mut detail) = permission_prompt::describe(request, &self.cwd, agent);
-        // The desktop shows the edit in the row above the question.
-        let edit = is_edit(&request.tool);
+        let lines = permission_prompt::change_lines(request, &self.cwd, ASKED_EDIT_CHARS);
+        let edit = lines.is_some();
         if detail.is_empty() {
-            let lines = edit_lines(&request.tool, &request.input, ASKED_EDIT_CHARS);
-            detail = self.detail_with(&request.input, lines);
+            detail = lines.unwrap_or_else(|| tool_format::detail(&request.input, &self.cwd));
         }
+        let title = match self.transcript.asker(request) {
+            Some(asker) => format!("{}: {title}", asker.description),
+            None => title,
+        };
         Some(Ask {
             request: request.id.clone(),
             title,
