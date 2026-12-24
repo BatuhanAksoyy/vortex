@@ -28,12 +28,15 @@ loads that one in a second, which replays its messages.
 "mcp" gives the session an MCP server on stdio named vortex, as Vortex gives
 its own; the model calls its one tool. "mcp_permission" asks before the call.
 
+What OpenCode does only on a bad day or when its model likes to is captured by
+capture_stand_in.py.
+
 Run it in an empty directory outside the repository, then turn the result
 into a fixture with scrub.py.
 """
-import json, os, subprocess, sys, threading
+import json, os, sys
+from acp import Agent, STRIP
 
-STRIP = {"CLAUDECODE", "CLAUDE_CODE_SESSION_ID", "CLAUDE_CODE_ENTRYPOINT"}
 ANTIGRAVITY = os.environ.get("AGENT") == "antigravity"
 PROGRAM = os.path.expanduser("~/.local/bin/agy") if ANTIGRAVITY else "opencode"
 # The cheapest model each agent offers, and one with other effort options.
@@ -49,76 +52,6 @@ if case == "mcp_permission" and not ANTIGRAVITY:
     env["OPENCODE_CONFIG_CONTENT"] = json.dumps({
         "permissions": [{"action": "vortex_page_title", "resource": "*", "effect": "ask"}]})
 log = open(out_path, "w")
-lock = threading.Lock()
-
-
-class Agent:
-    def __init__(self, recorded=True):
-        self.proc = subprocess.Popen([PROGRAM, "acp"], stdin=subprocess.PIPE,
-                                     stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                                     env=env, text=True, bufsize=1)
-        self.recorded = recorded
-        self.next_id = 0
-
-    def record(self, direction, obj):
-        if self.recorded:
-            with lock:
-                log.write(json.dumps({"dir": direction, "msg": obj}) + "\n")
-                log.flush()
-
-    def write(self, obj):
-        self.record("in", obj)
-        self.proc.stdin.write(json.dumps(obj) + "\n")
-        self.proc.stdin.flush()
-
-    def read(self):
-        line = self.proc.stdout.readline()
-        if not line:
-            raise SystemExit("the agent closed its output")
-        msg = json.loads(line)
-        self.record("out", msg)
-        return msg
-
-    def send(self, method, params):
-        self.next_id += 1
-        self.write({"jsonrpc": "2.0", "id": self.next_id, "method": method, "params": params})
-        return self.next_id
-
-    def request(self, method, params, answer=None, during=None):
-        """Sends a request and returns its result, answering the agent's
-        requests with `answer(request)` and showing each notification to
-        `during(msg)` meanwhile."""
-        ident = self.send(method, params)
-        while True:
-            msg = self.read()
-            if msg.get("id") == ident and "method" not in msg:
-                return msg.get("result", msg.get("error"))
-            self.serve(msg, answer)
-            if during and "method" in msg and "id" not in msg:
-                during(msg)
-
-    def serve(self, msg, answer):
-        if "id" in msg and "method" in msg:
-            result = answer(msg) if answer else {"outcome": {"outcome": "cancelled"}}
-            self.write({"jsonrpc": "2.0", "id": msg["id"], "result": result})
-
-    def start(self):
-        self.request("initialize", {
-            "protocolVersion": 1,
-            "clientCapabilities": {"fs": {"readTextFile": False, "writeTextFile": False},
-                                   "terminal": False},
-            "clientInfo": {"name": "vortex", "title": "Vortex", "version": "0.0.0"}})
-
-    def new_session(self, mcp=()):
-        return self.request("session/new", {"cwd": os.getcwd(), "mcpServers": list(mcp)})["sessionId"]
-
-    def prompt(self, session, words, answer=None, during=None):
-        return self.request("session/prompt", {"sessionId": session, "prompt": text(words)},
-                            answer, during)
-
-    def close(self):
-        self.proc.stdin.close()
-        self.proc.kill()
 
 
 def text(words):
@@ -164,7 +97,7 @@ for line in sys.stdin:
 
 
 def first_session():
-    first = Agent(recorded=False)
+    first = Agent(PROGRAM, env)
     first.start()
     session = first.new_session()
     set_model(first, session)
@@ -176,7 +109,7 @@ def first_session():
 
 def run():
     first = first_session() if case in ("resume", "history") else None
-    agent = Agent()
+    agent = Agent(PROGRAM, env, log)
     agent.start()
     if case == "resume":
         agent.request("session/resume", {"sessionId": first, "cwd": os.getcwd(), "mcpServers": []})

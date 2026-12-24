@@ -137,6 +137,13 @@ impl AgentBackend for AcpBackend {
         self.agent.supports_mode(mode)
     }
 
+    fn mode_words(
+        &self,
+        mode: vortex_agent::PermissionMode,
+    ) -> Option<(&'static str, &'static str)> {
+        self.agent.mode_words(mode)
+    }
+
     fn shows_default_effort(&self) -> bool {
         true
     }

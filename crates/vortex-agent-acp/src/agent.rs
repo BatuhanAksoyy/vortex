@@ -46,6 +46,22 @@ impl Agent {
         }
     }
 
+    /// Where the agent's modes are not what Vortex's names promise.
+    pub(crate) fn mode_words(self, mode: PermissionMode) -> Option<(&'static str, &'static str)> {
+        match (self, mode) {
+            (Self::OpenCode, PermissionMode::AskBeforeEdits) => Some((
+                "Build",
+                "Asks almost nothing, unless OpenCode's own settings say so",
+            )),
+            // Neither says when its plan is done, so nothing is approved.
+            (_, PermissionMode::Plan) => Some((
+                "Plan mode",
+                "Reads and plans; choose another mode to start the work",
+            )),
+            _ => None,
+        }
+    }
+
     /// The value of the mode option that makes the agent behave as `mode`.
     /// Bypass is no mode of the agent's: Vortex answers each request itself
     /// (see `Translator::approval`), so the agent runs in its plain one.

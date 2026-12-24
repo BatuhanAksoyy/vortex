@@ -41,6 +41,14 @@ fn terminal_calls_say_where_they_type() {
 }
 
 #[test]
+fn a_script_is_shown_whole() {
+    let code = "const a = 1;\nreturn a;";
+    let (title, detail) = card("OpenCode", "Script", json!({ "code": code }));
+    assert_eq!(title, "Allow OpenCode to run this script?");
+    assert_eq!(detail, code);
+}
+
+#[test]
 fn the_card_names_the_chats_own_agent() {
     let (title, _) = card("Codex", "Bash", json!({"command": "ls"}));
     assert_eq!(title, "Allow Codex to run this command?");

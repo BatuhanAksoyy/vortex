@@ -12,8 +12,8 @@ mod usage {
     use gpui_kit::TestAppContext;
     use gpui_kit::test::{TestQueryExt, TestWindowExt};
     use vortex_agent::{
-        Account, AgentEvent, Limited, PermissionMode, PromptTokens, SessionCommand, SessionInfo,
-        TurnOutcome, Usage, UsageWindow,
+        Account, AgentEvent, Limited, ModelOption, PermissionMode, PromptTokens, SessionCommand,
+        SessionInfo, TurnOutcome, Usage, UsageWindow,
     };
     use vortex_chat::Status;
 
@@ -164,6 +164,37 @@ mod usage {
         harness.with_window(cx, |window, _| {
             assert!(window.find("chat-limit").visible());
         });
+    }
+
+    #[gpui_kit::test]
+    fn where_limits_go_by_model_another_one_goes_on(cx: &mut TestAppContext) {
+        let harness = Harness::new(cx);
+        harness.script.borrow_mut().own_accounts = Some(Vec::new());
+        let model = |id: &str| ModelOption {
+            id: id.into(),
+            name: id.into(),
+            description: String::new(),
+            resolved: id.into(),
+            efforts: Vec::new(),
+            fast: false,
+        };
+        let AgentEvent::Ready(info) = ready() else {
+            unreachable!();
+        };
+        let models = vec![model("big"), model("small")];
+        harness.emit(cx, AgentEvent::Ready(SessionInfo { models, ..info }));
+        harness.emit(cx, AgentEvent::ModelChanged("big".into()));
+        harness.emit(cx, usage(100, Some(HOUR)));
+        harness.with_window(cx, |window, cx| window.click("chat-limit-model", cx));
+        harness.with_window(cx, |window, cx| window.click("chat-model-small", cx));
+        harness.with_window(cx, |window, _| {
+            assert!(window.try_find("chat-limit").is_none());
+            let mode = window.try_find_by_label("Build");
+            assert!(mode.is_some(), "the mode goes by the harness's own name");
+        });
+        harness.commands();
+        harness.type_and_send(cx, "hi");
+        assert_eq!(harness.commands(), [SessionCommand::Send("hi".into())]);
     }
 
     #[gpui_kit::test]

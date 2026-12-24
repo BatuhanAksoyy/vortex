@@ -76,7 +76,7 @@ impl Client {
                     result,
                 }) if id == answered => {
                     return result
-                        .map_err(anyhow::Error::msg)
+                        .map_err(|refusal| anyhow::Error::msg(refusal.message))
                         .with_context(|| format!("{} refused {method}", self.title));
                 }
                 Some(Incoming::Notification { method, mut params })

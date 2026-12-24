@@ -218,6 +218,16 @@ mod replay {
             + include_str!("fixtures/history.jsonl")
             + include_str!("fixtures/mcp.jsonl")
             + include_str!("fixtures/mcp_permission.jsonl")
+            + include_str!("fixtures/tools.jsonl")
+            + include_str!("fixtures/patch.jsonl")
+            + include_str!("fixtures/folder.jsonl")
+            + include_str!("fixtures/question.jsonl")
+            + include_str!("fixtures/dismissed.jsonl")
+            + include_str!("fixtures/subagent.jsonl")
+            + include_str!("fixtures/trouble.jsonl")
+            + include_str!("fixtures/compact.jsonl")
+            + include_str!("fixtures/reopened.jsonl")
+            + include_str!("fixtures/scripts.jsonl")
             + include_str!("fixtures/antigravity/controls.jsonl")
             + include_str!("fixtures/antigravity/turn.jsonl")
             + include_str!("fixtures/antigravity/effort.jsonl")
@@ -230,7 +240,13 @@ mod replay {
             + include_str!("fixtures/antigravity/mcp_permission.jsonl")
             + include_str!("fixtures/antigravity/command.jsonl")
             + include_str!("fixtures/antigravity/usage.json");
-        for private in ["/Users/", "/home/", "vx-capture.", "vortex_bridge_token"] {
+        for private in [
+            "/Users/",
+            "/home/",
+            "/root/",
+            "vx-capture.",
+            "vortex_bridge_token",
+        ] {
             assert!(!fixtures.contains(private), "fixture contains {private}");
         }
     }

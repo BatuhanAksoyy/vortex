@@ -5,7 +5,7 @@
 //! permissions is never offered nor accepted.
 
 use gpui_kit::{Context, Window};
-use vortex_agent::{Decision, Effort, PermissionMode, PermissionRequest};
+use vortex_agent::{AgentBackend, Decision, Effort, PermissionMode, PermissionRequest};
 
 use super::ChatView;
 use crate::{
@@ -147,7 +147,10 @@ impl ChatView {
             models,
             effort: self.agent.effort().map_or_else(String::new, effort_id),
             mode: mode_id(self.mode()),
-            modes: MENU_MODES.into_iter().map(mode_choice).collect(),
+            modes: (MENU_MODES.into_iter())
+                .filter(|mode| self.backend.supports_mode(*mode))
+                .map(|mode| mode_choice(self.backend.as_ref(), mode))
+                .collect(),
             account: self.account.clone().unwrap_or_default(),
             accounts: account_choices(accounts, own),
             running: self.status() == Status::Running,
@@ -278,11 +281,12 @@ fn effort_choice(effort: Effort) -> RemoteChoice {
     }
 }
 
-fn mode_choice(mode: PermissionMode) -> RemoteChoice {
+fn mode_choice(backend: &dyn AgentBackend, mode: PermissionMode) -> RemoteChoice {
+    let (name, description) = agent_state::mode_words(backend, mode);
     RemoteChoice {
         id: mode_id(mode),
-        name: agent_state::mode_label(mode).to_owned(),
-        description: agent_state::mode_description(mode).to_owned(),
+        name: name.to_owned(),
+        description: description.to_owned(),
     }
 }
 

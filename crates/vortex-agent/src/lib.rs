@@ -140,6 +140,12 @@ pub trait AgentBackend {
         true
     }
 
+    /// What the harness calls `mode` and what it does in it, where that is
+    /// not what the mode is for the others.
+    fn mode_words(&self, _mode: PermissionMode) -> Option<(&'static str, &'static str)> {
+        None
+    }
+
     /// Whether a model may offer effort levels while using its own default.
     fn shows_default_effort(&self) -> bool {
         false

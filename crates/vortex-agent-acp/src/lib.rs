@@ -12,10 +12,15 @@ mod config;
 mod content;
 mod history;
 mod install;
+mod patch;
 mod providers;
+mod questions;
 mod rpc;
 mod session;
+mod subagents;
+mod tools;
 mod translate;
+mod trouble;
 mod updates;
 mod usage;
 

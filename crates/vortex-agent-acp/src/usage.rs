@@ -13,7 +13,7 @@ use serde_json::Value;
 use vortex_agent::{Limited, Usage, UsageWindow};
 use vortex_sys::NoConsole as _;
 
-use crate::updates::array;
+use crate::content::array;
 
 const TIMEOUT: Duration = Duration::from_secs(20);
 

@@ -34,6 +34,9 @@ impl ChatView {
         self.agent.choose_model(id);
         crate::LastModels::remember(self.backend.name(), id, cx);
         self.send_command(SessionCommand::SetModel(id.to_owned()));
+        if self.is_limited() && self.has_limits_by_model() {
+            self.end_limit(cx);
+        }
         cx.notify();
     }
 

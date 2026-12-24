@@ -108,6 +108,15 @@ impl AgentBackend for FakeBackend {
         }
     }
 
+    fn mode_words(
+        &self,
+        mode: vortex_agent::PermissionMode,
+    ) -> Option<(&'static str, &'static str)> {
+        let own = self.0.borrow().own_accounts.is_some();
+        (own && mode == vortex_agent::PermissionMode::AskBeforeEdits)
+            .then_some(("Build", "Asks almost nothing"))
+    }
+
     fn supports_accounts(&self) -> bool {
         self.0.borrow().own_accounts.is_none()
     }

@@ -21,6 +21,8 @@ const DETAIL_KEYS: &[&str] = &[
     "title",
     "description",
     "prompt",
+    "skill",
+    "code",
     // SendMessage: what the message asks.
     "summary",
     // Typing into a page, pressing a key and running a script there.

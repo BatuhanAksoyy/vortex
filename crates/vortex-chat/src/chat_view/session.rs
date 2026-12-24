@@ -50,7 +50,7 @@ impl ChatView {
         });
     }
 
-    fn end_limit(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn end_limit(&mut self, cx: &mut Context<Self>) {
         self.agent.end_limit();
         self.refresh_usage(cx);
         cx.notify();

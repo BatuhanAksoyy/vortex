@@ -36,6 +36,10 @@ pub(crate) fn describe(request: &PermissionRequest, root: &Path, agent: &str) ->
             "The plan is ready. Start implementing?".to_owned(),
             text("plan").unwrap_or_default().to_owned(),
         ),
+        ("Script", _) => (
+            format!("Allow {agent} to run this script?"),
+            text("code").unwrap_or_default().to_owned(),
+        ),
         ("RequestAccess", _) => access(input, root, agent),
         (tool, _) => (
             format!("Allow {agent} to use {}?", tool_format::title(tool)),

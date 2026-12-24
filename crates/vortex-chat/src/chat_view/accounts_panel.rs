@@ -3,8 +3,6 @@
 //! with, and adding another. Picking another harness's account hands the
 //! conversation over to it. Drawn like the usage panel beside it.
 
-use std::time::SystemTime;
-
 use gpui_kit::prelude::*;
 use gpui_kit::{
     Anchor, App, Context, FontWeight, Hsla, Rems, SharedString, TestSupportExt, WeakEntity,
@@ -37,7 +35,7 @@ const PANEL_WIDTH: f32 = 280.;
 const TRIGGER_MAX_WIDTH: Rems = rems(21.4);
 
 /// The harness's name where room is short.
-fn short_title(agent: &str) -> &str {
+pub(super) fn short_title(agent: &str) -> &str {
     title(agent).trim_end_matches(" Code")
 }
 
@@ -108,39 +106,6 @@ impl ChatView {
         } else {
             format!("{harness} · {email}")
         }
-    }
-
-    /// On the usage limit notice: carry on with the first other account
-    /// not known to be limited too, else with another harness.
-    pub(super) fn limit_offer(&self, now: SystemTime, cx: &Context<Self>) -> Option<Button> {
-        let accounts = self.accounts.read(cx);
-        let mut added = accounts.added_for(self.backend.name());
-        let other = added.find(|account| {
-            self.account.as_deref() != Some(account.id.as_str())
-                && self.agent.left_limit_at(&account.id, now).is_none()
-                && available(accounts, &account.id, now)
-        });
-        let (agent, id, label) = if let Some(account) = other {
-            let harness = short_title(self.backend.name());
-            let label = format!("Continue with {harness} · {}", account.email);
-            (self.backend.name(), Some(account.id.clone()), label)
-        } else {
-            let (agent, id) = self
-                .offered_agents(cx)
-                .into_iter()
-                .skip(1)
-                .find_map(|agent| available_sign_in(accounts, agent, now))?;
-            (agent, id, format!("Continue in {}", title(agent)))
-        };
-        Some(
-            Button::new("chat-limit-continue")
-                .primary()
-                .small()
-                .label(label)
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    this.continue_with(agent, id.clone(), window, cx);
-                })),
-        )
     }
 
     fn shown_accounts(&self, cx: &App) -> Shown {
@@ -373,27 +338,4 @@ fn message(id: &'static str, text: &str, color: Hsla) -> impl IntoElement + use<
         .text_caption()
         .text_color(color)
         .child(text.to_owned())
-}
-
-fn available(accounts: &vortex_accounts::Accounts, id: &str, now: SystemTime) -> bool {
-    accounts
-        .usage(id)
-        .and_then(|known| known.usage.limited)
-        .is_none_or(|limit| limit.until.is_some_and(|until| until <= now))
-}
-
-/// Only use the CLI's own sign-in by default when no accounts have been added.
-fn available_sign_in(
-    accounts: &vortex_accounts::Accounts,
-    agent: &'static str,
-    now: SystemTime,
-) -> Option<(&'static str, Option<String>)> {
-    let mut added = accounts.added_for(agent).peekable();
-    if added.peek().is_none() {
-        return available(accounts, &vortex_accounts::usual_id(agent), now)
-            .then_some((agent, None));
-    }
-    added
-        .find(|account| available(accounts, &account.id, now))
-        .map(|account| (agent, Some(account.id.clone())))
 }

@@ -1,7 +1,7 @@
 //! The permission modes the menu offers, and what it calls them and the
 //! efforts.
 
-use vortex_agent::{Effort, PermissionMode};
+use vortex_agent::{AgentBackend, Effort, PermissionMode};
 
 /// Modes Shift+Tab goes through. The menu adds `BypassPermissions`, which
 /// must be confirmed; `DontAsk` is shown when the agent reports it but never
@@ -13,7 +13,16 @@ pub const MENU_MODES: [PermissionMode; 4] = [
     PermissionMode::Auto,
 ];
 
-pub fn mode_label(mode: PermissionMode) -> &'static str {
+/// The name of `mode` with `backend` and what it does there.
+pub fn mode_words(
+    backend: &dyn AgentBackend,
+    mode: PermissionMode,
+) -> (&'static str, &'static str) {
+    let own = backend.mode_words(mode);
+    own.unwrap_or_else(|| (mode_label(mode), mode_description(mode)))
+}
+
+fn mode_label(mode: PermissionMode) -> &'static str {
     match mode {
         PermissionMode::AskBeforeEdits => "Ask before edits",
         PermissionMode::EditAutomatically => "Edit automatically",
@@ -24,7 +33,7 @@ pub fn mode_label(mode: PermissionMode) -> &'static str {
     }
 }
 
-pub fn mode_description(mode: PermissionMode) -> &'static str {
+fn mode_description(mode: PermissionMode) -> &'static str {
     match mode {
         PermissionMode::AskBeforeEdits => "Asks before each edit and most commands",
         PermissionMode::EditAutomatically => "Edits files without asking",

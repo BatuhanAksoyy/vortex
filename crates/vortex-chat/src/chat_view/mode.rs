@@ -6,14 +6,14 @@ use gpui_kit::{
 };
 use vortex_agent::{AgentEvent, PermissionMode, SessionCommand};
 
-use crate::agent_state::{mode_label, next_mode};
+use crate::agent_state::{mode_words, next_mode};
 
 use super::ChatView;
 
 const WARNING: &str = "The agent will run commands, change and delete files, and use the network \
                        without asking. Use it only in a sandbox or where you can lose the data.";
 
-/// `OpenCode` asks little even in "Ask before edits" and has no sandbox, so the
+/// `OpenCode` asks little even in its plain mode and has no sandbox, so the
 /// confirmation says what Bypass adds to a risk that is there already.
 const OPENCODE_RISK: &str = " OpenCode has no sandbox and asks for almost nothing in any mode, so it \
                              can also delete files outside this project.";
@@ -78,7 +78,7 @@ impl ChatView {
             return true;
         };
         self.send_command(SessionCommand::SetMode(mode));
-        let label = mode_label(mode);
+        let (label, _) = mode_words(self.backend.as_ref(), mode);
         let text = format!("{label} is not on yet. Send again once it is, or choose a mode.");
         window.push_notification(Notification::info(text), cx);
         false

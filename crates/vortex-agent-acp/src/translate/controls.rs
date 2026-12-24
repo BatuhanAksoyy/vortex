@@ -2,7 +2,7 @@ use serde_json::{Value, json};
 use vortex_agent::{AgentEvent, Effort, PermissionMode, SessionInfo};
 
 use super::{Asked, Step, Translator};
-use crate::updates;
+use crate::{content, updates};
 
 impl Translator {
     pub(super) fn control_answer(&mut self, asked: Asked, result: &Value) -> Step {
@@ -14,7 +14,11 @@ impl Translator {
             Asked::Mode(mode) | Asked::InitialMode(mode) => {
                 Step::event(AgentEvent::ModeChanged(mode))
             }
-            Asked::Steer | Asked::Prompt => Step::default(),
+            // No turn runs that could take it.
+            Asked::Steer(message) if result["outcome"] == "promptRequired" => {
+                self.send_after(message)
+            }
+            Asked::Steer(_) | Asked::Prompt => Step::default(),
         }
     }
 
@@ -76,7 +80,7 @@ impl Translator {
     }
 
     fn model_changed(&mut self, requested: String, result: &Value) -> Step {
-        let options = updates::array(&result["configOptions"]);
+        let options = content::array(&result["configOptions"]);
         let model = updates::current(options, "model").unwrap_or(requested);
         self.model.clone_from(&model);
         self.models = updates::models(self.start.agent, options);
@@ -105,7 +109,7 @@ impl Translator {
     }
 
     fn effort_changed(&mut self, result: &Value) -> Step {
-        let options = updates::array(&result["configOptions"]);
+        let options = content::array(&result["configOptions"]);
         self.effort = updates::effort(self.start.agent, options);
         Step::event(AgentEvent::EffortChanged(self.effort))
     }

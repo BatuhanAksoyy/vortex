@@ -16,9 +16,7 @@ mod choices;
 mod menu;
 
 use choices::Choices;
-pub use menu::{
-    MENU_MODES, effort_description, effort_label, mode_description, mode_label, next_mode,
-};
+pub use menu::{MENU_MODES, effort_description, effort_label, mode_words, next_mode};
 
 /// The model option that follows the user's own default.
 const DEFAULT_MODEL: &str = "default";

@@ -42,6 +42,8 @@ fn check_sent(
     let mut sent = out.pop_front().unwrap();
     if msg["method"] == "initialize" {
         sent["params"]["clientInfo"]["version"] = msg["params"]["clientInfo"]["version"].clone();
+        // The older recordings were made by a Vortex that could do less.
+        sent["params"]["clientCapabilities"] = msg["params"]["clientCapabilities"].clone();
     }
     assert_eq!(&sent, msg);
 }
@@ -91,13 +93,21 @@ fn command(message: &Value) -> SessionCommand {
         Some("session/cancel") => SessionCommand::Interrupt,
         None => SessionCommand::Permission {
             request_id: message["id"].to_string(),
-            decision: match message["result"]["outcome"]["optionId"].as_str() {
-                Some("once" | "allow") => Decision::Allow,
-                Some("always") => Decision::AllowAlways(RuleScope::Project),
-                _ => Decision::Deny { feedback: None },
-            },
+            decision: decision(&message["result"]),
         },
         method => panic!("unexpected client message: {method:?}"),
+    }
+}
+
+fn decision(result: &Value) -> Decision {
+    match result["outcome"]["optionId"].as_str() {
+        Some("once" | "allow") => Decision::Allow,
+        Some("always") => Decision::AllowAlways(RuleScope::Project),
+        // The two questions of the recorded form, as the card answers them.
+        _ if result["action"] == "accept" => {
+            Decision::Answer(vec!["DuckDB".into(), "API, UI".into()])
+        }
+        _ => Decision::Deny { feedback: None },
     }
 }
 

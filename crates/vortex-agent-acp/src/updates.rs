@@ -1,30 +1,28 @@
+//! What the agent tells of its work, as the chat's events.
+
 use std::collections::{HashMap, HashSet};
 
 use serde_json::Value;
-use vortex_agent::{
-    AgentEvent, BlockKey, ContextUsage, Effort, ModelOption, PermissionRequest, Remember,
-    SlashCommand,
-};
+use vortex_agent::{AgentEvent, BlockKey, ContextUsage, Effort, ModelOption, SlashCommand};
 
 use crate::{
-    Agent, content,
+    Agent,
+    content::{self, array},
+    patch, tools,
     translate::{Step, Translator},
 };
 
-#[derive(Default)]
+/// The tool calls under way in one conversation.
+#[derive(Debug, Default)]
 pub struct Calls {
-    pending: HashMap<String, Value>,
+    /// What the agent told of each so far; it says a part at a time.
+    told: HashMap<String, Value>,
     shown: HashSet<String>,
-    context: Option<ContextUsage>,
 }
 
 impl Calls {
-    pub fn context(&self) -> Option<ContextUsage> {
-        self.context.clone()
-    }
-
     pub fn clear(&mut self) {
-        self.pending.clear();
+        self.told.clear();
         self.shown.clear();
     }
 
@@ -32,34 +30,81 @@ impl Calls {
         let Some(id) = update["toolCallId"].as_str() else {
             return Vec::new();
         };
-        if update["sessionUpdate"] == "tool_call" {
-            self.pending.insert(id.to_owned(), update.clone());
-        } else if let Some(fields) = self.pending.get_mut(id).and_then(Value::as_object_mut)
-            && let Some(changes) = update.as_object()
-        {
-            fields.extend(changes.clone());
-        }
-        if update["status"] == "pending" {
+        let told = self.tell(id, update);
+        if told["status"] == "pending" {
             return Vec::new();
         }
         let mut events = Vec::new();
         if self.shown.insert(id.to_owned()) {
-            events.push(AgentEvent::ToolCall(content::tool_call(
-                self.pending.get(id).unwrap_or(update),
-            )));
+            events.extend(tools::calls(&told).into_iter().map(AgentEvent::ToolCall));
         }
-        if matches!(update["status"].as_str(), Some("completed" | "failed")) {
-            self.pending.remove(id);
-            events.push(AgentEvent::ToolResult {
-                id: id.to_owned(),
-                output: content::output(update),
-                pictures: Vec::new(),
-                is_error: update["status"] == "failed",
-                patch: Vec::new(),
-            });
+        if matches!(told["status"].as_str(), Some("completed" | "failed")) {
+            self.told.remove(id);
+            events.extend(results(&told));
         }
         events
     }
+
+    /// Everything told of call `id`, with `update` over it.
+    fn tell(&mut self, id: &str, update: &Value) -> Value {
+        let told = self.told.entry(id.to_owned()).or_default();
+        if update["sessionUpdate"] == "tool_call" {
+            *told = update.clone();
+        } else if let (Some(told), Some(news)) = (told.as_object_mut(), update.as_object()) {
+            told.extend(news.clone());
+        } else {
+            *told = update.clone();
+        }
+        told.clone()
+    }
+}
+
+/// What came of the call or calls that `told` reports, now done.
+fn results(told: &Value) -> Vec<AgentEvent> {
+    let sections = patch::sections(tools::patch_text(told));
+    let texts = patch::texts(told);
+    let failed = told["status"] == "failed" || exit_code(told) != 0;
+    if sections.is_empty() {
+        let (name, _) = tools::named(told);
+        let (output, pictures) = content::result(&name, told);
+        return vec![AgentEvent::ToolResult {
+            id: id(told).to_owned(),
+            output,
+            pictures,
+            is_error: failed,
+            patch: texts.first().map_or_else(Vec::new, patch::Texts::hunks),
+        }];
+    }
+    let (output, _) = content::result("Edit", told);
+    let sections = sections.iter().enumerate();
+    sections
+        .map(|(index, section)| {
+            let changed = texts
+                .iter()
+                .find(|texts| std::path::Path::new(texts.file).ends_with(section.ends_as()));
+            AgentEvent::ToolResult {
+                id: patch::part_id(id(told), index),
+                output: output.clone(),
+                pictures: Vec::new(),
+                is_error: failed,
+                patch: changed.map_or_else(Vec::new, patch::Texts::hunks),
+            }
+        })
+        .collect()
+}
+
+fn id(update: &Value) -> &str {
+    update["toolCallId"].as_str().unwrap_or_default()
+}
+
+/// How a command ended; one that did not say, or still runs, ended well.
+fn exit_code(told: &Value) -> i64 {
+    let output = &told["rawOutput"];
+    let codes = [&output["metadata"]["exit"], &output["exit_code"]];
+    codes
+        .into_iter()
+        .find_map(Value::as_i64)
+        .unwrap_or_default()
 }
 
 impl Translator {
@@ -68,18 +113,19 @@ impl Translator {
             Some("agent_message_chunk" | "agent_thought_chunk") => {
                 delta(update).into_iter().collect()
             }
-            Some("tool_call" | "tool_call_update") => self.calls.tool(update),
+            Some("tool_call" | "tool_call_update") => {
+                let events = self.calls.tool(update);
+                self.subagents.started(None, events, update)
+            }
             Some("available_commands_update") => {
                 vec![AgentEvent::CommandsChanged(commands(update))]
             }
             Some("usage_update") => {
-                self.calls.context = usage(update);
-                self.calls
-                    .context()
-                    .map(AgentEvent::ContextUsage)
-                    .into_iter()
-                    .collect()
+                self.context = usage(update);
+                let context = self.context.clone();
+                context.map(AgentEvent::ContextUsage).into_iter().collect()
             }
+            Some("session_info_update") => self.on_info(&update["_meta"]),
             _ => Vec::new(),
         };
         Step {
@@ -99,22 +145,6 @@ pub fn delta(update: &Value) -> Option<AgentEvent> {
         "agent_message_chunk" => Some(AgentEvent::TextDelta { block, text }),
         "agent_thought_chunk" => Some(AgentEvent::ThinkingDelta { block, text }),
         _ => None,
-    }
-}
-
-pub fn permission(id: &Value, params: &Value) -> PermissionRequest {
-    let call = content::tool_call(&params["toolCall"]);
-    PermissionRequest {
-        id: id.to_string(),
-        tool: call.name,
-        input: call.input,
-        description: params["toolCall"]["title"].as_str().map(str::to_owned),
-        remember: array(&params["options"])
-            .iter()
-            .any(|option| option["kind"] == "allow_always")
-            .then_some(Remember::ProjectRule),
-        questions: Vec::new(),
-        subagent: None,
     }
 }
 
@@ -191,10 +221,6 @@ pub fn current(options: &[Value], id: &str) -> Option<String> {
     options.iter().find(|option| option["id"] == id)?["currentValue"]
         .as_str()
         .map(str::to_owned)
-}
-
-pub fn array(value: &Value) -> &[Value] {
-    value.as_array().map_or(&[], Vec::as_slice)
 }
 
 fn owned(value: &Value) -> String {

@@ -26,6 +26,7 @@ mod hooks;
 mod hooks_panel;
 mod install_card;
 mod layout;
+mod limit_notice;
 mod menu_keys;
 mod mode;
 mod model_panel;

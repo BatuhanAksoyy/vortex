@@ -2,8 +2,6 @@
 //! effort menu, skills and hooks buttons, prompt cache button, context
 //! meter and send/stop button.
 
-use std::time::SystemTime;
-
 use gpui_kit::prelude::*;
 use gpui_kit::{
     Anchor, AnyElement, Context, Focusable, Hsla, SharedString, TestSupportExt, WeakEntity, Window,
@@ -23,7 +21,6 @@ use super::ChatView;
 use crate::look::Spot;
 use crate::{
     agent_state::{self, MENU_MODES},
-    clock,
     scale::{ScaledButton as _, ScaledIcon as _, ScaledText as _},
     spinner,
 };
@@ -120,25 +117,25 @@ impl ChatView {
 
     pub(super) fn mode_menu(&self, view: &WeakEntity<Self>) -> impl IntoElement {
         let current = self.agent.mode();
+        let (label, _) = agent_state::mode_words(self.backend.as_ref(), current);
         let backend = self.backend.clone();
         let view = view.clone();
         Button::new("chat-mode")
             .ghost()
             .control_fitted(
                 Icon::new(gpui_kit::assets::IconName::Pencil),
-                agent_state::mode_label(current),
+                label,
                 self.fit.is_compact(),
             )
-            .tooltip(
-                self.said_when_compact(agent_state::mode_label(current), "Change mode (Shift+Tab)"),
-            )
+            .tooltip(self.said_when_compact(label, "Change mode (Shift+Tab)"))
             .dropdown_menu_with_anchor(Anchor::BottomLeft, move |menu, _, _| {
                 MENU_MODES
                     .into_iter()
                     .chain([PermissionMode::BypassPermissions])
                     .filter(|mode| backend.supports_mode(*mode))
                     .fold(menu.min_w(px(MENU_WIDTH)), |menu, mode| {
-                        menu.item(mode_item(mode, mode == current, &view))
+                        let words = agent_state::mode_words(backend.as_ref(), mode);
+                        menu.item(mode_item(mode, words, mode == current, &view))
                     })
             })
     }
@@ -161,47 +158,16 @@ impl ChatView {
                 .into_any_element()
         }
     }
-
-    /// Shown above the composer while a usage limit stops messages; the
-    /// conversation stays readable.
-    pub(super) fn render_limit_notice(&self, cx: &Context<Self>) -> Option<impl IntoElement> {
-        let now = SystemTime::now();
-        let limited = self.agent.limit_at(now)?;
-        let text = match limited.until {
-            Some(until) => format!(
-                "Usage limit reached · resets {}",
-                clock::reset_label(until, now)
-            ),
-            None => "Usage limit reached".to_owned(),
-        };
-        Some(
-            h_flex()
-                .id("chat-limit")
-                .test_support()
-                .aria_label(SharedString::from(text.clone()))
-                .flex_wrap()
-                .justify_between()
-                .gap_2()
-                .mb_2()
-                .px_3()
-                .py_1p5()
-                .rounded(cx.theme().radius * 2.)
-                .border_1()
-                .border_color(cx.theme().warning)
-                .text_sm()
-                .child(text)
-                .children(self.limit_offer(now, cx)),
-        )
-    }
 }
 
-fn mode_item(mode: PermissionMode, checked: bool, view: &WeakEntity<ChatView>) -> PopupMenuItem {
+fn mode_item(
+    mode: PermissionMode,
+    (name, description): (&'static str, &'static str),
+    checked: bool,
+    view: &WeakEntity<ChatView>,
+) -> PopupMenuItem {
     let view = view.clone();
     let id = SharedString::from(format!("chat-mode-{mode:?}"));
-    let (name, description) = (
-        agent_state::mode_label(mode),
-        agent_state::mode_description(mode),
-    );
     PopupMenuItem::element(move |_, cx| {
         option_row(
             id.clone(),

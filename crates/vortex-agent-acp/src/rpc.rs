@@ -8,7 +8,7 @@ pub enum Incoming {
     /// The answer to one of Vortex's requests.
     Response {
         id: i64,
-        result: Result<Value, String>,
+        result: Result<Value, Refusal>,
     },
     /// The agent asks Vortex, and waits for the answer.
     Request {
@@ -20,6 +20,15 @@ pub enum Incoming {
         method: String,
         params: Value,
     },
+}
+
+/// Why the agent refused a request.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Refusal {
+    pub code: i64,
+    pub message: String,
+    /// What the agent knows of it beyond the message.
+    pub data: Value,
 }
 
 impl Incoming {
@@ -50,12 +59,16 @@ impl Incoming {
     }
 }
 
-fn result(message: &mut Value) -> Result<Value, String> {
+fn result(message: &mut Value) -> Result<Value, Refusal> {
     match message.get("error") {
-        Some(error) => Err(error["message"]
-            .as_str()
-            .unwrap_or("the agent refused the request")
-            .to_owned()),
+        Some(error) => Err(Refusal {
+            code: error["code"].as_i64().unwrap_or_default(),
+            message: error["message"]
+                .as_str()
+                .unwrap_or("the agent refused the request")
+                .to_owned(),
+            data: error["data"].clone(),
+        }),
         None => Ok(message["result"].take()),
     }
 }
@@ -83,7 +96,8 @@ pub fn response(id: Value, result: Value) -> Value {
 }
 
 /// What Vortex says of itself as a client: it reads and writes no files
-/// and runs no terminals for the agent, which does both itself.
+/// and runs no terminals for the agent, which does both itself; it can put
+/// the agent's questions to the user, and follows its subagents.
 #[must_use]
 pub fn initialize_params() -> Value {
     json!({
@@ -91,6 +105,8 @@ pub fn initialize_params() -> Value {
         "clientCapabilities": {
             "fs": { "readTextFile": false, "writeTextFile": false },
             "terminal": false,
+            "elicitation": { "form": {} },
+            "_meta": { "opencode/child-session-updates": true },
         },
         "clientInfo": { "name": "vortex", "title": "Vortex", "version": env!("CARGO_PKG_VERSION") },
     })
@@ -98,9 +114,9 @@ pub fn initialize_params() -> Value {
 
 #[cfg(test)]
 mod tests {
-    use serde_json::json;
+    use serde_json::{Value, json};
 
-    use super::Incoming;
+    use super::{Incoming, Refusal};
 
     #[test]
     fn messages_are_told_apart_by_id_and_method() {
@@ -119,7 +135,11 @@ mod tests {
             refused,
             Some(Incoming::Response {
                 id: 5,
-                result: Err("busy".into())
+                result: Err(Refusal {
+                    code: -1,
+                    message: "busy".into(),
+                    data: Value::Null,
+                })
             })
         );
         let asked = Incoming::parse(

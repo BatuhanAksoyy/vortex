@@ -1,15 +1,21 @@
 //! The session's state between Vortex and the agent: what was asked, what
 //! the agent says, and what it is waiting for.
 
-use std::collections::HashMap;
+use std::{collections::HashMap, time::SystemTime};
 
 use serde_json::{Value, json};
 use vortex_agent::{
-    AgentEvent, Decision, Effort, Hooks, Message, ModelOption, PermissionMode, RuleScope,
-    SessionCommand, ToolServer, TurnOutcome,
+    AgentEvent, ContextUsage, Effort, Hooks, Message, ModelOption, PermissionMode, SessionCommand,
+    SubagentChange, SubagentEvent, ToolServer, TurnOutcome,
 };
 
-use crate::{Agent, content, rpc, rpc::Incoming};
+use crate::{
+    Agent, content, rpc,
+    rpc::{Incoming, Refusal},
+    subagents::{self, Subagents},
+    trouble,
+    updates::Calls,
+};
 
 mod approval;
 mod controls;
@@ -65,7 +71,7 @@ enum Asked {
     Effort,
     Mode(PermissionMode),
     InitialMode(PermissionMode),
-    Steer,
+    Steer(Message),
 }
 
 #[derive(Default)]
@@ -79,14 +85,15 @@ pub struct Translator {
     queued: std::collections::VecDeque<Message>,
     /// The running turn's prompt request.
     prompting: Option<i64>,
-    /// Permission requests waiting for the user: the agent's request id and
-    /// the options it offered.
-    permissions: HashMap<String, (Value, Vec<Value>)>,
+    /// What the agent asked and waits to hear.
+    waiting: approval::Waiting,
     pub(crate) models: Vec<ModelOption>,
     /// The model the session runs on.
     pub(crate) model: String,
     effort: Option<Effort>,
-    pub(crate) calls: crate::updates::Calls,
+    pub(crate) context: Option<ContextUsage>,
+    pub(crate) calls: Calls,
+    pub(crate) subagents: Subagents,
     /// The agent only knows plan and build, and asks what its own rules say
     /// to ask. Bypass is its desktop app's "Auto-accept permissions": every
     /// request is answered "once" as it arrives, which is Vortex's to do.
@@ -126,15 +133,20 @@ impl Translator {
     pub fn on_line(&mut self, line: &str) -> Step {
         match Incoming::parse(line) {
             Some(Incoming::Response { id, result }) => self.answered(id, result),
-            Some(Incoming::Notification { method, params }) if method == "session/update" => {
-                self.on_update(&params["update"])
-            }
+            Some(Incoming::Notification { method, params }) => match method.as_str() {
+                "session/update" => self.on_update(&params["update"]),
+                subagents::UPDATE => Step {
+                    events: self.subagents.on_update(self.session.as_deref(), &params),
+                    ..Step::default()
+                },
+                _ => Step::default(),
+            },
             Some(Incoming::Request { id, method, params }) => self.on_request(id, &method, &params),
-            _ => Step::default(),
+            None => Step::default(),
         }
     }
 
-    fn answered(&mut self, id: i64, result: Result<Value, String>) -> Step {
+    fn answered(&mut self, id: i64, result: Result<Value, Refusal>) -> Step {
         let Some(asked) = self.asked.remove(&id) else {
             return Step::default();
         };
@@ -145,17 +157,17 @@ impl Translator {
         step
     }
 
-    fn response_step(&mut self, id: i64, asked: Asked, result: Result<Value, String>) -> Step {
+    fn response_step(&mut self, id: i64, asked: Asked, result: Result<Value, Refusal>) -> Step {
         if asked == Asked::Prompt {
             return self.turn_ended(id, result);
         }
         match result {
             Ok(result) => self.control_answer(asked, &result),
-            Err(error) => self.refused(&asked, error),
+            Err(refusal) => self.refused(asked, refusal.message),
         }
     }
 
-    fn refused(&mut self, asked: &Asked, error: String) -> Step {
+    fn refused(&mut self, asked: Asked, error: String) -> Step {
         match asked {
             Asked::Initialize | Asked::Session | Asked::InitialMode(_) => Step {
                 exit: Some(error),
@@ -165,6 +177,7 @@ impl Translator {
                 self.start.effort = None;
                 Step::event(AgentEvent::CommandFailed(error))
             }
+            Asked::Steer(message) => self.send_after(message),
             _ => Step::event(AgentEvent::CommandFailed(error)),
         }
     }
@@ -188,39 +201,31 @@ impl Translator {
         Step::out(self.ask(method, params, Asked::Session))
     }
 
-    fn turn_ended(&mut self, id: i64, result: Result<Value, String>) -> Step {
+    fn turn_ended(&mut self, id: i64, result: Result<Value, Refusal>) -> Step {
         if self.prompting == Some(id) {
             self.prompting = None;
         }
-        let outcome = match result {
-            Ok(result) if result["stopReason"] == "cancelled" => TurnOutcome::Interrupted,
-            Ok(result) if result["stopReason"] == "refusal" => {
-                TurnOutcome::Failed("The model refused to answer.".to_owned())
-            }
-            Ok(_) => TurnOutcome::Completed,
-            Err(error) => TurnOutcome::Failed(error),
-        };
-        self.permissions.clear();
+        let limit = trouble::limit(&result, SystemTime::now());
+        let outcome = trouble::outcome(result);
+        self.waiting.clear();
         self.calls.clear();
-        Step::event(AgentEvent::TurnEnded(outcome))
+        // A message the turn did not take goes next, so nothing ended yet.
+        let goes_on = outcome == TurnOutcome::Completed && !self.queued.is_empty();
+        let ended = (!goes_on).then_some(AgentEvent::TurnEnded(outcome));
+        Step {
+            events: limit
+                .map(AgentEvent::Usage)
+                .into_iter()
+                .chain(ended)
+                .collect(),
+            ..Step::default()
+        }
     }
 
-    fn on_request(&mut self, id: Value, method: &str, params: &Value) -> Step {
-        if method != "session/request_permission" {
-            let refused = json!({ "jsonrpc": "2.0", "id": id,
-                "error": { "code": -32601, "message": format!("Vortex does not answer {method}") } });
-            return Step::out(refused);
-        }
-        let request = crate::updates::permission(&id, params);
-        let options = params["options"].as_array().cloned().unwrap_or_default();
-        let may_allow = (self.approval == PermissionMode::BypassPermissions
-            || self.unasked(&request.tool))
-            && options.iter().any(|option| option["kind"] == "allow_once");
-        self.permissions.insert(request.id.clone(), (id, options));
-        if may_allow {
-            return self.decide(&request.id, &Decision::Allow);
-        }
-        Step::event(AgentEvent::PermissionRequest(request))
+    /// Keeps a message the running turn did not take for after it.
+    pub(crate) fn send_after(&mut self, message: Message) -> Step {
+        self.queued.push_front(message);
+        Step::default()
     }
 
     pub fn on_command(&mut self, command: SessionCommand) -> Step {
@@ -254,10 +259,15 @@ impl Translator {
             SessionCommand::RefreshSkills => AgentEvent::Skills(Vec::new()),
             SessionCommand::RefreshHooks => AgentEvent::Hooks(Hooks::default()),
             SessionCommand::RefreshEffort => AgentEvent::EffortChanged(self.effort),
-            SessionCommand::RefreshContext => match self.calls.context() {
+            SessionCommand::RefreshContext => match self.context.clone() {
                 Some(context) => AgentEvent::ContextUsage(context),
                 None => return Step::default(),
             },
+            // The protocol stops only the conversation's own turn.
+            SessionCommand::StopSubagent(call) => AgentEvent::Subagent(SubagentEvent {
+                call: call.clone(),
+                change: SubagentChange::StopFailed,
+            }),
             _ => return Step::default(),
         };
         Step::event(event)
@@ -303,7 +313,7 @@ impl Translator {
             return self.prompt(message);
         };
         let params = json!({ "sessionId": session, "prompt": content::prompt(message) });
-        Step::out(self.ask("_session/steering", params, Asked::Steer))
+        Step::out(self.ask("_session/steering", params, Asked::Steer(message.clone())))
     }
 
     /// The protocol asks the client to answer what waits as cancelled.
@@ -315,9 +325,7 @@ impl Translator {
         let Some(session) = self.session.clone() else {
             return Step::default();
         };
-        let mut out: Vec<Value> = (self.permissions.drain())
-            .map(|(_, (id, _))| rpc::response(id, json!({ "outcome": { "outcome": "cancelled" } })))
-            .collect();
+        let mut out = self.waiting.cancelled();
         out.push(rpc::notification(
             "session/cancel",
             json!({ "sessionId": session }),
@@ -326,23 +334,6 @@ impl Translator {
             out,
             ..Step::default()
         }
-    }
-
-    fn decide(&mut self, request_id: &str, decision: &Decision) -> Step {
-        let Some((id, options)) = self.permissions.remove(request_id) else {
-            return Step::default();
-        };
-        let kind = match decision {
-            Decision::AllowAlways(RuleScope::Project) => "allow_always",
-            Decision::Allow | Decision::Answer(_) | Decision::AllowAlways(_) => "allow_once",
-            Decision::Deny { .. } => "reject_once",
-        };
-        let option = options.iter().find(|option| option["kind"] == kind);
-        let outcome = match option.and_then(|option| option["optionId"].as_str()) {
-            Some(option) => json!({ "outcome": "selected", "optionId": option }),
-            None => json!({ "outcome": "cancelled" }),
-        };
-        Step::out(rpc::response(id, json!({ "outcome": outcome })))
     }
 }
 
