@@ -163,4 +163,31 @@ mod tests {
             }
         });
     }
+
+    /// WCAG's contrast of two opaque colors.
+    fn contrast(a: gpui_kit::Hsla, b: gpui_kit::Hsla) -> f32 {
+        let luminance = |color: gpui_kit::Hsla| {
+            let rgb = color.to_rgb();
+            let linear = |c: f32| ((c + 0.055) / 1.055).powf(2.4);
+            0.2126 * linear(rgb.r) + 0.7152 * linear(rgb.g) + 0.0722 * linear(rgb.b)
+        };
+        let (a, b) = (luminance(a), luminance(b));
+        (a.max(b) + 0.05) / (a.min(b) + 0.05)
+    }
+
+    #[gpui_kit::test]
+    fn table_headings_stand_out_from_their_background(cx: &mut gpui_kit::TestAppContext) {
+        cx.update(|cx| {
+            gpui_kit::init(cx);
+            register_themes(cx);
+            for name in [FALLBACK_DARK, FALLBACK_LIGHT] {
+                let themes = ThemeRegistry::global(cx).themes();
+                let config = themes.get(name).cloned().expect("built in");
+                gpui_kit::component::Theme::global_mut(cx).apply_config(&config);
+                let theme = gpui_kit::component::Theme::global(cx);
+                let measured = contrast(theme.table_head_foreground, theme.background);
+                assert!(measured >= 4.5, "{name}: {measured}");
+            }
+        });
+    }
 }

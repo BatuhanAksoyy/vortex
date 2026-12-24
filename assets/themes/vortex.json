@@ -79,7 +79,7 @@
         "tab_bar.segmented.background": "#171717",
         "tab.foreground": "#9d9d9d",
         "table.background": "#0a0a0a",
-        "table.head.foreground": "#525252",
+        "table.head.foreground": "#9d9d9d",
         "table.row.border": "#262626b3",
         "title_bar.background": "#181818",
         "title_bar.border": "#3c3c3c",
