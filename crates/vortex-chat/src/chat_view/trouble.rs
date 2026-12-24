@@ -71,7 +71,7 @@ impl ChatView {
     }
 
     pub(super) fn is_signed_out(&self) -> bool {
-        matches!(self.remedy(), Some((_, Remedy::SignIn)))
+        self.agent.is_signed_out() || matches!(self.remedy(), Some((_, Remedy::SignIn)))
     }
 
     pub(crate) fn apply_remedy(

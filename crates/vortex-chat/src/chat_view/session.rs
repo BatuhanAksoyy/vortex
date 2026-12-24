@@ -42,7 +42,7 @@ impl ChatView {
             .limit_at(SystemTime::now())
             .and_then(|limited| limited.until)
             .and_then(|until| until.duration_since(SystemTime::now()).ok());
-        self.limit_timer = wait.map(|wait| {
+        self.limit.timer = wait.map(|wait| {
             cx.spawn(async move |this, cx| {
                 cx.background_executor().timer(wait).await;
                 let _ = this.update(cx, Self::end_limit);
@@ -201,9 +201,12 @@ impl ChatView {
                 self.remember_usage(cx);
                 self.sync_limit_timer(cx);
                 let running = self.status() == crate::transcript::Status::Running;
-                self.cut_by_limit |= running && self.is_limited();
+                self.limit.cut |= running && self.is_limited();
             }
-            AgentEvent::TurnEnded(_) => self.cut_by_limit |= self.is_limited(),
+            AgentEvent::TurnEnded(_) => {
+                self.limit.cut |= self.is_limited();
+                self.reader.answers.forget();
+            }
             AgentEvent::PromptTokens(_) | AgentEvent::PastPromptTokens { .. } => {
                 self.sync_cache_timer(cx);
             }

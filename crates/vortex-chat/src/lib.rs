@@ -2,6 +2,7 @@
 
 mod agent_setup;
 mod agent_state;
+pub mod alert;
 mod assets;
 mod attachment;
 mod backends;
@@ -39,7 +40,7 @@ pub use assets::Assets;
 pub use attachment::Attachment;
 pub use backends::{Backends, title as agent_title};
 pub use chat_view::{
-    ChatEvent, ChatView, Stored,
+    ChatEvent, ChatView, Reading, Stored,
     asking::Question,
     pasted::PasteAsText,
     remote::{Ask, Facts, Row, RowKind, RowStatus},
@@ -49,7 +50,7 @@ pub use chat_view::{
     scroll::{GoToEnd, GoToStart, NextMessage, PageDown, PageUp, PreviousMessage},
 };
 pub use drafts::Drafts;
-pub use entry_view::links::{LinkTarget, link_target};
+pub use entry_view::links::{FileLink, LinkTarget, link_target};
 pub use last_models::LastModels;
 pub use look::{ChatLook, HARNESS_COLORS, Item as ChatItem, Spot as ChatSpot, UsageShown};
 pub use processes::{

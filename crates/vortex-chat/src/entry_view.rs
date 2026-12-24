@@ -56,8 +56,12 @@ pub struct EntryContext<'a> {
     /// Where rows sit, which a row reports as it is painted.
     pub geometry: &'a RowGeometry,
     pub line: Line,
+    /// About how many characters fit a row of a tool's box.
+    pub columns: usize,
     /// The text, with the search's matches, while a search shows them.
     pub found_text: Option<&'a Entity<TextViewState>>,
+    /// What the agent wrote, with what it names made to open.
+    pub answer: Option<&'a links::Answer>,
     /// The harness's name, for what is said of it.
     pub agent: &'static str,
     /// What the row offers, for the failure the conversation ended with.
@@ -98,14 +102,19 @@ pub fn render(entry: &Entry, context: &EntryContext, cx: &App) -> AnyElement {
         Entry::User(message) => user(message, context, cx),
         Entry::Notice { text, tone } => notice::render(text, *tone, context, cx),
         Entry::Text { text, .. } => {
+            let shown = context.answer.map(|answer| answer.text.clone());
             let body = context.found_text.map_or_else(
-                || TextView::markdown(("text", context.id), text.clone()),
+                || {
+                    let text = shown.unwrap_or_else(|| text.clone().into());
+                    TextView::markdown(("text", context.id), text)
+                },
                 TextView::new,
             );
             let body = links::handle(body, context.view).selectable(true);
             timeline_row(cx.theme().muted_foreground, context, cx)
                 .id(("agent-text", context.id))
                 .child(body)
+                .children(answer_pictures(context, cx))
                 .context_menu(copy_menu::copy_menu(text.clone()))
                 .into_any_element()
         }
@@ -115,6 +124,14 @@ pub fn render(entry: &Entry, context: &EntryContext, cx: &App) -> AnyElement {
         Entry::Tool { call, result } => tool(call, result.as_ref(), context, cx),
         Entry::Subagent => subagent_view::render(context, cx),
     }
+}
+
+fn answer_pictures(context: &EntryContext, cx: &App) -> Option<impl IntoElement + use<>> {
+    let answer = context
+        .answer
+        .filter(|answer| !answer.pictures.is_empty())?;
+    let id = format!("text-picture-{}", context.id);
+    Some(pictures::gallery(id, &answer.pictures, context.view, cx).into_any_element())
 }
 
 /// A row with its dot and its share of the timeline line; the caller adds

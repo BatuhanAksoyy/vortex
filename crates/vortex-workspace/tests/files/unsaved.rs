@@ -71,6 +71,59 @@ async fn unsaved_files_can_be_saved_on_the_way_out(cx: &mut TestAppContext) {
     assert_eq!(readme(dir.path()), format!("mine {START}"));
 }
 
+async fn closes(cx: &mut TestAppContext, window: AnyWindowHandle) {
+    for _ in 0..100 {
+        if cx.update_window(window, |_, _, _| ()).is_err() {
+            return;
+        }
+        cx.executor().timer(Duration::from_millis(20)).await;
+    }
+    panic!("still open");
+}
+
+#[gpui_kit::test]
+async fn enter_answers_with_the_button_the_keyboard_is_on(cx: &mut TestAppContext) {
+    let dir = project();
+    let window = edited(cx, dir.path()).await;
+    assert!(!close(cx, window));
+    press(cx, window, "shift-tab");
+    press(cx, window, "enter");
+    assert!(!has(cx, window, "save-changes"), "cancelled");
+    assert_eq!(readme(dir.path()), START);
+    assert!(!close(cx, window));
+    press(cx, window, "enter");
+    closes(cx, window).await;
+    assert_eq!(readme(dir.path()), format!("mine {START}"));
+}
+
+#[gpui_kit::test]
+async fn closing_goes_on_once_a_clash_is_settled(cx: &mut TestAppContext) {
+    let dir = project();
+    let window = edited(cx, dir.path()).await;
+    let theirs = START.replace("one", "one, by an agent");
+    std::fs::write(dir.path().join("README.md"), &theirs).expect("write");
+    let clash = |cx: &mut TestAppContext| {
+        assert!(!close(cx, window));
+        click(cx, window, "save-changes");
+    };
+    let asked = |window: &mut gpui_kit::Window, _: &mut gpui_kit::App| {
+        use gpui_kit::test::TestWindowExt as _;
+        window.try_find("keep-mine").is_some()
+    };
+    clash(cx);
+    cx.wait_for(window, Duration::from_secs(5), asked).await;
+    press(cx, window, "enter");
+    assert!(has(cx, window, "keep-mine"), "either loses something");
+    click(cx, window, "cancel-save");
+    assert!(has(cx, window, "editor-pane"), "so the window stays too");
+
+    clash(cx);
+    cx.wait_for(window, Duration::from_secs(5), asked).await;
+    click(cx, window, "keep-mine");
+    closes(cx, window).await;
+    assert_eq!(readme(dir.path()), format!("mine {START}"));
+}
+
 #[gpui_kit::test]
 async fn saving_keeps_what_an_agent_wrote_elsewhere_in_the_file(cx: &mut TestAppContext) {
     let dir = project();

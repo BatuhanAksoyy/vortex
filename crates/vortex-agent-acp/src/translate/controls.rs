@@ -61,6 +61,7 @@ impl Translator {
                     models: self.models.clone(),
                     mode: if runs_pick { mode } else { reported },
                     account: None,
+                    signed_out: false,
                     commands: Vec::new(),
                 }),
                 AgentEvent::EffortChanged(self.effort),

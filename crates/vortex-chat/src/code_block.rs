@@ -1,10 +1,13 @@
-//! The bordered, scrollable code box used for tool output and file diffs.
+//! The bordered code box used for tool output and file diffs.
 //! Each row's text is selectable on its own and takes part in the window's
 //! selection, so a drag across rows copies them without their numbers.
 //! Long lines wrap: the box is as wide as the chat and does not scroll
 //! sideways. A copy button in its corner, shown while the pointer is over
 //! it, copies every line, those left out of view too. An entry can hold two
-//! boxes, a command and what it printed, each its own [`Part`].
+//! boxes, a command and what it printed, each its own [`Part`]. A long one
+//! shows a few of its lines until it is opened.
+
+use std::ops::Range;
 
 use gpui_kit::prelude::*;
 use gpui_kit::{
@@ -20,19 +23,19 @@ use crate::{
     transcript::EntryId,
 };
 
+mod preview;
+
+pub use preview::{Keep, asked, preview, whole};
+
 /// Rows kept per block; the rest would never be read in a chat.
 const MAX_ROWS: usize = 200;
 /// The low bits of a row's document order, which hold its part and index.
 const ROW_BITS: u32 = 17;
 /// Output rows come after the command's in reading order.
 const OUTPUT_ROWS: u64 = 1 << 16;
-/// About eight rows, like the reference panel, before the box scrolls. As
-/// the widths below, it grows with the interface's text.
+/// What a box not opened is cut at when a single line runs on. As the widths
+/// below, it grows with the interface's text.
 const MAX_HEIGHT: Rems = rems(12.);
-/// An edit asked about shows more at once, as it is what is decided on.
-const ASKED_HEIGHT: Rems = rems(24.);
-/// Rows a box is sure to show without scrolling.
-pub const ROWS_IN_VIEW: usize = 8;
 const GUTTER_REMS: f32 = 2.6;
 /// About one digit of the monospace font at its usual size.
 const DIGIT_REMS: f32 = 0.61;
@@ -46,12 +49,8 @@ pub enum Part {
     Command,
     /// What a tool printed or changed.
     Output,
-    /// The same, opened to its whole length.
-    WholeOutput,
     /// An edit on the card that asks for leave to make it.
     Asked,
-    /// One of several there.
-    AskedAmong,
     /// What a connected app's tool was given.
     Given,
 }
@@ -60,8 +59,8 @@ impl Part {
     fn box_id(self) -> &'static str {
         match self {
             Self::Command => "tool-command",
-            Self::Output | Self::WholeOutput => "tool-output",
-            Self::Asked | Self::AskedAmong => "asked-edit",
+            Self::Output => "tool-output",
+            Self::Asked => "asked-edit",
             Self::Given => "tool-given",
         }
     }
@@ -69,8 +68,8 @@ impl Part {
     fn copy_id(self) -> &'static str {
         match self {
             Self::Command => "tool-command-copy",
-            Self::Output | Self::WholeOutput => "tool-output-copy",
-            Self::Asked | Self::AskedAmong => "asked-edit-copy",
+            Self::Output => "tool-output-copy",
+            Self::Asked => "asked-edit-copy",
             Self::Given => "tool-given-copy",
         }
     }
@@ -78,9 +77,9 @@ impl Part {
     fn line_id(self) -> &'static str {
         match self {
             Self::Command => "command-line",
-            Self::Asked | Self::AskedAmong => "asked-line",
+            Self::Asked => "asked-line",
             Self::Given => "given-line",
-            _ => "line",
+            Self::Output => "line",
         }
     }
 
@@ -88,15 +87,6 @@ impl Part {
         match self {
             Self::Command | Self::Given => 0,
             _ => OUTPUT_ROWS,
-        }
-    }
-
-    /// How tall the box may be before it scrolls.
-    fn max_height(self) -> Option<Rems> {
-        match self {
-            Self::Command | Self::Given | Self::Output | Self::AskedAmong => Some(MAX_HEIGHT),
-            Self::Asked => Some(ASKED_HEIGHT),
-            Self::WholeOutput => None,
         }
     }
 }
@@ -230,35 +220,63 @@ fn row(
         )
 }
 
-/// The box for `part` of transcript entry `entry`. `numbered` shows line
-/// numbers from 1, which is only true for whole files.
+/// The box for `part` of transcript entry `entry`, with the rows `shown` of
+/// its `lines`. `numbered` shows line numbers from 1, which is only true for
+/// whole files.
 pub fn render(
     entry: EntryId,
     part: Part,
-    lines: &[CodeLine],
+    (lines, shown): (&[CodeLine], Range<usize>),
     numbered: bool,
     cx: &App,
 ) -> AnyElement {
     let layout = layout(part, lines, numbered);
-    let rows = (lines.iter().take(MAX_ROWS).enumerate())
+    let whole = shown.len() >= lines.len().min(MAX_ROWS);
+    let rows = lines
+        .iter()
+        .enumerate()
+        .take(shown.end)
+        .skip(shown.start)
         .map(|(index, line)| row(entry, &layout, index, line, cx));
-    let rows = v_flex().py_1().children(rows).children(left_out(lines, cx));
+    let left_out = |count: usize, which: &str| {
+        // A box not opened says so in the line that opens it.
+        (whole && count > 0).then(|| {
+            div()
+                .px_2()
+                .text_color(cx.theme().muted_foreground)
+                .child(format!(
+                    "{count} {which} lines not shown. Copy has them all."
+                ))
+        })
+    };
+    let rows = v_flex()
+        .py_1()
+        .children(left_out(shown.start, "earlier"))
+        .children(rows)
+        .children(left_out(lines.len() - shown.end, "more"));
     div()
         .relative()
         .group(part.box_id())
-        .child(scrolled(entry, part, rows, cx))
+        .child(
+            framed(entry, part, rows, cx)
+                .when(!whole, |this| this.max_h(MAX_HEIGHT).overflow_hidden()),
+        )
         .child(copy_button(entry, part, lines))
         .into_any_element()
 }
 
-/// The box itself, which scrolls once its rows pass `MAX_HEIGHT`.
-fn scrolled(entry: EntryId, part: Part, rows: gpui_kit::Div, cx: &App) -> impl IntoElement + use<> {
+/// The box itself. It never scrolls: in the chat the wheel moves the chat,
+/// and what does not fit is opened instead.
+fn framed(
+    entry: EntryId,
+    part: Part,
+    rows: gpui_kit::Div,
+    cx: &App,
+) -> impl InteractiveElement + Styled + ParentElement + IntoElement + use<> {
     let theme = cx.theme();
     div()
         .id((part.box_id(), entry))
         .test_support()
-        .when_some(part.max_height(), Styled::max_h)
-        .overflow_y_scroll()
         .rounded(theme.radius)
         .border_1()
         .border_color(theme.border)
@@ -299,17 +317,6 @@ pub fn edit_lines(diff: &EditDiff) -> Vec<CodeLine> {
     lines
         .map(|(kind, line)| CodeLine::new(line.as_str(), *kind))
         .collect()
-}
-
-/// Says how many rows past `MAX_ROWS` the box leaves out, if any.
-fn left_out(lines: &[CodeLine], cx: &App) -> Option<gpui_kit::Div> {
-    let left_out = lines.len().checked_sub(MAX_ROWS).filter(|n| *n > 0)?;
-    Some(
-        div()
-            .px_2()
-            .text_color(cx.theme().muted_foreground)
-            .child(format!("{left_out} more lines not shown")),
-    )
 }
 
 /// Wide enough for the largest line number a patch shows.

@@ -220,6 +220,20 @@ pub const CATALOG: &[Entry] = &[
     ),
     entry(
         Chat,
+        "chat.full_width",
+        "Full width",
+        "Lets messages run across the whole chat. Off keeps lines at a length that is easy to read.",
+        Toggle,
+    ),
+    entry(
+        Chat,
+        "chat.group_lookups",
+        "Group what the agent looks up",
+        "Shows files read and searches made one after another as one line, which opens to each.",
+        Toggle,
+    ),
+    entry(
+        Chat,
         "chat.usage_meter",
         "Usage meter",
         "Which usage window the chat's meter shows.",

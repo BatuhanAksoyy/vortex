@@ -6,7 +6,7 @@ use vortex_agent::ToolCall;
 
 use super::{EntryContext, links, show_more, sub_line};
 use crate::{
-    code_block::{self, CodeLine, Part, ROWS_IN_VIEW},
+    code_block::{self, CodeLine, Keep, Part},
     decided,
     edit_diff::{self, EditDiff, LineKind, Tense},
     tool_format,
@@ -35,7 +35,14 @@ pub(super) fn render(
         (Part::Command, command)
     };
     if !given.is_empty() {
-        body.push(code_block::render(context.id, part, &given, false, cx));
+        let shown = code_block::whole(&given, Keep::Start);
+        body.push(code_block::render(
+            context.id,
+            part,
+            (&given, shown),
+            false,
+            cx,
+        ));
     }
     let Some(result) = result else {
         body.extend(so_far(call, context, cx));
@@ -43,13 +50,13 @@ pub(super) fn render(
     };
     if let Some(screen) = tool_format::terminal_screen(&call.name, &result.output) {
         body.push(sub_line(screen.heading, result.is_error, cx));
-        body.extend(output_box(screen.text, context, cx));
+        body.extend(printed(screen.text, result.is_error, context, cx));
         return body;
     }
     let shown = (tool_format::shows_output(&call.name) || context.toggled)
         && !result.output.trim().is_empty();
     if shown {
-        body.extend(output_box(&result.output, context, cx));
+        body.extend(printed(&result.output, result.is_error, context, cx));
     } else {
         body.push(sub_line(
             &tool_format::summary(&call.name, &result.output),
@@ -83,7 +90,7 @@ fn so_far(call: &ToolCall, context: &EntryContext, cx: &App) -> Vec<AnyElement> 
     };
     [sub_line(&said, false, cx)]
         .into_iter()
-        .chain(output_box(&shown.join("\n"), context, cx))
+        .chain(output_box(&shown.join("\n"), Keep::End, context, cx))
         .collect()
 }
 
@@ -107,25 +114,57 @@ fn decision(
     let answers = decided::answers(call, &result.output)?;
     if context.toggled {
         let readable = decided::readable(call, &result.output)?;
-        return Some(output_box(&readable, context, cx).into_iter().collect());
+        return Some(
+            output_box(&readable, Keep::Start, context, cx)
+                .into_iter()
+                .collect(),
+        );
     }
     let line =
         |(question, answer): (String, String)| sub_line(&format!("{question} {answer}"), false, cx);
     Some(answers.into_iter().map(line).collect())
 }
 
-/// What a command printed, in a box of its own; none when it printed nothing.
-pub(super) fn output_box(text: &str, context: &EntryContext, cx: &App) -> Option<AnyElement> {
+/// What a tool printed: a few lines until opened, the last ones when it
+/// failed, as they say why.
+fn printed(text: &str, failed: bool, context: &EntryContext, cx: &App) -> Vec<AnyElement> {
+    let lines = plain_lines(text);
+    let keep = if failed { Keep::End } else { Keep::Start };
+    let cut = code_block::preview(&lines, context.columns, keep).len() < lines.len();
+    let more = cut.then(|| show_more(lines.len(), context, cx).into_any_element());
+    output_box(text, keep, context, cx)
+        .into_iter()
+        .chain(more)
+        .collect()
+}
+
+fn plain_lines(text: &str) -> Vec<CodeLine> {
+    let lines = text.lines();
+    lines
+        .map(|line| CodeLine::new(line, LineKind::Plain))
+        .collect()
+}
+
+/// `text` in a box of its own; none when there is none.
+pub(super) fn output_box(
+    text: &str,
+    keep: Keep,
+    context: &EntryContext,
+    cx: &App,
+) -> Option<AnyElement> {
     if text.trim().is_empty() {
         return None;
     }
-    let lines: Vec<_> = (text.lines())
-        .map(|line| CodeLine::new(line, LineKind::Plain))
-        .collect();
+    let lines = plain_lines(text);
+    let shown = if context.toggled {
+        code_block::whole(&lines, keep)
+    } else {
+        code_block::preview(&lines, context.columns, keep)
+    };
     Some(code_block::render(
         context.id,
         Part::Output,
-        &lines,
+        (&lines, shown),
         false,
         cx,
     ))
@@ -155,13 +194,15 @@ fn edit(
     if context.on_card && !context.toggled {
         return vec![sub_line(&summary, false, cx)];
     }
-    let part = if context.toggled {
-        Part::WholeOutput
+    let short = code_block::preview(&lines, context.columns, Keep::Changes);
+    let cut = short.len() < lines.len();
+    let shown = if context.toggled {
+        code_block::whole(&lines, Keep::Start)
     } else {
-        Part::Output
+        short
     };
-    let more = (lines.len() > ROWS_IN_VIEW).then(|| show_more(lines.len(), context, cx));
-    let box_ = code_block::render(context.id, part, &lines, numbered, cx);
+    let more = cut.then(|| show_more(lines.len(), context, cx));
+    let box_ = code_block::render(context.id, Part::Output, (&lines, shown), numbered, cx);
     [sub_line(&summary, error.is_some(), cx), box_]
         .into_iter()
         .chain(more.map(IntoElement::into_any_element))

@@ -7,7 +7,7 @@ usage: capture.py <case> <out.jsonl>
         | settings
         | running | attach | followup | models | suggestion | thinking | recap
         | nested | stop | background | compact | advisor | queued | aside
-        | chrome | trouble
+        | chrome | trouble | signed_out
 
 "background" has the model start a short shell command in the background and
 end its turn while it runs, to record how the CLI reports a backgrounded
@@ -77,6 +77,9 @@ call is allowed.
 "models" sends no prompt, so it spends no usage: it asks for the model
 catalogue with `list_models`, to compare it with the models `initialize`
 lists.
+"signed_out" sends no prompt, so it spends no usage: it starts in a home
+folder of its own (`./home`), with no sign-in, to record what the CLI says of
+the account then.
 "suggestion" runs two tiny turns with `--prompt-suggestions`, and records
 on past the second's result until the CLI sends the next prompt it
 predicts. The CLI predicts none after a turn that writes much to the prompt
@@ -214,6 +217,8 @@ if case == "settings":
     with open(".claude/settings.local.json", "w") as settings:
         json.dump({"outputStyle": "Explanatory"}, settings)
 env = {k: v for k, v in os.environ.items() if k not in STRIP}
+if case == "signed_out":
+    env = {"PATH": env["PATH"], "HOME": os.path.abspath("home")}
 if case == "login":
     env["CLAUDE_SECURESTORAGE_CONFIG_DIR"] = os.path.abspath("credentials")
 if case == "trouble":
@@ -377,7 +382,7 @@ def send(obj):
     proc.stdin.flush()
 
 
-send({"type": "control_request", "request_id": "initialize" if case in ("controls", "commands", "skills", "hooks", "effort", "login", "models", "settings") else "init-1",
+send({"type": "control_request", "request_id": "initialize" if case in ("controls", "commands", "skills", "hooks", "effort", "login", "models", "settings", "signed_out") else "init-1",
       "request": {"subtype": "initialize", "hooks": None}})
 # Ids follow Vortex's own scheme (`Translator::request_id`), so a replay can
 # issue the same commands and match the replies.
@@ -414,6 +419,8 @@ elif case == "settings":
 elif case == "effort":
     request_id, request = EFFORT[0]
     send({"type": "control_request", "request_id": request_id, "request": request})
+elif case == "signed_out":
+    pass
 elif case == "login":
     send({"type": "control_request", "request_id": "vortex-login-1",
           "request": {"subtype": "claude_authenticate", "loginWithClaudeAi": True}})
@@ -496,6 +503,8 @@ for line in proc.stdout:
         if case == "usage" and msg["response"].get("request_id") == "vortex-usage-1":
             break
         if case == "skills" and msg["response"].get("request_id") == "vortex-skills-1":
+            break
+        if case == "signed_out":
             break
         if case == "models" and msg["response"].get("request_id") == "vortex-models-1":
             break

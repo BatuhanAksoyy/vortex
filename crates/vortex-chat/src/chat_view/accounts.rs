@@ -1,15 +1,13 @@
 //! Which account the chat runs with, and moving the conversation to another
 //! one.
 
-use gpui_kit::{
-    Context, Subscription, Window,
-    component::{WindowExt as _, button::ButtonVariant},
-};
+use gpui_kit::{App, Context, Subscription, Window};
 use vortex_accounts::{Accounts, KnownUsage, UsualSignIn, usual_id};
 use vortex_agent::AgentEvent;
 
 use super::ChatView;
 use crate::{
+    alert,
     transcript::Status,
     usage_share::{self, AccountKey},
 };
@@ -185,7 +183,7 @@ impl ChatView {
         let change = self.transcript.push_notice(notice);
         self.apply_change(change, cx);
         self.warm_session(window, cx);
-        if std::mem::take(&mut self.cut_by_limit) {
+        if std::mem::take(&mut self.limit.cut) {
             self.submit(super::handoff::CARRY_ON.into(), window, cx);
         }
         cx.emit(super::ChatEvent::AccountChanged);
@@ -231,23 +229,18 @@ impl ChatView {
         self.set_accounts_open(false, cx);
         let (view, id) = (cx.entity().downgrade(), id.to_owned());
         let label = self.account_label(&id, cx);
-        window.open_alert_dialog(cx, move |alert, _, _| {
-            let (view, id) = (view.clone(), id.clone());
-            alert
-                .title(format!("Remove {label}?"))
-                .description(
-                    "Its sign-in is deleted from Vortex and the Keychain. Chats using it \
-                     carry on with another account, or your default sign-in. You can add \
-                     the account again by signing in.",
-                )
-                .confirm()
-                .ok_text("Remove Account")
-                .ok_variant(ButtonVariant::Danger)
-                .on_ok(move |_, _, cx| {
-                    let _ = view.update(cx, |view, cx| view.remove_account(&id, cx));
-                    true
-                })
-        });
+        let remove = move |_: &mut Window, cx: &mut App| {
+            let _ = view.update(cx, |view, cx| view.remove_account(&id, cx));
+        };
+        alert::confirm(
+            format!("Remove {label}?"),
+            "Its sign-in is deleted from Vortex and the Keychain. Chats using it carry on with \
+             another account, or your default sign-in. You can add the account again by signing \
+             in.",
+            ("Remove Account", remove),
+            window,
+            cx,
+        );
     }
 
     /// Forgets added account `id` and its sign-in. Not the account this chat

@@ -12,6 +12,7 @@ use gpui_kit::{
 use super::{EntryContext, toggle, tool_body::output_box};
 use crate::{
     chat_view::Remedy,
+    code_block::Keep,
     failure,
     scale::{ScaledButton as _, ScaledText as _},
     transcript::Tone,
@@ -40,7 +41,9 @@ pub(super) fn render(text: &str, tone: Tone, context: &EntryContext, cx: &App) -
         .text_color(color)
         .child(shown)
         .when(details, |notice| {
-            let output = context.toggled.then(|| output_box(text, context, cx));
+            let output = context
+                .toggled
+                .then(|| output_box(text, Keep::Start, context, cx));
             notice
                 .child(details_toggle(context, cx))
                 .children(output.flatten())

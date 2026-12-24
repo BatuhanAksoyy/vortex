@@ -6,11 +6,11 @@ use std::path::Path;
 
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyElement, Context, FontWeight, SharedString, Task, TestSupportExt, Window,
+    AnyElement, App, Context, FontWeight, SharedString, Task, TestSupportExt, Window,
     assets::IconName as Lucide,
     component::{
         ActiveTheme, Disableable as _, Icon, WindowExt as _,
-        button::{Button, ButtonVariant, ButtonVariants as _},
+        button::{Button, ButtonVariants as _},
         h_flex,
         notification::Notification,
         tooltip::Tooltip,
@@ -18,7 +18,10 @@ use gpui_kit::{
     },
     div,
 };
-use vortex_chat::scale::{ScaledButton as _, ScaledIcon as _, ScaledText as _};
+use vortex_chat::{
+    alert,
+    scale::{ScaledButton as _, ScaledIcon as _, ScaledText as _},
+};
 use vortex_git::Worktree;
 
 use super::{ChatPanel, ChatPanelEvent};
@@ -89,21 +92,11 @@ impl ChatPanel {
         };
         let view = cx.entity().downgrade();
         let title = format!("Discard {}?", worktree.branch);
-        window.open_alert_dialog(cx, move |dialog, _, _| {
-            let view = view.clone();
-            dialog
-                .confirm()
-                .title(title.clone())
-                .description(
-                    "Its changes and commits are deleted, and the worktree's folder with them.",
-                )
-                .ok_text("Discard")
-                .ok_variant(ButtonVariant::Danger)
-                .on_ok(move |_, window, cx| {
-                    let _ = view.update(cx, |this, cx| this.end(End::Discard, window, cx));
-                    true
-                })
-        });
+        let discard = move |window: &mut Window, cx: &mut App| {
+            let _ = view.update(cx, |this, cx| this.end(End::Discard, window, cx));
+        };
+        let lost = "Its changes and commits are deleted, and the worktree's folder with them.";
+        alert::confirm(title, lost, ("Discard", discard), window, cx);
     }
 
     fn end(&mut self, end: End, window: &mut Window, cx: &mut Context<Self>) {

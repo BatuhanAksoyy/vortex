@@ -194,6 +194,50 @@ pub fn summary(tool: &str, output: &str) -> String {
     }
 }
 
+/// What a call that only looks something up in the project does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Lookup {
+    Read,
+    Search,
+}
+
+impl Lookup {
+    pub fn of(tool: &str) -> Option<Self> {
+        match tool {
+            "Read" => Some(Self::Read),
+            "Grep" | "Glob" | "LS" => Some(Self::Search),
+            _ => None,
+        }
+    }
+
+    /// `all` in words: `Read 3 files, made 2 searches`.
+    pub fn said(all: &[Self]) -> String {
+        let count = |kind| all.iter().filter(|it| **it == kind).count();
+        let read = match count(Self::Read) {
+            0 => None,
+            files => Some(format!("Read {}", plural(files, "file"))),
+        };
+        let searched = match count(Self::Search) {
+            0 => None,
+            times if read.is_some() => Some(format!("made {}", searches(times))),
+            times => Some(format!("Made {}", searches(times))),
+        };
+        [read, searched]
+            .into_iter()
+            .flatten()
+            .collect::<Vec<_>>()
+            .join(", ")
+    }
+}
+
+fn searches(count: usize) -> String {
+    if count == 1 {
+        "1 search".to_owned()
+    } else {
+        format!("{count} searches")
+    }
+}
+
 /// Tools whose output is shown in full, like a terminal.
 pub fn shows_output(tool: &str) -> bool {
     tool == "Bash"
@@ -211,6 +255,19 @@ pub fn plural(count: usize, noun: &str) -> String {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn lookups_are_counted_in_words() {
+        let said = |tools: &[&str]| {
+            let all: Vec<_> = tools.iter().filter_map(|tool| Lookup::of(tool)).collect();
+            Lookup::said(&all)
+        };
+        assert_eq!(
+            said(&["Read", "Grep", "Read", "Bash"]),
+            "Read 2 files, made 1 search"
+        );
+        assert_eq!(said(&["Glob", "Grep"]), "Made 2 searches");
+    }
 
     #[test]
     fn mcp_tools_are_named_by_their_own_words() {

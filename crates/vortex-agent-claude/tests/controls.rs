@@ -31,6 +31,18 @@ mod controls {
     }
 
     #[test]
+    fn a_cli_with_no_sign_in_says_so_before_any_message() {
+        let events = translate_after(&mut Translator::default(), "signed_out");
+        let Some(AgentEvent::Ready(info)) = events.first() else {
+            panic!("{events:?}");
+        };
+        assert!(info.signed_out);
+        assert_eq!(info.account, None);
+        let events = translate_after(&mut Translator::default(), "controls");
+        assert!(matches!(&events[0], AgentEvent::Ready(info) if !info.signed_out));
+    }
+
+    #[test]
     fn controls_are_sent_as_recorded_and_their_replies_translated() {
         let mut translator = Translator::default();
         let sent: Vec<_> = [

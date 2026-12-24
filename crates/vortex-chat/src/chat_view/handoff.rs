@@ -59,7 +59,7 @@ impl ChatView {
             self.apply_change(change, cx);
         }
         self.warm_session(window, cx);
-        if std::mem::take(&mut self.cut_by_limit) {
+        if std::mem::take(&mut self.limit.cut) {
             self.submit(CARRY_ON.into(), window, cx);
         }
         cx.emit(ChatEvent::AccountChanged);
@@ -81,9 +81,9 @@ impl ChatView {
             cx.notify();
             return;
         }
-        let cut = std::mem::take(&mut self.cut_by_limit);
+        let cut = std::mem::take(&mut self.limit.cut);
         self.continue_with(agent, id, window, cx);
-        self.cut_by_limit |= cut;
+        self.limit.cut |= cut;
     }
 
     /// Moves the chat as [`Self::pick_account`] does and takes up a turn

@@ -5,13 +5,10 @@
 //! on disk.
 
 use gpui_kit::{
-    AnyWindowHandle, App, AppContext as _, ClickEvent, Context, Entity, ParentElement as _, Window,
-    component::{
-        TitleBar, WindowExt as _,
-        button::{Button, ButtonVariant, ButtonVariants as _},
-        dialog::{AlertDialog, DialogFooter},
-    },
+    AnyWindowHandle, App, AppContext as _, Context, Entity, Window,
+    component::{TitleBar, WindowExt as _},
 };
+use vortex_chat::alert::{self, Choice};
 
 use super::{Destination, Workspace};
 use crate::{chat_panel::ChatPanel, editor_pane::Document, updates::Updates, windows};
@@ -128,8 +125,22 @@ impl Workspace {
     }
 }
 
-/// More sessions than this are counted, not named.
-const MAX_NAMED: usize = 3;
+/// More sessions or files than this are counted, not named.
+const MAX_NAMED: usize = 5;
+
+/// `a, b and c`, or `a, b, c, d, e and 3 more`.
+fn listed(names: &[String]) -> String {
+    let Some((last, before)) = names.split_last() else {
+        return String::new();
+    };
+    match names.get(..MAX_NAMED) {
+        Some(some) if names.len() > MAX_NAMED => {
+            format!("{} and {} more", some.join(", "), names.len() - MAX_NAMED)
+        }
+        _ if before.is_empty() => last.clone(),
+        _ => format!("{} and {last}", before.join(", ")),
+    }
+}
 
 /// "Fix the build is still working", for each of `panels` that is.
 fn names_at_work<'a>(panels: impl Iterator<Item = &'a ChatPanel>, cx: &App) -> Vec<String> {
@@ -241,20 +252,20 @@ impl Asked {
             [one] => {
                 format!("{one}. This stops its agent, and messages waiting to be sent are lost.")
             }
-            [some @ .., last] if some.len() < MAX_NAMED => format!(
-                "{} and {last}. This stops their agents, and messages waiting to be sent are lost.",
-                some.join(", ")
-            ),
-            many => format!(
-                "{} agents are still working. This stops them, and messages waiting to be sent \
-                 are lost.",
-                many.len()
+            several => format!(
+                "{}. This stops their agents, and messages waiting to be sent are lost.",
+                listed(several)
             ),
         };
-        let files = match self.unsaved.as_slice() {
+        let names = self
+            .unsaved
+            .iter()
+            .map(|file| file.read(cx).title().to_string());
+        let names: Vec<String> = names.collect();
+        let files = match names.as_slice() {
             [] => String::new(),
-            [one] => format!("{} has changes that are not saved.", one.read(cx).title()),
-            more => format!("{} files have changes that are not saved.", more.len()),
+            [one] => format!("{one} has changes that are not saved."),
+            several => format!("{} have changes that are not saved.", listed(several)),
         };
         let programs = match self.programs {
             0 => String::new(),
@@ -277,74 +288,42 @@ fn ask(
 ) {
     let description = asked.description(cx);
     window.close_all_dialogs(cx);
-    window.open_alert_dialog(cx, move |dialog, _, _| {
-        let dialog = dialog.title(asked.title).description(description.clone());
-        if asked.unsaved.is_empty() {
-            confirm(dialog, asked.verb, end.clone())
-        } else {
-            dialog.footer(save_first(&asked, end.clone()))
-        }
-    });
+    if asked.unsaved.is_empty() {
+        alert::confirm(asked.title, description, (asked.verb, end), window, cx);
+        return;
+    }
+    let (unsaved, drop_them) = (asked.unsaved, end.clone());
+    let discard = format!("{} Without Saving", asked.verb);
+    let save = Choice::new(
+        "save-changes",
+        format!("Save and {}", asked.verb),
+        move |window, cx| save_then(unsaved.clone(), end.clone(), window, cx),
+    );
+    let choices = vec![
+        Choice::new("discard-changes", discard, drop_them),
+        Choice::cancel("cancel-close"),
+        save.main(),
+    ];
+    alert::ask(asked.title, description, choices, window, cx);
 }
 
-fn confirm(
-    dialog: AlertDialog,
-    verb: &'static str,
-    end: impl Fn(&mut Window, &mut App) + 'static,
-) -> AlertDialog {
-    dialog
-        .confirm()
-        .ok_text(verb)
-        .ok_variant(ButtonVariant::Danger)
-        .on_ok(move |_, window, cx| {
-            end(window, cx);
-            true
-        })
-}
-
-fn save_first(
-    asked: &Asked,
-    end: impl Fn(&mut Window, &mut App) + Clone + 'static,
-) -> DialogFooter {
-    let (unsaved, drop_them) = (asked.unsaved.clone(), end.clone());
-    let discard = move |_: &ClickEvent, window: &mut Window, cx: &mut App| {
-        window.close_dialog(cx);
-        drop_them(window, cx);
-    };
-    let save = move |_: &ClickEvent, window: &mut Window, cx: &mut App| {
-        window.close_dialog(cx);
-        save_then(&unsaved, end.clone(), window, cx);
-    };
-    let cancel = Button::new("cancel-close").label("Cancel");
-    DialogFooter::new()
-        .child(
-            Button::new("discard-changes")
-                .label(format!("{} Without Saving", asked.verb))
-                .on_click(discard),
-        )
-        .child(cancel.on_click(|_, window, cx| window.close_dialog(cx)))
-        .child(
-            Button::new("save-changes")
-                .primary()
-                .label(format!("Save and {}", asked.verb))
-                .on_click(save),
-        )
-}
-
-/// Saves `documents`, then does `end` unless one could not be saved.
+/// Saves `documents`, one after another as each may ask something, then does
+/// `end` unless one was not saved.
 fn save_then(
-    documents: &[Entity<Document>],
+    documents: Vec<Entity<Document>>,
     end: impl FnOnce(&mut Window, &mut App) + 'static,
     window: &mut Window,
     cx: &mut App,
 ) {
-    let saves: Vec<_> = documents
-        .iter()
-        .map(|document| document.update(cx, |document, cx| document.save(window, cx)))
-        .collect();
     let handle = window.window_handle();
     cx.spawn(async move |cx| {
-        for save in saves {
+        for document in documents {
+            let save = cx.update_window(handle, |_, window, cx| {
+                document.update(cx, |document, cx| document.save(window, cx))
+            });
+            let Ok(save) = save else {
+                return;
+            };
             if !save.await {
                 return;
             }
@@ -352,4 +331,18 @@ fn save_then(
         let _ = cx.update_window(handle, |_, window, cx| end(window, cx));
     })
     .detach();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::listed;
+
+    #[test]
+    fn a_few_names_are_told_and_the_rest_counted() {
+        let names: Vec<String> = ["a", "b", "c", "d", "e", "f", "g"].map(Into::into).into();
+        assert_eq!(listed(&names[..1]), "a");
+        assert_eq!(listed(&names[..2]), "a and b");
+        assert_eq!(listed(&names[..5]), "a, b, c, d and e");
+        assert_eq!(listed(&names), "a, b, c, d, e and 2 more");
+    }
 }

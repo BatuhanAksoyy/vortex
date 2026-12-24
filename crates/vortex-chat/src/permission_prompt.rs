@@ -3,26 +3,34 @@
 //! field to tell the agent what to do instead.
 
 mod detail;
+mod rules;
 mod wording;
 
 use std::path::Path;
 
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyElement, Context, EventEmitter, FocusHandle, Focusable, FontWeight, KeyDownEvent,
-    SharedString, Subscription, TestSupportExt, WeakEntity, Window,
+    AnyElement, App, Context, EventEmitter, FocusHandle, Focusable, FontWeight, KeyDownEvent,
+    Pixels, SharedString, Subscription, TestSupportExt, WeakEntity, Window,
     component::{
         ActiveTheme, h_flex,
         input::{Input, InputEvent, InputState},
         v_flex,
     },
-    div,
+    div, px,
 };
 use vortex_agent::{Decision, PermissionRequest, Remember, RuleScope};
 
 use crate::{chat_view::ChatView, scale::ScaledText as _, spinner};
 use detail::Detail;
 pub(crate) use wording::{change_lines, describe};
+
+/// The part of the chat's height that what a card asks about may take, and
+/// the most and least it is given.
+const BODY_SHARE: f32 = 0.45;
+const MOST_BODY: Pixels = px(460.);
+const LEAST_BODY: Pixels = px(48.);
+const SHORT: Pixels = px(480.);
 
 /// What the user does at a card that asks.
 pub enum CardEvent {
@@ -48,6 +56,7 @@ pub struct PermissionPrompt {
     chat: WeakEntity<ChatView>,
     selected: usize,
     feedback: gpui_kit::Entity<InputState>,
+    rule_open: bool,
     focus: FocusHandle,
     _subscription: Subscription,
 }
@@ -80,6 +89,7 @@ impl PermissionPrompt {
             chat,
             selected: 0,
             feedback,
+            rule_open: false,
             focus: cx.focus_handle(),
             _subscription: subscription,
         }
@@ -132,18 +142,6 @@ impl PermissionPrompt {
         options
     }
 
-    /// What the rules "don't ask again" would add allow, in words.
-    fn rules(&self) -> Option<String> {
-        match &self.request.remember {
-            Some(Remember::Rules(rules) | Remember::RulesEverywhere(rules))
-                if !rules.is_empty() =>
-            {
-                Some(wording::allowed(rules))
-            }
-            _ => None,
-        }
-    }
-
     fn answer(decision: Decision, cx: &mut Context<Self>) {
         cx.emit(CardEvent::Answered(decision));
     }
@@ -188,6 +186,13 @@ impl PermissionPrompt {
         cx.notify();
     }
 
+    fn option_rows(&self, window: &Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let options = self.options().into_iter().enumerate();
+        options
+            .map(|(index, option)| self.option_row(index, option, window, cx))
+            .collect()
+    }
+
     fn option_row(
         &self,
         index: usize,
@@ -195,6 +200,7 @@ impl PermissionPrompt {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let short = is_short(&self.chat, cx);
         let (id, label, decision) = option;
         let theme = cx.theme();
         // Marked only while Enter would pick it, not while a draft has the keys.
@@ -207,9 +213,10 @@ impl PermissionPrompt {
         h_flex()
             .id(id)
             .test_support()
+            .flex_none()
             .gap_3()
             .px_3()
-            .py_1p5()
+            .map(|row| if short { row.py_0p5() } else { row.py_1p5() })
             .rounded(theme.radius)
             .border_1()
             .border_color(if selected {
@@ -254,6 +261,31 @@ fn line(id: &'static str, text: String, color: gpui_kit::Hsla) -> impl IntoEleme
         .child(text)
 }
 
+/// Whether the chat has so little room that a card's answers go closer
+/// together, as beside an open terminal in a small window.
+fn is_short(chat: &WeakEntity<ChatView>, cx: &App) -> bool {
+    let height = chat.upgrade().map(|chat| chat.read(cx).size().height);
+    height.is_some_and(|height| height > px(0.) && height < SHORT)
+}
+
+/// What a card asks about, which scrolls so that its answers stay in view:
+/// past about half the chat, and sooner where there is less room.
+pub(crate) fn card_body(
+    chat: &WeakEntity<ChatView>,
+    id: &'static str,
+    cx: &App,
+) -> impl ParentElement + IntoElement + use<> {
+    let chat = chat.upgrade().map(|chat| chat.read(cx).size().height);
+    let height = chat.filter(|height| *height > px(0.));
+    let most = height.map_or(MOST_BODY, |height| (height * BODY_SHARE).min(MOST_BODY));
+    div()
+        .id(id)
+        .test_support()
+        .min_h(LEAST_BODY)
+        .max_h(most.max(LEAST_BODY))
+        .overflow_y_scroll()
+}
+
 impl Focusable for PermissionPrompt {
     fn focus_handle(&self, _: &gpui_kit::App) -> FocusHandle {
         self.focus.clone()
@@ -264,12 +296,8 @@ impl Render for PermissionPrompt {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let chat = self.chat.upgrade();
         let origin = chat.and_then(|chat| chat.read(cx).request_origin(&self.request));
-        let options: Vec<AnyElement> = self
-            .options()
-            .into_iter()
-            .enumerate()
-            .map(|(index, option)| self.option_row(index, option, window, cx))
-            .collect();
+        let options = self.option_rows(window, cx);
+        let short = is_short(&self.chat, cx);
         let theme = cx.theme();
         v_flex()
             .id("permission-prompt")
@@ -277,8 +305,14 @@ impl Render for PermissionPrompt {
             .aria_label("Permission prompt")
             .track_focus(&self.focus)
             .on_key_down(cx.listener(Self::on_key))
-            .gap_2()
-            .p_3()
+            .min_h_0()
+            .map(|card| {
+                if short {
+                    card.gap_1().p_2()
+                } else {
+                    card.gap_2().p_3()
+                }
+            })
             .rounded(theme.radius * 2.)
             .border_1()
             .border_color(spinner::accent(cx))
@@ -294,19 +328,21 @@ impl Render for PermissionPrompt {
                     .font_weight(FontWeight::SEMIBOLD)
                     .child(self.title.clone()),
             )
-            .children(self.detail.render(&self.chat, cx))
-            .children(
-                self.request.description.clone().map(|said| {
-                    line("permission-description", said, theme.muted_foreground).text_sm()
-                }),
-            )
-            .children(
-                self.rules()
-                    .map(|rules| line("permission-rule", rules, theme.muted_foreground).text_sm()),
+            .child(
+                card_body(&self.chat, "permission-body", cx).child(
+                    v_flex()
+                        .gap_2()
+                        .children(self.detail.render(&self.chat, cx))
+                        .children(self.request.description.clone().map(|said| {
+                            line("permission-description", said, theme.muted_foreground).text_sm()
+                        }))
+                        .children(self.render_rules(cx)),
+                ),
             )
             .children(options)
             .child(
                 div()
+                    .flex_none()
                     .id("permission-feedback")
                     .test_support()
                     .px_1()

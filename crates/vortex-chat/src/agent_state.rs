@@ -7,7 +7,7 @@ use std::{collections::HashMap, time::SystemTime};
 
 use vortex_agent::{
     Account, AgentEvent, ContextUsage, Effort, Limited, ModelOption, PermissionMode,
-    SessionCommand, SlashCommand, SpentTokens, ToolServer, Usage,
+    SessionCommand, SlashCommand, SpentTokens, ToolServer, TurnOutcome, Usage,
 };
 
 use crate::{prompt_cache::PromptCache, spent::Spent};
@@ -44,6 +44,7 @@ pub struct AgentState {
     cache: PromptCache,
     spent: Spent,
     account: Option<Account>,
+    signed_out: bool,
     usage: Usage,
     usage_updated_at: Option<SystemTime>,
     /// Usage last known for the accounts the chat moved away from, by
@@ -62,7 +63,12 @@ impl AgentState {
                 self.models.clone_from(&info.models);
                 self.mode = Some(info.mode);
                 self.account.clone_from(&info.account);
+                self.signed_out = info.signed_out;
                 self.commands.clone_from(&info.commands);
+            }
+            // Signed in meanwhile, outside Vortex.
+            AgentEvent::TurnEnded(TurnOutcome::Completed) => {
+                return std::mem::take(&mut self.signed_out);
             }
             AgentEvent::ConversationReset => self.reset_context(),
             AgentEvent::Usage(usage) => {
@@ -81,13 +87,8 @@ impl AgentState {
             }
             AgentEvent::ModeChanged(mode) => self.mode = Some(*mode),
             AgentEvent::EffortChanged(effort) => self.effort = *effort,
-            AgentEvent::PromptTokens(_) | AgentEvent::PastPromptTokens { .. } => {
-                self.record_cache(event);
-                self.spent.record(event);
-            }
-            AgentEvent::OutputTokens(_) | AgentEvent::SpentTokens(_) => self.spent.record(event),
             AgentEvent::ContextUsage(usage) => self.context = Some(usage.clone()),
-            _ => return self.apply_list(event),
+            _ => return self.record_tokens(event) || self.apply_list(event),
         }
         true
     }
@@ -100,6 +101,22 @@ impl AgentState {
             _ => return false,
         }
         true
+    }
+
+    /// What the conversation spends, and what of it the cache holds.
+    fn record_tokens(&mut self, event: &AgentEvent) -> bool {
+        let spent = matches!(
+            event,
+            AgentEvent::PromptTokens(_)
+                | AgentEvent::PastPromptTokens { .. }
+                | AgentEvent::OutputTokens(_)
+                | AgentEvent::SpentTokens(_)
+        );
+        if spent {
+            self.record_cache(event);
+            self.spent.record(event);
+        }
+        spent
     }
 
     /// A request that started now, or one the resumed conversation stored.
@@ -145,6 +162,11 @@ impl AgentState {
 
     pub fn account(&self) -> Option<&Account> {
         self.account.as_ref()
+    }
+
+    /// The agent started with no sign-in at all.
+    pub fn is_signed_out(&self) -> bool {
+        self.signed_out
     }
 
     pub fn usage(&self) -> Usage {

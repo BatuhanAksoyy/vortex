@@ -38,6 +38,7 @@ mod choices {
             ],
             mode,
             account: None,
+            signed_out: false,
             commands: Vec::new(),
         })
     }

@@ -206,6 +206,7 @@ impl Render for QuestionPrompt {
             .aria_label("The agent's questions")
             .track_focus(&self.focus)
             .on_key_down(cx.listener(Self::on_key))
+            .min_h_0()
             .gap_2()
             .p_3()
             .rounded(theme.radius * 2.)
@@ -213,13 +214,25 @@ impl Render for QuestionPrompt {
             .border_color(spinner::accent(cx))
             .bg(theme.secondary)
             .child(tabs)
-            .children(question.map(|question| {
+            .child(
+                // Scrolls where there is no room, for the button to stay.
                 div()
-                    .text_sm()
-                    .font_weight(FontWeight::MEDIUM)
-                    .child(question.text)
-            }))
-            .child(v_flex().gap_0p5().children(rows))
+                    .id("question-body")
+                    .test_support()
+                    .min_h_12()
+                    .overflow_y_scroll()
+                    .child(
+                        v_flex()
+                            .gap_2()
+                            .children(question.map(|question| {
+                                div()
+                                    .text_sm()
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .child(question.text)
+                            }))
+                            .child(v_flex().gap_0p5().children(rows)),
+                    ),
+            )
             .child(submit)
             .child(
                 div()

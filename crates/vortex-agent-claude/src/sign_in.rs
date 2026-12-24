@@ -13,7 +13,7 @@ use serde_json::Value;
 use vortex_agent::{Account, SignIn};
 
 use crate::{
-    control, outgoing,
+    account, outgoing,
     session::{ARGS, PARENT_SESSION_VARS, write},
 };
 
@@ -72,7 +72,7 @@ async fn run(
                 write(&mut stdin, &wait).await?;
             }
             Some(Reply::Ok(id, body)) if id == COMPLETION_ID => {
-                return control::signed_in(&body).context("the sign-in named no account");
+                return account::signed_in(&body).context("the sign-in named no account");
             }
             Some(Reply::Failed(id, error)) if id == AUTHENTICATE_ID || id == COMPLETION_ID => {
                 bail!("{error}");

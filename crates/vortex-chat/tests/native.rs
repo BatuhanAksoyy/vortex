@@ -38,6 +38,7 @@ mod native {
             ],
             mode: PermissionMode::AskBeforeEdits,
             account: None,
+            signed_out: false,
             commands: vec![command("usage"), command("model"), command("compact")],
         })
     }

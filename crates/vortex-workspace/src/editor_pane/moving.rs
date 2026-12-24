@@ -5,7 +5,7 @@ use std::path::Path;
 
 use gpui_kit::{Context, Entity, Window};
 
-use super::{EditorPane, EditorTab, OpenLink, Saved, document::Document};
+use super::{EditorPane, EditorTab, OpenLink, Saved, Spot, document::Document};
 
 impl EditorPane {
     /// Whether the pane has `path` open.
@@ -36,7 +36,7 @@ impl EditorPane {
             cx.observe(&document, |_, _, cx| cx.notify()),
             cx.subscribe(&document, |_, _, _: &Saved, cx| cx.emit(Saved)),
             cx.subscribe_in(&document, window, |this, _, link: &OpenLink, window, cx| {
-                this.open_at(link.0.clone(), None, window, cx);
+                this.open_at(link.path.clone(), link.line.map(Spot::from), window, cx);
             }),
         ];
         self.tabs.push(EditorTab {

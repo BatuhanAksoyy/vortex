@@ -3,10 +3,8 @@
 
 use std::path::Path;
 
-use gpui_kit::{
-    Context, Window,
-    component::{WindowExt as _, button::ButtonVariant},
-};
+use gpui_kit::{App, Context, Window};
+use vortex_chat::alert;
 use vortex_git::{Area, Change};
 
 use super::GitPage;
@@ -43,19 +41,11 @@ impl GitPage {
         cx: &mut Context<Self>,
     ) {
         let (view, marked) = (cx.entity().downgrade(), marked.to_owned());
-        window.open_alert_dialog(cx, move |dialog, _, _| {
-            let (view, changes) = (view.clone(), changes.clone());
-            dialog
-                .confirm()
-                .title("Mark as resolved?")
-                .description(marked.clone())
-                .ok_text("Mark as Resolved")
-                .ok_variant(ButtonVariant::Danger)
-                .on_ok(move |_, window, cx| {
-                    let changes = changes.clone();
-                    let _ = view.update(cx, |this, cx| this.stage_now(changes, window, cx));
-                    true
-                })
-        });
+        let stage = move |window: &mut Window, cx: &mut App| {
+            let changes = changes.clone();
+            let _ = view.update(cx, |this, cx| this.stage_now(changes, window, cx));
+        };
+        let act = ("Mark as Resolved", stage);
+        alert::confirm("Mark as resolved?", marked, act, window, cx);
     }
 }

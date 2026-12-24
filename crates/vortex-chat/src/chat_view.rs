@@ -28,6 +28,7 @@ mod hooks_panel;
 mod install_card;
 mod layout;
 mod limit_notice;
+mod lookups;
 mod menu_keys;
 mod mode;
 mod model_panel;
@@ -81,6 +82,7 @@ use crate::{
 use accounts_state::AccountsPanel;
 use history::Conversation;
 pub use history::{ChatEvent, Stored};
+pub use lookups::Reading;
 use slash_menu::SlashMenu;
 
 /// A running agent process. Dropping it stops the process.
@@ -91,6 +93,15 @@ struct LiveSession {
     commands: async_channel::Sender<SessionCommand>,
     _driver: Task<()>,
     _events: Task<()>,
+}
+
+/// What the chat knows of a usage limit it met.
+#[derive(Default)]
+struct Limit {
+    /// Lifts a usage limit when its reset time comes.
+    timer: Option<Task<()>>,
+    /// A usage limit cut the last turn off; another account carries it on.
+    cut: bool,
 }
 
 /// The prompt shown in place of the composer while a request waits: a
@@ -136,6 +147,7 @@ pub struct ChatView {
     transcript: Transcript,
     /// Entries the user toggled away from their default expansion.
     toggled: HashSet<u64>,
+    reader: lookups::Reader,
     session: Option<LiveSession>,
     /// What the agent's processes use; `None` when the app reads none.
     process_meter: Option<Entity<crate::processes::ProcessMeter>>,
@@ -186,10 +198,7 @@ pub struct ChatView {
     agents: Option<Entity<agents_dialog::AgentsDialog>>,
     spinner_frame: usize,
     spinner: Option<Task<()>>,
-    /// Lifts a usage limit when its reset time comes.
-    limit_timer: Option<Task<()>>,
-    /// A usage limit cut the last turn off; another account carries it on.
-    cut_by_limit: bool,
+    limit: Limit,
     /// What the agent warned of before anything was said here.
     held_warnings: Vec<String>,
     /// The site the agent's browser waits for the user's leave on, which the
@@ -237,6 +246,7 @@ impl ChatView {
             cwd,
             transcript: Transcript::default(),
             toggled: HashSet::new(),
+            reader: lookups::Reader::default(),
             session: None,
             process_meter,
             processes_page: None,
@@ -270,8 +280,7 @@ impl ChatView {
             viewer: picture_viewer::PictureViewer::new(cx),
             spinner_frame: 0,
             spinner: None,
-            limit_timer: None,
-            cut_by_limit: false,
+            limit: Limit::default(),
             held_warnings: Vec::new(),
             site_ask: None,
             cache_timer: None,

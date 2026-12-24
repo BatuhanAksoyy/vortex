@@ -5,7 +5,7 @@
 use std::{cell::Cell, rc::Rc};
 
 use gpui_kit::prelude::*;
-use gpui_kit::{Pixels, Size, canvas, px};
+use gpui_kit::{App, Pixels, Size, canvas, component::ActiveTheme as _, px};
 
 /// The chat's width under which it is compact: about what the strip's
 /// buttons need with their words.
@@ -14,6 +14,14 @@ pub const COMPACT_BELOW: f32 = 560.;
 /// The width under which the strip's two ends do not fit beside each other
 /// even as icons, so each has a line of its own.
 const TIGHT_BELOW: f32 = 480.;
+
+/// What a row leaves beside a box's text, in rems: the chat's sides, the
+/// timeline, and the box's own gutter.
+const ROW_MARGINS: f32 = 7.;
+/// A character of the monospace font at the box's size, in rems.
+const CHAR_REMS: f32 = 0.54;
+const MIN_COLUMNS: u16 = 12;
+const MAX_COLUMNS: u16 = 500;
 
 /// The chat's size as last drawn; none before.
 #[derive(Clone, Default)]
@@ -31,6 +39,19 @@ impl Fit {
 
     pub fn size(&self) -> Size<Pixels> {
         self.0.get()
+    }
+
+    /// About how many characters a tool's box shows in a row, which ends
+    /// where a line wraps. Rather too few than too many, for what is counted
+    /// by it to be cut where it is shown cut.
+    pub fn columns(width: Pixels, cx: &App) -> usize {
+        let rem = f32::from(cx.theme().font_size);
+        let width = f32::from(width);
+        let across = (width / rem - ROW_MARGINS) / CHAR_REMS;
+        (MIN_COLUMNS..=MAX_COLUMNS)
+            .take_while(|columns| f32::from(*columns) <= across)
+            .last()
+            .map_or(usize::from(MIN_COLUMNS), usize::from)
     }
 
     /// Measures the element it is the first child of, which is as wide as

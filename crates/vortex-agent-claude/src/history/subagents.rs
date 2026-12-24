@@ -178,9 +178,10 @@ pub fn weave(messages: Vec<PastMessage>, agents: Vec<StoredAgent>) -> Vec<PastMe
     woven
 }
 
-/// A report for each subagent the conversation holds none for: done with
-/// its last text if the CLI marked it finished, else stopped, since none
-/// runs on once its conversation is reopened.
+/// A report for each subagent the conversation holds none for, by what it
+/// answered the call that started it with. One that never answered was
+/// stopped, unless the CLI marked it finished: none runs on once its
+/// conversation is reopened.
 fn unreported(
     woven: &[PastMessage],
     agents: impl Iterator<Item = StoredAgent>,
@@ -196,17 +197,35 @@ fn unreported(
             )
         })
     };
+    let answer = |call: &str| {
+        woven.iter().find_map(|message| match message {
+            PastMessage::Agent(AgentEvent::ToolResult {
+                id,
+                output,
+                is_error,
+                ..
+            }) if id == call => Some((output, *is_error)),
+            _ => None,
+        })
+    };
     agents
         .filter(|agent| !reported(&agent.call))
         .map(|agent| {
+            let answer = answer(&agent.call);
+            // Only an answer says what was used: one started in the
+            // background was answered at once, before it did anything.
+            let usage = answer.and_then(|(output, _)| usage(tagged(output, "usage")?));
+            let end = if answer.is_some_and(|(_, is_error)| is_error) {
+                SubagentEnd::Failed
+            } else if agent.finished || usage.is_some() {
+                SubagentEnd::Completed
+            } else {
+                SubagentEnd::Stopped
+            };
             let change = SubagentChange::Finished {
-                end: if agent.finished {
-                    SubagentEnd::Completed
-                } else {
-                    SubagentEnd::Stopped
-                },
+                end,
                 summary: agent.last_text.unwrap_or_default(),
-                usage: None,
+                usage,
             };
             PastMessage::Agent(subagent::event(agent.call, change))
         })
@@ -291,15 +310,30 @@ pub fn report(text: &str) -> Option<PastMessage> {
         .or_else(|| tagged(text, "summary"))
         .unwrap_or_default();
     let number = |tag: &str| tagged(text, tag)?.parse::<u64>().ok();
-    let usage = number("subagent_tokens").map(|tokens| SubagentUsage {
-        tokens,
-        tool_uses: number("tool_uses").unwrap_or_default(),
-        duration: Duration::from_millis(number("duration_ms").unwrap_or_default()),
-    });
+    let usage = used(number);
     let change = SubagentChange::Finished {
         end: subagent::end(tagged(text, "status").unwrap_or_default()),
         summary: summary.to_owned(),
         usage,
     };
     Some(PastMessage::Agent(subagent::event(call.to_owned(), change)))
+}
+
+/// What the lines that end a subagent's answer say it used.
+fn usage(lines: &str) -> Option<SubagentUsage> {
+    used(|name| {
+        let mut named = lines
+            .split([',', '\n'])
+            .filter_map(|line| line.split_once(':'));
+        let (_, value) = named.find(|(key, _)| key.trim() == name)?;
+        value.trim().parse().ok()
+    })
+}
+
+fn used(number: impl Fn(&str) -> Option<u64>) -> Option<SubagentUsage> {
+    Some(SubagentUsage {
+        tokens: number("subagent_tokens")?,
+        tool_uses: number("tool_uses").unwrap_or_default(),
+        duration: Duration::from_millis(number("duration_ms").unwrap_or_default()),
+    })
 }

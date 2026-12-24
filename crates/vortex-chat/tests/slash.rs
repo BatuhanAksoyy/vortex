@@ -30,6 +30,7 @@ mod slash {
                 models: Vec::new(),
                 mode: PermissionMode::AskBeforeEdits,
                 account: None,
+                signed_out: false,
                 commands: vec![
                     command("compact", "<optional instructions>", &[]),
                     command("context", "", &[]),

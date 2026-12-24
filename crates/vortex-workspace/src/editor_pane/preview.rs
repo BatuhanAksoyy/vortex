@@ -81,11 +81,9 @@ pub fn markdown(
         .image_source(move |uri| image_source(uri, images.as_deref()))
         .on_link_click(move |target, _, _, cx| match link_target(target) {
             LinkTarget::File(file) => {
-                let file = match &folder {
-                    Some(folder) => folder.join(file),
-                    None => file,
-                };
-                let _ = document.update(cx, |_, cx| cx.emit(OpenLink(file)));
+                let folder = folder.as_deref().unwrap_or(Path::new(""));
+                let (path, line) = file.under(folder);
+                let _ = document.update(cx, |_, cx| cx.emit(OpenLink { path, line }));
             }
             LinkTarget::Web => cx.open_url(target),
             LinkTarget::Nothing => {}

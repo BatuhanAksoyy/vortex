@@ -42,7 +42,11 @@ pub use opening::Spot;
 pub struct Saved;
 
 /// A link in a rendered Markdown file led to this local file.
-pub struct OpenLink(pub PathBuf);
+pub struct OpenLink {
+    pub path: PathBuf,
+    /// From 0.
+    pub line: Option<u32>,
+}
 
 impl EventEmitter<Saved> for EditorPane {}
 

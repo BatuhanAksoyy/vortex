@@ -287,7 +287,7 @@ mod chat {
         let view = harness.view.clone();
         cx.update(|cx| {
             cx.subscribe(&view, move |_, event: &vortex_chat::ChatEvent, _| {
-                if let vortex_chat::ChatEvent::OpenFile(path) = event {
+                if let vortex_chat::ChatEvent::OpenFile { path, .. } = event {
                     seen.borrow_mut().push(path.clone());
                 }
             })
@@ -343,7 +343,7 @@ mod chat {
         let view = harness.view.clone();
         cx.update(|cx| {
             cx.subscribe(&view, move |_, event: &vortex_chat::ChatEvent, _| {
-                if let vortex_chat::ChatEvent::OpenFile(path) = event {
+                if let vortex_chat::ChatEvent::OpenFile { path, .. } = event {
                     seen.borrow_mut().push(path.clone());
                 }
             })

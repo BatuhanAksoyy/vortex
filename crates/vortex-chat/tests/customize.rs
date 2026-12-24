@@ -188,6 +188,7 @@ mod customize {
                 organization: String::new(),
                 plan: "Claude Max".into(),
             }),
+            signed_out: false,
             commands: Vec::new(),
         })
     }

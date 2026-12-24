@@ -85,7 +85,7 @@ impl ChatView {
             return false;
         }
         self.drop_suggestion(window, cx);
-        self.cut_by_limit = false;
+        self.limit.cut = false;
         self.tell_held_warnings(cx);
         let change = self.transcript.push_user(message.clone());
         self.apply_change(change, cx);

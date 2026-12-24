@@ -58,6 +58,7 @@ struct Shown {
     notice: Option<String>,
     /// Other harnesses whose CLI is missing.
     missing: Vec<&'static str>,
+    signed_out: bool,
 }
 
 impl ChatView {
@@ -99,7 +100,7 @@ impl ChatView {
         };
         let harness = short_title(self.backend.name());
         if self.is_signed_out() {
-            return format!("{harness} · signed out");
+            return format!("{harness} · not signed in");
         }
         if email.is_empty() {
             format!("{harness} account")
@@ -122,6 +123,7 @@ impl ChatView {
             error: panel.error.clone(),
             notice: panel.notice.clone(),
             missing: self.missing_agents(cx),
+            signed_out: self.is_signed_out(),
         }
     }
 }
@@ -137,14 +139,15 @@ fn panel(shown: &Shown, view: &WeakEntity<ChatView>, cx: &App) -> impl IntoEleme
         .text_sm()
         .child("Accounts")
         .when(shown.current.is_none() && shown.supports_accounts, |this| {
-            this.child(message(
-                "chat-account-usual",
-                &format!(
-                    "Using your default {} sign-in. Accounts you add here are used instead.",
-                    title(shown.agent)
-                ),
-                muted,
-            ))
+            let agent = title(shown.agent);
+            let text = if shown.signed_out {
+                format!("You're not signed in to {agent}. Add your account to start.")
+            } else {
+                format!(
+                    "Using your default {agent} sign-in. Accounts you add here are used instead."
+                )
+            };
+            this.child(message("chat-account-usual", &text, muted))
         })
         .children(
             shown

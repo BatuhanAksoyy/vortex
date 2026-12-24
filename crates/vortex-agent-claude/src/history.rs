@@ -6,6 +6,7 @@ mod cache;
 mod messages;
 mod notes;
 mod running;
+mod spent;
 mod subagents;
 
 use std::{
@@ -22,6 +23,7 @@ use vortex_agent::{PastMessage, PastSession};
 pub use cache::last_prompt_tokens;
 pub use messages::messages;
 pub use running::open_elsewhere;
+pub use spent::spent;
 
 /// How much of each file's start and end the list reads, as the extension
 /// does: titles and the last prompt are written as the conversation goes,

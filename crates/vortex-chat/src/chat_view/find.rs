@@ -67,6 +67,8 @@ impl ChatView {
                 texts: HashMap::new(),
                 _input: subscription,
             });
+            // It goes to matches in folded rows too.
+            self.remeasure_rows(cx);
         }
         let Some(input) = self.find.as_ref().map(|find| find.input.clone()) else {
             return;
@@ -80,7 +82,7 @@ impl ChatView {
         if self.find.take().is_some() {
             let composer = self.composer.read(cx).focus_handle(cx);
             window.focus(&composer, cx);
-            cx.notify();
+            self.remeasure_rows(cx);
         }
     }
 

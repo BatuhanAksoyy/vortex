@@ -1,6 +1,5 @@
 //! What a permission card asks about: the command as typed, the lines an
-//! edit changes, or the agent's plan. Each scrolls when long, so the
-//! options stay in view.
+//! edit changes, or the agent's plan. The card scrolls it when long.
 
 use std::path::Path;
 
@@ -8,23 +7,20 @@ use gpui_kit::prelude::*;
 use gpui_kit::{
     AnyElement, App, TestSupportExt, WeakEntity,
     component::{ActiveTheme, text::TextView, v_flex},
-    div, px,
+    div,
 };
 use vortex_agent::PermissionRequest;
 
 use crate::{
     chat_view::ChatView,
-    code_block::{self, Part, ROWS_IN_VIEW},
+    code_block::{self, CodeLine, Part},
     edit_diff::{EditDiff, Tense},
     entry_view::links,
     scale::ScaledText as _,
 };
 
-const MAX_HEIGHT: f32 = 240.;
-/// A plan is there to be read whole before it is agreed to.
-const PLAN_MAX_HEIGHT: f32 = 420.;
-/// Several files' changes are what is decided on, as a plan is.
-const CHANGES_MAX_HEIGHT: f32 = 420.;
+/// Lines past which an edit is sure to need scrolling.
+const LONG_EDIT: usize = 16;
 /// The lines asked about come after every row's in reading order.
 const AFTER_ROWS: u64 = u32::MAX as u64;
 
@@ -59,8 +55,6 @@ impl Detail {
         let panel = div()
             .id("permission-detail")
             .test_support()
-            .max_h(px(MAX_HEIGHT))
-            .overflow_y_scroll()
             .px_2()
             .py_1()
             .rounded(theme.radius)
@@ -76,12 +70,7 @@ impl Detail {
             Self::Plan(text) => {
                 let plan = TextView::markdown("permission-plan", text.clone());
                 let plan = links::handle(plan, chat).selectable(true);
-                Some(
-                    panel
-                        .max_h(px(PLAN_MAX_HEIGHT))
-                        .child(plan)
-                        .into_any_element(),
-                )
+                Some(panel.child(plan).into_any_element())
             }
             Self::Edit(diff) => Some(edit(diff, cx)),
             Self::Edits(edits) => Some(several(edits, cx)),
@@ -89,14 +78,13 @@ impl Detail {
     }
 }
 
-/// Every file's change; the list scrolls past what fits, as does each box.
+/// Every file's change.
 fn several(edits: &[(String, EditDiff)], cx: &App) -> AnyElement {
     let entries = (AFTER_ROWS..).zip(edits);
     let edits = entries.map(|(entry, (name, diff))| {
         let lines = code_block::edit_lines(diff);
         let said = format!("{name} · {}", diff.summary(Tense::ToDo));
-        let shown = (!lines.is_empty())
-            .then(|| code_block::render(entry, Part::AskedAmong, &lines, diff.numbered(), cx));
+        let shown = (!lines.is_empty()).then(|| asked(entry, &lines, diff.numbered(), cx));
         v_flex()
             .id(("permission-change", entry))
             .test_support()
@@ -108,8 +96,6 @@ fn several(edits: &[(String, EditDiff)], cx: &App) -> AnyElement {
     v_flex()
         .id("permission-changes")
         .test_support()
-        .max_h(px(CHANGES_MAX_HEIGHT))
-        .overflow_y_scroll()
         .gap_2()
         .children(edits)
         .into_any_element()
@@ -118,8 +104,7 @@ fn several(edits: &[(String, EditDiff)], cx: &App) -> AnyElement {
 fn edit(diff: &EditDiff, cx: &App) -> AnyElement {
     let summary = diff.summary(Tense::ToDo);
     let lines = code_block::edit_lines(diff);
-    // The box is twice as tall here as in the chat.
-    let scrolls = lines.len() > 2 * ROWS_IN_VIEW;
+    let scrolls = lines.len() > LONG_EDIT;
     let caption = if scrolls {
         format!("{summary}. Scroll to see all {} lines.", lines.len())
     } else {
@@ -136,12 +121,11 @@ fn edit(diff: &EditDiff, cx: &App) -> AnyElement {
                 .text_color(cx.theme().muted_foreground)
                 .child(caption),
         )
-        .child(code_block::render(
-            AFTER_ROWS,
-            Part::Asked,
-            &lines,
-            diff.numbered(),
-            cx,
-        ))
+        .child(asked(AFTER_ROWS, &lines, diff.numbered(), cx))
         .into_any_element()
+}
+
+fn asked(entry: u64, lines: &[CodeLine], numbered: bool, cx: &App) -> AnyElement {
+    let shown = code_block::asked(lines);
+    code_block::render(entry, Part::Asked, (lines, shown), numbered, cx)
 }

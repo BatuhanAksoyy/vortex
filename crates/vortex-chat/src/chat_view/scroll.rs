@@ -2,17 +2,15 @@
 //! conversation though only the rows near the view were ever laid out, and
 //! the keys that go a page, to either end or between the user's messages.
 
-use std::{cell::RefCell, rc::Rc, time::Duration};
+use std::time::Duration;
 
 use gpui_kit::{
-    Action, Bounds, Context, Focusable as _, Hsla, ListOffset, Pixels, Point, Size, Task, Window,
-    actions,
+    Action, Context, Focusable as _, Hsla, ListOffset, Pixels, Task, Window, actions,
     component::{
         input::{MoveToEnd, MoveToStart},
         message_scroller::MessageScrollerState,
-        scroll::ScrollbarHandle,
     },
-    point, px, size,
+    px,
 };
 
 use super::ChatView;
@@ -20,6 +18,10 @@ use crate::{
     spinner,
     transcript::{Entry, EntryId, Status},
 };
+
+mod bar;
+
+pub(super) use bar::TranscriptBar;
 
 actions!(
     chat,
@@ -45,88 +47,6 @@ const SPINNER_ROW: Pixels = px(28.);
 /// The part of the view a page goes by, so some of it stays to read on from.
 const PAGE: f32 = 0.9;
 const FLASH: Duration = Duration::from_millis(1200);
-
-/// The transcript as its scrollbar sees it. A row not laid out yet counts
-/// for as much as the others do on average.
-#[derive(Clone, Default)]
-pub(super) struct TranscriptBar(Rc<RefCell<Bar>>);
-
-#[derive(Default)]
-struct Bar {
-    viewport: Bounds<Pixels>,
-    heights: Vec<Pixels>,
-    /// How far the view's top is from the transcript's.
-    offset: Pixels,
-    /// Where the scrollbar was dragged to, until the list follows.
-    asked: Option<Pixels>,
-    /// While dragged the heights stay as they were, or the thumb would slip
-    /// from under the pointer as rows are laid out.
-    dragged: bool,
-}
-
-impl Bar {
-    fn total(&self) -> Pixels {
-        self.heights.iter().copied().sum()
-    }
-
-    fn last_offset(&self) -> Pixels {
-        (self.total() - self.viewport.size.height).max(px(0.))
-    }
-
-    /// The row at `offset`, and how far into it that is.
-    fn row_at(&self, offset: Pixels) -> ListOffset {
-        let mut within = offset;
-        for (item_ix, height) in self.heights.iter().enumerate() {
-            if within < *height {
-                return ListOffset {
-                    item_ix,
-                    offset_in_item: within,
-                };
-            }
-            within -= *height;
-        }
-        ListOffset {
-            item_ix: self.heights.len().saturating_sub(1),
-            offset_in_item: px(0.),
-        }
-    }
-}
-
-impl TranscriptBar {
-    pub(super) fn set_viewport(&self, viewport: Bounds<Pixels>) {
-        self.0.borrow_mut().viewport = viewport;
-    }
-}
-
-impl ScrollbarHandle for TranscriptBar {
-    fn viewport_bounds(&self) -> Bounds<Pixels> {
-        self.0.borrow().viewport
-    }
-
-    fn offset(&self) -> Point<Pixels> {
-        point(px(0.), -self.0.borrow().offset)
-    }
-
-    fn set_offset(&self, offset: Point<Pixels>) {
-        let mut bar = self.0.borrow_mut();
-        let asked = (-offset.y).clamp(px(0.), bar.last_offset());
-        bar.offset = asked;
-        bar.asked = Some(asked);
-    }
-
-    fn content_size(&self) -> Size<Pixels> {
-        let bar = self.0.borrow();
-        size(bar.viewport.size.width, bar.total())
-    }
-
-    fn start_drag(&self) {
-        self.0.borrow_mut().dragged = true;
-    }
-
-    fn end_drag(&self) {
-        self.0.borrow_mut().dragged = false;
-    }
-}
 
 #[derive(Default)]
 pub(super) struct Scroll {

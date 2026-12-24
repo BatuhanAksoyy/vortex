@@ -2,15 +2,8 @@
 
 use std::path::PathBuf;
 
-use gpui_kit::prelude::*;
-use gpui_kit::{
-    Context, Entity, Window,
-    component::{
-        WindowExt as _,
-        button::{Button, ButtonVariants as _},
-        dialog::DialogFooter,
-    },
-};
+use gpui_kit::{AsyncWindowContext, Context, Entity, Task, WeakEntity, Window};
+use vortex_chat::alert::{self, Choice};
 
 use super::{EditorPane, document::Document};
 
@@ -119,37 +112,37 @@ impl EditorPane {
         }
         false
     }
+}
 
-    fn save_these(
-        &mut self,
-        documents: &[Entity<Document>],
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        for document in documents {
-            self.save_and_close(document, window, cx);
+/// Saves `documents` and closes them, one after another as each may ask
+/// something.
+fn save_these(documents: Vec<Entity<Document>>, window: &mut Window, cx: &mut Context<EditorPane>) {
+    cx.spawn_in(window, async move |pane, cx| {
+        for document in &documents {
+            save_and_close(&pane, document, cx).await;
         }
-    }
+    })
+    .detach();
+}
 
-    fn save_and_close(
-        &mut self,
-        document: &Entity<Document>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if !document.read(cx).is_dirty() {
-            self.remove(document, window, cx);
-            return;
+/// Left open when it was not saved.
+async fn save_and_close(
+    pane: &WeakEntity<EditorPane>,
+    document: &Entity<Document>,
+    cx: &mut AsyncWindowContext,
+) {
+    let save = document.update_in(cx, |document, window, cx| {
+        if document.is_dirty() {
+            document.save(window, cx)
+        } else {
+            Task::ready(true)
         }
-        let save = document.update(cx, |document, cx| document.save(window, cx));
-        let document = document.clone();
-        cx.spawn_in(window, async move |this, cx| {
-            // Left open when it could not be written.
-            if save.await {
-                let _ = this.update_in(cx, |this, window, cx| this.remove(&document, window, cx));
-            }
-        })
-        .detach();
+    });
+    let Ok(save) = save else {
+        return;
+    };
+    if save.await {
+        let _ = pane.update_in(cx, |pane, window, cx| pane.remove(document, window, cx));
     }
 }
 
@@ -162,35 +155,22 @@ fn ask(documents: Vec<Entity<Document>>, window: &mut Window, cx: &mut Context<E
         (_, more) => format!("{} files", more + 1),
     };
     let pane = cx.entity().downgrade();
-    window.open_alert_dialog(cx, move |alert, _, _| {
-        let saved = (pane.clone(), documents.clone());
-        let discarded = (pane.clone(), documents.clone());
-        let footer = DialogFooter::new()
-            .child(Button::new("discard-changes").label("Don't Save").on_click(
-                move |_, window, cx| {
-                    window.close_dialog(cx);
-                    let (pane, documents) = &discarded;
-                    let _ = pane.update(cx, |pane, cx| pane.remove_these(documents, window, cx));
-                },
-            ))
-            .child(
-                Button::new("cancel-close")
-                    .label("Cancel")
-                    .on_click(|_, window, cx| window.close_dialog(cx)),
-            )
-            .child(
-                Button::new("save-changes")
-                    .primary()
-                    .label("Save")
-                    .on_click(move |_, window, cx| {
-                        window.close_dialog(cx);
-                        let (pane, documents) = &saved;
-                        let _ = pane.update(cx, |pane, cx| pane.save_these(documents, window, cx));
-                    }),
-            );
-        alert
-            .title(format!("Save the changes to {title}?"))
-            .description("They will be lost if you don't save them.")
-            .footer(footer)
+    let (saved, discarded) = ((pane.clone(), documents.clone()), (pane, documents));
+    let discard = Choice::new("discard-changes", "Don't Save", move |window, cx| {
+        let (pane, documents) = &discarded;
+        let _ = pane.update(cx, |pane, cx| pane.remove_these(documents, window, cx));
     });
+    let save = Choice::new("save-changes", "Save", move |window, cx| {
+        let (pane, documents) = &saved;
+        let _ = pane.update(cx, |_, cx| {
+            save_these(documents.clone(), window, cx);
+        });
+    });
+    alert::ask(
+        format!("Save the changes to {title}?"),
+        "They will be lost if you don't save them.",
+        vec![discard, Choice::cancel("cancel-close"), save.main()],
+        window,
+        cx,
+    );
 }

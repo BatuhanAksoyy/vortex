@@ -57,6 +57,7 @@ impl QuestionPrompt {
             })
             .collect();
         h_flex()
+            .flex_none()
             .gap_3()
             .items_center()
             .children(tabs)
@@ -143,6 +144,7 @@ impl QuestionPrompt {
         h_flex()
             .id("question-submit")
             .test_support()
+            .flex_none()
             .gap_1()
             .px_3()
             .py_1p5()

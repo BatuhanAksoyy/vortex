@@ -1,12 +1,15 @@
 //! Permission mode selection, confirmation and process defaults.
 
 use gpui_kit::{
-    Context, Window,
-    component::{WindowExt as _, button::ButtonVariant, notification::Notification},
+    App, Context, Window,
+    component::{WindowExt as _, notification::Notification},
 };
 use vortex_agent::{AgentEvent, PermissionMode, SessionCommand};
 
-use crate::agent_state::{mode_words, next_mode};
+use crate::{
+    agent_state::{mode_words, next_mode},
+    alert,
+};
 
 use super::ChatView;
 
@@ -38,19 +41,11 @@ impl ChatView {
         } else {
             WARNING.to_owned()
         };
-        window.open_alert_dialog(cx, move |alert, _, _| {
-            let view = view.clone();
-            alert
-                .title("Bypass permissions in this chat?")
-                .description(warning.clone())
-                .confirm()
-                .ok_text("Bypass Permissions")
-                .ok_variant(ButtonVariant::Danger)
-                .on_ok(move |_, _, cx| {
-                    let _ = view.update(cx, |view, cx| view.set_mode(mode, cx));
-                    true
-                })
-        });
+        let bypass = move |_: &mut Window, cx: &mut App| {
+            let _ = view.update(cx, |view, cx| view.set_mode(mode, cx));
+        };
+        let title = "Bypass permissions in this chat?";
+        alert::confirm(title, warning, ("Bypass Permissions", bypass), window, cx);
     }
 
     /// Asks the agent to switch modes. The composer follows when the agent

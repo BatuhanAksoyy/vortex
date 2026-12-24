@@ -67,6 +67,21 @@ fn a_stored_subagents_own_subagents_come_back_with_their_steps() {
 }
 
 #[test]
+fn what_a_stored_subagent_used_comes_back() {
+    let messages = reopened(SESSION, &AGENTS);
+    let mut used = messages.iter().filter_map(|message| match message {
+        PastMessage::Agent(AgentEvent::Subagent(SubagentEvent {
+            call,
+            change: SubagentChange::Finished { usage, .. },
+        })) if call == INNER[0] => *usage,
+        _ => None,
+    });
+    let used = used.next().unwrap();
+    assert!(used.tokens > 20_000 && used.tool_uses == 1, "{used:?}");
+    assert!(used.duration.as_millis() > 2_000, "{used:?}");
+}
+
+#[test]
 fn nested_fixtures_hold_no_personal_data() {
     let texts = AGENTS.iter().flat_map(|(_, meta, text)| [*meta, *text]);
     for text in texts.chain([SESSION]) {

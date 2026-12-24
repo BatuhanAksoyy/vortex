@@ -8,9 +8,8 @@ use gpui_kit::{
     App, Context, Entity, EventEmitter, SharedString, Subscription, TestSupportExt, Window,
     assets::IconName as Lucide,
     component::{
-        ActiveTheme, Icon, IconName, Sizable as _, WindowExt as _,
+        ActiveTheme, Icon, IconName, Sizable as _,
         button::{Button, ButtonVariants as _},
-        dialog::DialogFooter,
         h_flex,
         tab::{Tab, TabBar},
         tooltip::Tooltip,
@@ -18,7 +17,11 @@ use gpui_kit::{
     },
     div, px,
 };
-use vortex_chat::{ChatView, scale::ScaledButton as _};
+use vortex_chat::{
+    ChatView,
+    alert::{self, Choice},
+    scale::ScaledButton as _,
+};
 
 use super::{ShellExited, TerminalPanel, moving, tab_menu};
 use crate::chat_panel::tab_title;
@@ -308,28 +311,11 @@ fn ask_to_end(
             "A program is still running in one of them. Closing the terminals ends it.",
         )
     };
-    window.open_alert_dialog(cx, move |alert, _, _| {
-        let (tabs, panels) = (tabs.clone(), panels.clone());
-        let footer = DialogFooter::new()
-            .child(
-                Button::new("keep-terminals")
-                    .label("Cancel")
-                    .on_click(|_, window, cx| window.close_dialog(cx)),
-            )
-            .child(
-                Button::new("end-terminals")
-                    .danger()
-                    .label("Close Terminal")
-                    .on_click(move |_, window, cx| {
-                        window.close_dialog(cx);
-                        let _ = tabs.update(cx, |tabs, cx| tabs.remove_all(&panels, window, cx));
-                    }),
-            );
-        alert
-            .title(title.clone())
-            .description(description)
-            .footer(footer)
+    let end = Choice::new("end-terminals", "Close Terminal", move |window, cx| {
+        let _ = tabs.update(cx, |tabs, cx| tabs.remove_all(&panels, window, cx));
     });
+    let choices = vec![Choice::cancel("keep-terminals"), end.main().danger()];
+    alert::ask(title, description, choices, window, cx);
 }
 
 /// A tab; the agent's carry its mark and run its command as their label.

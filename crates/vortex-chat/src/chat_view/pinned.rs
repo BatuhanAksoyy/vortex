@@ -188,11 +188,6 @@ impl ChatView {
             .id("chat-pinned-prompt")
             .test_support()
             .aria_label(SharedString::from(format!("Your message: {line}")))
-            .absolute()
-            .top(offset)
-            .left_0()
-            .right_0()
-            .mx_4()
             .rounded(theme.radius * 1.5)
             .bg(theme.background)
             .cursor_pointer()
@@ -209,11 +204,19 @@ impl ChatView {
             .on_click(move |_, _, cx| {
                 scroller.update(cx, |scroller, cx| scroller.scroll_to_item(row, cx));
             });
-        Some(pinned.into_any_element())
+        // As wide as the rows, so it covers its message's own box.
+        let over = div().absolute().top(offset).left_0().right_0().px_4();
+        Some(over.child(self.column().child(pinned)).into_any_element())
     }
 
     fn pinned_placement(&self, cx: &Context<Self>) -> Option<Placement> {
-        let list = self.scroller.read(cx).logical_scroll_top();
+        let mut list = self.scroller.read(cx).logical_scroll_top();
+        if list.item_ix >= self.transcript.len() {
+            // Told to go to the end, the list knows what row that puts at the
+            // top only once it is laid out: until then no row is, and a
+            // message in view would be pinned over itself.
+            list = self.scroll.bar.top_at_end(px(FIRST_ROW_INSET));
+        }
         let top = list.item_ix;
         let inset = if top == 0 {
             px(FIRST_ROW_INSET)

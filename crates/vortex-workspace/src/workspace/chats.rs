@@ -269,9 +269,9 @@ impl Workspace {
             | ChatEvent::ProviderSignedIn(_)
             | ChatEvent::RunInTerminal { .. } => self.on_cli_request(event, window, cx),
             ChatEvent::LookChanged(look) => self.keep_chat_look(look, window, cx),
-            ChatEvent::OpenFile(path) => {
+            ChatEvent::OpenFile { path, line } => {
                 self.activate(Some(panel), window, cx);
-                self.open_absolute(path.clone(), window, cx);
+                self.open_absolute_at(path.clone(), *line, window, cx);
             }
             ChatEvent::TurnEnded { .. } => self.move_if_waiting(&panel, window, cx),
             ChatEvent::TurnStarted => {}

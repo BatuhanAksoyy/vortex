@@ -10,6 +10,7 @@ use super::ChatView;
 use crate::{
     decided,
     edit_diff::{self, EditDiff},
+    entry_view::links::Answer,
     failure, permission_prompt, slash, tool_format,
     transcript::{Entry, Status, Tone, ToolResult},
 };
@@ -58,15 +59,16 @@ pub struct Facts {
     pub account: String,
 }
 
-/// The pictures a row shows: those a user attached, and a tool's result.
-fn entry_pictures(entry: &Entry) -> &[vortex_agent::Picture] {
+/// The pictures a row shows: those a user attached, a tool's result, and
+/// those the agent's text names.
+fn entry_pictures<'a>(entry: &'a Entry, answer: Option<&'a Answer>) -> &'a [vortex_agent::Picture] {
     match entry {
         Entry::User(message) => &message.pictures,
         Entry::Tool {
             result: Some(result),
             ..
         } => &result.pictures,
-        _ => &[],
+        _ => answer.map_or(&[], |answer| &answer.pictures),
     }
 }
 
@@ -164,7 +166,7 @@ impl ChatView {
                     text,
                     detail,
                     status,
-                    pictures: entry_pictures(entry)
+                    pictures: entry_pictures(entry, self.written(id, entry).as_deref())
                         .iter()
                         .map(|picture| (picture.media_type.clone(), picture.data.len() as u64))
                         .collect(),
@@ -199,7 +201,8 @@ impl ChatView {
         let entry = (0..self.transcript.len())
             .filter_map(|at| self.transcript.entry(at))
             .find_map(|(entry_id, entry)| (entry_id == id).then_some(entry))?;
-        let picture = entry_pictures(entry).get(index)?;
+        let answer = self.written(id, entry);
+        let picture = entry_pictures(entry, answer.as_deref()).get(index)?;
         Some((picture.media_type.clone(), picture.data.clone()))
     }
 

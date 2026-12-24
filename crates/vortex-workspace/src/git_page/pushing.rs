@@ -6,11 +6,14 @@ use gpui_kit::{
     Context, SharedString, Window,
     assets::IconName as Lucide,
     component::{
-        Disableable as _, WindowExt as _,
+        Disableable as _,
         button::{Button, ButtonVariants as _},
     },
 };
-use vortex_chat::scale::ScaledButton as _;
+use vortex_chat::{
+    alert::{self, Choice},
+    scale::ScaledButton as _,
+};
 use vortex_git::Status;
 use vortex_settings::PushPolicy;
 
@@ -67,18 +70,11 @@ impl GitPage {
                 "{description} {upstream} has {newer}, so it refuses the push until you pull."
             );
         }
-        window.open_alert_dialog(cx, move |dialog, _, _| {
-            let view = view.clone();
-            dialog
-                .confirm()
-                .title(title.clone())
-                .description(description.clone())
-                .ok_text("Push")
-                .on_ok(move |_, window, cx| {
-                    let _ = view.update(cx, |this, cx| this.push(window, cx));
-                    true
-                })
+        let push = Choice::new("ok", "Push", move |window, cx| {
+            let _ = view.update(cx, |this, cx| this.push(window, cx));
         });
+        let choices = vec![Choice::cancel("cancel"), push.main()];
+        alert::ask(title, description, choices, window, cx);
     }
 
     fn push(&mut self, window: &mut Window, cx: &mut Context<Self>) {

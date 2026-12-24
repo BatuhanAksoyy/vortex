@@ -1,14 +1,18 @@
 //! Reopening a stored conversation: its messages come back into the
 //! transcript and the next process resumes it.
 
-use std::path::{Path, PathBuf};
+use std::{
+    path::{Path, PathBuf},
+    rc::Rc,
+};
 
 use gpui_kit::{AppContext as _, Context, EventEmitter, Focusable as _, Window};
 
 use super::ChatView;
 use crate::{
+    entry_view::links::Answer,
     kept_notes::KeptNotes,
-    transcript::{Status, Transcript},
+    transcript::{Entry, EntryId, Status, Transcript},
 };
 
 /// A conversation a harness stored, to open in a chat.
@@ -37,7 +41,11 @@ pub enum ChatEvent {
     /// changed.
     ChoicesChanged,
     /// A file a tool worked on was clicked, to be shown in the editor.
-    OpenFile(PathBuf),
+    OpenFile {
+        path: PathBuf,
+        /// From 0.
+        line: Option<u32>,
+    },
     /// The user asked to install the CLI of harness `agent`, missing here.
     InstallAgent(&'static str),
     /// The user wants to sign an account in at `command`, which needs a
@@ -113,7 +121,26 @@ impl ChatView {
 
     /// Opens a file from the transcript in the project editor.
     pub fn open_file(&mut self, path: impl AsRef<Path>, cx: &mut Context<Self>) {
-        cx.emit(ChatEvent::OpenFile(self.cwd.join(path)));
+        self.open_file_at(path, None, cx);
+    }
+
+    /// The same at `line`, from 0.
+    pub(crate) fn open_file_at(
+        &mut self,
+        path: impl AsRef<Path>,
+        line: Option<u32>,
+        cx: &mut Context<Self>,
+    ) {
+        let path = self.cwd.join(path);
+        cx.emit(ChatEvent::OpenFile { path, line });
+    }
+
+    /// What the agent wrote in `entry`, as the chat shows it.
+    pub(super) fn written(&self, id: EntryId, entry: &Entry) -> Option<Rc<Answer>> {
+        let Entry::Text { text, .. } = entry else {
+            return None;
+        };
+        Some(self.reader.answers.of(id, text, &self.cwd))
     }
 
     /// The conversation's name: the one it is stored under, or before it

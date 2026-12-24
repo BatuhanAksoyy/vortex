@@ -145,6 +145,7 @@ fn ready() -> AgentEvent {
             organization: "Example Org".into(),
             plan: "Claude Max".into(),
         }),
+        signed_out: false,
         commands: preview_commands(),
     })
 }

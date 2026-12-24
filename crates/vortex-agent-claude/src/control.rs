@@ -5,11 +5,11 @@
 use serde::Deserialize;
 use serde_json::Value;
 use vortex_agent::{
-    Account, AgentEvent, Boosts, ContextCategory, ContextKind, ContextUsage, Effort, ModelOption,
+    AgentEvent, Boosts, ContextCategory, ContextKind, ContextUsage, Effort, ModelOption,
     PermissionMode, SessionInfo, SlashCommand,
 };
 
-use crate::wire::WireCommand;
+use crate::{account::WireAccount, wire::WireCommand};
 
 /// What a sent request asked for, so its reply can be read.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -95,17 +95,6 @@ struct Initialized {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct WireAccount {
-    #[serde(default)]
-    email: String,
-    #[serde(default)]
-    organization: String,
-    #[serde(default)]
-    subscription_type: String,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
 struct WireModel {
     value: String,
     #[serde(default)]
@@ -150,16 +139,6 @@ struct WireCategory {
     kind: String,
 }
 
-/// The account a finished sign-in reports, if it names one.
-pub fn signed_in(response: &Value) -> Option<Account> {
-    let account: WireAccount = decode(response.get("account")?.clone())?;
-    (!account.email.is_empty()).then_some(Account {
-        email: account.email,
-        organization: account.organization,
-        plan: account.subscription_type,
-    })
-}
-
 /// The event a successful reply means, if any.
 pub fn on_success(asked: &Asked, response: Value) -> Option<AgentEvent> {
     match asked {
@@ -168,11 +147,11 @@ pub fn on_success(asked: &Asked, response: Value) -> Option<AgentEvent> {
             Some(AgentEvent::Ready(SessionInfo {
                 models: init.models.into_iter().map(model_option).collect(),
                 mode: parse_mode(&init.current_permission_mode).unwrap_or_default(),
-                account: init.account.map(|account| Account {
-                    email: account.email,
-                    organization: account.organization,
-                    plan: account.subscription_type,
-                }),
+                signed_out: init
+                    .account
+                    .as_ref()
+                    .is_some_and(WireAccount::is_signed_out),
+                account: init.account.and_then(WireAccount::known),
                 commands: slash_commands(init.commands),
             }))
         }
@@ -297,7 +276,7 @@ fn model_option(model: WireModel) -> ModelOption {
     }
 }
 
-fn decode<T: for<'de> Deserialize<'de>>(response: Value) -> Option<T> {
+pub fn decode<T: for<'de> Deserialize<'de>>(response: Value) -> Option<T> {
     serde_json::from_value(response)
         .map_err(|error| log::warn!("unreadable control reply: {error}"))
         .ok()

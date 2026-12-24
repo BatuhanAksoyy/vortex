@@ -214,7 +214,16 @@ fn terminal(request: &PermissionRequest) -> Option<(String, String)> {
 
 /// What `rules`, as the agents write them, let through unasked:
 /// `Bash(npm test:*)` is every command that starts with `npm test`.
-pub(super) fn allowed(rules: &[String]) -> String {
+/// `command` is the one asked about, which is on the card already.
+pub(super) fn allowed(rules: &[String], command: Option<&str>) -> String {
+    if let ([rule], Some(command)) = (rules, command)
+        && rule
+            .strip_prefix("Bash(")
+            .and_then(|rule| rule.strip_suffix(')'))
+            == Some(command)
+    {
+        return "Don't ask again allows exactly this command.".to_owned();
+    }
     let allowed: Vec<String> = rules.iter().map(|rule| allows(rule)).collect();
     format!("Don't ask again allows {}.", allowed.join(", and "))
 }

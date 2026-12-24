@@ -55,7 +55,7 @@ pub fn kind(text: &str) -> Kind {
 /// reads as one.
 pub fn of_turn(text: &str, agent: &str) -> Option<String> {
     match kind(text) {
-        Kind::SignedOut => Some(format!("You're signed out of {agent}.")),
+        Kind::SignedOut => Some(format!("You're not signed in to {agent}.")),
         Kind::TooLong => Some("This conversation is too long for the model.".to_owned()),
         Kind::Other => sentence(text),
     }
@@ -166,7 +166,7 @@ mod tests {
             assert_eq!(kind(told), Kind::SignedOut, "{told}");
             assert_eq!(
                 of_turn(told, "Codex").unwrap(),
-                "You're signed out of Codex."
+                "You're not signed in to Codex."
             );
         }
         assert_eq!(kind("Prompt is too long"), Kind::TooLong);

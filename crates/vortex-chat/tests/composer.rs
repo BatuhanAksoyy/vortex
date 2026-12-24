@@ -36,6 +36,7 @@ mod composer {
             ],
             mode: PermissionMode::AskBeforeEdits,
             account: None,
+            signed_out: false,
             commands: Vec::new(),
         })
     }

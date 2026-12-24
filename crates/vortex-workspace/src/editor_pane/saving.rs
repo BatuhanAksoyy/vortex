@@ -3,17 +3,11 @@
 
 use std::path::Path;
 
-use gpui_kit::prelude::*;
 use gpui_kit::{
-    App, ClickEvent, Context, Task, Window,
-    component::{
-        WindowExt as _,
-        button::{Button, ButtonVariants as _},
-        dialog::DialogFooter,
-        input::Rope,
-        notification::Notification,
-    },
+    App, AppContext as _, Context, Task, Window,
+    component::{WindowExt as _, input::Rope, notification::Notification},
 };
+use vortex_chat::alert::{self, Choice};
 
 use super::{
     Saved,
@@ -55,8 +49,8 @@ fn same_lines(one: &str, other: &str) -> bool {
 }
 
 impl Document {
-    /// Writes the text to disk; whether it was written. With the same lines
-    /// changed there meanwhile, the user is asked and nothing is.
+    /// Writes the text to disk; whether nothing is left unsaved. With the
+    /// same lines changed there meanwhile, that is up to the user's answer.
     pub fn save(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Task<bool> {
         let Some(path) = self.text_path() else {
             window.push_notification(Notification::warning("This document is read-only."), cx);
@@ -72,10 +66,7 @@ impl Document {
             let write = this.update_in(cx, |this, window, cx| match found {
                 OnDisk::AsKnown => this.write(text, window, cx),
                 OnDisk::Merged(merged) => this.save_merged(&text, &merged, window, cx),
-                OnDisk::Clashes(disk) => {
-                    this.ask_which(disk, window, cx);
-                    Task::ready(false)
-                }
+                OnDisk::Clashes(disk) => this.ask_which(disk, window, cx),
             });
             match write {
                 Ok(write) => write.await,
@@ -133,44 +124,44 @@ impl Document {
         self.saved_as(self.text(cx), cx);
     }
 
-    fn keep_mine(&self, window: &mut Window, cx: &mut Context<Self>) {
-        self.write(self.text(cx), window, cx).detach();
-    }
-
-    /// The file holds `disk`, which changed the same lines as the user.
-    fn ask_which(&self, disk: String, window: &mut Window, cx: &mut Context<Self>) {
-        let (title, view) = (self.title().clone(), cx.entity().downgrade());
-        window.open_alert_dialog(cx, move |alert, _, _| {
-            let (mine, theirs, disk) = (view.clone(), view.clone(), disk.clone());
-            let take = move |_: &ClickEvent, window: &mut Window, cx: &mut App| {
-                window.close_dialog(cx);
-                let _ = theirs.update(cx, |this, cx| this.take_disk(&disk, window, cx));
+    /// The file holds `disk`, which changed the same lines as the user;
+    /// whether the text was saved or let go, once the user said which.
+    fn ask_which(&self, disk: String, window: &mut Window, cx: &mut Context<Self>) -> Task<bool> {
+        let (said, answer) = async_channel::bounded(1);
+        let give = move |keep: Option<bool>| {
+            let said = said.clone();
+            move |_: &mut Window, _: &mut App| {
+                let _ = said.try_send(keep);
+            }
+        };
+        let take = Choice::new("take-disk", "Use the File on Disk", give(Some(false)));
+        let keep = Choice::new("keep-mine", "Keep Mine", give(Some(true)));
+        let cancel = Choice::new("cancel-save", "Cancel", give(None));
+        alert::ask(
+            format!("{} has also changed on disk", self.title()),
+            "An agent or another program changed lines that you changed too. Keeping one \
+             version loses the other's changes to the file.",
+            // Either loses something, so Enter gives neither.
+            vec![take, cancel, keep],
+            window,
+            cx,
+        );
+        cx.spawn_in(window, async move |this, cx| {
+            // Put away with Escape, nothing is said.
+            let write = match answer.recv().await {
+                Ok(Some(true)) => {
+                    this.update_in(cx, |this, window, cx| this.write(this.text(cx), window, cx))
+                }
+                Ok(Some(false)) => this.update_in(cx, |this, window, cx| {
+                    this.take_disk(&disk, window, cx);
+                    Task::ready(true)
+                }),
+                _ => return false,
             };
-            let keep = move |_: &ClickEvent, window: &mut Window, cx: &mut App| {
-                window.close_dialog(cx);
-                let _ = mine.update(cx, |this, cx| this.keep_mine(window, cx));
-            };
-            let cancel = Button::new("cancel-save").label("Cancel");
-            let footer = DialogFooter::new()
-                .child(
-                    Button::new("take-disk")
-                        .label("Use the File on Disk")
-                        .on_click(take),
-                )
-                .child(cancel.on_click(|_, window, cx| window.close_dialog(cx)))
-                .child(
-                    Button::new("keep-mine")
-                        .primary()
-                        .label("Keep Mine")
-                        .on_click(keep),
-                );
-            alert
-                .title(format!("{title} has also changed on disk"))
-                .description(
-                    "An agent or another program changed lines that you changed too. Keeping \
-                     one version loses the other's changes to the file.",
-                )
-                .footer(footer)
-        });
+            match write {
+                Ok(write) => write.await,
+                Err(_) => false,
+            }
+        })
     }
 }

@@ -289,13 +289,17 @@ async fn drive(
     let _ = events.send(AgentEvent::Exited { error }).await;
 }
 
-/// Reports how the resumed conversation's last request was cached. Read in
+/// Reports how the resumed conversation's last request was cached, and what
+/// the conversation spent. Read in
 /// the driver, off the UI thread: a long conversation's file is large.
 async fn recall_cache(events: &async_channel::Sender<AgentEvent>, dirs: &[PathBuf], id: &str) {
     if let Some((tokens, at)) = history::last_prompt_tokens(dirs, id) {
         let _ = events
             .send(AgentEvent::PastPromptTokens { tokens, at })
             .await;
+    }
+    if let Some(spent) = history::spent(dirs, id) {
+        let _ = events.send(AgentEvent::SpentTokens(spent)).await;
     }
 }
 

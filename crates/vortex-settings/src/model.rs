@@ -86,6 +86,8 @@ pub struct MinimapSettings {
 pub struct ChatSettings {
     pub sleep_after_minutes: u64,
     pub longest_paste_lines: usize,
+    pub full_width: bool,
+    pub group_lookups: bool,
     pub toolbar: ChatToolbar,
     pub usage_meter: UsageMeter,
     pub colors: HarnessColors,

@@ -3,9 +3,10 @@
 use std::path::{Path, PathBuf};
 
 use gpui_kit::{
-    AppContext as _, Context, Window,
-    component::{WindowExt as _, button::ButtonVariant, notification::Notification},
+    App, AppContext as _, Context, Window,
+    component::{WindowExt as _, notification::Notification},
 };
+use vortex_chat::alert;
 
 use super::{FilesChanged, FilesPage};
 use crate::name_prompt::{self, Question};
@@ -121,19 +122,12 @@ impl FilesPage {
         let page = cx.entity().downgrade();
         let path = self.root.join(relative);
         let shown = vortex_sys::slashed(relative);
-        window.open_alert_dialog(cx, move |alert, _, _| {
-            let (page, path) = (page.clone(), path.clone());
-            alert
-                .title(format!("Delete “{shown}”?"))
-                .description("It moves to the trash, where you can restore it from.")
-                .confirm()
-                .ok_text("Move to Trash")
-                .ok_variant(ButtonVariant::Danger)
-                .on_ok(move |_, window, cx| {
-                    let _ = page.update(cx, |_, cx| Self::delete(path.clone(), window, cx));
-                    true
-                })
-        });
+        let delete = move |window: &mut Window, cx: &mut App| {
+            let _ = page.update(cx, |_, cx| Self::delete(path.clone(), window, cx));
+        };
+        let title = format!("Delete “{shown}”?");
+        let what = "It moves to the trash, where you can restore it from.";
+        alert::confirm(title, what, ("Move to Trash", delete), window, cx);
     }
 
     fn delete(path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {

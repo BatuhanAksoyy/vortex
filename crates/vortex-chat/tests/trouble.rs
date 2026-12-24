@@ -14,7 +14,7 @@ mod trouble {
     use serde_json::json;
     use vortex_agent::{
         Account, AgentEvent, Decision, Message, PermissionRequest, Refusals, Remember, Retry,
-        RetryCause, SessionCommand, ToolCall, TurnOutcome,
+        RetryCause, SessionCommand, SessionInfo, ToolCall, TurnOutcome,
     };
     use vortex_chat::Status;
 
@@ -89,6 +89,33 @@ mod trouble {
     }
 
     #[gpui_kit::test]
+    fn no_sign_in_is_told_before_a_message_fails(cx: &mut TestAppContext) {
+        let ready = |signed_out| {
+            AgentEvent::Ready(SessionInfo {
+                signed_out,
+                ..SessionInfo::default()
+            })
+        };
+        let harness = Harness::new(cx);
+        assert!(!offers(&harness, cx, "chat-sign-in"));
+        harness.emit(cx, ready(true));
+        assert!(shows(&harness, cx, "You're not signed in to Claude Code."));
+        click(&harness, cx, "chat-sign-in");
+        let (_, done, _) = harness.script.borrow_mut().sign_in.take().expect("sign-in");
+        done.try_send(Ok(Account {
+            email: "me@example.com".into(),
+            ..Account::default()
+        }))
+        .expect("finish the sign-in");
+        cx.run_until_parked();
+        let account = cx.update(|cx| harness.view.read(cx).account().map(str::to_owned));
+        assert!(account.is_some(), "the chat goes on with it");
+        assert_eq!(sent(&harness), [], "nothing was written yet");
+        harness.emit(cx, ready(false));
+        assert!(!offers(&harness, cx, "chat-sign-in"));
+    }
+
+    #[gpui_kit::test]
     fn a_message_too_long_goes_again_once_compacted(cx: &mut TestAppContext) {
         let harness = Harness::new(cx);
         harness.type_and_send(cx, "go");
@@ -105,7 +132,7 @@ mod trouble {
         let harness = Harness::new(cx);
         harness.type_and_send(cx, "go");
         fail(&harness, cx, "Not logged in · Please run /login");
-        assert!(shows(&harness, cx, "You're signed out of Claude Code."));
+        assert!(shows(&harness, cx, "You're not signed in to Claude Code."));
         click(&harness, cx, "notice-sign-in");
         let (_, done, _) = harness.script.borrow_mut().sign_in.take().expect("sign-in");
         done.try_send(Ok(Account {

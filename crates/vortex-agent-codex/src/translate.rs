@@ -95,6 +95,14 @@ impl Asked {
     }
 }
 
+/// The server's word on the account; none of either when it said nothing
+/// this version can read.
+#[derive(Clone, Default)]
+struct AccountRead {
+    account: Option<Account>,
+    signed_out: bool,
+}
+
 #[derive(Default)]
 pub struct Translator {
     pub(crate) start: Start,
@@ -115,9 +123,8 @@ pub struct Translator {
     /// Each model's default effort, for a thread Codex starts with none:
     /// without one in the user's configuration, it reports a null effort.
     default_efforts: HashMap<String, Effort>,
-    account: Option<Account>,
-    /// Whether the account was read, so `account` being `None` means none.
-    account_read: bool,
+    /// What the server said of the account, once it did.
+    account: Option<AccountRead>,
     /// Whether `Ready` went out; later model lists are changes. The chat
     /// asks for the models after `Ready`, so a second one would loop.
     ready_sent: bool,
@@ -206,9 +213,11 @@ impl Translator {
             Asked::Thread => self.thread_started(&result),
             Asked::Models => self.models_listed(result),
             Asked::Account => {
-                let account = decode::<GetAccountResponse>(result).and_then(|read| read.account);
-                self.account = account.as_ref().and_then(report::account);
-                self.account_read = true;
+                let read = decode::<GetAccountResponse>(result);
+                self.account = Some(read.map_or_default(|read| AccountRead {
+                    signed_out: read.account.is_none() && read.requires_openai_auth,
+                    account: read.account.as_ref().and_then(report::account),
+                }));
                 self.ready()
             }
             Asked::Limits => {
@@ -322,9 +331,12 @@ impl Translator {
     }
 
     fn ready(&mut self) -> Step {
-        if self.ready_sent || !self.account_read {
+        if self.ready_sent {
             return Step::default();
         }
+        let Some(read) = self.account.clone() else {
+            return Step::default();
+        };
         let Some(models) = self.models.take() else {
             return Step::default();
         };
@@ -332,7 +344,8 @@ impl Translator {
         Step::event(AgentEvent::Ready(SessionInfo {
             models,
             mode: self.start.mode,
-            account: self.account.clone(),
+            account: read.account,
+            signed_out: read.signed_out,
             commands: crate::commands::slash_commands(),
         }))
     }

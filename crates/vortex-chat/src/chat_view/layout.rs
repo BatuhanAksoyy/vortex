@@ -20,7 +20,9 @@ use gpui_kit::{
 };
 
 use super::{
-    ChatView,
+    ChatView, Remedy,
+    fit::Fit,
+    lookups::{self, Folded},
     pasted::PasteAsText,
     pinned,
     scroll::{GoToEnd, GoToStart, NextMessage, PageDown, PageUp, PreviousMessage},
@@ -145,6 +147,7 @@ impl ChatView {
         id: EntryId,
         view: &'a gpui_kit::WeakEntity<Self>,
         line: Line,
+        cx: &gpui_kit::App,
     ) -> EntryContext<'a> {
         EntryContext {
             id,
@@ -156,7 +159,9 @@ impl ChatView {
             width_changes: self.transcript_width.get().1,
             geometry: &self.geometry,
             line,
+            columns: Fit::columns(self.text_width(cx), cx),
             found_text: self.found_text(id),
+            answer: None,
             agent: crate::agent_title(self.agent_name()),
             remedy: None,
             printed: self.transcript.printed(id),
@@ -186,34 +191,70 @@ impl ChatView {
             if !running {
                 return div().into_any_element();
             }
-            let context = self.row_context(0, view, Line::new(line_above, false));
-            return spinner::render(self.spinner_frame, &self.doing(), &context, cx);
+            let context = self.row_context(0, view, Line::new(line_above, false), cx);
+            let row = spinner::render(self.spinner_frame, &self.doing(), &context, cx);
+            return self.column().child(row).into_any_element();
         };
         let joined = entry_view::on_timeline(entry);
         let line = Line::new(line_above && joined, line_below && joined);
-        let mut context = self.row_context(id, view, line);
-        if matches!(
+        let mut context = self.row_context(id, view, line, cx);
+        let answer = self.written(id, entry);
+        context.answer = answer.as_deref();
+        let folded = self.folded(index);
+        if matches!(folded, Some(Folded::Hidden)) {
+            return div().child(self.geometry.row_probe(id)).into_any_element();
+        }
+        context.remedy = self.remedy_on(id, entry);
+        let shut = matches!(folded, Some(Folded::Line { open: false, .. }));
+        let line = match folded {
+            Some(Folded::Line { said, open }) => {
+                Some(lookups::line(said, open, &context, view, cx))
+            }
+            _ => None,
+        };
+        let row = (!shut).then(|| self.entry_row(entry, &context, cx));
+        self.column()
+            .child(self.geometry.row_probe(id))
+            .children(line)
+            .children(row)
+            .into_any_element()
+    }
+}
+
+impl ChatView {
+    fn remedy_on(&self, id: EntryId, entry: &Entry) -> Option<Remedy> {
+        let failed = matches!(
             entry,
             Entry::Notice {
                 tone: Tone::Failure | Tone::Stopped,
                 ..
             }
-        ) {
-            let remedy = self.remedy().filter(|(failed, _)| *failed == id);
-            context.remedy = remedy.map(|(_, remedy)| remedy);
-        }
-        let row = entry_view::render(entry, &context, cx);
-        let row = entry_view::stamped(entry, &context, row, cx);
+        );
+        let remedy = failed.then(|| self.remedy()).flatten();
+        remedy
+            .filter(|(failed, _)| *failed == id)
+            .map(|(_, remedy)| remedy)
+    }
+
+    /// An entry as it is drawn, marked while a search found it.
+    fn entry_row(&self, entry: &Entry, context: &EntryContext, cx: &gpui_kit::App) -> AnyElement {
+        let row = entry_view::render(entry, context, cx);
+        let row = entry_view::stamped(entry, context, row, cx);
+        let id = context.id;
         let mark = self.row_mark(id, cx).or_else(|| self.flash(id, cx));
-        let row = match mark {
+        match mark {
             Some(mark) => marked(id, mark, row, cx),
             None => row,
-        };
+        }
+    }
+
+    /// What holds a row, in the middle of a chat wider than text should run.
+    pub(super) fn column(&self) -> gpui_kit::Div {
         div()
             .relative()
-            .child(self.geometry.row_probe(id))
-            .child(row)
-            .into_any_element()
+            .w_full()
+            .mx_auto()
+            .when_some(self.widest(), Styled::max_w)
     }
 }
 
@@ -272,12 +313,24 @@ impl Render for ChatView {
             .children(self.render_find(cx))
             .child(self.render_transcript(cx))
             .child(
-                div()
-                    .px_3()
-                    .pb_3()
-                    .children(self.render_limit_notice(cx))
-                    .children(self.render_while_running(cx))
-                    .child(v_flex().gap_2().children(prompt).children(composer)),
+                // As tall as it needs, but never past the chat: a card that
+                // asks gives way first, by scrolling what it asks about.
+                v_flex().min_h_0().px_3().pb_3().child(
+                    self.column()
+                        .flex()
+                        .flex_col()
+                        .min_h_0()
+                        .children(self.render_sign_in_notice(cx))
+                        .children(self.render_limit_notice(cx))
+                        .children(self.render_while_running(cx))
+                        .child(
+                            v_flex()
+                                .min_h_0()
+                                .gap_2()
+                                .children(prompt)
+                                .children(composer),
+                        ),
+                ),
             )
             .children(self.render_agents(cx))
             .children(self.render_processes(cx))

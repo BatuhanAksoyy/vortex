@@ -5,20 +5,30 @@ mod common;
 
 #[cfg(test)]
 mod slash {
-    use vortex_agent::{AgentEvent, SessionCommand, TurnOutcome};
+    use vortex_agent::{AgentEvent, SessionCommand, SessionInfo, TurnOutcome};
     use vortex_agent_codex::{Start, Translator};
 
     use super::common::{records, text, translate};
 
+    fn ready(name: &str) -> SessionInfo {
+        let ready = translate(name).into_iter().find_map(|event| match event {
+            AgentEvent::Ready(info) => Some(info),
+            _ => None,
+        });
+        ready.unwrap()
+    }
+
+    #[test]
+    fn codex_with_no_sign_in_says_so_before_any_message() {
+        let info = ready("signed_out");
+        assert!(info.signed_out);
+        assert_eq!(info.account, None);
+        assert!(!ready("controls").signed_out);
+    }
+
     #[test]
     fn codex_advertises_only_commands_that_run_in_chat() {
-        let info = translate("controls")
-            .into_iter()
-            .find_map(|event| match event {
-                AgentEvent::Ready(info) => Some(info),
-                _ => None,
-            })
-            .unwrap();
+        let info = ready("controls");
         let names: Vec<_> = info
             .commands
             .iter()

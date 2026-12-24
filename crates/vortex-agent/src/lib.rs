@@ -239,6 +239,9 @@ pub struct SessionInfo {
     pub models: Vec<ModelOption>,
     pub mode: PermissionMode,
     pub account: Option<Account>,
+    /// The agent says that it has no sign-in, so no message would be
+    /// answered.
+    pub signed_out: bool,
     pub commands: Vec<SlashCommand>,
 }
 

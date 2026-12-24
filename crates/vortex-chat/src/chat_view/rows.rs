@@ -26,9 +26,12 @@ impl ChatView {
 
     pub(super) fn apply_change(&mut self, change: Change, cx: &mut Context<Self>) {
         let len = self.transcript.len();
+        // One more lookup done may fold those before it.
+        let folds = change.updated.and_then(|index| self.lookup_run(index));
         self.scroller.update(cx, |scroller, cx| {
             if let Some(index) = change.updated {
-                scroller.remeasure_items(index..index + 1, cx);
+                let rows = folds.unwrap_or(index..index + 1);
+                scroller.remeasure_items(rows, cx);
             }
             if change.appended > 0 {
                 let tail = len - change.appended;

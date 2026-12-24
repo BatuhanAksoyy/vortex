@@ -6,10 +6,12 @@ usage: capture.py <case> <out.jsonl>
   case: controls | turn | command | deny | edit | interrupt | resume | history
         | picture | view | fast | thinking | subagent | mcp | mcp_approval | mcp_auto_review
         | question | steer | aside | login | slash | config
-        | trouble | changes | plan | grant | search
+        | trouble | changes | plan | grant | search | signed_out
 
 "controls" sends no prompt, so it spends no usage: it lists the models and
 reads the account and its rate limits, then starts a thread.
+"signed_out" sends no prompt either: it lists the models and reads the account
+in a Codex folder of its own (`./codex-home`), with no sign-in.
 "turn" runs one tiny turn with reasoning summaries on.
 "command" has the model run `echo vortex` while every command needs approval,
 and accepts it; "deny" declines it instead.
@@ -81,7 +83,7 @@ MODEL = "gpt-6-luna"
 case, out_path = sys.argv[1], sys.argv[2]
 env = {k: v for k, v in os.environ.items() if k not in STRIP}
 STAND_IN = ("trouble", "changes", "plan", "grant", "search")
-if case in ("login", "config") + STAND_IN:
+if case in ("login", "config", "signed_out") + STAND_IN:
     env["CODEX_HOME"] = os.path.abspath("codex-home")
     os.makedirs(env["CODEX_HOME"], exist_ok=True)
 if case == "config":
@@ -290,6 +292,9 @@ def run():
         server.request("account/read", {"refreshToken": False})
         server.request("account/rateLimits/read", None)
         thread(server)
+    elif case == "signed_out":
+        server.request("model/list", {})
+        server.request("account/read", {"refreshToken": False})
     elif case == "login":
         started = server.request("account/login/start", {"type": "chatgpt"})
         print("Sign in at:", started.get("authUrl"), flush=True)

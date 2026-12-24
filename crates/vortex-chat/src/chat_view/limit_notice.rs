@@ -5,7 +5,7 @@ use std::time::SystemTime;
 
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    Context, SharedString, TestSupportExt,
+    App, Context, SharedString, TestSupportExt,
     component::{
         ActiveTheme, Sizable,
         button::{Button, ButtonVariants},
@@ -13,8 +13,27 @@ use gpui_kit::{
     },
 };
 
-use super::{ChatView, accounts_panel::short_title};
+use super::{ChatView, accounts_panel::short_title, trouble::Remedy};
 use crate::{backends::title, clock};
+
+/// A strip over the composer that says what stands in the way.
+fn notice(id: &'static str, text: String, cx: &App) -> impl ParentElement + IntoElement + use<> {
+    h_flex()
+        .id(id)
+        .test_support()
+        .aria_label(SharedString::from(text.clone()))
+        .flex_wrap()
+        .justify_between()
+        .gap_2()
+        .mb_2()
+        .px_3()
+        .py_1p5()
+        .rounded(cx.theme().radius * 2.)
+        .border_1()
+        .border_color(cx.theme().warning)
+        .text_sm()
+        .child(text)
+}
 
 impl ChatView {
     /// Shown above the composer while a usage limit stops messages; the
@@ -29,29 +48,31 @@ impl ChatView {
             ),
             None => "Usage limit reached".to_owned(),
         };
-        Some(
-            h_flex()
-                .id("chat-limit")
-                .test_support()
-                .aria_label(SharedString::from(text.clone()))
-                .flex_wrap()
-                .justify_between()
-                .gap_2()
-                .mb_2()
-                .px_3()
-                .py_1p5()
-                .rounded(cx.theme().radius * 2.)
-                .border_1()
-                .border_color(cx.theme().warning)
-                .text_sm()
-                .child(text)
-                .child(
-                    h_flex()
-                        .gap_2()
-                        .children(self.other_model_offer(cx))
-                        .children(self.limit_offer(now, cx)),
-                ),
-        )
+        let offers = h_flex()
+            .gap_2()
+            .children(self.other_model_offer(cx))
+            .children(self.limit_offer(now, cx));
+        Some(notice("chat-limit", text, cx).child(offers))
+    }
+
+    /// Shown above the composer while the agent has no sign-in, so that no
+    /// message has to fail to say so; a failed one offers it itself.
+    pub(super) fn render_sign_in_notice(
+        &self,
+        cx: &Context<Self>,
+    ) -> Option<impl IntoElement + use<>> {
+        if !self.agent.is_signed_out() || self.remedy().is_some() {
+            return None;
+        }
+        let text = format!("You're not signed in to {}.", title(self.backend.name()));
+        let button = Button::new("chat-sign-in")
+            .primary()
+            .small()
+            .label(Remedy::SignIn.label())
+            .on_click(cx.listener(|this, _, window, cx| {
+                this.apply_remedy(Remedy::SignIn, window, cx);
+            }));
+        Some(notice("chat-signed-out", text, cx).child(button))
     }
 
     /// Whether a limit is one model's, as with a harness that brings models

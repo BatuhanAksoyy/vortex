@@ -30,6 +30,7 @@ mod usage {
                 organization: "Example Org".into(),
                 plan: "Claude Pro".into(),
             }),
+            signed_out: false,
             commands: Vec::new(),
         })
     }
