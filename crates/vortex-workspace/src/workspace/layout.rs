@@ -132,7 +132,15 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> Option<(DockLayout, Entity<ChatPanel>)> {
         let mut listed = Vec::new();
+        let this = window.window_handle();
         for saved in chats {
+            let shown_already = saved
+                .session
+                .as_deref()
+                .is_some_and(|id| crate::windows::showing_elsewhere(id, this, cx).is_some());
+            if shown_already {
+                continue;
+            }
             let Some(folder) = saved.folder.as_deref().filter(|folder| folder.is_dir()) else {
                 continue;
             };

@@ -117,7 +117,7 @@ mod history {
         ));
     }
 
-    const COPY_NOTICE: &str = "Open in another window. Messages sent here continue a copy of it.";
+    const COPY_NOTICE: &str = "Open in another program. Messages sent here continue a copy of it.";
 
     #[gpui_kit::test]
     fn a_conversation_open_elsewhere_continues_as_a_copy(cx: &mut TestAppContext) {

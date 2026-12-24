@@ -25,7 +25,7 @@ use gpui_kit::{
 use vortex_agent::PastSession;
 use vortex_chat::scale::{ScaledButton as _, ScaledText as _};
 
-use crate::session_list::{SessionList, day_group, heading, stamp};
+use crate::session_list::{Elsewhere, SessionList, day_group, heading, stamp};
 
 const SEARCH_REMS: f32 = 16.0;
 const NONE_MATCH: &str = "No conversations match the search.";
@@ -138,11 +138,18 @@ impl ConversationPicker {
         &self,
         session: &PastSession,
         worktree: Option<(&Path, &str)>,
+        window: &Window,
         cx: &Context<Self>,
     ) -> AnyElement {
         let theme = cx.theme();
         let current = self.current.as_deref() == Some(session.id.as_str());
         let running = self.sessions.read(cx).is_running(&session.id);
+        let this = window.window_handle();
+        let elsewhere = if crate::windows::showing_elsewhere(&session.id, this, cx).is_some() {
+            Some(Elsewhere::Window)
+        } else {
+            session.open_elsewhere.then_some(Elsewhere::Program)
+        };
         let hover = theme.secondary.opacity(0.5);
         let picked = session.clone();
         let folder = worktree.map(|(folder, _)| folder.to_path_buf());
@@ -175,19 +182,19 @@ impl ConversationPicker {
                     .child(session.title.clone()),
             )
             .children(branch)
-            .child(stamp(session, running, SystemTime::now(), cx))
+            .child(stamp(session, running, elsewhere, SystemTime::now(), cx))
             .into_any_element()
     }
 
     /// The conversations matching the search, under their day headings;
     /// those in worktrees come first.
-    fn rows(&self, cx: &Context<Self>) -> Vec<AnyElement> {
+    fn rows(&self, window: &Window, cx: &Context<Self>) -> Vec<AnyElement> {
         let query = self.search.read(cx).value().trim().to_lowercase();
         let matches = |session: &PastSession| {
             query.is_empty() || session.title.to_lowercase().contains(&query)
         };
         let today = jiff::Zoned::now().date();
-        let mut shown = self.kept_rows(matches, cx);
+        let mut shown = self.kept_rows(matches, window, cx);
         let mut last_group = None;
         let sessions = self.sessions.read(cx).sessions();
         for session in sessions.iter().filter(|session| matches(session)) {
@@ -196,7 +203,7 @@ impl ConversationPicker {
                 last_group = Some(group);
                 shown.push(heading(group, cx).into_any_element());
             }
-            shown.push(self.row(session, None, cx));
+            shown.push(self.row(session, None, window, cx));
         }
         shown
     }
@@ -211,9 +218,9 @@ impl ConversationPicker {
 }
 
 impl Render for ConversationPicker {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme();
-        let rows = self.rows(cx);
+        let rows = self.rows(window, cx);
         let note = self.note(rows.is_empty(), cx).map(|note| {
             div()
                 .id("conversations-note")

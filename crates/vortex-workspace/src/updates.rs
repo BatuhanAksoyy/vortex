@@ -224,6 +224,7 @@ impl Updates {
         let UpdateState::Ready(_, bundle) = &self.state else {
             return;
         };
+        crate::windows::stop_hearing_starts(cx);
         match vortex_update::relaunch(bundle) {
             Ok(()) => cx.quit(),
             Err(error) => {

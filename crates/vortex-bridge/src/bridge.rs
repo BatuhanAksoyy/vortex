@@ -23,8 +23,6 @@ use crate::{
     tools::{self, Reply, Request},
 };
 
-/// Longer, a socket's path does not fit the address it is bound to.
-const MAX_SOCKET_PATH: usize = 100;
 const TOKEN_BYTES: usize = 16;
 
 /// A tool call from the chat the token was given to.
@@ -51,7 +49,7 @@ impl Bridge {
             STARTED.fetch_add(1, Ordering::Relaxed)
         );
         let mut socket = dir.join(&name);
-        if socket.as_os_str().len() > MAX_SOCKET_PATH {
+        if !crate::socket::fits(&socket) {
             socket = std::env::temp_dir().join(name);
         }
         if let Some(parent) = socket.parent() {

@@ -146,7 +146,7 @@ mod sessions {
         let backend = Stored::default();
         let window = open(cx, backend.clone());
         click(cx, window, "chat-title");
-        assert_eq!(labels(cx, window, "Open in another window"), 1);
+        assert_eq!(labels(cx, window, "Open in another program"), 1);
         click(cx, window, "conversation-s-old");
         assert!(!last_forks(&backend), "not open elsewhere: resumed itself");
         pick(cx, window, "s-busy");

@@ -5,14 +5,16 @@
 
 use std::{path::PathBuf, rc::Rc, sync::Arc};
 
+use async_channel::Receiver;
 use gpui_kit::{
-    AnyWindowHandle, App, AppContext as _, Bounds, Context, Entity, Global, WeakEntity,
+    AnyWindowHandle, App, AppContext as _, Bounds, Context, Entity, Global, Task, WeakEntity,
     WindowBounds, WindowOptions, component::TitleBar, px, size,
 };
 use vortex_accounts::Accounts;
 use vortex_agent_acp::{AcpBackend, AcpCli, Agent};
 use vortex_agent_claude::{ClaudeBackend, ClaudeCli};
 use vortex_agent_codex::{CodexBackend, CodexCli};
+use vortex_bridge::{Instance, Start};
 use vortex_chat::Backends;
 
 use crate::{
@@ -119,15 +121,70 @@ fn whats_new(dir: &std::path::Path) -> Option<String> {
         .flatten()
 }
 
+/// Second starts of Vortex, which come here while this is kept.
+struct Starts {
+    _instance: Instance,
+    _hearing: Task<()>,
+}
+
+impl Global for Starts {}
+
+/// Answers second starts of Vortex: one with a folder shows it, one without
+/// brings the window last worked in to the front.
+pub fn hear_starts(instance: Instance, starts: Receiver<Start>, cx: &mut App) {
+    let hearing = cx.spawn(async move |cx| {
+        while let Ok(start) = starts.recv().await {
+            cx.update(|cx| show_start(start, cx));
+        }
+    });
+    cx.set_global(Starts {
+        _instance: instance,
+        _hearing: hearing,
+    });
+}
+
+/// Lets the next start of Vortex open windows of its own, as an update does
+/// before this one has ended.
+pub(crate) fn stop_hearing_starts(cx: &mut App) {
+    if cx.has_global::<Starts>() {
+        cx.remove_global::<Starts>();
+    }
+}
+
+fn show_start(start: Start, cx: &mut App) {
+    let active = cx.try_global::<ActiveWorkspace>().map(|it| it.window);
+    let showing = start.folder.as_deref().and_then(|folder| {
+        let open = &cx.try_global::<OpenWindows>()?.0;
+        let shows = |workspace: &WeakEntity<Workspace>| {
+            let workspace = workspace.upgrade();
+            workspace.is_some_and(|it| it.read(cx).shown_folder() == Some(folder))
+        };
+        let (window, _) = open.iter().find(|(_, workspace)| shows(workspace))?;
+        Some(*window)
+    });
+    let window = match (showing, start.folder) {
+        (None, Some(folder)) => return open_in_new(Some(folder), cx),
+        (showing, _) => showing.or_else(|| to_ask_in(active, cx)),
+    };
+    cx.activate(true);
+    if let Some(window) = window {
+        let _ = window.update(cx, |_, window, _| window.activate_window());
+    }
+}
+
 /// Opens another window on the folders to choose from.
 pub fn open_another(cx: &mut App) {
+    open_in_new(None, cx);
+}
+
+fn open_in_new(folder: Option<PathBuf>, cx: &mut App) {
     let shared = cx.try_global::<Windows>();
     let data_dir = shared.and_then(|shared| shared.data_dir.clone());
     let key = data_dir.map_or_else(String::new, |dir| {
         KeptWindows::beside(&dir.join("layouts.json")).unused_key()
     });
     let opening = Opening {
-        folder: None,
+        folder,
         key,
         place: None,
         notes: None,
@@ -248,6 +305,38 @@ pub(crate) fn workspaces(
     open.flat_map(|open| &open.0)
         .filter(move |(handle, _)| window.is_none_or(|window| window == *handle))
         .filter_map(|(_, workspace)| workspace.upgrade())
+}
+
+/// The window other than `this` that shows the conversation `session`.
+pub(crate) fn showing_elsewhere(
+    session: &str,
+    this: AnyWindowHandle,
+    cx: &App,
+) -> Option<AnyWindowHandle> {
+    let open = &cx.try_global::<OpenWindows>()?.0;
+    let mut others = open.iter().filter(|(window, _)| *window != this);
+    others
+        .find(|(_, workspace)| {
+            let workspace = workspace.upgrade();
+            workspace.is_some_and(|it| it.read(cx).chat_showing(session, cx).is_some())
+        })
+        .map(|(window, _)| *window)
+}
+
+/// Brings `window` to the front, on its tab with the conversation `session`.
+pub(crate) fn show_conversation(window: AnyWindowHandle, session: String, cx: &mut App) {
+    // Deferred: the window asking is still being updated.
+    cx.defer(move |cx| {
+        let Some(workspace) = workspaces(Some(window), cx).next() else {
+            return;
+        };
+        let _ = window.update(cx, |_, window, cx| {
+            window.activate_window();
+            if let Some(panel) = workspace.read(cx).chat_showing(&session, cx) {
+                workspace.update(cx, |it, cx| it.show_chat_panel(&panel, window, cx));
+            }
+        });
+    });
 }
 
 /// Counts `workspace`'s window as open until it is released, and makes it

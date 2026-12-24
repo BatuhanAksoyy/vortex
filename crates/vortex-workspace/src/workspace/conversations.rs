@@ -14,7 +14,8 @@ use super::{
 
 impl Workspace {
     /// Switches the active chat to the conversation `session`, or shows the
-    /// tab that shows it already, so no two processes run one conversation. A
+    /// tab that shows it already, in this window or another, so no two
+    /// processes run one conversation. A
     /// chat in the middle of a turn keeps its conversation, and one held in a
     /// `worktree` has another folder: they open in a new tab beside it.
     pub(super) fn open_conversation(
@@ -29,6 +30,11 @@ impl Workspace {
         };
         if let Some(shown) = self.chat_showing(&session.id, cx) {
             self.show_chat_panel(&shown, window, cx);
+            return;
+        }
+        let this = window.window_handle();
+        if let Some(other) = crate::windows::showing_elsewhere(&session.id, this, cx) {
+            crate::windows::show_conversation(other, session.id.clone(), cx);
             return;
         }
         let project = match worktree {

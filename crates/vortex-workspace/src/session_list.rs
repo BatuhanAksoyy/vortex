@@ -147,11 +147,33 @@ pub fn merged(listings: Vec<Pending<Vec<PastSession>>>) -> Pending<Vec<PastSessi
     })
 }
 
+/// Who else has a conversation open.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Elsewhere {
+    /// Another window of this Vortex, which picking it shows.
+    Window,
+    /// Another program, such as a terminal; picking it goes on in a copy.
+    Program,
+}
+
+impl Elsewhere {
+    fn told(self) -> (&'static str, &'static str) {
+        match self {
+            Self::Window => ("Open in another window", "Picking it shows that window."),
+            Self::Program => (
+                "Open in another program",
+                "Open in another program. Continuing here makes a copy.",
+            ),
+        }
+    }
+}
+
 /// When the conversation was last active, whether a chat here is working on
-/// it, and whether another window has it open.
+/// it, and who else has it open.
 pub fn stamp(
     session: &PastSession,
     running: bool,
+    elsewhere: Option<Elsewhere>,
     now: SystemTime,
     cx: &App,
 ) -> impl IntoElement + use<> {
@@ -175,18 +197,16 @@ pub fn stamp(
                     .bg(theme.primary),
             )
         })
-        .when(session.open_elsewhere, |this| {
+        .when_some(elsewhere, |this, elsewhere| {
+            let (label, tip) = elsewhere.told();
             this.child(
                 div()
                     .id(SharedString::from(format!("session-open-{}", session.id)))
                     .test_support()
-                    .aria_label("Open in another window")
+                    .aria_label(label)
                     .text_color(theme.success)
-                    .child("Open")
-                    .tooltip(|window, cx| {
-                        Tooltip::new("Open in another window. Continuing here makes a copy.")
-                            .build(window, cx)
-                    }),
+                    .child(label)
+                    .tooltip(move |window, cx| Tooltip::new(tip).build(window, cx)),
             )
         })
         .child(ago(session.updated_at, now))

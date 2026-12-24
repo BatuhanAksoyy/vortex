@@ -7,6 +7,7 @@ use std::path::PathBuf;
 
 use gpui_kit::AppContext as _;
 use vortex_accounts::Accounts;
+use vortex_bridge::{Claim, Instance, Start};
 
 fn main() {
     if std::env::args_os()
@@ -24,6 +25,11 @@ fn main() {
     take_login_environment();
     vortex_update::tidy();
     let folder = project_folder();
+    let instance = match claim(folder.clone()) {
+        Some(Claim::Told) => return,
+        Some(Claim::First(instance, starts)) => Some((instance, starts)),
+        None => None,
+    };
 
     gpui_kit::application()
         .with_assets(vortex_workspace::Assets)
@@ -31,6 +37,9 @@ fn main() {
             gpui_kit::init(cx);
             vortex_workspace::init(cx);
             vortex_workspace::watch_updates(cx);
+            if let Some((instance, starts)) = instance {
+                vortex_workspace::hear_starts(instance, starts, cx);
+            }
 
             let accounts = cx.new(|_| load_accounts());
             vortex_workspace::open_first_window(folder, accounts, vortex_accounts::data_dir(), cx);
@@ -79,9 +88,20 @@ fn load_accounts() -> Accounts {
     })
 }
 
+/// Whether this is the Vortex to run, or another one was told to show itself.
+/// Without an answer Vortex opens as if alone: a second window is better than
+/// none.
+fn claim(folder: Option<PathBuf>) -> Option<Claim> {
+    let dir = vortex_accounts::data_dir()?;
+    Instance::claim(&dir, &Start { folder })
+        .inspect_err(|error| log::warn!("cannot look for a running Vortex: {error:#}"))
+        .ok()
+}
+
 /// The folder given as the first argument; without one, Vortex opens what it
 /// had open or asks for a folder.
 fn project_folder() -> Option<PathBuf> {
     let path = PathBuf::from(std::env::args_os().nth(1)?);
-    Some(vortex_sys::canonical(&path).unwrap_or(path))
+    let found = vortex_sys::canonical(&path).or_else(|_| std::path::absolute(&path));
+    Some(found.unwrap_or(path))
 }

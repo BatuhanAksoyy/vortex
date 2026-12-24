@@ -117,7 +117,7 @@ impl Workspace {
             .collect()
     }
 
-    pub(super) fn chat_showing(
+    pub(crate) fn chat_showing(
         &self,
         session_id: &str,
         cx: &gpui_kit::App,
@@ -154,7 +154,7 @@ impl Workspace {
     }
 
     /// Shows `panel`'s tab and focuses its chat.
-    pub(super) fn show_chat_panel(
+    pub(crate) fn show_chat_panel(
         &mut self,
         panel: &Entity<ChatPanel>,
         window: &mut Window,

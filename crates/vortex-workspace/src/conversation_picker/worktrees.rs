@@ -3,7 +3,7 @@
 
 use std::path::{Path, PathBuf};
 
-use gpui_kit::{AnyElement, AppContext as _, Context, IntoElement as _};
+use gpui_kit::{AnyElement, AppContext as _, Context, IntoElement as _, Window};
 use vortex_agent::PastSession;
 use vortex_chat::Backends;
 
@@ -66,13 +66,14 @@ impl ConversationPicker {
     pub(super) fn kept_rows(
         &self,
         matches: impl Fn(&PastSession) -> bool,
+        window: &Window,
         cx: &Context<Self>,
     ) -> Vec<AnyElement> {
         let shown = self.kept.iter().filter(|kept| matches(&kept.session));
         let mut rows: Vec<_> = shown
             .map(|kept| {
                 let worktree = Some((kept.folder.as_path(), kept.branch.as_str()));
-                self.row(&kept.session, worktree, cx)
+                self.row(&kept.session, worktree, window, cx)
             })
             .collect();
         if !rows.is_empty() {

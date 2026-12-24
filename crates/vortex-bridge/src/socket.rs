@@ -20,3 +20,10 @@ pub(crate) fn restrict(socket: &std::path::Path) -> std::io::Result<()> {
     use std::os::unix::fs::PermissionsExt as _;
     std::fs::set_permissions(socket, std::fs::Permissions::from_mode(0o600))
 }
+
+/// Longer, a socket's path does not fit the address it is bound to.
+const MAX_PATH: usize = 100;
+
+pub(crate) fn fits(socket: &std::path::Path) -> bool {
+    socket.as_os_str().len() <= MAX_PATH
+}

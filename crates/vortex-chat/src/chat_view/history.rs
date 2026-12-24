@@ -250,7 +250,7 @@ impl ChatView {
         self.transcript.restore(self.kept.merge(messages));
         if self.conversation.as_ref().is_some_and(|stored| stored.fork) {
             let _ = self.transcript.push_notice(
-                "Open in another window. Messages sent here continue a copy of it.".to_owned(),
+                "Open in another program. Messages sent here continue a copy of it.".to_owned(),
             );
         }
         let rows = self.transcript.len() + 1;

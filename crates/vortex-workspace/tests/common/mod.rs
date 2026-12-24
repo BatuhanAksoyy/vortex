@@ -155,6 +155,7 @@ pub fn open_in(
 }
 
 /// A Vortex window started in `folder`, if given, made as `build` makes it.
+/// Windows opened before belong to an earlier run, which ended.
 pub fn open_with(
     cx: &mut TestAppContext,
     backend: impl AgentBackend + 'static,
@@ -162,8 +163,23 @@ pub fn open_with(
     folder: Option<PathBuf>,
     build: impl FnOnce(Workspace) -> Workspace + 'static,
 ) -> AnyWindowHandle {
+    for earlier in cx.windows() {
+        let _ = cx.update_window(earlier, |_, window, _| window.remove_window());
+    }
+    cx.run_until_parked();
     cx.update(gpui_kit::init);
     cx.update(vortex_workspace::init);
+    open_another(cx, backend, accounts, folder, build)
+}
+
+/// As `open_with`, beside the windows already open.
+pub fn open_another(
+    cx: &mut TestAppContext,
+    backend: impl AgentBackend + 'static,
+    accounts: Accounts,
+    folder: Option<PathBuf>,
+    build: impl FnOnce(Workspace) -> Workspace + 'static,
+) -> AnyWindowHandle {
     let (window, _) = cx.update(|cx| {
         let options = WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(Bounds::new(
