@@ -225,9 +225,10 @@ impl Workspace {
             }
             ChatPanelEvent::BrowseProjects => return self.prompt_open_folder(window, cx),
             ChatPanelEvent::NewWorktree => return self.new_worktree_chat(panel, window, cx),
-            ChatPanelEvent::Close => return self.close_chat(panel, window, cx),
+            ChatPanelEvent::Close => return self.ask_to_close_chat(panel, window, cx),
             ChatPanelEvent::Activated
             | ChatPanelEvent::Removed
+            | ChatPanelEvent::WorktreeGone
             | ChatPanelEvent::SettingsChanged
             | ChatPanelEvent::SiteAnswer(_)
             | ChatPanelEvent::TerminalResized(_) => return,
@@ -249,6 +250,7 @@ impl Workspace {
     ) -> bool {
         match event {
             ChatPanelEvent::Removed => self.remove_chat(panel, window, cx),
+            ChatPanelEvent::WorktreeGone => self.close_chat(panel, window, cx),
             ChatPanelEvent::SettingsChanged => self.save_layout(cx),
             ChatPanelEvent::TerminalResized(height) => self.keep_terminal_height(*height, cx),
             ChatPanelEvent::SiteAnswer(allow) => self.answer_site(panel, *allow, window, cx),

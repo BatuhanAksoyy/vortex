@@ -302,6 +302,14 @@ mod git_page {
         let window = open_worktree_chat(cx, root, data.path()).await;
         let tree = made(data.path());
         assert!(branches(root).contains("vortex/"), "{}", branches(root));
+        let name = root.file_name().expect("name").to_string_lossy();
+        cx.update_window(window, |_, window, cx| {
+            window.render_frame(cx);
+            assert_eq!(window.find_all("chat-worktree-mark").len(), 1);
+            let tabs = window.find_all_by_label(&format!("Project: {name}"));
+            assert_eq!(tabs.len(), 2, "both named by the project");
+        })
+        .expect("window");
         std::fs::write(tree.join("agent.txt"), "work\n").expect("write");
         git(&tree, &["add", "agent.txt"]);
         git(&tree, &["commit", "-q", "-m", "Add the agent's work"]);

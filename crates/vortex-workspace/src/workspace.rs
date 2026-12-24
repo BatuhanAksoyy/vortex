@@ -9,7 +9,7 @@ use gpui_kit::prelude::*;
 use gpui_kit::{
     Context, Entity, EntityId, FocusHandle, Focusable, Subscription, Task, Window,
     component::{
-        ActiveTheme, TitleBar,
+        ActiveTheme,
         dock::{DockArea, DockEvent},
         h_flex, v_flex,
     },
@@ -23,7 +23,7 @@ use crate::{
     chat_panel::ChatPanel,
     cli_version::{CliVersion, CliVersionEvent},
     config,
-    project::{Project, folder_name},
+    project::Project,
     project_picker::ProjectPicker,
     recent_projects::RecentProjects,
     saved_layout::{LayoutFile, Pane},
@@ -44,12 +44,14 @@ mod browsers;
 mod chat_look;
 mod chats;
 mod cli_update;
+mod closing;
 mod config_watch;
 mod kept;
 mod layout;
 mod processes;
 mod projects;
 mod remote_follow;
+mod session_commands;
 mod settings;
 mod settings_tools;
 mod shortcuts;
@@ -62,6 +64,7 @@ mod update_offer;
 mod worktrees;
 
 pub(crate) use chat_look::apply as apply_chat_look;
+pub(crate) use closing::ask_to_quit;
 
 const CONFIG_DEBOUNCE: Duration = Duration::from_millis(150);
 
@@ -168,6 +171,7 @@ impl Workspace {
             }),
         ];
         subscriptions.extend(Self::watch_window(window, cx));
+        window.on_window_should_close(cx, closing::may_close);
         // Their browsers go with the window that owns their chats.
         cx.on_release(|this, cx| this.browser_windows.close_all(cx))
             .detach();
@@ -317,10 +321,10 @@ impl Workspace {
 
     /// Follows the active session to its project.
     fn load_project(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let title = match &self.shown_root {
-            Some(root) => format!("{} — Vortex", folder_name(root)),
-            None => "Vortex".to_owned(),
-        };
+        let title = self.project(cx).map_or_else(
+            || "Vortex".to_owned(),
+            |project| format!("{} — Vortex", project.read(cx).name()),
+        );
         window.set_window_title(&title);
         self.reload_config(window, cx);
         let watch = Self::watch_config(window, cx);
@@ -346,10 +350,8 @@ impl Render for Workspace {
             let relative = path.strip_prefix(&root).unwrap_or(&path);
             vortex_sys::slashed(relative)
         });
-        let name = match &self.shown_root {
-            Some(root) => folder_name(root),
-            None => "Vortex".to_owned(),
-        };
+        let project = self.project(cx);
+        let name = project.map_or_else(|| "Vortex".to_owned(), |it| it.read(cx).name());
         let side_right = self.side_on_right(cx);
         v_flex()
             .id("workspace")
@@ -358,7 +360,7 @@ impl Render for Workspace {
             .bg(cx.theme().background)
             .text_color(cx.theme().foreground)
             .child(
-                TitleBar::new().child(
+                closing::title_bar().child(
                     h_flex()
                         .w_full()
                         .pr_2()

@@ -43,6 +43,7 @@ pub enum ProjectEvent {
 
 pub struct Project {
     root: PathBuf,
+    name: String,
     sessions: Entity<SessionList>,
     repo: Entity<RepoStatus>,
     files_page: Entity<FilesPage>,
@@ -96,7 +97,10 @@ impl Project {
                 GitPageEvent::ShowDiff => cx.emit(ProjectEvent::ShowGitDiff),
             }),
         ];
+        // A worktree Vortex made is named by the time it was made at.
+        let main = vortex_git::main_checkout_of(&root);
         Self {
+            name: folder_name(main.as_deref().unwrap_or(&root)),
             root,
             sessions,
             repo,
@@ -113,8 +117,10 @@ impl Project {
         &self.root
     }
 
+    /// What it is called: its folder, or for a worktree of Vortex's the
+    /// folder of the checkout it was made from.
     pub fn name(&self) -> String {
-        folder_name(&self.root)
+        self.name.clone()
     }
 
     /// What git says is changed in the project, read again as files change.

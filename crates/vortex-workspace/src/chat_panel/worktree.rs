@@ -11,6 +11,7 @@ use gpui_kit::{
         button::{Button, ButtonVariant, ButtonVariants as _},
         h_flex,
         notification::Notification,
+        tooltip::Tooltip,
     },
     div,
 };
@@ -128,11 +129,22 @@ impl ChatPanel {
                 if let Some(said) = said {
                     window.push_notification(Notification::success(said), cx);
                 }
-                cx.emit(ChatPanelEvent::Close);
+                cx.emit(ChatPanelEvent::WorktreeGone);
             }
             Err(error) => window.push_notification(Notification::error(format!("{error:#}")), cx),
         }
         cx.notify();
+    }
+
+    /// Tells the tab of a worktree from its project's own.
+    pub(super) fn worktree_mark(&self) -> Option<impl IntoElement + use<>> {
+        let branch: SharedString = self.worktree.worktree.as_ref()?.branch.clone().into();
+        let mark = div()
+            .id("chat-worktree-mark")
+            .test_support()
+            .child(Icon::new(Lucide::GitBranch).in_row())
+            .tooltip(move |window, cx| Tooltip::new(branch.clone()).build(window, cx));
+        Some(mark)
     }
 
     /// `None` unless the chat works in a Vortex worktree.

@@ -2,6 +2,7 @@
 //! keeps working while another tab is shown.
 
 mod commit;
+mod mark;
 mod pickers;
 mod settings;
 mod tab_actions;
@@ -53,9 +54,11 @@ pub enum ChatPanelEvent {
     SplitRight,
     /// The tab was closed; its process ends with it.
     Removed,
-    /// The tab's own close button, which only the last tab shows: the dock
-    /// never closes its last tab itself.
+    /// The tab's own close button, which shows where the dock has none: on
+    /// the last tab, and while a turn runs, as closing it then is asked.
     Close,
+    /// The worktree the chat worked in was merged or thrown away.
+    WorktreeGone,
     /// A conversation picked on the chat's conversations page, to show in
     /// this chat.
     Open { id: String, open_elsewhere: bool },
@@ -92,6 +95,7 @@ pub struct ChatPanel {
     session: serde_json::Value,
     /// Whether it is the only tab, which then offers its own close button.
     alone: bool,
+    unseen: mark::Unseen,
     /// Whether this is the chat the user is in.
     front: title::Front,
     /// The dock tracks the active panel's handle on the group around it, so
@@ -118,6 +122,7 @@ impl ChatPanel {
             // The tab title and its running mark come from the chat.
             cx.observe(&chat, |_, _, cx| cx.notify()),
             cx.subscribe_in(&chat, window, |this, _, event: &ChatEvent, window, cx| {
+                this.unseen.follow(event);
                 this.follow_turn(event, window, cx);
             }),
             cx.on_focus_in(&focus, window, |_, _, cx| {
@@ -139,6 +144,7 @@ impl ChatPanel {
             session: serde_json::Value::Object(serde_json::Map::new()),
             projects: None,
             alone: false,
+            unseen: mark::Unseen::default(),
             front: title::Front::default(),
             focus,
             terminals: None,
@@ -200,6 +206,16 @@ impl BasePanel for ChatPanel {
         "ChatPanel"
     }
 
+    /// Not by the dock while a turn runs, which it would end unasked.
+    fn closable(&self, cx: &App) -> bool {
+        !self.is_working(cx)
+    }
+
+    fn set_active(&mut self, active: bool, _: &mut Window, cx: &mut Context<Self>) {
+        self.unseen.show(active);
+        cx.notify();
+    }
+
     fn on_removed(&mut self, _: &mut Window, cx: &mut Context<Self>) {
         let push = self.settings(cx).git.push;
         if let Some(push) = (self.made_commit)
@@ -215,11 +231,10 @@ impl BasePanel for ChatPanel {
 }
 
 impl Panel for ChatPanel {
-    /// The project and conversation, with a dot while a turn runs, and the
-    /// last tab's own close button.
+    /// The project and conversation after the session's mark, and the close
+    /// button where the dock draws none.
     fn title(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let chat = self.chat.read(cx);
-        let running = chat.status() == Status::Running;
+        let running = self.is_working(cx);
         let terminals = self
             .terminals
             .as_ref()
@@ -235,10 +250,9 @@ impl Panel for ChatPanel {
                 cx.listener(|_, _, _, cx| cx.emit(ChatPanelEvent::Close)),
             )
             .gap_1p5()
-            .when(running, |this| {
-                this.child(div().size_1p5().rounded_full().bg(cx.theme().primary))
-            })
+            .children(self.mark(cx))
             .children(name)
+            .children(self.worktree_mark())
             .when(terminals, |this| {
                 this.child(
                     div()
@@ -248,12 +262,13 @@ impl Panel for ChatPanel {
                         .tooltip(|window, cx| Tooltip::new("Has terminals").build(window, cx)),
                 )
             })
-            .when(self.alone, |this| this.child(Self::close_button(cx)))
+            .when(self.alone || running, |this| {
+                this.child(Self::close_button(cx))
+            })
             .context_menu(move |menu, _, cx| tab_menu::build(menu, &panel, &chat, cx))
     }
 
-    /// None, so the tab draws [`Panel::title`], which holds the last tab's
-    /// close button.
+    /// None, so the tab draws [`Panel::title`], which holds the close button.
     fn tab_name(&self, _: &App) -> Option<SharedString> {
         None
     }
@@ -271,6 +286,11 @@ impl Panel for ChatPanel {
 }
 
 impl ChatPanel {
+    /// Whether a turn runs, which ends with the tab.
+    pub fn is_working(&self, cx: &App) -> bool {
+        self.chat.read(cx).status() == Status::Running
+    }
+
     fn close_button(cx: &Context<Self>) -> Button {
         Button::new("chat-close")
             .ghost()

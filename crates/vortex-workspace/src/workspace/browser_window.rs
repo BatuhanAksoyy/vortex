@@ -15,7 +15,6 @@ use super::Workspace;
 use crate::{
     browser::{BrowserFrame, BrowserTabs},
     commands::CloseEditor,
-    project::folder_name,
     side_panel::Aside,
 };
 
@@ -142,9 +141,9 @@ impl Workspace {
             return;
         }
         self.set_browser_maximized(false, cx);
-        let title = self.shown_root.as_deref().map_or_else(
+        let title = self.project(cx).map_or_else(
             || "Browser".to_owned(),
-            |root| format!("Browser — {}", folder_name(root)),
+            |project| format!("Browser — {}", project.read(cx).name()),
         );
         let owner = (window.window_handle(), cx.entity().downgrade());
         let moved = tabs.clone();

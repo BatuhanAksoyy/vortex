@@ -65,6 +65,24 @@ pub fn create_worktree(
     Ok((worktree, folder))
 }
 
+/// The top folder of the checkout the Vortex worktree at `path` was made
+/// from; `None` for any other folder. Reads git's own files and starts no
+/// process, so it may be asked while a window opens.
+#[must_use]
+pub fn main_checkout_of(path: &Path) -> Option<PathBuf> {
+    // A linked worktree's `.git` is a file that names its folder in the main
+    // checkout: `gitdir: <main>/.git/worktrees/<name>`.
+    let pointer = std::fs::read_to_string(path.join(".git")).ok()?;
+    let git_dir = path.join(vortex_sys::native(pointer.strip_prefix("gitdir:")?.trim()));
+    let head = std::fs::read_to_string(git_dir.join("HEAD")).ok()?;
+    let branch = head.trim().strip_prefix("ref: refs/heads/")?;
+    let ours = [BRANCH_PREFIX, OLD_BRANCH_PREFIX];
+    if !ours.iter().any(|prefix| branch.starts_with(prefix)) {
+        return None;
+    }
+    git_dir.ancestors().nth(3).map(Path::to_path_buf)
+}
+
 /// The Vortex worktree `folder` lies in; `None` for any other folder.
 ///
 /// # Errors

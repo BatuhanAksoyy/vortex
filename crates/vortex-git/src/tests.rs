@@ -361,6 +361,9 @@ fn a_discarded_worktree_takes_its_work_along() {
     let path = into.path().join("two");
     let (worktree, _) = super::create_worktree(root, &path, "two").expect("create");
     fs::write(path.join("new.txt"), "new\n").expect("write");
+    let main = super::main_checkout_of(&path).expect("made from it");
+    assert_eq!(main.canonicalize().ok(), root.canonicalize().ok());
+    assert_eq!(super::main_checkout_of(root), None, "the checkout itself");
     super::discard_worktree(&worktree).expect("discard");
     assert!(!path.exists());
     assert_eq!(super::branches(root).expect("branches").len(), 1);

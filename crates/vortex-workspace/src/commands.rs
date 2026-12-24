@@ -41,6 +41,12 @@ actions!(
         ZoomOut,
         ZoomReset,
         Quit,
+        NewSession,
+        NewWorktreeSession,
+        CloseSession,
+        NextSession,
+        PreviousSession,
+        NextWaitingSession,
     ]
 );
 
@@ -151,6 +157,28 @@ pub const COMMANDS: &[CommandSpec] = &[
         Box::new(ZoomReset)
     }),
     spec("workbench.action.quit", "Quit", || Box::new(Quit)),
+    spec("workbench.action.chat.newChat", "New Session", || {
+        Box::new(NewSession)
+    }),
+    spec(
+        "vortex.newWorktreeSession",
+        "New Session in a Worktree",
+        || Box::new(NewWorktreeSession),
+    ),
+    spec("vortex.closeSession", "Close Session", || {
+        Box::new(CloseSession)
+    }),
+    spec("vortex.nextSession", "Next Session", || {
+        Box::new(NextSession)
+    }),
+    spec("vortex.previousSession", "Previous Session", || {
+        Box::new(PreviousSession)
+    }),
+    spec(
+        "vortex.nextWaitingSession",
+        "Next Session Waiting for You",
+        || Box::new(NextWaitingSession),
+    ),
 ];
 
 const fn spec(
@@ -203,8 +231,22 @@ pub fn register(cx: &mut App) {
     on::<ZoomIn>(cx, Workspace::zoom_in);
     on::<ZoomOut>(cx, Workspace::zoom_out);
     on::<ZoomReset>(cx, Workspace::zoom_reset);
+    on::<NewSession>(cx, Workspace::new_session);
+    on::<NewWorktreeSession>(cx, Workspace::new_worktree_session);
+    on::<CloseSession>(cx, Workspace::close_session);
+    on::<NextSession>(cx, Workspace::next_session);
+    on::<PreviousSession>(cx, Workspace::previous_session);
+    on::<NextWaitingSession>(cx, Workspace::next_waiting_session);
     cx.on_action(|_: &NewWindow, cx: &mut App| crate::windows::open_another(cx));
-    cx.on_action(|_: &Quit, cx: &mut App| cx.quit());
+    cx.on_action(|_: &Quit, cx: &mut App| {
+        if crate::remote::hub(cx).read(cx).working(None, cx) == 0 {
+            cx.quit();
+        } else {
+            with_workspace(cx, |_, window, cx| {
+                crate::workspace::ask_to_quit(window, cx);
+            });
+        }
+    });
 }
 
 fn on<A: Action>(cx: &mut App, handler: Handler) {

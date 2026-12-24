@@ -91,6 +91,20 @@ async fn hold(
                     };
                     let _ = events.send(started).await;
                 }
+                // A message `ask:ID` is answered by asking for leave.
+                if let Some(id) = message.text.strip_prefix("ask:") {
+                    let request = vortex_agent::PermissionRequest {
+                        subagent: None,
+                        id: id.to_owned(),
+                        tool: "Bash".to_owned(),
+                        input: serde_json::json!({ "command": "ls" }),
+                        description: None,
+                        remember: None,
+                        questions: Vec::new(),
+                    };
+                    let asked = vortex_agent::AgentEvent::PermissionRequest(request);
+                    let _ = events.send(asked).await;
+                }
             }
             _ => {}
         }
