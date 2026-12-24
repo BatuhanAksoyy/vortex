@@ -356,8 +356,11 @@ impl ChatView {
     }
 
     fn next_spinner_frame(&mut self, cx: &mut Context<Self>) {
-        self.spinner_frame += 1;
-        cx.notify();
+        // Still while the agent only waits for an answer.
+        if !self.remote_asking() {
+            self.spinner_frame += 1;
+            cx.notify();
+        }
     }
 
     /// Runs the spinner's frame timer while a turn is in progress.

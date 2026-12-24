@@ -16,7 +16,7 @@ use usage::{Shown, ThisChat, UsageTimes, usage_meter};
 pub(in crate::chat_view) use usage::{level_color, long_name};
 
 use super::{ChatView, StripPanel};
-use crate::{look::Spot, tool_format, transcript::Entry};
+use crate::{edit_diff::is_edit, look::Spot, transcript::Entry};
 
 impl ChatView {
     pub(super) fn render_header(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -70,7 +70,7 @@ impl ChatView {
             let path = call.input["file_path"]
                 .as_str()
                 .or(call.input["path"].as_str());
-            if done && tool_format::edit_diff(&call.name, &call.input).is_some() {
+            if done && is_edit(&call.name) {
                 files.extend(path);
             }
         }

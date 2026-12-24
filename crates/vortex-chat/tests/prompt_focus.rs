@@ -179,4 +179,15 @@ mod prompt_focus {
         let copied = cx.read_from_clipboard().and_then(|item| item.text());
         assert_eq!(copied.as_deref(), Some("npm test"));
     }
+
+    #[gpui_kit::test]
+    fn the_working_row_says_it_waits_while_a_card_is_open(cx: &mut TestAppContext) {
+        let harness = asked_while_typing(cx, "", request("req-1"));
+        let doing = |cx: &mut TestAppContext| {
+            cx.update(|cx| harness.view.read(cx).remote_controls(cx).working)
+        };
+        assert_eq!(doing(cx), "Waiting for your answer");
+        press(&harness, cx, "1");
+        assert_ne!(doing(cx), "Waiting for your answer");
+    }
 }

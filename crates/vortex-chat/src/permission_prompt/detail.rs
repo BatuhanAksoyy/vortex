@@ -12,10 +12,10 @@ use vortex_agent::PermissionRequest;
 
 use crate::{
     chat_view::ChatView,
-    code_block::{self, Part},
+    code_block::{self, Part, ROWS_IN_VIEW},
+    edit_diff::EditDiff,
     entry_view::links,
     scale::ScaledText as _,
-    tool_format::{self, EditDiff},
 };
 
 const MAX_HEIGHT: f32 = 240.;
@@ -36,7 +36,7 @@ impl Detail {
         if request.tool == "ExitPlanMode" {
             return Self::Plan(text);
         }
-        match tool_format::edit_diff(&request.tool, &request.input) {
+        match EditDiff::of(&request.tool, &request.input) {
             Some(diff) => Self::Edit(diff),
             None => Self::Text(text),
         }
@@ -79,6 +79,13 @@ impl Detail {
 fn edit(diff: &EditDiff, cx: &App) -> AnyElement {
     let summary = diff.summary();
     let lines = code_block::edit_lines(diff);
+    // The box is twice as tall here as in the chat.
+    let scrolls = lines.len() > 2 * ROWS_IN_VIEW;
+    let caption = if scrolls {
+        format!("{summary}. Scroll to see all {} lines.", lines.len())
+    } else {
+        summary.clone()
+    };
     v_flex()
         .id("permission-edit")
         .test_support()
@@ -88,11 +95,11 @@ fn edit(diff: &EditDiff, cx: &App) -> AnyElement {
             div()
                 .text_caption()
                 .text_color(cx.theme().muted_foreground)
-                .child(summary),
+                .child(caption),
         )
         .child(code_block::render(
             AFTER_ROWS,
-            Part::Output,
+            Part::Asked,
             &lines,
             diff.whole_file,
             cx,

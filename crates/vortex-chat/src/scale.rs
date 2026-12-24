@@ -120,12 +120,16 @@ fn labelled(button: Button, icon: Icon, label: SharedString) -> Button {
 /// An icon and a short text, centered on each other. The text's line is as
 /// tall as its size: a taller one puts its digits above the icon's middle.
 pub fn icon_text(icon: Icon, text: impl IntoElement) -> Div {
-    h_flex()
-        .items_center()
-        .gap_1()
-        .min_w_0()
-        .child(icon)
-        .child(div().line_height(relative(1.)).child(text))
+    h_flex().items_center().gap_1().min_w_0().child(icon).child(
+        // Ends in "…" where it does not fit. Not `truncate`, which also
+        // clips the letters that reach under so low a line.
+        div()
+            .min_w_0()
+            .whitespace_nowrap()
+            .text_ellipsis()
+            .line_height(relative(1.))
+            .child(text),
+    )
 }
 
 pub trait ScaledIcon: Sized {

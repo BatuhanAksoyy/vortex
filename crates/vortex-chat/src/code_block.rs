@@ -8,14 +8,17 @@
 
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyElement, App, Pixels, TestSupportExt,
+    AnyElement, App, Rems, TestSupportExt,
     base::SelectableText,
     component::{ActiveTheme, clipboard::Clipboard, h_flex, v_flex},
-    div, px,
+    div, rems,
 };
 use vortex_agent::Hunk;
 
-use crate::{tool_format::EditDiff, transcript::EntryId};
+use crate::{
+    edit_diff::{EditDiff, GAP, LineKind},
+    transcript::EntryId,
+};
 
 /// Rows kept per block; the rest would never be read in a chat.
 const MAX_ROWS: usize = 200;
@@ -23,13 +26,18 @@ const MAX_ROWS: usize = 200;
 const ROW_BITS: u32 = 17;
 /// Output rows come after the command's in reading order.
 const OUTPUT_ROWS: u64 = 1 << 16;
-/// About eight rows, like the reference panel, before the box scrolls.
-const MAX_HEIGHT: f32 = 168.;
-const GUTTER_WIDTH: f32 = 36.;
+/// About eight rows, like the reference panel, before the box scrolls. As
+/// the widths below, it grows with the interface's text.
+const MAX_HEIGHT: Rems = rems(12.);
+/// An edit asked about shows more at once, as it is what is decided on.
+const ASKED_HEIGHT: Rems = rems(24.);
+/// Rows a box is sure to show without scrolling.
+pub const ROWS_IN_VIEW: usize = 8;
+const GUTTER_REMS: f32 = 2.6;
 /// About one digit of the monospace font at its usual size.
-const DIGIT_WIDTH: f32 = 8.5;
+const DIGIT_REMS: f32 = 0.61;
 /// Wide enough for the `$` that leads a command.
-const PROMPT_WIDTH: f32 = 24.;
+const PROMPT_WIDTH: Rems = rems(1.72);
 
 /// Which of an entry's boxes a call draws; each has ids of its own.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -38,43 +46,52 @@ pub enum Part {
     Command,
     /// What a tool printed or changed.
     Output,
+    /// The same, opened to its whole length.
+    WholeOutput,
+    /// An edit on the card that asks for leave to make it.
+    Asked,
 }
 
 impl Part {
     fn box_id(self) -> &'static str {
         match self {
             Self::Command => "tool-command",
-            Self::Output => "tool-output",
+            Self::Output | Self::WholeOutput => "tool-output",
+            Self::Asked => "asked-edit",
         }
     }
 
     fn copy_id(self) -> &'static str {
         match self {
             Self::Command => "tool-command-copy",
-            Self::Output => "tool-output-copy",
+            Self::Output | Self::WholeOutput => "tool-output-copy",
+            Self::Asked => "asked-edit-copy",
         }
     }
 
     fn line_id(self) -> &'static str {
         match self {
             Self::Command => "command-line",
-            Self::Output => "line",
+            Self::Asked => "asked-line",
+            _ => "line",
         }
     }
 
     fn first_row(self) -> u64 {
         match self {
             Self::Command => 0,
-            Self::Output => OUTPUT_ROWS,
+            _ => OUTPUT_ROWS,
         }
     }
-}
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum LineKind {
-    Plain,
-    Added,
-    Removed,
+    /// How tall the box may be before it scrolls.
+    fn max_height(self) -> Option<Rems> {
+        match self {
+            Self::Command | Self::Output => Some(MAX_HEIGHT),
+            Self::Asked => Some(ASKED_HEIGHT),
+            Self::WholeOutput => None,
+        }
+    }
 }
 
 pub struct CodeLine {
@@ -106,7 +123,7 @@ pub fn patch_lines(patch: &[Hunk]) -> Vec<CodeLine> {
     let mut lines = Vec::new();
     for (index, hunk) in patch.iter().enumerate() {
         if index > 0 {
-            lines.push(CodeLine::new("⋯", LineKind::Plain));
+            lines.push(CodeLine::new(GAP, LineKind::Plain));
         }
         let (mut old, mut new) = (hunk.old_start, hunk.new_start);
         for line in &hunk.lines {
@@ -137,7 +154,7 @@ struct Layout {
     signed: bool,
     /// The gutter's width; none for plain unnumbered output (a terminal's),
     /// which has nothing to put in one.
-    gutter: Option<Pixels>,
+    gutter: Option<Rems>,
 }
 
 fn layout(part: Part, lines: &[CodeLine], numbered: bool) -> Layout {
@@ -147,8 +164,8 @@ fn layout(part: Part, lines: &[CodeLine], numbered: bool) -> Layout {
             .iter()
             .any(|line| line.kind != LineKind::Plain || line.number.is_some());
     let width = match part {
-        Part::Command => px(PROMPT_WIDTH),
-        Part::Output => gutter_width(lines),
+        Part::Command => PROMPT_WIDTH,
+        _ => gutter_width(lines),
     };
     Layout {
         part,
@@ -233,7 +250,7 @@ fn scrolled(entry: EntryId, part: Part, rows: gpui_kit::Div, cx: &App) -> impl I
     div()
         .id((part.box_id(), entry))
         .test_support()
-        .max_h(px(MAX_HEIGHT))
+        .when_some(part.max_height(), Styled::max_h)
         .overflow_y_scroll()
         .rounded(theme.radius)
         .border_1()
@@ -269,17 +286,12 @@ fn row_text(entry: EntryId, part: Part, index: usize, text: String) -> Selectabl
         .document_order(entry << ROW_BITS | (part.first_row() + row))
 }
 
-/// An edit's lines: those taken out, then those put in.
+/// The lines of an edit that has not run, or reported no patch.
 pub fn edit_lines(diff: &EditDiff) -> Vec<CodeLine> {
-    let removed = diff
-        .removed
-        .iter()
-        .map(|line| CodeLine::new(line.as_str(), LineKind::Removed));
-    let added = diff
-        .added
-        .iter()
-        .map(|line| CodeLine::new(line.as_str(), LineKind::Added));
-    removed.chain(added).collect()
+    let lines = diff.lines.iter();
+    lines
+        .map(|(kind, line)| CodeLine::new(line.as_str(), *kind))
+        .collect()
 }
 
 /// Says how many rows past `MAX_ROWS` the box leaves out, if any.
@@ -294,14 +306,15 @@ fn left_out(lines: &[CodeLine], cx: &App) -> Option<gpui_kit::Div> {
 }
 
 /// Wide enough for the largest line number a patch shows.
-fn gutter_width(lines: &[CodeLine]) -> Pixels {
+fn gutter_width(lines: &[CodeLine]) -> Rems {
     let largest = lines
         .iter()
         .filter_map(|line| line.number)
         .max()
         .unwrap_or(0);
     let digits = largest.checked_ilog10().map_or(1, |log| log + 1);
-    px(GUTTER_WIDTH.max(f32::from(u16::try_from(digits).unwrap_or(u16::MAX)) * DIGIT_WIDTH + 16.))
+    let digits = f32::from(u16::try_from(digits).unwrap_or(u16::MAX));
+    rems(GUTTER_REMS.max(digits * DIGIT_REMS + 1.15))
 }
 
 /// The `$` that leads a command's first line.

@@ -8,7 +8,9 @@ use vortex_agent::{Decision, Message};
 
 use super::ChatView;
 use crate::{
-    decided, failure,
+    decided,
+    edit_diff::{self, EditDiff, is_edit},
+    failure,
     permission_prompt::{self, Answered},
     slash, tool_format,
     transcript::{Entry, Status, ToolResult},
@@ -108,6 +110,11 @@ pub struct Ask {
     pub questions: Vec<super::remote_controls::RemoteQuestion>,
 }
 
+/// The lines the call changes, by what it was given.
+fn edit_lines(tool: &str, input: &serde_json::Value, limit: usize) -> Option<String> {
+    EditDiff::of(tool, input)?.marked(limit)
+}
+
 impl ChatView {
     /// The rows a phone shows: what the user and the agent said, the tools
     /// used, the subagents, the thoughts and the notices. A thought is its
@@ -188,10 +195,10 @@ impl ChatView {
         self.transcript.len()
     }
 
-    /// What `tool` works on, with the lines it changes there if it edits.
-    fn edit_detail(&self, tool: &str, input: &serde_json::Value, limit: usize) -> String {
+    /// What a call works on, with the lines it changes there if it edits.
+    fn detail_with(&self, input: &serde_json::Value, lines: Option<String>) -> String {
         let detail = tool_format::detail(input, &self.cwd);
-        match tool_format::edit_lines(tool, input, limit) {
+        match lines {
             Some(lines) => format!("{detail}\n{lines}"),
             None => detail,
         }
@@ -199,8 +206,14 @@ impl ChatView {
 
     /// What the call was given, then what came of it.
     fn tool_detail(&self, call: &vortex_agent::ToolCall, result: Option<&ToolResult>) -> String {
-        let mut detail = tool_format::whole_command(call, COMMAND_CHARS)
-            .unwrap_or_else(|| self.edit_detail(&call.name, &call.input, ROW_EDIT_CHARS));
+        let mut detail = tool_format::whole_command(call, COMMAND_CHARS).unwrap_or_else(|| {
+            // What a tool that ran reports is at hand; comparing the
+            // texts of every edit again on each update would not be.
+            let patch = result.map_or(&[][..], |result| result.patch.as_slice());
+            let lines = edit_diff::marked_patch(patch, ROW_EDIT_CHARS)
+                .or_else(|| edit_lines(&call.name, &call.input, ROW_EDIT_CHARS));
+            self.detail_with(&call.input, lines)
+        });
         if let Some(result) = result.filter(|result| !result.output.is_empty()) {
             let output = decided::readable(call, &result.output);
             let output = output.as_deref().unwrap_or(&result.output);
@@ -283,9 +296,10 @@ impl ChatView {
         }
         let (title, mut detail) = permission_prompt::describe(request, &self.cwd, agent);
         // The desktop shows the edit in the row above the question.
-        let edit = tool_format::edit_diff(&request.tool, &request.input).is_some();
+        let edit = is_edit(&request.tool);
         if detail.is_empty() {
-            detail = self.edit_detail(&request.tool, &request.input, ASKED_EDIT_CHARS);
+            let lines = edit_lines(&request.tool, &request.input, ASKED_EDIT_CHARS);
+            detail = self.detail_with(&request.input, lines);
         }
         Some(Ask {
             request: request.id.clone(),

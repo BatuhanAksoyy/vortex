@@ -26,7 +26,9 @@ use crate::{
 impl ChatView {
     /// What the working row says: the turn's verb, or what takes so long.
     pub(super) fn doing(&self) -> spinner::Doing {
-        if self.transcript.compacting() {
+        if self.remote_asking() {
+            spinner::Doing::Waiting
+        } else if self.transcript.compacting() {
             spinner::Doing::Compacting
         } else {
             spinner::Doing::Turn(self.transcript.turns())

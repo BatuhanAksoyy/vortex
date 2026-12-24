@@ -7,7 +7,7 @@ use std::time::SystemTime;
 
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    Anchor, App, Context, FontWeight, Hsla, SharedString, TestSupportExt, WeakEntity,
+    Anchor, App, Context, FontWeight, Hsla, Rems, SharedString, TestSupportExt, WeakEntity,
     component::{
         ActiveTheme, Icon, IconName, Sizable,
         button::{Button, ButtonVariants},
@@ -16,7 +16,7 @@ use gpui_kit::{
         tooltip::Tooltip,
         v_flex,
     },
-    div, px,
+    div, px, rems,
 };
 
 mod remove_menu;
@@ -34,7 +34,7 @@ use crate::{
 };
 
 const PANEL_WIDTH: f32 = 280.;
-const TRIGGER_MAX_WIDTH: f32 = 300.;
+const TRIGGER_MAX_WIDTH: Rems = rems(21.4);
 
 /// The harness's name where room is short.
 fn short_title(agent: &str) -> &str {
@@ -72,7 +72,7 @@ impl ChatView {
                 self.current_account_label(cx),
                 self.fit.is_compact(),
             )
-            .max_w(px(TRIGGER_MAX_WIDTH))
+            .max_w(TRIGGER_MAX_WIDTH)
             .tooltip(self.said_when_compact(&self.current_account_label(cx), "Accounts"));
         let view = cx.entity().downgrade();
         let opener = view.clone();

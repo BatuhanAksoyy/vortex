@@ -19,6 +19,7 @@ log.workspace = true
 percent-encoding.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+similar.workspace = true
 vortex-sys.workspace = true
 
 [dev-dependencies]

@@ -41,6 +41,7 @@ impl Workspace {
         };
         self.side_panel.page = page;
         self.side_panel.open = true;
+        self.side_panel.hidden = false;
         self.save_side_panel(cx);
         self.refresh_project(window, cx);
         match page {
@@ -236,7 +237,7 @@ impl Workspace {
         let side = resizable_panel()
             .size(self.side_width(window, cx))
             .fixed()
-            .size_range(px(MIN_WIDTH)..Pixels::MAX)
+            .size_range(px(MIN_WIDTH)..self.side_max_width(window, cx))
             .child(side);
         let chats = resizable_panel()
             .size_range(px(MIN_WIDTH * panes)..Pixels::MAX)
@@ -268,6 +269,14 @@ impl Workspace {
         let panes = 1. + f32::from(self.sides_open(cx));
         let width = self.side_panel.page_width;
         share(width, px(MIN_WIDTH * panes + MAX_BAR), window)
+    }
+
+    /// As wide as the panel may get: a window made narrower takes from it
+    /// first, so the chats keep their least width.
+    fn side_max_width(&self, window: &Window, cx: &App) -> Pixels {
+        let panes = 1. + f32::from(self.sides_open(cx));
+        let others = px(MIN_WIDTH * panes + self.side_panel.bar_width());
+        (window.viewport_size().width - others).max(px(MIN_WIDTH))
     }
 
     fn render_side(

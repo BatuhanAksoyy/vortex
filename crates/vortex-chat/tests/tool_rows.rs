@@ -175,4 +175,30 @@ mod tool_rows {
             assert!(window.try_find(("tool-output", 2_u64)).is_some());
         });
     }
+
+    #[gpui_kit::test]
+    fn a_long_edit_says_how_long_it_is_and_opens_whole(cx: &mut TestAppContext) {
+        let harness = Harness::new(cx);
+        harness.type_and_send(cx, "write it");
+        let content = "a line\n".repeat(30);
+        let call = ToolCall {
+            id: "tool-1".into(),
+            parent: None,
+            name: "Write".into(),
+            input: json!({ "file_path": "/work/a.txt", "content": content }),
+        };
+        harness.emit(cx, AgentEvent::ToolCall(call));
+        let height = |cx: &mut TestAppContext| {
+            harness.with_window(cx, |window, _| {
+                window.find(("tool-output", 2_u64)).bounds().size.height
+            })
+        };
+        let cut = height(cx);
+        harness.with_window(cx, |window, cx| {
+            let more = window.find(("user-more", 2_u64));
+            assert_eq!(more.label(), Some("Show all 30 lines"));
+            window.click(("user-more", 2_u64), cx);
+        });
+        assert!(height(cx) > cut * 2., "from {cut:?} to {:?}", height(cx));
+    }
 }

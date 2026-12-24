@@ -43,3 +43,33 @@ fn a_narrow_chat_gathers_its_tab_actions_in_a_menu(cx: &mut TestAppContext) {
     click_label(cx, window, "Split right");
     assert_eq!(count(cx, window, "chat"), 2, "the menu's item splits");
 }
+
+#[gpui_kit::test]
+fn a_window_made_narrow_takes_from_the_panel_before_the_chat(cx: &mut TestAppContext) {
+    let dir = project();
+    let (window, _) = open_workspace(cx, dir.path().to_path_buf());
+    let window = window.into();
+    click(cx, window, "activity-files");
+    cx.simulate_window_resize(window, size(px(640.), px(700.)));
+    cx.run_until_parked();
+    let (chat, send) = cx
+        .update_window(window, |_, window, cx| {
+            window.render_frame(cx);
+            let chat = window.find("chat").bounds();
+            (chat, window.find("chat-composer").bounds())
+        })
+        .expect("window");
+    assert!(chat.size.width >= px(280.), "{chat:?}");
+    assert!(send.right() <= px(640.), "{send:?}");
+}
+
+#[gpui_kit::test]
+fn going_to_a_page_brings_a_hidden_panel_back(cx: &mut TestAppContext) {
+    let dir = project();
+    let (window, _) = open_workspace(cx, dir.path().to_path_buf());
+    let window = window.into();
+    press(cx, window, &primary("b"));
+    assert_eq!(count(cx, window, "activity-files"), 0, "hidden");
+    press(cx, window, &primary("shift-e"));
+    assert_eq!(count(cx, window, "side-panel"), 1);
+}

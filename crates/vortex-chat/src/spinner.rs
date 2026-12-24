@@ -116,6 +116,8 @@ pub fn accent_foreground(cx: &App) -> Hsla {
 pub enum Doing {
     Turn(usize),
     Compacting,
+    /// Nothing: the user has something to answer first.
+    Waiting,
 }
 
 impl Doing {
@@ -125,12 +127,16 @@ impl Doing {
         match self {
             Self::Turn(turn) => VERBS[turn % VERBS.len()],
             Self::Compacting => "Compacting the conversation",
+            Self::Waiting => "Waiting for your answer",
         }
     }
 }
 
 pub fn render(frame: usize, doing: &Doing, context: &EntryContext, cx: &App) -> AnyElement {
-    let glyph = GLYPHS[frame % GLYPHS.len()];
+    let glyph = match doing {
+        Doing::Waiting => "•",
+        _ => GLYPHS[frame % GLYPHS.len()],
+    };
     let verb = doing.words();
     // The glyph replaces the dot, so the row is drawn with a transparent one.
     timeline_row(gpui_kit::transparent_black(), context, cx)

@@ -8,6 +8,7 @@ mod chat_view;
 mod clock;
 mod code_block;
 mod decided;
+mod edit_diff;
 mod entry_view;
 mod failure;
 mod hook_list;

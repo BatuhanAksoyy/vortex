@@ -8629,6 +8629,7 @@ dependencies = [
  "percent-encoding",
  "serde",
  "serde_json",
+ "similar",
  "tempfile",
  "vortex-accounts",
  "vortex-agent",

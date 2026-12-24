@@ -312,7 +312,8 @@ pub const CATALOG: &[Entry] = &[
         Chat,
         "agents.opencode_path",
         "OpenCode program",
-        "The opencode program to run, as a path. Empty looks on PATH and where          its installers put it.",
+        "The opencode program to run, as a path. Empty looks on PATH and where \
+         its installers put it.",
         Text,
     ),
     entry(

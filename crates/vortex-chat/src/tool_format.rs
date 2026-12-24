@@ -98,28 +98,6 @@ pub fn whole_command(call: &vortex_agent::ToolCall, limit: usize) -> Option<Stri
     Some(format!("{shown}{more}"))
 }
 
-/// The lines a file tool removes and adds, each marked as in a diff, cut to
-/// about `limit` characters; `None` for a tool that says no lines.
-pub fn edit_lines(tool: &str, input: &Value, limit: usize) -> Option<String> {
-    let diff = edit_diff(tool, input)?;
-    let removed = diff.removed.iter().map(|line| format!("-{line}"));
-    let marked: Vec<String> = removed
-        .chain(diff.added.iter().map(|line| format!("+{line}")))
-        .collect();
-    let mut size = 0;
-    let fitting = marked.iter().take_while(|line| {
-        size += line.len();
-        size <= limit
-    });
-    let shown = fitting.count();
-    let mut lines = marked[..shown].join("\n");
-    if shown < marked.len() {
-        let left = plural(marked.len() - shown, "more line");
-        lines = format!("{lines}\n… {left}, not shown here");
-    }
-    (!marked.is_empty()).then(|| lines.trim_start().to_owned())
-}
-
 /// The file name a file tool works on, for prompts like "Make this edit to
 /// `main.rs`?".
 pub fn file_name(input: &Value) -> Option<&str> {
@@ -184,61 +162,7 @@ pub fn shows_output(tool: &str) -> bool {
     tool == "Bash"
 }
 
-#[derive(Debug, Default, PartialEq, Eq)]
-pub struct EditDiff {
-    pub removed: Vec<String>,
-    pub added: Vec<String>,
-    /// A Write replaces the whole file, so its lines are numbered from 1.
-    pub whole_file: bool,
-}
-
-impl EditDiff {
-    pub fn summary(&self) -> String {
-        match (self.added.len(), self.removed.len()) {
-            (added, 0) if self.whole_file => format!("Wrote {}", plural(added, "line")),
-            (added, 0) => format!("Added {}", plural(added, "line")),
-            (0, removed) => format!("Removed {}", plural(removed, "line")),
-            (added, removed) => format!(
-                "Added {}, removed {}",
-                plural(added, "line"),
-                plural(removed, "line")
-            ),
-        }
-    }
-}
-
-/// Lines an Edit, `MultiEdit` or Write call removes and adds. Not a minimal
-/// diff: the tool input already names exactly the replaced text.
-pub fn edit_diff(tool: &str, input: &Value) -> Option<EditDiff> {
-    let mut diff = EditDiff::default();
-    match tool {
-        "Edit" => push_edit(&mut diff, input),
-        "MultiEdit" => input
-            .get("edits")?
-            .as_array()?
-            .iter()
-            .for_each(|edit| push_edit(&mut diff, edit)),
-        "Write" => {
-            diff.added = lines(input.get("content"));
-            diff.whole_file = true;
-        }
-        _ => return None,
-    }
-    Some(diff)
-}
-
-fn push_edit(diff: &mut EditDiff, edit: &Value) {
-    diff.removed.extend(lines(edit.get("old_string")));
-    diff.added.extend(lines(edit.get("new_string")));
-}
-
-fn lines(value: Option<&Value>) -> Vec<String> {
-    value
-        .and_then(Value::as_str)
-        .map_or_else(Vec::new, |text| text.lines().map(str::to_owned).collect())
-}
-
-fn plural(count: usize, noun: &str) -> String {
+pub fn plural(count: usize, noun: &str) -> String {
     if count == 1 {
         format!("1 {noun}")
     } else {
@@ -321,39 +245,11 @@ mod tests {
     }
 
     #[test]
-    fn edit_diffs_cover_edit_multi_edit_and_write() {
-        let edit = edit_diff("Edit", &json!({ "old_string": "a\nb", "new_string": "c" })).unwrap();
-        assert_eq!(edit.removed, ["a", "b"]);
-        assert_eq!(edit.summary(), "Added 1 line, removed 2 lines");
-        let multi = json!({ "edits": [{ "old_string": "x", "new_string": "y" }, { "old_string": "", "new_string": "z" }] });
-        assert_eq!(edit_diff("MultiEdit", &multi).unwrap().added, ["y", "z"]);
-        let write = edit_diff("Write", &json!({ "content": "1\n2" })).unwrap();
-        assert_eq!(
-            (write.whole_file, write.summary()),
-            (true, "Wrote 2 lines".to_owned())
-        );
-        assert_eq!(edit_diff("Bash", &json!({})), None);
-    }
-
-    #[test]
     fn file_name_is_the_last_component() {
         assert_eq!(
             file_name(&json!({ "file_path": "/p/src/utils.py" })),
             Some("utils.py")
         );
         assert_eq!(file_name(&json!({ "command": "ls" })), None);
-    }
-
-    #[test]
-    fn an_edits_lines_say_how_many_do_not_fit() {
-        let write = |content: &str| json!({ "content": content });
-        let lines = |content: &str| edit_lines("Write", &write(content), 8).unwrap();
-        assert_eq!(lines("ab\ncd"), "+ab\n+cd");
-        assert_eq!(
-            lines("ab\ncd\nef\ngh"),
-            "+ab\n+cd\n… 2 more lines, not shown here"
-        );
-        assert_eq!(edit_lines("Write", &write(""), 8), None);
-        assert_eq!(edit_lines("Bash", &json!({}), 8), None);
     }
 }

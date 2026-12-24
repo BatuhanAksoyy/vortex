@@ -1,15 +1,15 @@
 //! What a tool row shows under its header: a file edit's lines, a
 //! terminal's command and output, or the one line that sums a result up.
 
-use gpui_kit::{AnyElement, App, IntoElement as _, component::text::TextView};
+use gpui_kit::{AnyElement, App, IntoElement, component::text::TextView};
 use vortex_agent::ToolCall;
 
-use super::links;
-use super::{EntryContext, sub_line};
+use super::{EntryContext, links, show_more, sub_line};
 use crate::{
-    code_block::{self, CodeLine, LineKind, Part},
+    code_block::{self, CodeLine, Part, ROWS_IN_VIEW},
     decided,
-    tool_format::{self, EditDiff},
+    edit_diff::{self, EditDiff, LineKind},
+    tool_format,
     transcript::ToolResult,
 };
 
@@ -19,8 +19,8 @@ pub(super) fn render(
     context: &EntryContext,
     cx: &App,
 ) -> Vec<AnyElement> {
-    if let Some(diff) = tool_format::edit_diff(&call.name, &call.input) {
-        return edit(&diff, result, context, cx);
+    if edit_diff::is_edit(&call.name) {
+        return edit(call, result, context, cx);
     }
     if let Some(body) = result.and_then(|result| decision(call, result, context, cx)) {
         return body;
@@ -103,25 +103,35 @@ pub(super) fn output_box(text: &str, context: &EntryContext, cx: &App) -> Option
 }
 
 fn edit(
-    diff: &EditDiff,
+    call: &ToolCall,
     result: Option<&ToolResult>,
     context: &EntryContext,
     cx: &App,
 ) -> Vec<AnyElement> {
     let error = result.filter(|result| result.is_error);
-    let summary = error.map_or_else(|| diff.summary(), |result| result.output.clone());
     // Once the tool ran, its patch shows where in the file the lines
     // changed, around the lines left as they were.
     let patch = result.map_or(&[][..], |result| result.patch.as_slice());
-    let (lines, numbered) = if patch.is_empty() {
-        (code_block::edit_lines(diff), diff.whole_file)
+    let (lines, numbered, summary) = if patch.is_empty() {
+        let diff = EditDiff::of(&call.name, &call.input).unwrap_or_default();
+        let lines = code_block::edit_lines(&diff);
+        (lines, diff.whole_file, diff.summary())
     } else {
-        (code_block::patch_lines(patch), false)
+        let lines = code_block::patch_lines(patch);
+        (lines, false, edit_diff::patch_summary(patch))
     };
-    vec![
-        sub_line(&summary, error.is_some(), cx),
-        code_block::render(context.id, Part::Output, &lines, numbered, cx),
-    ]
+    let summary = error.map_or(summary, |result| result.output.clone());
+    let part = if context.toggled {
+        Part::WholeOutput
+    } else {
+        Part::Output
+    };
+    let more = (lines.len() > ROWS_IN_VIEW).then(|| show_more(lines.len(), context, cx));
+    let box_ = code_block::render(context.id, part, &lines, numbered, cx);
+    [sub_line(&summary, error.is_some(), cx), box_]
+        .into_iter()
+        .chain(more.map(IntoElement::into_any_element))
+        .collect()
 }
 
 /// A terminal's command, every line of it, once its row is opened.
