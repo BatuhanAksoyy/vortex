@@ -13,6 +13,7 @@ mod reading;
 mod replacing;
 mod saving;
 mod tab_menu;
+mod tabbing;
 
 use std::path::{Path, PathBuf};
 
@@ -62,6 +63,7 @@ pub struct EditorPane {
     /// Brings the active tab into view.
     tab_scroll: ScrollHandle,
     focus_handle: FocusHandle,
+    tabbing: tabbing::Tabbing,
 }
 
 impl EditorPane {
@@ -74,6 +76,7 @@ impl EditorPane {
             menu_for: None,
             tab_scroll: ScrollHandle::new(),
             focus_handle: cx.focus_handle(),
+            tabbing: tabbing::Tabbing::follow(cx),
         }
     }
 
@@ -285,7 +288,8 @@ impl Focusable for EditorPane {
 }
 
 impl Render for EditorPane {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let hint = self.render_tab_hint(window, cx);
         let body = match self.active_document() {
             Some(document) => document.clone().into_any_element(),
             None => v_flex()
@@ -305,6 +309,13 @@ impl Render for EditorPane {
             .when(!self.tabs.is_empty(), |this| {
                 this.child(tab_menu::strip(self.render_tabs(cx), cx))
             })
-            .child(div().flex_1().min_h_0().child(body))
+            .child(
+                div()
+                    .relative()
+                    .flex_1()
+                    .min_h_0()
+                    .child(body)
+                    .children(hint),
+            )
     }
 }

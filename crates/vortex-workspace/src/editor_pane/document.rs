@@ -159,6 +159,10 @@ impl Document {
             .update(cx, |editor, cx| editor.focus(window, cx));
     }
 
+    pub fn is_focused(&self, window: &Window, cx: &gpui_kit::App) -> bool {
+        gpui_kit::Focusable::focus_handle(&self.editor, cx).is_focused(window)
+    }
+
     /// Follows the file to the path it was renamed to.
     pub fn moved_to(&mut self, path: PathBuf, cx: &mut Context<Self>) {
         self.title = file_title(&path);

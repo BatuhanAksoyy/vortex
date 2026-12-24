@@ -44,6 +44,8 @@ mod remote_commands;
 pub mod remote_controls;
 pub mod remote_meters;
 mod remote_pages;
+mod rows;
+pub mod scroll;
 mod session;
 mod skills;
 mod skills_panel;
@@ -67,8 +69,7 @@ use vortex_agent::{AgentBackend, SessionCommand};
 use crate::{
     agent_state::AgentState,
     skill_menu::SkillMenu,
-    spinner,
-    transcript::{Change, Status, Transcript},
+    transcript::{Status, Transcript},
 };
 use accounts_state::AccountsPanel;
 use history::Conversation;
@@ -142,6 +143,7 @@ pub struct ChatView {
     transcript_width: Rc<Cell<(Option<Pixels>, u32)>>,
     /// Where the transcript's rows last painted sat; see `pinned`.
     geometry: RowGeometry,
+    scroll: scroll::Scroll,
     /// Whether the chat is narrow; see `fit`.
     fit: fit::Fit,
     composer: Entity<TextareaState>,
@@ -224,6 +226,7 @@ impl ChatView {
             scroller: cx.new(|cx| MessageScrollerState::new(1, cx)),
             transcript_width: Rc::default(),
             geometry: RowGeometry::default(),
+            scroll: scroll::Scroll::default(),
             fit: fit::Fit::default(),
             composer,
             suggestion: None,
@@ -324,65 +327,6 @@ impl ChatView {
     pub fn interrupt(&mut self, _: &mut Window, cx: &mut Context<Self>) {
         self.send_command(SessionCommand::Interrupt);
         cx.notify();
-    }
-
-    /// Shows the pinned message in full, or in one line again.
-    fn toggle_pinned_text(&mut self, id: u64, cx: &mut Context<Self>) {
-        self.geometry.toggle_expanded(id);
-        cx.notify();
-    }
-
-    pub fn toggle_expanded(&mut self, id: u64, cx: &mut Context<Self>) {
-        if !self.toggled.remove(&id) {
-            self.toggled.insert(id);
-        }
-        self.scroller.update(cx, MessageScrollerState::remeasure);
-        self.refresh_find(false, cx);
-    }
-
-    fn apply_change(&mut self, change: Change, cx: &mut Context<Self>) {
-        let len = self.transcript.len();
-        self.scroller.update(cx, |scroller, cx| {
-            if let Some(index) = change.updated {
-                scroller.remeasure_items(index..index + 1, cx);
-            }
-            if change.appended > 0 {
-                let tail = len - change.appended;
-                scroller.splice(tail..tail, change.appended, cx);
-            }
-        });
-        self.sync_spinner(cx);
-        self.refresh_find(false, cx);
-        cx.notify();
-    }
-
-    fn next_spinner_frame(&mut self, cx: &mut Context<Self>) {
-        // Still while the agent only waits for an answer.
-        if !self.remote_asking() {
-            self.spinner_frame += 1;
-            cx.notify();
-        }
-    }
-
-    /// Runs the spinner's frame timer while a turn is in progress.
-    fn sync_spinner(&mut self, cx: &mut Context<Self>) {
-        let running = self.status() == Status::Running;
-        if running == self.spinner.is_some() {
-            return;
-        }
-        let tail = self.transcript.len();
-        self.scroller.update(cx, |scroller, cx| {
-            scroller.remeasure_items(tail..tail + 1, cx)
-        });
-        self.spinner = running.then(|| cx.spawn(Self::animate_spinner));
-    }
-
-    async fn animate_spinner(this: gpui_kit::WeakEntity<Self>, cx: &mut gpui_kit::AsyncApp) {
-        let mut alive = true;
-        while alive {
-            cx.background_executor().timer(spinner::FRAME).await;
-            alive = this.update(cx, Self::next_spinner_frame).is_ok();
-        }
     }
 }
 

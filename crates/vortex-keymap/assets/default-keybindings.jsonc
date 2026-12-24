@@ -18,6 +18,8 @@
   { "key": "ctrl+s", "mac": "cmd+s", "command": "workbench.action.files.save" },
   { "key": "ctrl+w", "mac": "cmd+w", "command": "workbench.action.closeActiveEditor" },
   { "key": "ctrl+\\", "mac": "cmd+\\", "command": "workbench.action.splitEditor" },
+  { "key": "ctrl+1", "mac": "cmd+1", "command": "workbench.action.focusFirstEditorGroup" },
+  { "key": "ctrl+m", "mac": "ctrl+shift+m", "command": "editor.action.toggleTabFocusMode" },
   { "key": "ctrl+pagedown", "mac": "cmd+alt+right", "command": "workbench.action.nextEditor" },
   { "key": "ctrl+pageup", "mac": "cmd+alt+left", "command": "workbench.action.previousEditor" },
   { "key": "ctrl+=", "mac": "cmd+=", "command": "workbench.action.zoomIn" },
@@ -28,5 +30,11 @@
   { "key": "ctrl+tab", "command": "vortex.nextSession" },
   { "key": "ctrl+shift+tab", "command": "vortex.previousSession" },
   { "key": "ctrl+shift+a", "mac": "cmd+shift+a", "command": "vortex.nextWaitingSession" },
+  { "key": "pageup", "command": "vortex.chat.pageUp", "when": "inChat" },
+  { "key": "pagedown", "command": "vortex.chat.pageDown", "when": "inChat" },
+  { "key": "ctrl+home", "mac": "cmd+up", "command": "vortex.chat.goToStart", "when": "inChat" },
+  { "key": "ctrl+end", "mac": "cmd+down", "command": "vortex.chat.goToEnd", "when": "inChat" },
+  { "key": "alt+up", "command": "vortex.chat.previousMessage", "when": "inChat" },
+  { "key": "alt+down", "command": "vortex.chat.nextMessage", "when": "inChat" },
   { "key": "ctrl+q", "mac": "cmd+q", "command": "workbench.action.quit" }
 ]

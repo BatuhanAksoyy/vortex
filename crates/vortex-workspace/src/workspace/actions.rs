@@ -163,7 +163,7 @@ impl Workspace {
     }
 
     /// Runs `command` on the active session's editor.
-    fn with_editor(
+    pub(super) fn with_editor(
         &self,
         window: &mut Window,
         cx: &mut Context<Self>,

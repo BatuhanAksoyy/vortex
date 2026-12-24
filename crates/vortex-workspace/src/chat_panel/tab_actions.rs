@@ -57,7 +57,6 @@ impl ChatPanel {
                 Button::new(id)
                     .ghost()
                     .control_icon(Icon::new(icon))
-                    .tab_stop(false)
                     .tooltip(words)
                     .on_click(cx.listener(move |this, _, window, cx| act(this, window, cx)))
             }))
@@ -69,7 +68,6 @@ impl ChatPanel {
         Button::new("chat-tab-actions")
             .ghost()
             .control_icon(Icon::new(IconName::Ellipsis))
-            .tab_stop(false)
             .tooltip("Session actions")
             .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, _, _| {
                 ACTIONS.iter().fold(menu, |menu, &(_, icon, words, act)| {

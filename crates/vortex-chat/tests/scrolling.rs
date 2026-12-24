@@ -9,10 +9,12 @@ mod common;
 #[cfg(test)]
 mod scrolling {
     use gpui_kit::test::{TestQueryExt as _, TestWindowExt as _};
-    use gpui_kit::{ScrollDelta, TestAppContext, point, px};
+    use gpui_kit::{Context, Pixels, ScrollDelta, TestAppContext, Window, point, px};
     use serde_json::json;
-    use vortex_agent::{AgentEvent, PermissionRequest, SessionCommand, ToolCall, TurnOutcome};
-    use vortex_chat::Status;
+    use vortex_agent::{
+        AgentEvent, BlockKey, PastMessage, PermissionRequest, SessionCommand, ToolCall, TurnOutcome,
+    };
+    use vortex_chat::{ChatView, Status};
 
     use super::common::Harness;
 
@@ -112,5 +114,110 @@ mod scrolling {
         assert!(harness.commands().contains(&sent), "it went out");
         assert_eq!(harness.status(cx), Status::Running);
         assert!(at_top(&harness, cx));
+    }
+
+    /// A stored conversation of fifty questions, each with a long answer,
+    /// opened at its end.
+    fn long_conversation(cx: &mut TestAppContext) -> Harness {
+        let harness = Harness::new(cx);
+        let messages = (1..=50).flat_map(|turn| {
+            let answer = AgentEvent::TextDelta {
+                block: BlockKey {
+                    message_id: format!("m-{turn}"),
+                    index: 0,
+                },
+                text: format!("Answer {turn}.\n\n").repeat(12),
+            };
+            [
+                PastMessage::User(format!("Question {turn}").into()),
+                PastMessage::Agent(answer),
+            ]
+        });
+        harness.script.borrow_mut().stored = vec![("s-long".into(), messages.collect())];
+        let view = harness.view.clone();
+        harness.with_window(cx, |window, cx| {
+            let stored = vortex_chat::Stored {
+                agent: "claude",
+                id: "s-long",
+                open_elsewhere: false,
+            };
+            view.update(cx, |view, cx| view.open_session(&stored, window, cx));
+        });
+        assert!(shows(&harness, cx, "Question 50"));
+        harness
+    }
+
+    /// Whether the message `text` is in the transcript's view, not only
+    /// pinned over it.
+    fn shows(harness: &Harness, cx: &mut TestAppContext, text: &str) -> bool {
+        harness.with_window(cx, |window, _| {
+            let area = window.find("chat-transcript-area").bounds();
+            let message = window.try_find_by_label(text);
+            message.is_some_and(|it| area.contains(&it.bounds().center()))
+        })
+    }
+
+    /// The questions in view, by where each is.
+    fn questions(harness: &Harness, cx: &mut TestAppContext) -> Vec<(usize, Pixels)> {
+        harness.with_window(cx, |window, _| {
+            let area = window.find("chat-transcript-area").bounds();
+            let found = (1..=50).filter_map(|turn| {
+                let message = window.try_find_by_label(&format!("Question {turn}"))?;
+                let top = message.bounds().top();
+                (top < area.bottom()).then_some((turn, top))
+            });
+            found.collect()
+        })
+    }
+
+    /// Runs `act` on the chat and lets as many frames pass as it asks for.
+    fn moved(
+        harness: &Harness,
+        cx: &mut TestAppContext,
+        act: impl FnOnce(&mut ChatView, &mut Context<ChatView>),
+    ) {
+        let chat = harness.view.clone();
+        harness.with_window(cx, |_, cx| chat.update(cx, act));
+        for _ in 0..8 {
+            harness.with_window(cx, Window::render_frame);
+        }
+    }
+
+    #[gpui_kit::test]
+    fn the_scrollbar_dragged_to_the_top_shows_the_first_message(cx: &mut TestAppContext) {
+        let harness = long_conversation(cx);
+        harness.with_window(cx, |window, cx| {
+            let area = window.find("chat-transcript-area").bounds();
+            let at = |y| point(area.right() - px(5.), y);
+            window.drag(at(area.bottom() - px(8.)), at(area.top()), cx);
+        });
+        assert!(shows(&harness, cx, "Question 1"));
+    }
+
+    #[gpui_kit::test]
+    fn a_page_up_and_one_down_come_back_to_the_same_place(cx: &mut TestAppContext) {
+        let harness = long_conversation(cx);
+        moved(&harness, cx, ChatView::page_up);
+        moved(&harness, cx, ChatView::page_up);
+        let before = questions(&harness, cx);
+        moved(&harness, cx, ChatView::page_up);
+        assert_ne!(questions(&harness, cx), before);
+        moved(&harness, cx, ChatView::page_down);
+        assert_eq!(questions(&harness, cx), before);
+    }
+
+    #[gpui_kit::test]
+    fn the_keys_go_between_the_users_messages_and_to_either_end(cx: &mut TestAppContext) {
+        let harness = long_conversation(cx);
+        moved(&harness, cx, ChatView::previous_message);
+        moved(&harness, cx, ChatView::previous_message);
+        moved(&harness, cx, ChatView::previous_message);
+        assert!(shows(&harness, cx, "Question 48"));
+        moved(&harness, cx, ChatView::next_message);
+        assert!(shows(&harness, cx, "Question 49"));
+        moved(&harness, cx, ChatView::go_to_start);
+        assert!(shows(&harness, cx, "Question 1"));
+        moved(&harness, cx, ChatView::go_to_end);
+        assert!(shows(&harness, cx, "Question 50"));
     }
 }

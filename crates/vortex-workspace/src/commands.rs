@@ -5,9 +5,14 @@
 //! focus is, including inside dialogs that are not descendants of the
 //! workspace view.
 
+mod text;
+
 use gpui_kit::{Action, AnyWindowHandle, App, Context, Global, WeakEntity, Window, actions};
 
+use vortex_chat::{ChatView, GoToEnd, GoToStart, NextMessage, PageDown, PageUp, PreviousMessage};
+
 use crate::workspace::Workspace;
+pub use text::{TEXT_COMMANDS, TextCommand};
 
 actions!(
     vortex,
@@ -47,6 +52,8 @@ actions!(
         NextSession,
         PreviousSession,
         NextWaitingSession,
+        FocusEditor,
+        ToggleTabMovesFocus,
     ]
 );
 
@@ -145,6 +152,16 @@ pub const COMMANDS: &[CommandSpec] = &[
     spec("workbench.action.splitEditor", "Split Editor", || {
         Box::new(SplitEditor)
     }),
+    spec(
+        "workbench.action.focusFirstEditorGroup",
+        "Focus Editor",
+        || Box::new(FocusEditor),
+    ),
+    spec(
+        "editor.action.toggleTabFocusMode",
+        "Toggle Tab Key Moves Focus",
+        || Box::new(ToggleTabMovesFocus),
+    ),
     spec("workbench.action.nextEditor", "Next Editor", || {
         Box::new(NextEditor)
     }),
@@ -179,70 +196,27 @@ pub const COMMANDS: &[CommandSpec] = &[
         "Next Session Waiting for You",
         || Box::new(NextWaitingSession),
     ),
+    spec("vortex.chat.pageUp", "Scroll Chat Up a Page", || {
+        Box::new(PageUp)
+    }),
+    spec("vortex.chat.pageDown", "Scroll Chat Down a Page", || {
+        Box::new(PageDown)
+    }),
+    spec("vortex.chat.goToStart", "Go to Start of Chat", || {
+        Box::new(GoToStart)
+    }),
+    spec("vortex.chat.goToEnd", "Go to End of Chat", || {
+        Box::new(GoToEnd)
+    }),
+    spec(
+        "vortex.chat.previousMessage",
+        "Go to My Previous Message",
+        || Box::new(PreviousMessage),
+    ),
+    spec("vortex.chat.nextMessage", "Go to My Next Message", || {
+        Box::new(NextMessage)
+    }),
 ];
-
-/// What the editor and every text box do by themselves, with the keys they
-/// come with; those can be changed like any other command's.
-pub struct TextCommand {
-    pub id: &'static str,
-    pub label: &'static str,
-    /// The action's name with gpui-kit, which binds its first keys.
-    pub action: &'static str,
-}
-
-pub const TEXT_COMMANDS: &[TextCommand] = &[
-    text("undo", "Undo", "input::Undo"),
-    text("redo", "Redo", "input::Redo"),
-    text("actions.find", "Find", "input::Search"),
-    text(
-        "editor.action.startFindReplaceAction",
-        "Replace",
-        "input::Replace",
-    ),
-    text(
-        "editor.action.insertCursorAbove",
-        "Add Cursor Above",
-        "input::AddCursorAbove",
-    ),
-    text(
-        "editor.action.insertCursorBelow",
-        "Add Cursor Below",
-        "input::AddCursorBelow",
-    ),
-    text("editor.action.selectAll", "Select All", "input::SelectAll"),
-    text("editor.action.indentLines", "Indent Line", "input::Indent"),
-    text(
-        "editor.action.outdentLines",
-        "Outdent Line",
-        "input::Outdent",
-    ),
-    text(
-        "cursorWordLeft",
-        "Go to Previous Word",
-        "input::MoveToPreviousWord",
-    ),
-    text(
-        "cursorWordRight",
-        "Go to Next Word",
-        "input::MoveToNextWord",
-    ),
-    text("cursorTop", "Go to Start", "input::MoveToStart"),
-    text("cursorBottom", "Go to End", "input::MoveToEnd"),
-    text(
-        "deleteWordLeft",
-        "Delete Word Before",
-        "input::DeleteToPreviousWordStart",
-    ),
-    text(
-        "deleteWordRight",
-        "Delete Word After",
-        "input::DeleteToNextWordEnd",
-    ),
-];
-
-const fn text(id: &'static str, label: &'static str, action: &'static str) -> TextCommand {
-    TextCommand { id, label, action }
-}
 
 const fn spec(
     id: &'static str,
@@ -267,11 +241,14 @@ impl Global for ActiveWorkspace {}
 type Handler = fn(&mut Workspace, &mut Window, &mut Context<Workspace>);
 
 pub fn register(cx: &mut App) {
+    register_for_chat(cx);
     on::<QuickOpen>(cx, Workspace::quick_open);
     on::<ShowCommands>(cx, Workspace::show_commands);
     on::<ShowChat>(cx, Workspace::show_chat);
     on::<ShowFiles>(cx, Workspace::show_files);
     on::<ShowGit>(cx, Workspace::show_git);
+    on::<FocusEditor>(cx, Workspace::focus_editor);
+    on::<ToggleTabMovesFocus>(cx, Workspace::toggle_tab_moves_on);
     on::<ShowSearch>(cx, Workspace::show_search);
     on::<ToggleSidePanel>(cx, Workspace::toggle_side_panel);
     on::<ToggleBrowser>(cx, Workspace::toggle_browser);
@@ -317,6 +294,29 @@ pub fn register(cx: &mut App) {
     });
 }
 
+/// What a chat does itself while it has the keyboard, for the command
+/// palette: there it is the active one's to do.
+fn register_for_chat(cx: &mut App) {
+    on::<PageUp>(cx, |workspace, _, cx| {
+        workspace.in_chat(cx, ChatView::page_up);
+    });
+    on::<PageDown>(cx, |workspace, _, cx| {
+        workspace.in_chat(cx, ChatView::page_down);
+    });
+    on::<GoToStart>(cx, |workspace, _, cx| {
+        workspace.in_chat(cx, ChatView::go_to_start);
+    });
+    on::<GoToEnd>(cx, |workspace, _, cx| {
+        workspace.in_chat(cx, ChatView::go_to_end);
+    });
+    on::<PreviousMessage>(cx, |workspace, _, cx| {
+        workspace.in_chat(cx, ChatView::previous_message);
+    });
+    on::<NextMessage>(cx, |workspace, _, cx| {
+        workspace.in_chat(cx, ChatView::next_message);
+    });
+}
+
 fn on<A: Action>(cx: &mut App, handler: Handler) {
     cx.on_action(move |_: &A, cx: &mut App| with_workspace(cx, handler));
 }
@@ -345,20 +345,6 @@ mod tests {
         let labels: HashSet<_> = COMMANDS.iter().map(|c| c.label).collect();
         assert_eq!(ids.len(), COMMANDS.len());
         assert_eq!(labels.len(), COMMANDS.len());
-    }
-
-    #[gpui_kit::test]
-    fn every_text_command_is_an_action_of_the_text_boxes(cx: &mut gpui_kit::TestAppContext) {
-        cx.update(gpui_kit::init);
-        cx.update(|cx| {
-            for command in super::TEXT_COMMANDS {
-                assert!(
-                    cx.build_action(command.action, None).is_ok(),
-                    "{}",
-                    command.action
-                );
-            }
-        });
     }
 
     #[test]

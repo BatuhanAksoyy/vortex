@@ -69,6 +69,9 @@ impl Workspace {
             self.close_side(window, cx);
         } else {
             self.show_page(page, window, cx);
+            if page == Page::Files {
+                self.focus_tree(window, cx);
+            }
         }
     }
 
@@ -97,6 +100,7 @@ impl Workspace {
 
     pub fn show_files(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.show_page(Page::Files, window, cx);
+        self.focus_tree(window, cx);
     }
 
     pub fn show_git(&mut self, window: &mut Window, cx: &mut Context<Self>) {

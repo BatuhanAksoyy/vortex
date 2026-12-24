@@ -215,6 +215,8 @@ fn context_for_when(when: &str) -> Result<&'static str, String> {
         "editorTextFocus" | "editorFocus" | "textInputFocus" => Ok("Input && mode == editor"),
         "filesExplorerFocus" | "explorerViewletFocus" => Ok("FileTree"),
         "inQuickOpen" => Ok("Command"),
+        // At a box's own depth, so a key it binds as well comes here first.
+        "inChat" => Ok("Chat > Input || Chat"),
         other => Err(format!("unsupported `when` clause `{other}`")),
     }
 }

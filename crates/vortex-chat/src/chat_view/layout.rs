@@ -11,12 +11,16 @@ use gpui_kit::{
         ActiveTheme,
         input::Search,
         message_scroller::{MessageScroller, MessageScrollerState},
+        scroll::Scrollbar,
         v_flex,
     },
     div, px,
 };
 
-use super::{ChatView, pinned};
+use super::{
+    ChatView, pinned,
+    scroll::{GoToEnd, GoToStart, NextMessage, PageDown, PageUp, PreviousMessage},
+};
 use crate::{
     entry_view::{self, EntryContext},
     spinner,
@@ -70,7 +74,10 @@ impl ChatView {
         .with_row_style(StyleRefinement::default().pb(px(0.)))
         .with_list_style(StyleRefinement::default().pt(px(pinned::FIRST_ROW_INSET)))
         .size_full()
-        .px_4();
+        .px_4()
+        // Its own knows only the rows laid out so far.
+        .scrollbar(false);
+        let bar = Scrollbar::vertical(&self.scroll.bar).id("chat-scrollbar");
         // The gap is outside the area: the pinned header takes the place of the
         // message's own box at the area's top edge, so a gap inside it would
         // make the hand-over jump by that much.
@@ -88,6 +95,7 @@ impl ChatView {
                     .overflow_hidden()
                     .child(self.width_watch())
                     .child(list)
+                    .child(div().absolute().inset_0().child(bar))
                     .children(self.render_pinned_prompt(cx)),
             )
             .into_any_element()
@@ -102,8 +110,10 @@ impl ChatView {
         let scroller = self.scroller.clone();
         let last = self.transcript_width.clone();
         let geometry = self.geometry.clone();
+        let bar = self.scroll.bar.clone();
         canvas(
             move |bounds, _, cx| {
+                bar.set_viewport(bounds);
                 let (width, changes) = last.get();
                 if width == Some(bounds.size.width) {
                     return;
@@ -121,11 +131,6 @@ impl ChatView {
         )
         .absolute()
         .size_full()
-    }
-
-    pub(super) fn scroll_to_latest(&self, cx: &mut Context<Self>) {
-        self.scroller
-            .update(cx, MessageScrollerState::scroll_to_end);
     }
 
     /// Transcript row `index`, or the spinner row after the last entry.
@@ -178,7 +183,8 @@ impl ChatView {
         };
         let row = entry_view::render(entry, &context, cx);
         let row = entry_view::stamped(id, entry, self.transcript.times(id), row, cx);
-        let row = match self.row_mark(id, cx) {
+        let mark = self.row_mark(id, cx).or_else(|| self.flash(id, cx));
+        let row = match mark {
             Some(mark) => marked(id, mark, row, cx),
             None => row,
         };
@@ -206,6 +212,7 @@ fn marked(id: EntryId, mark: Hsla, row: AnyElement, cx: &gpui_kit::App) -> AnyEl
 
 impl Render for ChatView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.sync_scrollbar(window, cx);
         let prompt = self.prompt.as_ref().map(|prompt| prompt.view.clone());
         let composer = self
             .prompt
@@ -215,7 +222,18 @@ impl Render for ChatView {
         v_flex()
             .id("chat")
             .test_support()
+            .key_context("Chat")
             .on_key_down(cx.listener(Self::on_chat_key))
+            .on_action(cx.listener(|this, _: &PageUp, _, cx| this.page_up(cx)))
+            .on_action(cx.listener(|this, _: &PageDown, _, cx| this.page_down(cx)))
+            .on_action(cx.listener(|this, _: &GoToStart, window, cx| {
+                this.on_go_to(false, window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &GoToEnd, window, cx| {
+                this.on_go_to(true, window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &PreviousMessage, _, cx| this.previous_message(cx)))
+            .on_action(cx.listener(|this, _: &NextMessage, _, cx| this.next_message(cx)))
             .on_action(cx.listener(|this, _: &Search, window, cx| this.open_find(window, cx)))
             .drag_over::<ExternalPaths>(|style, _, _, cx| style.bg(cx.theme().drop_target))
             .on_drop(cx.listener(|this, paths: &ExternalPaths, _, cx| {

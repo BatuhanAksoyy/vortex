@@ -13,6 +13,7 @@ mod files {
 
     use super::project::*;
 
+    mod keyboard;
     mod outside_changes;
     mod unsaved;
 

@@ -43,6 +43,7 @@ mod cli_update;
 mod closing;
 mod config_watch;
 mod conversations;
+mod files_focus;
 mod kept;
 mod key_tools;
 mod layout;

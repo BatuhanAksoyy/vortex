@@ -2,6 +2,7 @@
 //! project's files as a tree beside the editor.
 
 mod ignored;
+mod keys;
 mod operations;
 mod split;
 mod tree;
@@ -14,7 +15,7 @@ use std::{
 
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    Context, Entity, EventEmitter, FontWeight, KeyDownEvent, ScrollStrategy, SharedString,
+    Context, Entity, EventEmitter, FocusHandle, FontWeight, ScrollStrategy, SharedString,
     Subscription, TestSupportExt, Window,
     assets::IconName as Lucide,
     component::{
@@ -42,6 +43,8 @@ impl EventEmitter<FilesChanged> for FilesPage {}
 pub struct FilesPage {
     root: PathBuf,
     tree: Entity<TreeState>,
+    /// Where Tab stops for the tree; see `keys`.
+    tree_stop: FocusHandle,
     editor: Entity<EditorPane>,
     repo: Entity<RepoStatus>,
     /// What the tree shows, so the same listing leaves it alone.
@@ -87,6 +90,7 @@ impl FilesPage {
         Self {
             root,
             tree,
+            tree_stop: cx.focus_handle(),
             editor,
             repo,
             nodes: Vec::new(),
@@ -192,23 +196,6 @@ impl FilesPage {
         Some(PathBuf::from(item.id.as_ref()))
     }
 
-    fn on_tree_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(selected) = self.selected(cx) else {
-            return;
-        };
-        let keystroke = &event.keystroke;
-        match keystroke.key.as_str() {
-            "enter" if !self.is_folder(&path_id(&selected)) => {
-                self.open(&selected, window, cx);
-            }
-            "f2" => self.ask_rename(&selected, window, cx),
-            "delete" => self.ask_delete(&selected, window, cx),
-            "backspace" if keystroke.modifiers.platform => self.ask_delete(&selected, window, cx),
-            _ => return,
-        }
-        cx.stop_propagation();
-    }
-
     fn header(&self, cx: &Context<Self>) -> impl IntoElement {
         let name = self.root.file_name().unwrap_or(self.root.as_os_str());
         let button = |id, icon, tooltip| {
@@ -279,7 +266,14 @@ impl FilesPage {
             .border_color(cx.theme().border)
             .on_key_down(cx.listener(Self::on_tree_key))
             .child(self.header(cx))
-            .child(div().flex_1().min_h_0().py_1().child(self.render_tree(cx)))
+            .child(
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .py_1()
+                    .track_focus(&self.tree_stop)
+                    .child(self.render_tree(cx)),
+            )
     }
 }
 
@@ -291,6 +285,7 @@ pub(super) fn path_id(relative: &Path) -> SharedString {
 
 impl Render for FilesPage {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.sync_tree_stop(window, cx);
         let theme = cx.theme();
         let editor = if self.editor.read(cx).is_empty() {
             v_flex()

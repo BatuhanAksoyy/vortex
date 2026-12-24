@@ -13,6 +13,7 @@ mod sessions {
     use super::common::{Stored, chats, click, labels, no_accounts, open_in, pick, spawned};
 
     mod closing;
+    mod keys;
     mod marks;
 
     fn open(cx: &mut TestAppContext, backend: Stored) -> AnyWindowHandle {

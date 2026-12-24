@@ -2,6 +2,8 @@
 
 use gpui_kit::{Context, Entity, Window};
 
+use vortex_chat::ChatView;
+
 use super::Workspace;
 use crate::chat_panel::{ChatPanel, ChatPanelEvent};
 
@@ -39,6 +41,18 @@ impl Workspace {
             .sessions_after_active()
             .find(|panel| panel.read(cx).is_waiting(cx));
         self.go_to_session(waiting, window, cx);
+    }
+
+    /// Has the active chat do something.
+    pub fn in_chat(
+        &mut self,
+        cx: &mut Context<Self>,
+        act: impl FnOnce(&mut ChatView, &mut Context<ChatView>),
+    ) {
+        if let Some(panel) = &self.active_chat {
+            let chat = panel.read(cx).chat().clone();
+            chat.update(cx, act);
+        }
     }
 
     /// Does what the active chat's own button for `event` does.

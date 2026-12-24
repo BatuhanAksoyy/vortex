@@ -105,7 +105,7 @@ impl RowGeometry {
         inner.expanded = (inner.expanded != Some(id)).then_some(id);
     }
 
-    fn height(&self, id: EntryId) -> Option<Pixels> {
+    pub(super) fn height(&self, id: EntryId) -> Option<Pixels> {
         self.0.borrow().rows.get(&id).map(|row| row.height)
     }
 
