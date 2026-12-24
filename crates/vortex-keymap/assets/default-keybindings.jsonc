@@ -36,5 +36,6 @@
   { "key": "ctrl+end", "mac": "cmd+down", "command": "vortex.chat.goToEnd", "when": "inChat" },
   { "key": "alt+up", "command": "vortex.chat.previousMessage", "when": "inChat" },
   { "key": "alt+down", "command": "vortex.chat.nextMessage", "when": "inChat" },
+  { "key": "ctrl+shift+v", "mac": "cmd+shift+v", "command": "vortex.chat.pasteAsText", "when": "inChat" },
   { "key": "ctrl+q", "mac": "cmd+q", "command": "workbench.action.quit" }
 ]

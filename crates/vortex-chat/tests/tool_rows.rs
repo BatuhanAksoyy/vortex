@@ -10,7 +10,7 @@ mod tool_rows {
     use gpui_kit::TestAppContext;
     use gpui_kit::test::TestWindowExt;
     use serde_json::json;
-    use vortex_agent::{AgentEvent, SessionCommand, ToolCall};
+    use vortex_agent::{AgentEvent, PermissionRequest, SessionCommand, ToolCall};
     use vortex_chat::Status;
 
     use super::common::Harness;
@@ -200,5 +200,40 @@ mod tool_rows {
             window.click(("user-more", 2_u64), cx);
         });
         assert!(height(cx) > cut * 2., "from {cut:?} to {:?}", height(cx));
+    }
+
+    #[gpui_kit::test]
+    fn a_change_asked_about_shows_its_lines_on_the_card_alone(cx: &mut TestAppContext) {
+        let harness = Harness::new(cx);
+        harness.type_and_send(cx, "write them");
+        let write = |file: &str| json!({ "file_path": file, "content": "a line\n".repeat(6) });
+        for (id, file) in [("tool-1", "/work/a.txt"), ("tool-2", "/work/b.txt")] {
+            let call = ToolCall {
+                id: id.into(),
+                parent: None,
+                name: "Write".into(),
+                input: write(file),
+            };
+            harness.emit(cx, AgentEvent::ToolCall(call));
+        }
+        let shown = |cx: &mut TestAppContext| {
+            harness.with_window(cx, |window, _| {
+                [2_u64, 3].map(|row| window.try_find(("tool-output", row)).is_some())
+            })
+        };
+        assert_eq!(shown(cx), [true, true]);
+        let request = PermissionRequest {
+            id: "perm-1".into(),
+            tool: "Write".into(),
+            input: write("/work/a.txt"),
+            subagent: None,
+            description: None,
+            remember: None,
+            questions: Vec::new(),
+        };
+        harness.emit(cx, AgentEvent::PermissionRequest(request));
+        assert_eq!(shown(cx), [false, true]);
+        harness.with_window(cx, |window, cx| window.press("enter", cx));
+        assert_eq!(shown(cx), [true, true]);
     }
 }

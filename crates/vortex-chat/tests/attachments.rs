@@ -12,11 +12,12 @@ mod attachments {
 
     use gpui_kit::test::{TestQueryExt, TestWindowExt};
     use gpui_kit::{
-        ClipboardEntry, ClipboardItem, ExternalPaths, Image, ImageFormat, TestAppContext,
+        ClipboardEntry, ClipboardItem, ClipboardString, ExternalPaths, Image, ImageFormat,
+        TestAppContext,
     };
     use serde_json::json;
     use vortex_agent::{AgentEvent, Message, Picture, SessionCommand, ToolCall};
-    use vortex_chat::Status;
+    use vortex_chat::{PasteAsText, Status};
 
     use super::common::Harness;
 
@@ -160,5 +161,74 @@ mod attachments {
             assert!(window.try_find("chat-attachment-0").is_none(), "removed");
             assert!(window.try_find("chat-picture-viewer").is_none());
         });
+    }
+
+    /// A chat that makes a card of a paste of more than 30 lines.
+    fn folding(cx: &mut TestAppContext) -> Harness {
+        let harness = Harness::new(cx);
+        harness
+            .view
+            .update(cx, |chat, _| chat.set_longest_paste(Some(30)));
+        harness
+    }
+
+    fn text(text: &str) -> ClipboardEntry {
+        ClipboardEntry::String(ClipboardString::new(text.to_owned()))
+    }
+
+    fn sent(harness: &Harness, cx: &mut TestAppContext) -> String {
+        harness.with_window(cx, |window, cx| window.press("enter", cx));
+        match harness.commands().pop() {
+            Some(SessionCommand::Send(message)) => message.text,
+            other => panic!("not a message: {other:?}"),
+        }
+    }
+
+    #[gpui_kit::test]
+    fn a_long_paste_is_a_card_that_opens_to_edit(cx: &mut TestAppContext) {
+        let harness = folding(cx);
+        paste(&harness, cx, text("short\n"));
+        paste(&harness, cx, text(&"warning\n".repeat(31)));
+        harness.with_window(cx, |window, cx| {
+            let card = window.find("chat-attachment-0");
+            assert_eq!(card.label(), Some("Pasted text, 31 lines"));
+            window.click("chat-attachment-0", cx);
+        });
+        harness.with_window(cx, |window, cx| {
+            window.press("secondary-a", cx);
+            window.input("only this line", cx);
+        });
+        harness.with_window(cx, |window, cx| window.press("escape", cx));
+        harness.with_window(cx, |window, _| {
+            assert!(window.try_find("chat-pasted").is_none());
+            let card = window.find("chat-attachment-0");
+            assert_eq!(card.label(), Some("Pasted text, 14 characters"));
+        });
+        assert_eq!(sent(&harness, cx), "short\n\nonly this line");
+    }
+
+    #[gpui_kit::test]
+    fn a_card_goes_into_the_box_as_text(cx: &mut TestAppContext) {
+        let log = "warning\n".repeat(31);
+        for from_card in [false, true] {
+            let harness = folding(cx);
+            paste(&harness, cx, text(&log));
+            harness.with_window(cx, |window, cx| {
+                if from_card {
+                    window.click("chat-attachment-0", cx);
+                } else {
+                    window.dispatch_action(Box::new(PasteAsText), cx);
+                }
+            });
+            harness.with_window(cx, |window, cx| {
+                if from_card {
+                    window.click("chat-pasted-to-box", cx);
+                }
+            });
+            harness.with_window(cx, |window, _| {
+                assert!(window.try_find("chat-attachment-0").is_none());
+            });
+            assert_eq!(sent(&harness, cx), log.trim());
+        }
     }
 }

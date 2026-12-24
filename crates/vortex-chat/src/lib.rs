@@ -3,6 +3,7 @@
 mod agent_setup;
 mod agent_state;
 mod assets;
+mod attachment;
 mod backends;
 mod chat_view;
 mod clock;
@@ -34,11 +35,12 @@ mod usage_share;
 
 pub use agent_setup::{AgentSetup, Setup, is_not_found as is_not_installed};
 pub use assets::Assets;
+pub use attachment::Attachment;
 pub use backends::{Backends, title as agent_title};
 pub use chat_view::{
     ChatEvent, ChatView, Stored,
     asking::Question,
-    attachments::Attachment,
+    pasted::PasteAsText,
     remote::{Ask, Facts, Row, RowKind, RowStatus},
     remote_accounts::{RemoteAccount, RemoteHarnessAccounts},
     remote_controls::{RemoteChoice, RemoteControls, RemoteHarness, RemoteModel, RemoteQuestion},

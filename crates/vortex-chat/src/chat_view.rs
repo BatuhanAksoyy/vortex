@@ -10,7 +10,7 @@ mod agent_switch;
 mod agents_dialog;
 mod agents_panel;
 pub mod asking;
-pub(crate) mod attachments;
+mod attachments;
 mod cache_panel;
 mod composer;
 mod composer_box;
@@ -31,6 +31,7 @@ mod menu_keys;
 mod mode;
 mod model_panel;
 mod native;
+pub mod pasted;
 mod picture_viewer;
 mod pinned;
 mod provider_sign_in;
@@ -176,7 +177,8 @@ pub struct ChatView {
     /// A picture shown at full size over the chat.
     viewer: picture_viewer::PictureViewer,
     /// Pictures and files to send with the next message.
-    attachments: Vec<attachments::Attachment>,
+    attachments: Vec<crate::attachment::Attachment>,
+    pasted: pasted::LongPastes,
     /// The subagents view, open over this chat only.
     agents: Option<Entity<agents_dialog::AgentsDialog>>,
     spinner_frame: usize,
@@ -254,6 +256,7 @@ impl ChatView {
             hooks: hooks::HooksPanel::new(window, cx),
             agents: None,
             attachments: Vec::new(),
+            pasted: pasted::LongPastes::default(),
             viewer: picture_viewer::PictureViewer::new(cx),
             spinner_frame: 0,
             spinner: None,

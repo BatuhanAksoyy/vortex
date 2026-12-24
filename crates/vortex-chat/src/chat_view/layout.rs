@@ -20,11 +20,13 @@ use gpui_kit::{
 };
 
 use super::{
-    ChatView, pinned,
+    ChatView,
+    pasted::PasteAsText,
+    pinned,
     scroll::{GoToEnd, GoToStart, NextMessage, PageDown, PageUp, PreviousMessage},
 };
 use crate::{
-    entry_view::{self, EntryContext},
+    entry_view::{self, EntryContext, Line},
     failure, spinner,
     transcript::{Entry, EntryId, Status, Tone},
 };
@@ -137,13 +139,12 @@ impl ChatView {
         .size_full()
     }
 
-    /// What entry `id` is drawn with; `line` says whether the timeline goes on
-    /// above and below it.
+    /// What entry `id` is drawn with.
     fn row_context<'a>(
         &'a self,
         id: EntryId,
         view: &'a gpui_kit::WeakEntity<Self>,
-        line: (bool, bool),
+        line: Line,
     ) -> EntryContext<'a> {
         EntryContext {
             id,
@@ -154,12 +155,12 @@ impl ChatView {
             root: &self.cwd,
             width_changes: self.transcript_width.get().1,
             geometry: &self.geometry,
-            line_above: line.0,
-            line_below: line.1,
+            line,
             found_text: self.found_text(id),
             agent: crate::agent_title(self.agent_name()),
             remedy: None,
             printed: self.transcript.printed(id),
+            on_card: self.transcript.is_on_card(id),
             times: self.transcript.times(id),
         }
     }
@@ -184,11 +185,12 @@ impl ChatView {
             if !running {
                 return div().into_any_element();
             }
-            let context = self.row_context(0, view, (line_above, false));
+            let context = self.row_context(0, view, Line::new(line_above, false));
             return spinner::render(self.spinner_frame, &self.doing(), &context, cx);
         };
         let joined = entry_view::on_timeline(entry);
-        let mut context = self.row_context(id, view, (line_above && joined, line_below && joined));
+        let line = Line::new(line_above && joined, line_below && joined);
+        let mut context = self.row_context(id, view, line);
         if matches!(
             entry,
             Entry::Notice {
@@ -253,6 +255,9 @@ impl Render for ChatView {
             .on_action(cx.listener(|this, _: &PreviousMessage, _, cx| this.previous_message(cx)))
             .on_action(cx.listener(|this, _: &NextMessage, _, cx| this.next_message(cx)))
             .on_action(cx.listener(|this, _: &Search, window, cx| this.open_find(window, cx)))
+            .on_action(cx.listener(|this, _: &PasteAsText, window, cx| {
+                this.paste_as_text(window, cx);
+            }))
             .drag_over::<ExternalPaths>(|style, _, _, cx| style.bg(cx.theme().drop_target))
             .on_drop(cx.listener(|this, paths: &ExternalPaths, _, cx| {
                 this.attach_paths(paths.paths().to_vec(), cx);
@@ -275,6 +280,7 @@ impl Render for ChatView {
             )
             .children(self.render_agents(cx))
             .children(self.render_processes(cx))
+            .children(self.render_open_paste(cx))
             .children(self.render_picture_viewer(window, cx))
     }
 }

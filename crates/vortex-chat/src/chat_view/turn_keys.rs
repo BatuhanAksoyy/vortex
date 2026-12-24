@@ -93,7 +93,7 @@ impl ChatView {
 
     /// Whether a message is being written and not sent yet.
     pub fn has_draft(&self, cx: &gpui_kit::App) -> bool {
-        !self.composer.read(cx).value().is_empty()
+        !self.attachments.is_empty() || !self.composer.read(cx).value().is_empty()
     }
 
     pub(super) fn composer_text(&self, cx: &Context<Self>) -> (String, usize) {

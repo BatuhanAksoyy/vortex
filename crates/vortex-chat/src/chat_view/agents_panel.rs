@@ -71,7 +71,7 @@ impl ChatView {
     /// Whether the button stops the session: while a turn runs, and while
     /// only subagents in the background do, until a message is written.
     pub(super) fn can_stop(&self, cx: &Context<Self>) -> bool {
-        let empty = self.attachments.is_empty() && self.composer.read(cx).value().is_empty();
+        let empty = !self.has_draft(cx);
         match self.status() {
             Status::Running => true,
             Status::Idle => empty && self.transcript.subagents().running() > 0,

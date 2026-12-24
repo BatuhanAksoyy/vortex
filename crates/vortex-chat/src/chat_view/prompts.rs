@@ -2,7 +2,10 @@
 //! user: in place of an empty composer, or above one that holds a draft.
 
 use gpui_kit::prelude::*;
-use gpui_kit::{Context, Entity, EventEmitter, Focusable, Window};
+use gpui_kit::{
+    Context, Entity, EventEmitter, Focusable, Window,
+    component::message_scroller::MessageScrollerState,
+};
 use vortex_agent::{Decision, PermissionRequest, Refusals, SessionCommand};
 
 use super::{ChatEvent, ChatView, ShownPrompt};
@@ -94,6 +97,8 @@ impl ChatView {
         if pending.is_some_and(|request| request.subagent.is_none()) {
             self.scroll_to_latest(cx);
         }
+        // The row of the change asked about leaves its lines to the card.
+        self.scroller.update(cx, MessageScrollerState::remeasure);
         let has_draft = !self.composer.read(cx).value().is_empty();
         let answering = self.prompt_focused(window, cx);
         let in_composer = self.composer.read(cx).focus_handle(cx).is_focused(window);

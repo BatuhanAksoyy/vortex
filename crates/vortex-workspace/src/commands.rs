@@ -9,7 +9,9 @@ mod text;
 
 use gpui_kit::{Action, AnyWindowHandle, App, Context, Global, WeakEntity, Window, actions};
 
-use vortex_chat::{ChatView, GoToEnd, GoToStart, NextMessage, PageDown, PageUp, PreviousMessage};
+use vortex_chat::{
+    ChatView, GoToEnd, GoToStart, NextMessage, PageDown, PageUp, PasteAsText, PreviousMessage,
+};
 
 use crate::workspace::Workspace;
 pub use text::{TEXT_COMMANDS, TextCommand};
@@ -216,6 +218,11 @@ pub const COMMANDS: &[CommandSpec] = &[
     spec("vortex.chat.nextMessage", "Go to My Next Message", || {
         Box::new(NextMessage)
     }),
+    spec(
+        "vortex.chat.pasteAsText",
+        "Paste into Message as Plain Text",
+        || Box::new(PasteAsText),
+    ),
 ];
 
 const fn spec(
@@ -314,6 +321,9 @@ fn register_for_chat(cx: &mut App) {
     });
     on::<NextMessage>(cx, |workspace, _, cx| {
         workspace.in_chat(cx, ChatView::next_message);
+    });
+    on::<PasteAsText>(cx, |workspace, window, cx| {
+        workspace.in_chat(cx, |chat, cx| chat.paste_as_text(window, cx));
     });
 }
 

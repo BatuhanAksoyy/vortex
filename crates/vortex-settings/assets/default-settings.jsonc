@@ -40,6 +40,9 @@
     // start again on the same conversation with the next message; 0 keeps
     // it running. A turn, subagent or background task keeps it awake.
     "sleep_after_minutes": 30,
+    // A paste of more lines than this becomes a card over the message box,
+    // which opens to read or edit; 0 always pastes into the box.
+    "longest_paste_lines": 30,
     // Where a chat's buttons and meters sit, in order: the title bar, and
     // the composer's strip from its left and before the send button. One
     // left out is hidden. The chat's pencil button changes these by drag.

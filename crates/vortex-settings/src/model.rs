@@ -85,6 +85,7 @@ pub struct MinimapSettings {
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 pub struct ChatSettings {
     pub sleep_after_minutes: u64,
+    pub longest_paste_lines: usize,
     pub toolbar: ChatToolbar,
     pub usage_meter: UsageMeter,
     pub colors: HarnessColors,
@@ -127,6 +128,12 @@ impl ChatSettings {
     pub fn sleep_after(&self) -> Option<std::time::Duration> {
         (self.sleep_after_minutes > 0)
             .then(|| std::time::Duration::from_mins(self.sleep_after_minutes))
+    }
+
+    /// Lines a paste may have and still go in the box; `None` for any.
+    #[must_use]
+    pub fn longest_paste(&self) -> Option<usize> {
+        (self.longest_paste_lines > 0).then_some(self.longest_paste_lines)
     }
 }
 

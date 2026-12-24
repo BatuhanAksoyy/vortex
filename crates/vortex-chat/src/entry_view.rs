@@ -55,9 +55,7 @@ pub struct EntryContext<'a> {
     pub width_changes: u32,
     /// Where rows sit, which a row reports as it is painted.
     pub geometry: &'a RowGeometry,
-    /// Whether the timeline continues into the previous / next row.
-    pub line_above: bool,
-    pub line_below: bool,
+    pub line: Line,
     /// The text, with the search's matches, while a search shows them.
     pub found_text: Option<&'a Entity<TextViewState>>,
     /// The harness's name, for what is said of it.
@@ -66,8 +64,23 @@ pub struct EntryContext<'a> {
     pub remedy: Option<Remedy>,
     /// What a tool call still running printed so far.
     pub printed: &'a str,
+    /// The permission card shows this row's change, and asks about it.
+    pub on_card: bool,
     /// When the entry began and ended, as far as known.
     pub times: Option<Times>,
+}
+
+/// Whether the timeline goes on into the rows before and after this one.
+#[derive(Clone, Copy)]
+pub struct Line {
+    above: bool,
+    below: bool,
+}
+
+impl Line {
+    pub fn new(above: bool, below: bool) -> Self {
+        Self { above, below }
+    }
 }
 
 /// Rows that sit on the timeline; user messages and notices interrupt it.
@@ -106,7 +119,7 @@ pub fn render(entry: &Entry, context: &EntryContext, cx: &App) -> AnyElement {
 /// the content.
 pub fn timeline_row(dot: Hsla, context: &EntryContext, cx: &App) -> Div {
     let line = cx.theme().border;
-    let segment = match (context.line_above, context.line_below) {
+    let segment = match (context.line.above, context.line.below) {
         (true, true) => Some(div().top_0().bottom_0()),
         (true, false) => Some(div().top_0().h(px(DOT_CENTER))),
         (false, true) => Some(div().top(px(DOT_CENTER)).bottom_0()),

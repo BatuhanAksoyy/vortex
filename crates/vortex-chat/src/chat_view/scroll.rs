@@ -342,7 +342,7 @@ impl ChatView {
     /// written: there the same keys go to an end of the text.
     pub(super) fn on_go_to(&mut self, end: bool, window: &mut Window, cx: &mut Context<Self>) {
         let writing = self.composer.read(cx).focus_handle(cx).is_focused(window);
-        if writing && self.has_draft(cx) {
+        if writing && !self.composer.read(cx).value().is_empty() {
             // Handed on rather than let through: past the chat, the
             // workspace takes the action for the palette's.
             let within: Box<dyn Action> = if end {

@@ -49,9 +49,11 @@ impl ChatPanel {
     pub fn settings_changed(&mut self, cx: &mut Context<Self>) {
         let settings = self.settings(cx);
         let sleep_after = settings.chat.sleep_after();
+        let longest_paste = settings.chat.longest_paste();
         let commit = settings.git.commit;
         self.chat.update(cx, |chat, cx| {
             chat.set_sleep_after(sleep_after, cx);
+            chat.set_longest_paste(longest_paste);
             chat.set_commit_rules(commit.enabled, commit.instructions);
         });
         cx.notify();

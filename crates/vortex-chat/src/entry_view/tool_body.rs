@@ -150,6 +150,9 @@ fn edit(
         (lines, false, edit_diff::patch_summary(patch))
     };
     let summary = error.map_or(summary, |result| result.output.clone());
+    if context.on_card && !context.toggled {
+        return vec![sub_line(&summary, false, cx)];
+    }
     let part = if context.toggled {
         Part::WholeOutput
     } else {
