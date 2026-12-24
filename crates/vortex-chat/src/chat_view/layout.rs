@@ -199,10 +199,12 @@ fn marked(id: EntryId, mark: Hsla, row: AnyElement, cx: &gpui_kit::App) -> AnyEl
 
 impl Render for ChatView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let bottom = match &self.prompt {
-            Some(prompt) => prompt.view.clone().into_any_element(),
-            None => self.render_composer(window, cx),
-        };
+        let prompt = self.prompt.as_ref().map(|prompt| prompt.view.clone());
+        let composer = self
+            .prompt
+            .as_ref()
+            .is_none_or(|prompt| prompt.above_draft)
+            .then(|| self.render_composer(window, cx));
         v_flex()
             .id("chat")
             .test_support()
@@ -226,7 +228,7 @@ impl Render for ChatView {
                     .pb_3()
                     .children(self.render_limit_notice(cx))
                     .children(self.render_while_running(cx))
-                    .child(bottom),
+                    .child(v_flex().gap_2().children(prompt).children(composer)),
             )
             .children(self.render_agents(cx))
             .children(self.render_processes(cx))

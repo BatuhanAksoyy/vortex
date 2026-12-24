@@ -1,4 +1,4 @@
-//! The permission question that replaces the composer while the agent waits:
+//! The permission question shown at the composer while the agent waits:
 //! numbered options answered by click, number key or arrows + Enter, and a
 //! field to tell the agent what to do instead.
 
@@ -155,10 +155,17 @@ impl PermissionPrompt {
         cx.notify();
     }
 
-    fn option_row(&self, index: usize, option: PromptOption, cx: &mut Context<Self>) -> AnyElement {
+    fn option_row(
+        &self,
+        index: usize,
+        option: PromptOption,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let (id, label, decision) = option;
         let theme = cx.theme();
-        let selected = index == self.selected;
+        // Marked only while Enter would pick it, not while a draft has the keys.
+        let selected = index == self.selected && self.focus.is_focused(window);
         let (background, foreground) = if selected {
             (spinner::accent(cx), theme.primary_foreground)
         } else {
@@ -287,12 +294,12 @@ impl PermissionPrompt {
 }
 
 impl Render for PermissionPrompt {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let options: Vec<AnyElement> = self
             .options()
             .into_iter()
             .enumerate()
-            .map(|(index, option)| self.option_row(index, option, cx))
+            .map(|(index, option)| self.option_row(index, option, window, cx))
             .collect();
         let theme = cx.theme();
         v_flex()

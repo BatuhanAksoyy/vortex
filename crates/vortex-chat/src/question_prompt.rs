@@ -1,4 +1,4 @@
-//! The agent's questions, shown in place of the composer and laid out like
+//! The agent's questions, shown at the composer and laid out like
 //! the Claude Code extension's: a tab per question, its options with a radio
 //! or checkbox, an "Other" row for the user's own words, and one button that
 //! sends every answer at once.

@@ -171,6 +171,7 @@ Codex'in düşünceleri (`reasoning` öğeleri) çoğunlukla tek satırlık kal�
 ## 6. İzinler
 
 - Kurallar ajanın kendi kurallarıdır; Vortex ayrı bir kural motoru tutmaz. Claude kuralları kendi ayar dosyalarında tutar ve kendisi eşleştirir. Kabuk komutlarının ayrıştırılması (ör. `npm test && rm -rf ~` zincirinin parçalara bölünmesi) güvenlik açısından hassastır; bu işi ajana bırakmak hem daha az kod hem de daha az risk demektir.
+- İzin ve soru kartı, mesaj kutusu boşken onun yerine açılır ve klavyeyi alır; `1`, Enter gibi tuşlar kartı yanıtlar. Kutuda yarım bir mesaj varsa kart kutunun üstünde açılır ve klavye kutuda kalır: yazılan harfler ne onay sayılır ne de kaybolur. Kart o zaman tıklamayla yanıtlanır; karta tıklamak tuşları da ona verir. Arka arkaya gelen kartlarda klavye karttan karta geçer.
 - İzin kartı, Claude'un `permission_suggestions` alanında önerdiği kuralı gösterir (ör. `Bash(npm test:*)`). Kural önerisi olan bir istekte "don't ask again" seçeneği üç kapsamla gelir: bu oturum (`session`), bu proje (`.claude/settings.local.json`, kullanıcının kendi proje ayarı) ve tüm projeler (`~/.claude/settings.json`). Vortex, seçilen kapsamı CLI'ın kendi önerisindeki `destination` alanına yazıp öneriyi geri gönderir. Kuralı dosyaya CLI yazar. Öneri olarak yalnızca "düzenlemeleri otomatik kabul et" gelen isteklerde bu seçenek tek kalır ve yalnızca oturum boyunca geçerlidir.
 - Codex geldiğinde onun onay istekleri (`*RequestApproval`) aynı izin kartında gösterilir. Kural kapsamları Codex'in desteklediği kadarıyla eşlenir.
 

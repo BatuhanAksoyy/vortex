@@ -89,6 +89,8 @@ struct ShownPrompt {
     request_id: String,
     view: AnyView,
     focus: FocusHandle,
+    /// The composer held a draft when this opened, so it stays below.
+    above_draft: bool,
     _answered: Subscription,
 }
 
@@ -383,8 +385,8 @@ impl ChatView {
 impl Focusable for ChatView {
     fn focus_handle(&self, cx: &gpui_kit::App) -> FocusHandle {
         match &self.prompt {
-            Some(prompt) => prompt.focus.clone(),
-            None => self.composer.read(cx).focus_handle(cx),
+            Some(prompt) if !prompt.above_draft => prompt.focus.clone(),
+            _ => self.composer.read(cx).focus_handle(cx),
         }
     }
 }

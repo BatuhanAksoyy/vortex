@@ -1,5 +1,5 @@
-//! The permission and question cards shown in place of the composer while
-//! a request waits for the user.
+//! The permission and question cards shown while a request waits for the
+//! user: in place of an empty composer, or above one that holds a draft.
 
 use gpui_kit::prelude::*;
 use gpui_kit::{Context, Entity, EventEmitter, Focusable, Window};
@@ -29,9 +29,10 @@ impl ChatView {
         cx.notify();
     }
 
-    /// Shows the oldest unanswered permission request in place of the
-    /// composer. Focus follows only if the chat had it: a prompt must never
-    /// grab keys typed elsewhere, where a stray `1` would approve a tool call.
+    /// Shows the oldest unanswered permission request. Focus follows only
+    /// from an earlier prompt or an empty composer: a prompt must never grab
+    /// keys typed elsewhere, where a stray `1` would approve a tool call.
+    /// A draft counts as elsewhere, so its composer stays, with the keyboard.
     pub(super) fn sync_prompt(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let pending = self.transcript.pending_permission();
         let shown = self
@@ -41,21 +42,26 @@ impl ChatView {
         if pending.map(|request| request.id.as_str()) == shown {
             return;
         }
-        let had_focus = self.chat_focused(window, cx);
+        let has_draft = !self.composer.read(cx).value().is_empty();
+        let answering = self.prompt_focused(window, cx);
+        let in_composer = self.composer.read(cx).focus_handle(cx).is_focused(window);
         self.prompt = pending.cloned().map(|request| {
             let request_id = request.id.clone();
             if request.questions.is_empty() {
                 let agent = self.agent_short_name();
                 let prompt =
                     cx.new(|cx| PermissionPrompt::new(request, &self.cwd, agent, window, cx));
-                Self::show_prompt(request_id, prompt, window, cx)
+                Self::show_prompt(request_id, prompt, has_draft, window, cx)
             } else {
                 let prompt = cx.new(|cx| QuestionPrompt::new(&request, window, cx));
-                Self::show_prompt(request_id, prompt, window, cx)
+                Self::show_prompt(request_id, prompt, has_draft, window, cx)
             }
         });
-        if had_focus {
-            let focus = self.focus_handle(cx);
+        if answering || (in_composer && !has_draft) {
+            let focus = match &self.prompt {
+                Some(prompt) => prompt.focus.clone(),
+                None => self.composer.read(cx).focus_handle(cx),
+            };
             window.focus(&focus, cx);
         }
         cx.notify();
@@ -64,6 +70,7 @@ impl ChatView {
     fn show_prompt<P: Render + Focusable + EventEmitter<Answered>>(
         request_id: String,
         prompt: Entity<P>,
+        above_draft: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> ShownPrompt {
@@ -74,15 +81,14 @@ impl ChatView {
             request_id,
             focus: prompt.focus_handle(cx),
             view: prompt.into(),
+            above_draft,
             _answered: answered,
         }
     }
 
-    pub(super) fn chat_focused(&self, window: &Window, cx: &gpui_kit::App) -> bool {
-        self.composer.read(cx).focus_handle(cx).is_focused(window)
-            || self
-                .prompt
-                .as_ref()
-                .is_some_and(|prompt| prompt.focus.contains_focused(window, cx))
+    fn prompt_focused(&self, window: &Window, cx: &gpui_kit::App) -> bool {
+        self.prompt
+            .as_ref()
+            .is_some_and(|prompt| prompt.focus.contains_focused(window, cx))
     }
 }

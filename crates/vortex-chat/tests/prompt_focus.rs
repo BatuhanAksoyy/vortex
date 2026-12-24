@@ -1,0 +1,148 @@
+//! Who has the keyboard when a permission or question card opens: a card
+//! must not read what is being typed into the message box as its answer.
+
+// Inside a `cfg(test)` module so helpers may `expect`, like unit tests.
+#[cfg(test)]
+mod common;
+
+#[cfg(test)]
+mod prompt_focus {
+    use gpui_kit::TestAppContext;
+    use gpui_kit::test::TestWindowExt;
+    use serde_json::json;
+    use vortex_agent::{
+        AgentEvent, Decision, PermissionRequest, Question, QuestionOption, Remember, SessionCommand,
+    };
+    use vortex_chat::Status;
+
+    use super::common::Harness;
+
+    fn request(id: &str) -> PermissionRequest {
+        PermissionRequest {
+            subagent: None,
+            id: id.into(),
+            tool: "Bash".into(),
+            input: json!({ "command": "touch a.txt" }),
+            description: None,
+            remember: Some(Remember::Rules(vec!["Bash(touch:*)".into()])),
+            questions: Vec::new(),
+        }
+    }
+
+    fn questions() -> PermissionRequest {
+        let options = ["Red", "Blue"].map(|label| QuestionOption {
+            label: label.into(),
+            description: String::new(),
+        });
+        PermissionRequest {
+            tool: "AskUserQuestion".into(),
+            remember: None,
+            questions: vec![Question {
+                text: "Which color?".into(),
+                header: "Color".into(),
+                options: options.into(),
+                multi_select: false,
+            }],
+            ..request("ask-1")
+        }
+    }
+
+    fn allowed(id: &str) -> SessionCommand {
+        SessionCommand::Permission {
+            request_id: id.into(),
+            decision: Decision::Allow,
+        }
+    }
+
+    /// A chat mid-turn with `draft` typed into its box when `asked` comes.
+    fn asked_while_typing(
+        cx: &mut TestAppContext,
+        draft: &str,
+        asked: PermissionRequest,
+    ) -> Harness {
+        let harness = Harness::new(cx);
+        harness.type_and_send(cx, "make a file");
+        harness.commands();
+        harness.with_window(cx, |window, cx| window.input(draft, cx));
+        harness.emit(cx, AgentEvent::PermissionRequest(asked));
+        harness
+    }
+
+    /// Sends what the box holds and says what it was, as the turn under way
+    /// keeps the message waiting.
+    fn send(harness: &Harness, cx: &mut TestAppContext) -> Vec<String> {
+        press(harness, cx, "enter");
+        cx.update(|cx| {
+            let view = harness.view.read(cx);
+            view.waiting().map(|m| m.text.clone()).collect()
+        })
+    }
+
+    fn shown(harness: &Harness, cx: &mut TestAppContext, id: &'static str) -> bool {
+        harness.with_window(cx, |window, _| window.try_find(id).is_some())
+    }
+
+    fn press(harness: &Harness, cx: &mut TestAppContext, key: &str) {
+        harness.with_window(cx, |window, cx| window.press(key, cx));
+    }
+
+    fn click(harness: &Harness, cx: &mut TestAppContext, id: &'static str) {
+        harness.with_window(cx, |window, cx| window.click(id, cx));
+    }
+
+    #[gpui_kit::test]
+    fn keys_typed_into_a_draft_never_answer_a_permission(cx: &mut TestAppContext) {
+        let harness = asked_while_typing(cx, "step ", request("req-1"));
+        for key in ["1", "4", "a"] {
+            press(&harness, cx, key);
+        }
+        assert_eq!(send(&harness, cx), ["step 14a"], "no letter is lost");
+        assert_eq!(harness.commands(), [], "and nothing is approved");
+        assert!(shown(&harness, cx, "permission-prompt"), "it still waits");
+        assert_eq!(harness.status(cx), Status::Running);
+    }
+
+    #[gpui_kit::test]
+    fn keys_typed_into_a_draft_never_answer_a_question(cx: &mut TestAppContext) {
+        let harness = asked_while_typing(cx, "pick", questions());
+        for key in ["space", "1"] {
+            press(&harness, cx, key);
+        }
+        assert_eq!(send(&harness, cx), ["pick 1"]);
+        assert_eq!(harness.commands(), []);
+        assert!(shown(&harness, cx, "question-prompt"));
+    }
+
+    #[gpui_kit::test]
+    fn a_card_opens_above_the_draft(cx: &mut TestAppContext) {
+        let harness = asked_while_typing(cx, "half a thought", request("req-1"));
+        harness.with_window(cx, |window, _| {
+            let card = window.find("permission-prompt").bounds();
+            let composer = window.find("chat-composer").bounds();
+            assert!(card.bottom() <= composer.top());
+        });
+    }
+
+    #[gpui_kit::test]
+    fn a_click_gives_the_card_the_keys_and_an_answer_gives_them_back(cx: &mut TestAppContext) {
+        let harness = asked_while_typing(cx, "wait", request("req-1"));
+        harness.emit(cx, AgentEvent::PermissionRequest(request("req-2")));
+        click(&harness, cx, "permission-title");
+        press(&harness, cx, "1");
+        assert_eq!(harness.commands(), [allowed("req-1")]);
+        press(&harness, cx, "1");
+        assert_eq!(harness.commands(), [allowed("req-2")], "answered in a row");
+        press(&harness, cx, "1");
+        assert_eq!(send(&harness, cx), ["wait1"], "the draft goes on");
+        assert_eq!(harness.commands(), []);
+    }
+
+    #[gpui_kit::test]
+    fn an_empty_box_makes_way_for_the_card(cx: &mut TestAppContext) {
+        let harness = asked_while_typing(cx, "", request("req-1"));
+        assert!(!shown(&harness, cx, "chat-composer"));
+        press(&harness, cx, "1");
+        assert_eq!(harness.commands(), [allowed("req-1")]);
+        assert!(shown(&harness, cx, "chat-composer"));
+    }
+}
