@@ -1,4 +1,4 @@
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, bail};
 use async_process::{Child, ChildStdin, Stdio};
@@ -113,6 +113,13 @@ impl AgentBackend for AcpBackend {
         Ok(providers::connect(self.program.path(), provider))
     }
 
+    fn settings_file(&self) -> Option<PathBuf> {
+        match self.agent {
+            Agent::OpenCode => Some(config_folder()?.join("opencode/opencode.json")),
+            Agent::Antigravity => None,
+        }
+    }
+
     fn sign_in_command(&self) -> Option<String> {
         // Single quotes keep a path with spaces whole; none of the
         // characters inside them is special to the shell.
@@ -143,12 +150,20 @@ impl AgentBackend for AcpBackend {
     }
 }
 
+/// Where `OpenCode` looks for its own, which is under `~/.config` on every
+/// system.
+fn config_folder() -> Option<PathBuf> {
+    let named = std::env::var_os("XDG_CONFIG_HOME").filter(|it| !it.is_empty());
+    let home = || std::env::home_dir().map(|home| home.join(".config"));
+    named.map(PathBuf::from).or_else(home)
+}
+
 /// What a session's driver starts with.
 struct Launch {
     translator: Translator,
     /// Kept until the session ends, for an agent that reads it from a file.
     instructions: Option<tempfile::NamedTempFile>,
-    program: std::path::PathBuf,
+    program: PathBuf,
 }
 
 enum Input {

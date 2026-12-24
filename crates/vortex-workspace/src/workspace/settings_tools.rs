@@ -3,10 +3,10 @@
 
 use std::{fmt::Write as _, path::Path};
 
-use gpui_kit::{Context, Window};
+use gpui_kit::{App, Context, Window, component::ThemeMode};
 use serde_json::Value;
 use vortex_bridge::{Reply, SettingsCall, SettingsScope};
-use vortex_settings::{CATALOG, Kind, Layers, Scope};
+use vortex_settings::{CATALOG, Entry, Kind, Layers, Scope, UNLISTED};
 
 use super::Workspace;
 
@@ -24,9 +24,15 @@ impl Workspace {
         };
         match call {
             SettingsCall::Get { key: Some(key) } => describe_one(&layers, &key),
-            SettingsCall::Get { key: None } => Reply::text(describe_all(&layers)),
+            SettingsCall::Get { key: None } => Reply::text(describe_all(&layers, cx)),
             SettingsCall::Set { key, value, scope } => {
-                let reply = set(layers, &key, value, scope);
+                let checked = value
+                    .as_ref()
+                    .map_or(Ok(()), |value| crate::config::check(&key, value, cx));
+                let reply = match checked {
+                    Ok(()) => set(layers, &key, value, scope),
+                    Err(error) => Reply::failed(format!("Not set: {error:#}.")),
+                };
                 if !reply.error {
                     self.reload_config(window, cx);
                 }
@@ -37,11 +43,6 @@ impl Workspace {
 }
 
 fn set(mut layers: Layers, key: &str, value: Option<Value>, scope: SettingsScope) -> Reply {
-    if let Some(value) = &value
-        && let Err(error) = vortex_settings::check(key, value)
-    {
-        return Reply::failed(format!("{error:#}"));
-    }
     let (scope, place) = match scope {
         SettingsScope::User => (Scope::Global, "every project"),
         SettingsScope::Project => (Scope::Project, "this project"),
@@ -68,11 +69,8 @@ fn describe_one(layers: &Layers, key: &str) -> Reply {
     }
 }
 
-fn describe_all(layers: &Layers) -> String {
-    let mut told = String::from(
-        "Vortex's settings, as the settings page shows them. Others, such as commit rules and \
-         excluded files, are in the default settings and can be set by their keys too.\n",
-    );
+fn describe_all(layers: &Layers, cx: &App) -> String {
+    let mut told = String::from("Vortex's settings, as the settings page shows them.\n");
     for entry in CATALOG {
         let (value, from) = layers.value(Scope::Project, &entry.path());
         let value = value.map_or_else(String::new, Value::to_string);
@@ -86,7 +84,14 @@ fn describe_all(layers: &Layers) -> String {
         if !entry.description.is_empty() {
             let _ = write!(told, ". {}", entry.description);
         }
-        let _ = write!(told, " Takes {}.", takes(entry.kind));
+        let _ = write!(told, " Takes {}.", takes(entry, cx));
+    }
+    told.push_str("\n\nOthers, which the page does not show and can be set the same way:\n");
+    for (key, about) in UNLISTED {
+        let path: Vec<&str> = key.split('.').collect();
+        let (value, from) = layers.value(Scope::Project, &path);
+        let value = value.map_or_else(String::new, Value::to_string);
+        let _ = write!(told, "\n- `{key}` = {value} ({}): {about}.", source(from));
     }
     told
 }
@@ -100,12 +105,17 @@ fn source(from: Option<Scope>) -> &'static str {
     }
 }
 
-fn takes(kind: Kind) -> String {
-    match kind {
+fn takes(entry: &Entry, cx: &App) -> String {
+    let themes = |mode| {
+        let names = crate::appearance::theme_names(mode, cx);
+        format!("one of \"{}\"", names.join("\", \""))
+    };
+    match entry.kind {
         Kind::Toggle => "true or false".to_owned(),
         Kind::Number { min, max, .. } => format!("a number from {min} to {max}"),
         Kind::Text => "text".to_owned(),
-        Kind::Theme => "a theme's name, such as \"Vortex Dark\"".to_owned(),
+        Kind::Theme if entry.key == "theme.light" => themes(ThemeMode::Light),
+        Kind::Theme => themes(ThemeMode::Dark),
         Kind::Choice(options) => {
             let values: Vec<String> = options.iter().map(|(it, _)| format!("\"{it}\"")).collect();
             format!("one of {}", values.join(", "))
@@ -120,21 +130,11 @@ mod tests {
     use super::*;
 
     /// Only the project's scope, so the user's own file is never written.
-    #[test]
-    fn an_agent_changes_a_projects_setting_and_reads_it_back() {
+    #[gpui_kit::test]
+    fn an_agent_changes_a_projects_setting_and_reads_it_back(cx: &mut gpui_kit::TestAppContext) {
+        cx.update(gpui_kit::init);
         let project = tempfile::tempdir().unwrap();
         let read = || Layers::read(Some(project.path()), Value::Null).unwrap();
-        let wrong = set(
-            read(),
-            "editor.font_size",
-            Some(json!("big")),
-            SettingsScope::Project,
-        );
-        assert!(wrong.error);
-        assert!(
-            !project.path().join(".vortex").exists(),
-            "nothing is written"
-        );
         let reply = set(
             read(),
             "editor.font_size",
@@ -150,7 +150,12 @@ mod tests {
             read_back,
             Reply::text("`editor.font_size` is 17, set for this project.")
         );
-        assert!(describe_all(&read()).contains("- `editor.font_size` = 17 (set for this project)"));
+        let all = cx.update(|cx| describe_all(&read(), cx));
+        assert!(all.contains("- `editor.font_size` = 17 (set for this project)"));
+        assert!(
+            all.contains("- `git.commit.subject_max` = 72 (the default)"),
+            "{all}"
+        );
         let reset = set(read(), "editor.font_size", None, SettingsScope::Project);
         assert!(!reset.error, "{reset:?}");
         assert!(describe_one(&read(), "editor.nope").error);

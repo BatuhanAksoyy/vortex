@@ -39,6 +39,7 @@ gpui_kit::assets::icon_assets!(
         Globe,
         Image,
         Keyboard,
+        ListFilter,
         Lock,
         Maximize,
         MessageSquare,

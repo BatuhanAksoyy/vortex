@@ -223,6 +223,17 @@ impl Project {
 
     /// Opens `path` in the editor and selects it in the tree.
     pub fn open(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_at(path, None, window, cx);
+    }
+
+    /// Opens `path` as [`open`](Self::open) does, at `line` counted from 0.
+    pub fn open_at(
+        &mut self,
+        path: PathBuf,
+        line: Option<u32>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         // Git names files by the repository's real path.
         let path = match vortex_sys::canonical(&self.root) {
             Ok(real) => path
@@ -235,7 +246,7 @@ impl Project {
                 .update(cx, |files, cx| files.reveal(relative, cx));
         }
         self.files_page
-            .update(cx, |files, cx| files.open_in_editor(path, None, window, cx));
+            .update(cx, |files, cx| files.open_in_editor(path, line, window, cx));
     }
 }
 

@@ -91,6 +91,25 @@ impl Workspace {
         self.open_user_file(vortex_settings::user_settings_path(), "{\n}\n", window, cx);
     }
 
+    /// The settings file of `scope`: the user's, or the shown project's.
+    pub(super) fn open_settings_file(
+        &mut self,
+        scope: vortex_settings::Scope,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let project = self
+            .shown_root
+            .as_deref()
+            .filter(|_| scope == vortex_settings::Scope::Project)
+            .map(|root| {
+                let [shared, _] = vortex_settings::project_settings_paths(root);
+                shared
+            });
+        let file = project.or_else(vortex_settings::user_settings_path);
+        self.open_user_file(file, "{\n}\n", window, cx);
+    }
+
     pub fn open_user_keybindings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.open_user_file(
             vortex_settings::user_keybindings_path(),

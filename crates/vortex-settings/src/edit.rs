@@ -12,6 +12,8 @@ use jsonc_parser::{
 };
 use serde_json::Value;
 
+use crate::load::parse_jsonc;
+
 /// The value `layer` holds at `key`.
 #[must_use]
 pub fn get<'a>(layer: &'a Value, key: &[&str]) -> Option<&'a Value> {
@@ -63,6 +65,9 @@ pub fn set_in_file(path: &Path, key: &[&str], value: Option<&Value>) -> anyhow::
     } else {
         &text
     };
+    // The editor below forgives mistakes that reading does not, so it would
+    // add to a file nothing of which is in use.
+    parse_jsonc(text).with_context(|| format!("{} has a mistake", path.display()))?;
     let root = CstRootNode::parse(text, &ParseOptions::default())
         .map_err(|error| anyhow::anyhow!("{}: {error}", path.display()))?;
     let object = root.object_value_or_set();

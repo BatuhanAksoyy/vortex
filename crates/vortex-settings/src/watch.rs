@@ -12,6 +12,7 @@ use notify::{EventKind, RecommendedWatcher, RecursiveMode, Watcher as _};
 /// editors often save by replacing the file and the files may not exist yet.
 pub struct FileWatcher {
     _watcher: RecommendedWatcher,
+    waits_for_folder: bool,
 }
 
 impl FileWatcher {
@@ -25,6 +26,7 @@ impl FileWatcher {
             .iter()
             .cloned()
             .chain(files.iter().filter_map(|file| real_path(file)))
+            .chain(files.iter().filter_map(|file| missing_folder(file)))
             .collect();
         let mut watcher =
             notify::recommended_watcher(move |result: notify::Result<notify::Event>| {
@@ -36,12 +38,22 @@ impl FileWatcher {
             })
             .context("cannot start file watcher")?;
 
-        for dir in existing_parent_dirs(files) {
+        for dir in watched_dirs(files) {
             watcher
                 .watch(&dir, RecursiveMode::NonRecursive)
                 .with_context(|| format!("cannot watch {}", dir.display()))?;
         }
-        Ok(Self { _watcher: watcher })
+        Ok(Self {
+            _watcher: watcher,
+            waits_for_folder: files.iter().any(|file| missing_folder(file).is_some()),
+        })
+    }
+
+    /// Whether some file's folder was not there yet. Its creation counts as
+    /// a change, after which a new watcher can watch inside it.
+    #[must_use]
+    pub fn waits_for_folder(&self) -> bool {
+        self.waits_for_folder
     }
 }
 
@@ -55,11 +67,18 @@ fn real_path(file: &Path) -> Option<PathBuf> {
     Some(folder.join(file.file_name()?))
 }
 
-fn existing_parent_dirs(files: &[PathBuf]) -> HashSet<PathBuf> {
+/// The topmost folder on the way to `file` that does not exist.
+fn missing_folder(file: &Path) -> Option<PathBuf> {
+    let folders = file.ancestors().skip(1);
+    let missing = folders.take_while(|folder| !folder.as_os_str().is_empty() && !folder.is_dir());
+    missing.last().map(Path::to_path_buf)
+}
+
+/// Each file's folder or, until there is one, the closest folder above it.
+fn watched_dirs(files: &[PathBuf]) -> HashSet<PathBuf> {
     files
         .iter()
-        .filter_map(|file| file.parent())
-        .filter(|dir| dir.is_dir())
+        .filter_map(|file| file.ancestors().skip(1).find(|folder| folder.is_dir()))
         .map(Path::to_path_buf)
         .collect()
 }
@@ -84,6 +103,31 @@ mod tests {
         std::fs::write(&other, "{}").unwrap();
         assert!(receiver.recv_timeout(Duration::from_millis(300)).is_err());
 
+        std::fs::write(&watched, "{}").unwrap();
+        assert!(receiver.recv_timeout(Duration::from_secs(5)).is_ok());
+    }
+
+    #[test]
+    fn a_folder_made_later_is_told_and_then_watched() {
+        let dir = tempfile::tempdir().unwrap();
+        let watched = dir.path().join("vortex/settings.json");
+        let (sender, receiver) = mpsc::channel();
+        let watch = || {
+            let sender = sender.clone();
+            FileWatcher::new(std::slice::from_ref(&watched), move || {
+                let _ = sender.send(());
+            })
+            .unwrap()
+        };
+        let waiting = watch();
+        assert!(waiting.waits_for_folder());
+        std::fs::create_dir(dir.path().join("vortex")).unwrap();
+        assert!(receiver.recv_timeout(Duration::from_secs(5)).is_ok());
+
+        let watching = watch();
+        assert!(!watching.waits_for_folder());
+        drop(waiting);
+        while receiver.try_recv().is_ok() {}
         std::fs::write(&watched, "{}").unwrap();
         assert!(receiver.recv_timeout(Duration::from_secs(5)).is_ok());
     }

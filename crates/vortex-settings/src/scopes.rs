@@ -32,14 +32,25 @@ pub struct Layers {
     project_file: Option<PathBuf>,
     /// The project's personal file, which goes over the shared one.
     project_local: Option<PathBuf>,
+    broken: Vec<BrokenFile>,
+}
+
+/// A settings file that cannot be read, so nothing in it is in use.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BrokenFile {
+    pub path: PathBuf,
+    /// Where the mistake is, counted from 1, when it is one of writing.
+    pub line: Option<usize>,
+    pub problem: String,
 }
 
 impl Layers {
     /// The layers of the project at `project`, if any, and of a chat whose
-    /// own settings are `chat`.
+    /// own settings are `chat`. A file that cannot be read sets nothing and
+    /// is one of [`broken`](Self::broken).
     ///
     /// # Errors
-    /// When a settings file cannot be read or is not a JSON object.
+    /// When the settings Vortex comes with cannot be read.
     pub fn read(project: Option<&Path>, chat: Value) -> anyhow::Result<Self> {
         let (shared, local) = match project.map(project_settings_paths) {
             Some([shared, local]) => (Some(shared), Some(local)),
@@ -53,10 +64,33 @@ impl Layers {
             global_file: user_settings_path(),
             project_file: shared,
             project_local: local,
+            broken: Vec::new(),
         };
-        layers.reread(Scope::Global)?;
-        layers.reread(Scope::Project)?;
+        layers.reread(Scope::Global);
+        layers.reread(Scope::Project);
         Ok(layers)
+    }
+
+    /// The files that could not be read, whose settings are not in use.
+    #[must_use]
+    pub fn broken(&self) -> &[BrokenFile] {
+        &self.broken
+    }
+
+    /// The file changes at `scope` are written to; a chat's have none.
+    #[must_use]
+    pub fn file(&self, scope: Scope) -> Option<&Path> {
+        match scope {
+            Scope::Global => self.global_file.as_deref(),
+            Scope::Project => self.project_file.as_deref(),
+            Scope::Chat => None,
+        }
+    }
+
+    /// What `key` is with nothing set.
+    #[must_use]
+    pub fn default_of(&self, key: &[&str]) -> Option<&Value> {
+        get(&self.defaults, key)
     }
 
     /// Whether there is a project to set settings for.
@@ -92,19 +126,16 @@ impl Layers {
     /// # Errors
     /// When the scope's file cannot be read or written, or there is none.
     pub fn set(&mut self, scope: Scope, key: &[&str], value: Option<Value>) -> anyhow::Result<()> {
-        let file = match scope {
-            Scope::Chat => {
-                set_in_value(&mut self.chat, key, value);
-                return Ok(());
-            }
-            Scope::Global => self.global_file.as_deref(),
-            Scope::Project => self.project_file.as_deref(),
-        };
-        let Some(file) = file else {
+        if scope == Scope::Chat {
+            set_in_value(&mut self.chat, key, value);
+            return Ok(());
+        }
+        let Some(file) = self.file(scope) else {
             anyhow::bail!("there is no settings file for {scope:?}");
         };
         set_in_file(file, key, value.as_ref())?;
-        self.reread(scope)
+        self.reread(scope);
+        Ok(())
     }
 
     fn layer(&self, scope: Scope) -> &Value {
@@ -115,18 +146,37 @@ impl Layers {
         }
     }
 
-    fn reread(&mut self, scope: Scope) -> anyhow::Result<()> {
-        let read = |file: Option<&Path>| file.map_or(Ok(Value::Null), read_layer);
+    fn reread(&mut self, scope: Scope) {
         match scope {
-            Scope::Global => self.global = read(self.global_file.as_deref())?,
+            Scope::Global => self.global = self.read_file(self.global_file.clone()),
             Scope::Project => {
-                let mut project = read(self.project_file.as_deref())?;
-                merge(&mut project, read(self.project_local.as_deref())?);
+                let mut project = self.read_file(self.project_file.clone());
+                merge(&mut project, self.read_file(self.project_local.clone()));
                 self.project = project;
             }
             Scope::Chat => {}
         }
-        Ok(())
+    }
+
+    fn read_file(&mut self, file: Option<PathBuf>) -> Value {
+        let none = Value::Object(serde_json::Map::new());
+        let Some(path) = file else {
+            return none;
+        };
+        self.broken.retain(|broken| broken.path != path);
+        let read = read_layer(&path).and_then(|layer| {
+            crate::load::with_session(&self.defaults, &layer)?;
+            Ok(layer)
+        });
+        read.unwrap_or_else(|error| {
+            let mistake = error.downcast_ref::<serde_json_lenient::Error>();
+            self.broken.push(BrokenFile {
+                line: mistake.map(serde_json_lenient::Error::line),
+                problem: format!("{error:#}"),
+                path,
+            });
+            none
+        })
     }
 }
 
@@ -181,6 +231,29 @@ mod tests {
         let shared = std::fs::read_to_string(dir.path().join(".vortex/settings.json")).unwrap();
         assert!(!shared.contains("after_commit"), "{shared}");
         assert_eq!(at(&layers, Scope::Project).1, Some(Scope::Global));
+    }
+
+    #[test]
+    fn a_file_with_a_mistake_is_named_and_the_others_still_count() {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path().join(".vortex");
+        std::fs::create_dir(&folder).unwrap();
+        let shared = folder.join("settings.json");
+        std::fs::write(&shared, "{\n  \"ui\": {}\n  \"git\": {}\n}").unwrap();
+        let local = r#"{"git": {"push": {"policy": "never"}}}"#;
+        std::fs::write(folder.join("local.json"), local).unwrap();
+        let mut layers = Layers::read(Some(dir.path()), json!({})).unwrap();
+        let broken = layers.broken().iter().find(|it| it.path == shared);
+        assert_eq!(broken.unwrap().line, Some(3));
+        assert_eq!(at(&layers, Scope::Project).0, Some(&json!("never")));
+        let changed = layers.set(Scope::Project, &POLICY, Some(json!("manual")));
+        assert!(changed.is_err(), "nothing is written over the mistake");
+
+        std::fs::write(&shared, "{}").unwrap();
+        layers
+            .set(Scope::Project, &["ui", "font_size"], None)
+            .unwrap();
+        assert!(layers.broken().iter().all(|it| it.path != shared));
     }
 
     #[test]

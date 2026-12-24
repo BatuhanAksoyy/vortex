@@ -126,7 +126,11 @@ pub struct Workspace {
     processes_page: Option<(Entity<ProcessesDialog>, Subscription)>,
     /// The settings page, shown over the panels and chats while open.
     settings_page: Option<(Entity<SettingsPage>, Subscription)>,
+    /// What Tab goes round in while the settings or the shortcuts are open.
+    dialog_focus: FocusHandle,
     shortcuts_page: Option<(Entity<ShortcutsPage>, Subscription)>,
+    /// What the last reading of the settings found wrong with them.
+    settings_problems: Vec<String>,
     /// Quick open or the command palette, alive while its dialog is open.
     picker: Option<gpui_kit::AnyWeakEntity>,
     focus_handle: FocusHandle,
@@ -205,7 +209,9 @@ impl Workspace {
             _git_watch: Self::watch_git(cx),
             processes_page: None,
             settings_page: None,
+            dialog_focus: cx.focus_handle(),
             shortcuts_page: None,
+            settings_problems: Vec::new(),
             picker: None,
             focus_handle: cx.focus_handle(),
             config_watch: None,

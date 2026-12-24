@@ -5,6 +5,18 @@
 
 use gpui_kit::{App, Global};
 
+/// The colors offered for a harness, beside its own.
+pub const HARNESS_COLORS: [(u32, &str); 8] = [
+    (0xe5_48_4d, "Red"),
+    (0xf7_6b_15, "Orange"),
+    (0xff_b2_24, "Amber"),
+    (0x30_a4_6c, "Green"),
+    (0x12_a5_94, "Teal"),
+    (0x3e_63_dd, "Blue"),
+    (0x8e_4e_c6, "Violet"),
+    (0xd6_40_9f, "Pink"),
+];
+
 /// A button or meter that can be moved or hidden.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Item {

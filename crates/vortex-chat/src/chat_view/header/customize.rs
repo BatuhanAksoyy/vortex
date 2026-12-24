@@ -25,25 +25,13 @@ use frame::{DraggedItem, caption, editable};
 
 use crate::chat_view::{ChatEvent, ChatView};
 use crate::{
-    look::{ChatLook, Item, Spot, UsageShown},
+    look::{ChatLook, HARNESS_COLORS, Item, Spot, UsageShown},
     scale::ScaledButton as _,
     spinner::Brand,
 };
 
-/// The colors offered for a harness, beside its own.
 /// The least the strip's start keeps: a button and the gap after it.
 const START_LEAST: f32 = 36.;
-
-const COLORS: [(u32, &str); 8] = [
-    (0xe5_48_4d, "Red"),
-    (0xf7_6b_15, "Orange"),
-    (0xff_b2_24, "Amber"),
-    (0x30_a4_6c, "Green"),
-    (0x12_a5_94, "Teal"),
-    (0x3e_63_dd, "Blue"),
-    (0x8e_4e_c6, "Violet"),
-    (0xd6_40_9f, "Pink"),
-];
 
 impl ChatView {
     /// The items of `spot`; in customize mode each can be dragged, and the
@@ -271,7 +259,11 @@ impl ChatView {
     fn color_choice(look: &ChatLook, brand: Brand, cx: &Context<Self>) -> AnyElement {
         let current = look.color(brand);
         let own = std::iter::once((None, "Its own"));
-        let offered = own.chain(COLORS.iter().map(|(color, name)| (Some(*color), *name)));
+        let offered = own.chain(
+            HARNESS_COLORS
+                .iter()
+                .map(|(color, name)| (Some(*color), *name)),
+        );
         let swatches = offered.map(|(color, name)| {
             let shown = color.map_or_else(|| brand.own_color(cx), |color| rgb(color).into());
             div()

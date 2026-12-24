@@ -114,6 +114,13 @@ fn resolve_theme(
     themes.get(fallback).cloned()
 }
 
+/// The themes for `mode`, by name.
+pub fn theme_names(mode: ThemeMode, cx: &App) -> Vec<String> {
+    let themes = ThemeRegistry::global(cx).sorted_themes().into_iter();
+    let fitting = themes.filter(|theme| theme.mode == mode);
+    fitting.map(|theme| theme.name.to_string()).collect()
+}
+
 fn font_or_default(setting: &str, default: &SharedString) -> SharedString {
     if setting.trim().is_empty() {
         default.clone()

@@ -90,10 +90,10 @@ fn page(cx: &mut TestAppContext, harness: &Harness) -> WindowHandle<SettingsPage
             ))),
             ..Default::default()
         };
-        cx.open_window(options, |_, cx| {
+        cx.open_window(options, |window, cx| {
             cx.new(|cx| {
                 let layers = vortex_settings::Layers::read(None, Value::Null).expect("layers");
-                SettingsPage::new(layers, cx).with_harnesses([backend], None, cx)
+                SettingsPage::new(layers, window, cx).with_harnesses([backend], None, cx)
             })
         })
         .expect("window")
@@ -117,8 +117,7 @@ fn a_harness_has_a_page_of_its_own_settings_and_a_change_is_written(cx: &mut Tes
     assert_eq!(*harness.reads.borrow(), 1, "read as the settings open");
     cx.update_window(window.into(), |_, window, cx| {
         window.render_frame(cx);
-        // The sidebar's last page, after Vortex's own sections.
-        window.click("0-8", cx);
+        window.click("settings-nav-codex", cx);
     })
     .expect("window");
     assert!(shown(cx, window, "model"));

@@ -6,7 +6,9 @@ use std::{
     rc::Rc,
 };
 
-use gpui_kit::{App, Global, KeyBinding, KeyBindingContextPredicate};
+use anyhow::{bail, ensure};
+use gpui_kit::{App, Global, KeyBinding, KeyBindingContextPredicate, component::ThemeMode};
+use serde_json::Value;
 use vortex_keymap::{Binding, Keymap, Platform};
 use vortex_settings::{AgentSettings, LoadedSettings, Settings, SettingsSources};
 
@@ -66,6 +68,36 @@ pub fn window_settings<'a>(root: Option<&Path>, cx: &'a App) -> &'a Settings {
 
 /// The settings read from the user's own file only.
 pub const USERS_ALONE: [&str; 2] = ["agents.ask_before_browsing", "agents.claude_in_chrome"];
+
+/// Whether `value` can be `key`: of its kind, a theme that is there, a
+/// program that can be run.
+///
+/// # Errors
+/// When it cannot, with what it could be where that is known.
+pub fn check(key: &str, value: &Value, cx: &App) -> anyhow::Result<()> {
+    vortex_settings::check(key, value)?;
+    let Some(text) = value.as_str() else {
+        return Ok(());
+    };
+    let mode = match key {
+        "theme.light" => ThemeMode::Light,
+        "theme.dark" => ThemeMode::Dark,
+        key if key.starts_with("agents.") && key.ends_with("_path") => {
+            return match crate::programs::chosen(text) {
+                Some(path) if !path.is_file() => bail!("there is no file {}", path.display()),
+                _ => Ok(()),
+            };
+        }
+        _ => return Ok(()),
+    };
+    let names = appearance::theme_names(mode, cx);
+    ensure!(
+        names.iter().any(|name| name == text),
+        "there is no theme \"{text}\" for it; there are {}",
+        names.join(", ")
+    );
+    Ok(())
+}
 
 /// Whether the agent's browser asks before it uses a site.
 pub fn asks_before_browsing(cx: &App) -> bool {

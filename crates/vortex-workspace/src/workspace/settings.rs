@@ -3,11 +3,12 @@
 
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    Anchor, AnyElement, Context, Focusable as _, MouseButton, Pixels, TestSupportExt as _,
+    Anchor, AnyElement, Context, Entity, Focusable as _, MouseButton, Pixels, TestSupportExt as _,
     WeakEntity, Window, anchored,
     assets::IconName as Lucide,
     component::{
-        ActiveTheme as _, Icon, Sizable as _, Size, TITLE_BAR_HEIGHT, WindowExt as _,
+        ActiveTheme as _, FocusTrapElement as _, Icon, Sizable as _, Size, TITLE_BAR_HEIGHT,
+        WindowExt as _,
         button::{Button, ButtonVariants as _},
         menu::{DropdownMenu as _, PopupMenuItem},
         notification::Notification,
@@ -29,7 +30,7 @@ impl Workspace {
     /// Shows the settings page, or closes it when it is shown.
     pub fn toggle_settings_page(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.settings_page.is_some() {
-            self.close_settings_page(window, cx);
+            self.close_settings_page(cx);
         } else {
             self.open_settings_page(window, cx);
         }
@@ -51,34 +52,52 @@ impl Workspace {
         self.shortcuts_page = None;
         let backends: Vec<_> = self.backends.iter().cloned().collect();
         let root = self.shown_root.clone();
-        let page = cx
-            .new(|cx| SettingsPage::new(layers, cx).with_harnesses(backends, root.as_deref(), cx));
-        let events = cx.subscribe_in(&page, window, |this, _, event, window, cx| match event {
-            SettingsPageEvent::Changed => this.reload_config(window, cx),
-            SettingsPageEvent::Close => this.close_settings_page(window, cx),
-            SettingsPageEvent::OpenSettingsFile => {
-                this.close_settings_page(window, cx);
-                this.open_user_settings(window, cx);
-            }
-            // Its sheet opens in the window's own layer, under this dialog.
-            SettingsPageEvent::PairPhone => {
-                this.close_settings_page(window, cx);
-                Self::open_remote_setup(window, cx);
-            }
-            SettingsPageEvent::OpenCommitSettings => {
-                this.close_settings_page(window, cx);
-                this.commit_settings(Scope::Global, window, cx);
-            }
+        let page = cx.new(|cx| {
+            SettingsPage::new(layers, window, cx).with_harnesses(backends, root.as_deref(), cx)
         });
+        let events = cx.subscribe_in(&page, window, Self::on_settings_page);
         page.focus_handle(cx).focus(window, cx);
         self.settings_page = Some((page, events));
         cx.notify();
     }
 
-    pub(super) fn close_settings_page(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    fn on_settings_page(
+        &mut self,
+        _: &Entity<SettingsPage>,
+        event: &SettingsPageEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if matches!(event, SettingsPageEvent::Changed) {
+            self.reload_config(window, cx);
+            return;
+        }
+        // Everything else shows in the window, under this dialog.
         if self.settings_page.take().is_some() {
             self.focus_handle.focus(window, cx);
             cx.notify();
+        }
+        match event {
+            SettingsPageEvent::Changed | SettingsPageEvent::Close => {}
+            SettingsPageEvent::OpenSettingsFile(scope) => {
+                self.open_settings_file(*scope, window, cx);
+            }
+            SettingsPageEvent::OpenFile { path, line } => {
+                let line = line.and_then(|line| u32::try_from(line.saturating_sub(1)).ok());
+                self.open_absolute_at(path.clone(), line, window, cx);
+            }
+            SettingsPageEvent::PairPhone => Self::open_remote_setup(window, cx),
+            SettingsPageEvent::OpenCommitSettings(scope) => {
+                self.commit_settings(*scope, window, cx);
+            }
+            SettingsPageEvent::CheckForUpdates => self.check_for_updates(window, cx),
+        }
+    }
+
+    /// Closes the page with what was typed in it kept.
+    pub(super) fn close_settings_page(&self, cx: &mut Context<Self>) {
+        if let Some((page, _)) = &self.settings_page {
+            page.clone().update(cx, SettingsPage::close);
         }
     }
 
@@ -123,6 +142,10 @@ impl Workspace {
             .shadow_lg()
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .child(page);
+        // Tab goes round in it, not on to the work it covers.
+        let dialog = div()
+            .child(dialog)
+            .focus_trap("settings-trap", &self.dialog_focus);
         let overlay = div()
             .id("settings-overlay")
             .test_support()
@@ -139,7 +162,7 @@ impl Workspace {
                 MouseButton::Left,
                 cx.listener(|this, _, window, cx| {
                     this.close_shortcuts_page(window, cx);
-                    this.close_settings_page(window, cx);
+                    this.close_settings_page(cx);
                 }),
             )
             .child(dialog);

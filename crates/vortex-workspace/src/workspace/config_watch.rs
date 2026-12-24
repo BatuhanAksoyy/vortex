@@ -14,10 +14,13 @@ impl Workspace {
     pub(super) fn watch_config(window: &mut Window, cx: &mut Context<Self>) -> Task<()> {
         let (sender, mut receiver) = futures::channel::mpsc::unbounded::<()>();
         let files = config::watched_files(cx);
-        let watcher = vortex_settings::FileWatcher::new(&files, move || {
-            let _ = sender.unbounded_send(());
-        });
-        let watcher = match watcher {
+        let watch = move || {
+            let sender = sender.clone();
+            vortex_settings::FileWatcher::new(&files, move || {
+                let _ = sender.unbounded_send(());
+            })
+        };
+        let mut watcher = match watch() {
             Ok(watcher) => watcher,
             Err(error) => {
                 let message = format!("Settings will not reload automatically: {error:#}");
@@ -26,10 +29,15 @@ impl Workspace {
             }
         };
         cx.spawn_in(window, async move |this, cx| {
-            let _watcher = watcher;
-            while next_change(&mut receiver, cx.background_executor()).await
-                && this.update_in(cx, Self::reload_config).is_ok()
-            {}
+            let mut alive = true;
+            while alive && next_change(&mut receiver, cx.background_executor()).await {
+                // Before reading, so what is written meanwhile is not missed.
+                watcher = match watcher.waits_for_folder().then(&watch) {
+                    Some(Ok(within)) => within,
+                    _ => watcher,
+                };
+                alive = this.update_in(cx, Self::reload_config).is_ok();
+            }
         })
     }
 
@@ -41,11 +49,32 @@ impl Workspace {
         } else {
             config::applied_root(cx)
         };
-        for message in config::reload(root.as_deref(), cx) {
-            window.push_notification(Notification::warning(message), cx);
-        }
+        let problems = config::reload(root.as_deref(), cx);
+        self.tell_problems(problems, window, cx);
         self.apply_settings(window, cx);
         self.recheck_clis(cx);
+    }
+
+    /// Shows what is wrong with the settings, once and until it is put
+    /// right or the user closes it: every reload finds the same again.
+    fn tell_problems(
+        &mut self,
+        problems: Vec<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        struct SettingsProblems;
+        if self.settings_problems == problems {
+            return;
+        }
+        window.remove_notification::<SettingsProblems>(cx);
+        if !problems.is_empty() {
+            let note = Notification::warning(problems.join("\n"))
+                .id::<SettingsProblems>()
+                .autohide(false);
+            window.push_notification(note, cx);
+        }
+        self.settings_problems = problems;
     }
 
     /// Takes the app's settings back for this window's project, after a

@@ -82,7 +82,7 @@ pub fn apply(agents: &AgentSettings, cx: &mut App) {
 }
 
 /// `path` with `~/` as the home folder; `None` when it is empty.
-fn chosen(path: &str) -> Option<PathBuf> {
+pub(crate) fn chosen(path: &str) -> Option<PathBuf> {
     let path = path.trim();
     if path.is_empty() {
         return None;

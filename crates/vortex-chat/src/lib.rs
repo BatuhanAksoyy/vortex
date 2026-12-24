@@ -46,7 +46,7 @@ pub use chat_view::{
 };
 pub use entry_view::links::{LinkTarget, link_target};
 pub use last_models::LastModels;
-pub use look::{ChatLook, Item as ChatItem, Spot as ChatSpot, UsageShown};
+pub use look::{ChatLook, HARNESS_COLORS, Item as ChatItem, Spot as ChatSpot, UsageShown};
 pub use processes::{
     AgentProcesses, ProcessMeter, ProcessMeterEvent, Processes, ProcessesDialog,
     ProcessesDialogEvent, RemoteProcess, format_cpu, format_memory,

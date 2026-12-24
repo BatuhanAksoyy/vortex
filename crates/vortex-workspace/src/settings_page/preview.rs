@@ -6,7 +6,7 @@
 use gpui_kit::prelude::*;
 use gpui_kit::{
     App, Hsla, SharedString, TestSupportExt as _,
-    component::{ActiveTheme as _, h_flex, setting::SettingItem, v_flex},
+    component::{ActiveTheme as _, h_flex, v_flex},
     div, px,
 };
 
@@ -33,11 +33,7 @@ enum Part {
     Name,
 }
 
-pub(super) fn item(id: &'static str) -> SettingItem {
-    SettingItem::render(move |_, _, cx| sample(id, cx))
-}
-
-fn sample(id: &'static str, cx: &App) -> impl IntoElement + use<> {
+pub(super) fn sample(id: &'static str, cx: &App) -> impl IntoElement + use<> {
     let theme = cx.theme();
     v_flex()
         .id(id)

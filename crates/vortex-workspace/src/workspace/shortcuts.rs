@@ -7,6 +7,7 @@ use gpui_kit::{
 };
 
 use super::Workspace;
+use crate::settings_page::SettingsPage;
 use crate::shortcuts_page::{ShortcutsPage, ShortcutsPageEvent};
 
 impl Workspace {
@@ -29,7 +30,9 @@ impl Workspace {
             window.push_notification(note, cx);
             return;
         };
-        self.settings_page = None;
+        if let Some((page, _)) = self.settings_page.take() {
+            page.update(cx, SettingsPage::keep_typed);
+        }
         let page = cx.new(|cx| ShortcutsPage::new(file, window, cx));
         let events = cx.subscribe_in(&page, window, |this, _, event, window, cx| match event {
             ShortcutsPageEvent::Changed => this.reload_config(window, cx),

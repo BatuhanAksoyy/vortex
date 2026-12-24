@@ -82,6 +82,11 @@ impl Workspace {
         }
     }
 
+    /// The folder the side panel shows: the active session's.
+    pub(crate) fn shown_folder(&self) -> Option<&Path> {
+        self.shown_root.as_deref()
+    }
+
     /// Makes `panel` the chat the user works in; the side panel shows its
     /// project.
     pub(super) fn activate(
@@ -260,12 +265,23 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.open_absolute_at(path, None, window, cx);
+    }
+
+    /// Opens `path` in the editor, at `line` counted from 0.
+    pub(super) fn open_absolute_at(
+        &mut self,
+        path: PathBuf,
+        line: Option<u32>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let Some(project) = self.project(cx).cloned() else {
             // Without a session there is no editor to show it in.
             cx.open_with_system(&path);
             return;
         };
-        project.update(cx, |project, cx| project.open(path, window, cx));
+        project.update(cx, |project, cx| project.open_at(path, line, window, cx));
         self.show_page(crate::side_panel::Page::Files, window, cx);
     }
 
