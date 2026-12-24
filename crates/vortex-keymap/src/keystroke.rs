@@ -20,6 +20,13 @@ fn convert_chord(chord: &str) -> Result<String, String> {
         .filter(|part| !part.is_empty())
         .map(convert_modifier)
         .collect::<Result<Vec<&str>, _>>()?;
+    // In one order, so the same keys are the same text however written.
+    parts.sort_by_key(|part| {
+        ["ctrl", "alt", "shift"]
+            .iter()
+            .position(|it| it == part)
+            .unwrap_or(3)
+    });
     parts.push(&key);
     Ok(parts.join("-"))
 }

@@ -11,7 +11,7 @@ mod keystroke;
 use anyhow::Context as _;
 use serde::Deserialize;
 
-pub use edit::{changes, rebind, reset};
+pub use edit::{changes, rebind, reset, unbind};
 pub use keystroke::to_gpui_keystrokes;
 
 pub const DEFAULT_KEYBINDINGS: &str = include_str!("../assets/default-keybindings.jsonc");
@@ -47,6 +47,9 @@ pub struct Binding {
 #[derive(Debug, Clone, Default)]
 pub struct Keymap {
     pub bindings: Vec<Binding>,
+    /// The commands whose keys were taken out, each with the keystrokes when
+    /// only those were: some commands have keys that are not of this list.
+    pub removed: Vec<(String, Option<String>)>,
     pub diagnostics: Vec<String>,
 }
 
@@ -109,6 +112,7 @@ fn apply(keymap: &mut Keymap, entries: Vec<Entry>, platform: Platform) {
         };
         if let Some(removed) = entry.command.strip_prefix('-') {
             remove(&mut keymap.bindings, removed, keystrokes.as_deref());
+            keymap.removed.push((removed.to_owned(), keystrokes));
             continue;
         }
         let Some(keystrokes) = keystrokes else {

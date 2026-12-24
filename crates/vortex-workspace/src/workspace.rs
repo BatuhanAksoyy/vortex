@@ -44,6 +44,7 @@ mod closing;
 mod config_watch;
 mod conversations;
 mod kept;
+mod key_tools;
 mod layout;
 mod processes;
 mod projects;

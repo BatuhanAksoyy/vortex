@@ -8,7 +8,7 @@ use serde_json::Value;
 use vortex_bridge::{Reply, SettingsCall, SettingsScope};
 use vortex_settings::{CATALOG, Entry, Kind, Layers, Scope, UNLISTED};
 
-use super::Workspace;
+use super::{Workspace, key_tools};
 
 impl Workspace {
     pub(super) fn settings_call(
@@ -18,13 +18,25 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Reply {
+        let call = match about_keys(call, cx) {
+            Ok(reply) => {
+                self.reload_config(window, cx);
+                return reply;
+            }
+            Err(call) => call,
+        };
         let layers = match Layers::read(Some(project), Value::Null) {
             Ok(layers) => layers,
             Err(error) => return Reply::failed(format!("Cannot read the settings: {error:#}")),
         };
         match call {
             SettingsCall::Get { key: Some(key) } => describe_one(&layers, &key),
-            SettingsCall::Get { key: None } => Reply::text(describe_all(&layers, cx)),
+            SettingsCall::Help => key_tools::help(cx),
+            SettingsCall::Get { key: None } => Reply::text(format!(
+                "{}\n\nKeyboard shortcuts:\n{}",
+                describe_all(&layers, cx),
+                key_tools::describe_all(cx)
+            )),
             SettingsCall::Set { key, value, scope } => {
                 let checked = value
                     .as_ref()
@@ -39,6 +51,23 @@ impl Workspace {
                 reply
             }
         }
+    }
+}
+
+/// The answer to a call about a keyboard shortcut; any other call back.
+fn about_keys(call: SettingsCall, cx: &App) -> Result<Reply, SettingsCall> {
+    match &call {
+        SettingsCall::Get { key: Some(key) } => {
+            let command = key_tools::command_of(key).map(str::to_owned);
+            command
+                .map(|it| key_tools::describe_one(&it, cx))
+                .ok_or(call)
+        }
+        SettingsCall::Set { key, value, .. } => {
+            let reply = key_tools::command_of(key).map(|it| key_tools::set(it, value.as_ref(), cx));
+            reply.ok_or(call)
+        }
+        SettingsCall::Get { key: None } | SettingsCall::Help => Err(call),
     }
 }
 

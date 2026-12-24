@@ -1,8 +1,10 @@
 //! The keyboard shortcuts page, beside the work like the settings page:
-//! every command with its keys, searched by name, id or key. A command's
-//! keys are recorded by pressing them and written to the user's
-//! `keybindings.json`, keeping its comments.
+//! every command and what the text boxes do by themselves, with their keys,
+//! searched by name, id or key. Keys are recorded by pressing them and
+//! written to the user's `keybindings.json`, keeping its comments.
 
+mod recording;
+mod rows;
 #[cfg(test)]
 mod tests;
 
@@ -11,14 +13,12 @@ use std::path::PathBuf;
 use gpui_kit::prelude::*;
 use gpui_kit::{
     AnyElement, App, Context, Entity, EventEmitter, FocusHandle, Focusable, KeyDownEvent,
-    Keystroke, SharedString, Subscription, TestSupportExt, Window,
-    assets::IconName as Lucide,
+    SharedString, Subscription, TestSupportExt, Window,
     component::{
         ActiveTheme, IconName, Sizable as _,
         button::{Button, ButtonVariants as _},
         h_flex,
         input::{Input, InputEvent, InputState},
-        kbd::Kbd,
         v_flex,
     },
     div,
@@ -26,7 +26,12 @@ use gpui_kit::{
 use vortex_chat::scale::{BAR_HEIGHT, ScaledButton as _};
 use vortex_keymap::{Keymap, Platform};
 
-use crate::commands::{COMMANDS, CommandSpec};
+use crate::{
+    commands::{COMMANDS, TEXT_COMMANDS},
+    keys,
+};
+pub(crate) use recording::alone;
+use recording::{Asked, Recording};
 
 pub enum ShortcutsPageEvent {
     /// The file was written; the window binds the keys again.
@@ -42,15 +47,33 @@ pub struct ShortcutsPage {
     user: String,
     keymap: Keymap,
     search: Entity<InputState>,
-    /// The command whose keys are being pressed, and what takes them
-    /// before any binding can act on them.
-    recording: Option<(&'static str, Subscription)>,
+    recording: Option<Recording>,
+    asked: Option<Asked>,
     error: Option<SharedString>,
     focus: FocusHandle,
     _search: Subscription,
 }
 
 impl EventEmitter<ShortcutsPageEvent> for ShortcutsPage {}
+
+/// A command of the list.
+#[derive(Clone, Copy)]
+struct Listed {
+    id: &'static str,
+    label: &'static str,
+}
+
+impl Listed {
+    fn new(id: &'static str, label: &'static str) -> Self {
+        Self { id, label }
+    }
+
+    /// Whether `query`, in lower case, is about it or its `keys`.
+    fn matches(&self, query: &str, keys: &[String]) -> bool {
+        let found = |text: &str| text.to_lowercase().contains(query);
+        found(self.label) || found(self.id) || keys.iter().any(|keys| found(&keys::worded(keys)))
+    }
+}
 
 impl ShortcutsPage {
     pub fn new(file: PathBuf, window: &mut Window, cx: &mut Context<Self>) -> Self {
@@ -66,6 +89,7 @@ impl ShortcutsPage {
             keymap: Keymap::default(),
             search,
             recording: None,
+            asked: None,
             error: None,
             focus: cx.focus_handle(),
             _search: subscription,
@@ -84,39 +108,9 @@ impl ShortcutsPage {
         cx.notify();
     }
 
-    /// The keys bound to `command`, in GPUI syntax.
-    fn keys(&self, command: &str) -> Vec<&str> {
-        let bound = self.keymap.bindings.iter();
-        let bound = bound.filter(|binding| binding.command == command);
-        bound.map(|binding| binding.keystrokes.as_str()).collect()
-    }
-
-    /// Waits for the keys of `command`; Escape gives up.
-    fn record(&mut self, command: &'static str, cx: &mut Context<Self>) {
-        let page = cx.entity().downgrade();
-        let taking = cx.intercept_keystrokes(move |event, _, cx| {
-            let keystroke = event.keystroke.clone();
-            if keystroke.is_modifier_key() {
-                return;
-            }
-            cx.stop_propagation();
-            let _ = page.update(cx, |page, cx| page.pressed(&keystroke, cx));
-        });
-        self.recording = Some((command, taking));
-        self.error = None;
-        cx.notify();
-    }
-
-    fn pressed(&mut self, keystroke: &Keystroke, cx: &mut Context<Self>) {
-        let Some((command, _)) = self.recording.take() else {
-            return;
-        };
-        if keystroke.key == "escape" && !keystroke.modifiers.modified() {
-            cx.notify();
-            return;
-        }
-        let keys = vscode_keys(keystroke);
-        self.write(|user| vortex_keymap::rebind(user, command, Some(&keys)), cx);
+    /// The keys of `command`, as the keymap writes them.
+    fn keys(&self, command: &str, cx: &App) -> Vec<String> {
+        keys::keys_of(command, &self.keymap, cx)
     }
 
     fn write(
@@ -141,17 +135,46 @@ impl ShortcutsPage {
         cx.notify();
     }
 
-    fn shown(&self, cx: &App) -> Vec<&'static CommandSpec> {
+    /// The commands the search finds, under the heads they are listed by.
+    fn shown(&self, cx: &App) -> Vec<(&'static str, Vec<Listed>)> {
         let query = self.search.read(cx).value().trim().to_lowercase();
-        COMMANDS
-            .iter()
-            .filter(|spec| {
-                query.is_empty()
-                    || spec.label.to_lowercase().contains(&query)
-                    || spec.id.to_lowercase().contains(&query)
-                    || self.keys(spec.id).iter().any(|keys| keys.contains(&query))
-            })
-            .collect()
+        let commands = COMMANDS.iter().map(|it| Listed::new(it.id, it.label));
+        let texts = TEXT_COMMANDS.iter().map(|it| Listed::new(it.id, it.label));
+        let finds = |listed: &Listed| listed.matches(&query, &self.keys(listed.id, cx));
+        [
+            ("Commands", commands.filter(finds).collect::<Vec<_>>()),
+            ("Editor and Text Boxes", texts.filter(finds).collect()),
+        ]
+        .into_iter()
+        .filter(|(_, listed)| !listed.is_empty())
+        .collect()
+    }
+
+    fn render_list(&self, cx: &Context<Self>) -> Vec<AnyElement> {
+        let head = |text: SharedString| {
+            div()
+                .id(text.clone())
+                .test_support()
+                .px_3()
+                .pt_3()
+                .pb_1()
+                .text_sm()
+                .text_color(cx.theme().muted_foreground)
+                .child(text)
+                .into_any_element()
+        };
+        let mut list = Vec::new();
+        for (title, commands) in self.shown(cx) {
+            list.push(head(title.into()));
+            list.extend(commands.into_iter().map(|it| self.render_row(it, cx)));
+        }
+        if list.is_empty() {
+            let query = self.search.read(cx).value();
+            list.push(head(
+                format!("No shortcuts match “{}”.", query.trim()).into(),
+            ));
+        }
+        list
     }
 
     fn render_header(&self, cx: &Context<Self>) -> impl IntoElement + use<> {
@@ -183,146 +206,6 @@ impl ShortcutsPage {
                     .on_click(cx.listener(|_, _, _, cx| cx.emit(ShortcutsPageEvent::Close))),
             )
     }
-
-    fn render_row(&self, spec: &'static CommandSpec, cx: &Context<Self>) -> AnyElement {
-        let theme = cx.theme();
-        let command = spec.id;
-        let recording = self
-            .recording
-            .as_ref()
-            .is_some_and(|(it, _)| *it == command);
-        let keys = self.keys(command);
-        let shown = render_keys(&keys, recording, cx);
-        let changed = vortex_keymap::changes(&self.user, command);
-        h_flex()
-            .id(SharedString::from(format!("shortcut-{command}")))
-            .test_support()
-            .px_3()
-            .py_1()
-            .gap_2()
-            .border_b_1()
-            .border_color(theme.border)
-            .child(
-                v_flex()
-                    .flex_1()
-                    .min_w_0()
-                    .child(div().text_sm().truncate().child(spec.label))
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(theme.muted_foreground)
-                            .truncate()
-                            .child(command),
-                    ),
-            )
-            .child(shown)
-            .child(row_buttons(
-                command,
-                RowState {
-                    recording,
-                    bound: !keys.is_empty(),
-                    changed,
-                },
-                cx,
-            ))
-            .into_any_element()
-    }
-}
-
-/// The keys, or what stands in for them.
-fn render_keys(keys: &[&str], recording: bool, cx: &Context<ShortcutsPage>) -> AnyElement {
-    let theme = cx.theme();
-    if recording {
-        return div()
-            .text_sm()
-            .text_color(theme.primary)
-            .child("Press the keys, or Escape")
-            .into_any_element();
-    }
-    if keys.is_empty() {
-        return div()
-            .text_sm()
-            .text_color(theme.muted_foreground)
-            .child("—")
-            .into_any_element();
-    }
-    let os = cx.platform_info().os;
-    let chords = keys.iter().flat_map(|keys| keys.split_whitespace());
-    let shown = chords.filter_map(|chord| Keystroke::parse_with_os(chord, os).ok().map(Kbd::new));
-    h_flex().gap_1().children(shown).into_any_element()
-}
-
-struct RowState {
-    recording: bool,
-    bound: bool,
-    changed: bool,
-}
-
-fn row_buttons(
-    command: &'static str,
-    RowState {
-        recording,
-        bound,
-        changed,
-    }: RowState,
-    cx: &Context<ShortcutsPage>,
-) -> impl IntoElement + use<> {
-    h_flex()
-        .flex_none()
-        .gap_0p5()
-        .child(
-            Button::new(SharedString::from(format!("shortcut-change-{command}")))
-                .ghost()
-                .control_icon(Lucide::Pencil)
-                .tooltip("Change Keys")
-                .when(!recording, |button| {
-                    button.on_click(cx.listener(move |this, _, _, cx| this.record(command, cx)))
-                }),
-        )
-        .when(bound, |row| {
-            row.child(
-                Button::new(SharedString::from(format!("shortcut-remove-{command}")))
-                    .ghost()
-                    .control_icon(Lucide::Trash)
-                    .tooltip("Remove Keys")
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.write(|user| vortex_keymap::rebind(user, command, None), cx);
-                    })),
-            )
-        })
-        .when(changed, |row| {
-            row.child(
-                Button::new(SharedString::from(format!("shortcut-reset-{command}")))
-                    .ghost()
-                    .control()
-                    .label("Reset")
-                    .tooltip("Back to the Default Keys")
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.write(|user| vortex_keymap::reset(user, command), cx);
-                    })),
-            )
-        })
-}
-
-/// `keystroke` as `keybindings.json` writes it, such as `cmd+shift+p`.
-fn vscode_keys(keystroke: &Keystroke) -> String {
-    let modifiers = keystroke.modifiers;
-    let platform = if cfg!(target_os = "macos") {
-        "cmd"
-    } else {
-        "meta"
-    };
-    [
-        (modifiers.control, "ctrl"),
-        (modifiers.alt, "alt"),
-        (modifiers.shift, "shift"),
-        (modifiers.platform, platform),
-    ]
-    .into_iter()
-    .filter_map(|(held, name)| held.then_some(name))
-    .chain([keystroke.key.as_str()])
-    .collect::<Vec<_>>()
-    .join("+")
 }
 
 impl Focusable for ShortcutsPage {
@@ -334,11 +217,7 @@ impl Focusable for ShortcutsPage {
 impl Render for ShortcutsPage {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme();
-        let rows: Vec<AnyElement> = self
-            .shown(cx)
-            .into_iter()
-            .map(|spec| self.render_row(spec, cx))
-            .collect();
+        let rows = self.render_list(cx);
         v_flex()
             .id("shortcuts-page")
             .test_support()
@@ -357,6 +236,7 @@ impl Render for ShortcutsPage {
                     div()
                         .id("shortcuts-error")
                         .test_support()
+                        .aria_label(error.clone())
                         .px_3()
                         .py_1()
                         .text_sm()

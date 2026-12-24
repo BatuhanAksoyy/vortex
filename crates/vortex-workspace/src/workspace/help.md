@@ -1,0 +1,12 @@
+# Vortex
+
+Where things are:
+
+- Sessions are tabs at the top; each is one conversation with an agent. The buttons at the end of a tab bar start a new session, start one in a git worktree, open the commit settings and split the window ("Split right"). A tab can also be dragged to an edge to split there, or onto another tab bar.
+- The session's name at the left of the title bar opens the list of this project's conversations, and other folders.
+- The activity bar at the window's side shows Files, Search, Changes (git) and Remote control; its gear holds the settings, keyboard shortcuts, theme and updates.
+- The chat's title bar has the account: a click changes it or adds one. The plan usage beside it is of that account.
+- The strip under the message box has the permission mode, model and effort. "Customize Chat" at the title bar's end chooses what is on it and in the title bar.
+- A phone is paired under Remote control in the activity bar: "Set Up Remote Control…" shows a code to scan.
+- Changes lists what differs from the last commit; a click shows a file's difference, and commit and push are there too.
+- The browser and the terminal open beside or under the chat; the settings' Layout page says where.

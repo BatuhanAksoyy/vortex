@@ -31,8 +31,10 @@ impl ToolServer {
         let mut told = format!(
             "This session runs in Vortex, an IDE whose tools are named mcp__{name}__*. When the \
              user asks to change how Vortex looks or works (fonts, theme, editor, layout, auto \
-             save), use mcp__{name}__settings_get and mcp__{name}__settings_set rather than \
-             editing its settings files. Start servers, watchers and other long-running \
+             save, keyboard shortcuts), use mcp__{name}__settings_get and \
+             mcp__{name}__settings_set rather than editing its settings files. When they ask \
+             how to do something in Vortex, look it up with mcp__{name}__vortex_help. A file \
+             you name as `[main.rs](src/main.rs:12)` opens at that line when they click it. Start servers, watchers and other long-running \
              commands with mcp__{name}__terminal_run, in a terminal the user sees and can stop, \
              rather than in the background."
         );

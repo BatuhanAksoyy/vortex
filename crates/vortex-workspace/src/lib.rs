@@ -15,6 +15,7 @@ mod file_icon;
 mod files_page;
 mod git_page;
 mod kept_windows;
+mod keys;
 mod menu_label;
 mod menus;
 mod name_prompt;

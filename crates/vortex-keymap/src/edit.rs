@@ -27,6 +27,19 @@ pub fn rebind(user: &str, command: &str, keys: Option<&str>) -> anyhow::Result<S
     })
 }
 
+/// The file with `keys` no longer doing `command`, whose other keys stay.
+///
+/// # Errors
+/// When the file is no JSON array.
+pub fn unbind(user: &str, command: &str, keys: &str) -> anyhow::Result<String> {
+    edit(user, |entries| {
+        entries.append(object(&[
+            ("key", keys),
+            ("command", &format!("-{command}")),
+        ]));
+    })
+}
+
 /// The file without the user's entries for `command`, so its default keys
 /// apply again.
 ///

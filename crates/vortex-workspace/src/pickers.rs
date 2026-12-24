@@ -6,15 +6,20 @@ use std::{path::PathBuf, sync::Arc};
 use gpui_kit::{
     App, Context, Entity, EventEmitter, SharedString, Subscription, TestSupportExt, Window,
     component::{
-        WindowExt,
+        ActiveTheme as _, WindowExt,
         command::{Command, CommandItem, CommandState},
+        h_flex,
     },
     div,
     prelude::*,
     rems,
 };
 
-use crate::{commands::COMMANDS, project::Project};
+use crate::{
+    commands::{COMMANDS, CommandSpec},
+    keys,
+    project::Project,
+};
 
 const MAX_RESULTS: usize = 200;
 const DIALOG_WIDTH_REMS: f32 = 40.0;
@@ -127,6 +132,9 @@ impl Render for CommandPalette {
                 .label(spec.label)
                 .keywords([spec.id])
                 .action(spec.action())
+                // Drawn here for the keys: the row's own hint has only the
+                // first of two pressed one after the other.
+                .child(move |_, cx| command_row(spec, cx))
         });
         let command = Command::new(&self.state)
             .bordered(false)
@@ -137,6 +145,24 @@ impl Render for CommandPalette {
             .max_h(rems(28.));
         div().id("command-palette").test_support().child(command)
     }
+}
+
+fn command_row(spec: &CommandSpec, cx: &App) -> impl IntoElement + use<> {
+    let action = spec.action();
+    let bindings = cx.key_bindings();
+    let bindings = bindings.borrow();
+    let keys = bindings.bindings_for_action(action.as_ref()).last();
+    h_flex()
+        .w_full()
+        .gap_2()
+        .child(div().flex_1().min_w_0().truncate().child(spec.label))
+        .children(keys.map(|binding| {
+            div()
+                .flex_none()
+                .text_xs()
+                .text_color(cx.theme().muted_foreground)
+                .child(keys::worded(&keys::written(binding)))
+        }))
 }
 
 /// Shows `view` in a borderless dialog sized for a picker.
