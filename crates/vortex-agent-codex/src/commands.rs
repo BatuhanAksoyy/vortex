@@ -42,7 +42,7 @@ impl Translator {
             SessionCommand::Permission {
                 request_id,
                 decision,
-            } => self.decide(&request_id, &decision).map_or_default(sending),
+            } => self.decide(&request_id, &decision),
             SessionCommand::Interrupt => self.interrupt().map_or_default(sending),
             SessionCommand::RefreshUsage => {
                 sending(self.ask("account/rateLimits/read", Value::Null))

@@ -8,17 +8,19 @@ use vortex_agent::{AgentEvent, Decision, PermissionMode, PermissionRequest, Reme
 use crate::{
     items,
     protocol::{CommandExecutionRequestApprovalParams, FileChangeRequestApprovalParams},
+    questions::{self, Asked},
     rpc,
     translate::{Step, Translator, decode},
 };
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Kind {
     /// A command; the words of the rule an "always" answer adds.
     Command(Option<Vec<String>>),
     FileChange,
     /// A tool of an MCP server that asks before it runs.
     McpTool,
+    Questions(Asked),
 }
 
 /// The approval policy and sandbox mode for `mode`. Codex has no mode of
@@ -58,6 +60,7 @@ pub fn sandbox_policy(mode: PermissionMode) -> Value {
 
 impl Translator {
     pub(crate) fn on_request(&mut self, id: Value, method: &str, params: Value) -> Step {
+        let mut events = Vec::new();
         let asked = match method {
             "item/commandExecution/requestApproval" => {
                 decode::<CommandExecutionRequestApprovalParams>(params).map(command_card)
@@ -65,6 +68,11 @@ impl Translator {
             "item/fileChange/requestApproval" => decode::<FileChangeRequestApprovalParams>(params)
                 .map(|asked| self.change_card(&asked)),
             "mcpServer/elicitation/request" => tool_card(&params),
+            "item/tool/requestUserInput" => decode(params).map(|asked| {
+                let (call, card, asked) = questions::ask(asked);
+                events.push(AgentEvent::ToolCall(call));
+                (card, Kind::Questions(asked))
+            }),
             _ => None,
         };
         let Some((mut card, kind)) = asked else {
@@ -75,8 +83,9 @@ impl Translator {
         };
         card.id = id.to_string();
         self.approvals.insert(card.id.clone(), (id, kind));
+        events.push(AgentEvent::PermissionRequest(card));
         Step {
-            events: vec![AgentEvent::PermissionRequest(card)],
+            events,
             ..Step::default()
         }
     }
@@ -99,29 +108,38 @@ impl Translator {
         (card, Kind::FileChange)
     }
 
-    /// The response to approval `request_id`; `None` for one already gone.
-    pub(crate) fn decide(&mut self, request_id: &str, decision: &Decision) -> Option<Value> {
-        let (id, kind) = self.approvals.remove(request_id)?;
-        if kind == Kind::McpTool {
-            let allowed = !matches!(decision, Decision::Deny { .. });
-            let action = if allowed { "accept" } else { "decline" };
-            return Some(rpc::response(
-                id,
-                json!({ "action": action, "content": null }),
-            ));
-        }
-        let decision = match (decision, kind) {
-            (Decision::Allow | Decision::Answer(_), _) => json!("accept"),
-            (Decision::AllowAlways(RuleScope::Session), _)
-            | (Decision::AllowAlways(_), Kind::FileChange | Kind::Command(None)) => {
-                json!("acceptForSession")
-            }
-            (Decision::AllowAlways(_), Kind::Command(Some(rule))) => {
-                json!({ "acceptWithExecpolicyAmendment": { "execpolicy_amendment": rule } })
-            }
-            (Decision::Deny { .. }, _) | (_, Kind::McpTool) => json!("decline"),
+    /// The response to approval `request_id`; nothing for one already gone.
+    pub(crate) fn decide(&mut self, request_id: &str, decision: &Decision) -> Step {
+        let Some((id, kind)) = self.approvals.remove(request_id) else {
+            return Step::default();
         };
-        Some(rpc::response(id, json!({ "decision": decision })))
+        let result = match kind {
+            Kind::Questions(asked) => return asked.answered(id, decision),
+            Kind::McpTool => {
+                let allowed = !matches!(decision, Decision::Deny { .. });
+                let action = if allowed { "accept" } else { "decline" };
+                json!({ "action": action, "content": null })
+            }
+            Kind::Command(rule) => json!({ "decision": approval(decision, rule) }),
+            Kind::FileChange => json!({ "decision": approval(decision, None) }),
+        };
+        Step {
+            out: vec![rpc::response(id, result)],
+            ..Step::default()
+        }
+    }
+}
+
+/// Codex's word for `decision`; `rule` is what an "always" answer to a
+/// command adds.
+fn approval(decision: &Decision, rule: Option<Vec<String>>) -> Value {
+    match (decision, rule) {
+        (Decision::Allow | Decision::Answer(_), _) => json!("accept"),
+        (Decision::AllowAlways(RuleScope::Project | RuleScope::User), Some(rule)) => {
+            json!({ "acceptWithExecpolicyAmendment": { "execpolicy_amendment": rule } })
+        }
+        (Decision::AllowAlways(_), _) => json!("acceptForSession"),
+        (Decision::Deny { .. }, _) => json!("decline"),
     }
 }
 

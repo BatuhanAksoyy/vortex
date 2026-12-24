@@ -16,6 +16,7 @@ mod notifications;
 mod one_shot;
 mod patch;
 pub mod protocol;
+mod questions;
 mod report;
 mod rpc;
 mod session;

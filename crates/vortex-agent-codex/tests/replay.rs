@@ -31,6 +31,7 @@ mod replay {
         "mcp",
         "login",
         "mcp_approval",
+        "question",
         "mcp_auto_review",
         "steer",
         "aside",

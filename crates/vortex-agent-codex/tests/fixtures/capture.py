@@ -5,7 +5,7 @@ directions as JSONL, one `{"dir": "in"|"out", "msg": ...}` per line.
 usage: capture.py <case> <out.jsonl>
   case: controls | turn | command | deny | edit | interrupt | resume | history
         | picture | view | fast | thinking | subagent | mcp | mcp_approval | mcp_auto_review
-        | steer | aside | login | slash | config
+        | question | steer | aside | login | slash | config
 
 "controls" sends no prompt, so it spends no usage: it lists the models and
 reads the account and its rate limits, then starts a thread.
@@ -36,6 +36,10 @@ as Vortex gives its terminal tools, and accepts when Codex asks.
 "mcp_auto_review" gives the same asking tool with Codex's auto review
 reviewing approvals, as Vortex's Auto mode does; whatever still reaches the
 client is accepted.
+"question" has the model ask the user a question with options, which Codex
+allows outside its plan mode only behind the feature the case turns on. The
+fixture's words came from a stand-in for the model, a local server set as
+`model_provider`; the app-server and its messages are Codex's own.
 "steer" has the model run two short shell commands one after the other and,
 once the first has started, sends a second message with `turn/steer`, as
 Vortex does with a message the user sends while a turn runs.
@@ -157,6 +161,14 @@ def accept_tool(request):
     return {"decision": "accept"}
 
 
+def answer_question(request):
+    if request.get("method") == "item/tool/requestUserInput":
+        questions = request["params"]["questions"]
+        return {"answers": {asked["id"]: {"answers": [asked["options"][-1]["label"]]}
+                            for asked in questions}}
+    return {"decision": "decline"}
+
+
 def square_png(path, size=16):
     def chunk(kind, data):
         body = kind + data
@@ -255,6 +267,11 @@ def run():
         turn(server, thread_id, text(
             "Without running any command, use apply_patch to change the line `two` in note.txt to "
             "`TWO`. Change nothing else."), accept)
+    elif case == "question":
+        thread_id = thread(server, config={"features": {"default_mode_request_user_input": True}})
+        turn(server, thread_id, text(
+            "Ask me with your request_user_input tool whether notes should be kept in SQLite or in "
+            "JSON files, then reply with the single word stored."), answer_question)
     elif case == "interrupt":
         thread_id = thread(server)
         started = server.request("turn/start", {"threadId": thread_id, "input": text(
