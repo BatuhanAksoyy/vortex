@@ -10,12 +10,16 @@ use gpui_kit::{
         button::{Button, ButtonVariants as _},
         h_flex,
         input::Input,
+        menu::DropdownMenu as _,
     },
     div, px,
 };
 use vortex_chat::scale::{BAR_HEIGHT, ScaledButton as _};
 
-use super::{Browser, BrowserEvent, Device};
+use super::{
+    Browser, BrowserEvent,
+    size::{self, PageSize},
+};
 
 /// Narrower, the address could not be read; the tools go under it instead.
 const MIN_ADDRESS: f32 = 140.;
@@ -49,7 +53,7 @@ impl Browser {
                 .on_click(cx.listener(|this, _, _, _| this.stop()))
         } else {
             button("browser-reload", Lucide::RefreshCw, "Reload")
-                .on_click(cx.listener(|this, _, _, _| this.reload()))
+                .on_click(cx.listener(|this, _, _, cx| this.reload(cx)))
         };
         h_flex()
             .flex_none()
@@ -95,9 +99,10 @@ impl Browser {
             .child(self.tools_button(cx))
             .child(
                 button("browser-phone", Lucide::Smartphone, "Phone Size")
-                    .selected(self.device == Device::Phone)
+                    .selected(self.size == PageSize::Phone)
                     .on_click(cx.listener(|this, _, _, cx| this.toggle_phone(cx))),
             )
+            .child(self.size_button(cx))
             .child(
                 button(
                     "browser-outside",
@@ -114,12 +119,19 @@ impl Browser {
     }
 
     fn toggle_phone(&mut self, cx: &mut Context<Self>) {
-        self.set_picking(false, cx);
-        self.device = match self.device {
-            Device::Desktop => Device::Phone,
-            Device::Phone => Device::Desktop,
+        let size = if self.size == PageSize::Phone {
+            PageSize::Panel
+        } else {
+            PageSize::Phone
         };
-        cx.notify();
+        self.set_size(size, cx);
+    }
+
+    fn size_button(&self, cx: &Context<Self>) -> impl IntoElement + use<> {
+        let (now, view) = (self.size, cx.weak_entity());
+        let button = button("browser-size", Lucide::ChevronDown, "Page Size");
+        let button = button.selected(!matches!(now, PageSize::Panel | PageSize::Phone));
+        button.dropdown_menu(move |menu, _, _| size::menu(menu, now, &view))
     }
 }
 

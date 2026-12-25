@@ -11,15 +11,17 @@ use gpui_kit::{
 
 use gpui_kit::WeakEntity;
 
-use super::Workspace;
+use super::{Workspace, browser_shown::BrowserShown};
 use crate::{
     browser::{BrowserFrame, BrowserTabs},
+    chat_panel::tab_title,
     commands::CloseEditor,
-    side_panel::Aside,
 };
 
 #[derive(Default)]
 pub(super) struct BrowserWindows {
+    /// Whose browser the panel shows.
+    pub(super) shown: BrowserShown,
     /// Whether the browser fills the work area; not kept across restarts.
     maximized: bool,
     /// The windows browsers were moved to, by their tabs.
@@ -89,17 +91,10 @@ impl Render for DetachedBrowser {
 }
 
 impl Workspace {
-    pub(super) fn browser_detached(&self) -> bool {
-        let tabs = self.browser().map(Entity::entity_id);
-        tabs.is_some_and(|tabs| self.browser_windows.window_of(tabs).is_some())
-    }
-
     /// The browser to draw over the whole work area, if it fills it.
-    pub(super) fn maximized_browser(&self) -> Option<Entity<BrowserTabs>> {
-        let shown = self.browser_windows.maximized
-            && self.side_panel.is_open(Aside::Browser)
-            && !self.browser_detached();
-        self.browser().filter(|_| shown).cloned()
+    pub(super) fn maximized_browser(&self, cx: &App) -> Option<Entity<BrowserTabs>> {
+        let maximized = self.browser_windows.maximized;
+        self.browser(cx).filter(|_| maximized).cloned()
     }
 
     pub(super) fn set_browser_maximized(&mut self, maximized: bool, cx: &mut Context<Self>) {
@@ -141,9 +136,14 @@ impl Workspace {
             return;
         }
         self.set_browser_maximized(false, cx);
-        let title = self.project(cx).map_or_else(
+        let title = self.chat_of_browser(tabs).map_or_else(
             || "Browser".to_owned(),
-            |project| format!("Browser — {}", project.read(cx).name()),
+            |panel| {
+                let panel = panel.read(cx);
+                let session = tab_title(panel.chat().read(cx).title());
+                let project = panel.project().read(cx).name();
+                format!("{session} · {project} · Browser")
+            },
         );
         let owner = (window.window_handle(), cx.entity().downgrade());
         let moved = tabs.clone();
@@ -178,7 +178,7 @@ impl Workspace {
 
     /// Brings the active chat's browser window forward, if it has one.
     pub(super) fn front_detached_browser(&self, cx: &mut Context<Self>) -> bool {
-        let tabs = self.browser().map(Entity::entity_id);
+        let tabs = self.own_browser().map(Entity::entity_id);
         let Some(window) = tabs.and_then(|tabs| self.browser_windows.window_of(tabs)) else {
             return false;
         };

@@ -15,14 +15,8 @@ use gpui_kit::{
 };
 use vortex_settings::BrowserPlace;
 
-use super::{
-    Workspace,
-    side::{MIN_WIDTH, share},
-};
-use crate::{
-    config,
-    side_panel::{Aside, MAX_BAR},
-};
+use super::{Workspace, side::MIN_WIDTH};
+use crate::{config, side_panel::Aside};
 
 /// Lower, the panel's page or the chats cannot be used.
 const MIN_HEIGHT: f32 = 200.;
@@ -38,14 +32,12 @@ impl Workspace {
     }
 
     /// The panel's view, if it is open and has one.
-    fn view_of(&self, aside: Aside) -> Option<AnyElement> {
+    fn view_of(&self, aside: Aside, cx: &App) -> Option<AnyElement> {
         if !self.side_panel.is_open(aside) {
             return None;
         }
         match aside {
-            // Drawn in its own window.
-            Aside::Browser if self.browser_detached() => None,
-            Aside::Browser => self.browser().cloned().map(IntoElement::into_any_element),
+            Aside::Browser => (self.browser(cx).cloned()).map(IntoElement::into_any_element),
             // Drawn under each chat instead; a view drawn twice would
             // report its focus twice.
             Aside::Terminal if self.terminals_under_chats() => None,
@@ -53,25 +45,22 @@ impl Workspace {
         }
     }
 
+    /// Whether a panel is open in `place`.
+    pub(super) fn open_in(&self, place: BrowserPlace, cx: &App) -> bool {
+        let mut asides = [Aside::Browser, Aside::Terminal].into_iter();
+        asides.any(|aside| {
+            let there = self.side_panel.is_open(aside) && self.place_of(aside, cx) == place;
+            there && (aside == Aside::Terminal || self.browser(cx).is_some())
+        })
+    }
+
     /// The open panels in `place`, the browser first.
-    fn open_in(&self, place: BrowserPlace, cx: &App) -> Vec<AnyElement> {
+    fn views_in(&self, place: BrowserPlace, cx: &App) -> Vec<AnyElement> {
         [Aside::Browser, Aside::Terminal]
             .into_iter()
             .filter(|aside| self.place_of(*aside, cx) == place)
-            .filter_map(|aside| self.view_of(aside))
+            .filter_map(|aside| self.view_of(aside, cx))
             .collect()
-    }
-
-    /// How many panels are open on a side of the chats, which the side panel
-    /// and each other must leave the chats room beside.
-    pub(super) fn sides_open(&self, cx: &App) -> u8 {
-        [Aside::Browser, Aside::Terminal]
-            .into_iter()
-            .filter(|aside| self.side_panel.is_open(*aside))
-            .filter(|aside| *aside != Aside::Browser || !self.browser_detached())
-            .filter(|aside| self.place_of(*aside, cx) != BrowserPlace::Bottom)
-            .map(|_| 1)
-            .sum()
     }
 
     /// The chats with the panels that are open around them.
@@ -90,7 +79,7 @@ impl Workspace {
 
     /// The panels of `place` as one block, with the border toward the chats.
     fn group(&self, place: BrowserPlace, cx: &Context<Self>) -> Option<AnyElement> {
-        let mut open = self.open_in(place, cx);
+        let mut open = self.views_in(place, cx);
         let split = |mut panels: Vec<AnyElement>| -> AnyElement {
             let (first, second) = (panels.remove(0), panels.remove(0));
             let id = format!("asides-{place:?}");
@@ -160,8 +149,7 @@ impl Workspace {
         window: &Window,
         cx: &Context<Self>,
     ) -> AnyElement {
-        let (left_width, right_width) =
-            self.aside_widths(left.is_some(), right.is_some(), window, cx);
+        let widths = self.widths(window, cx);
         let (has_left, has_right) = (left.is_some(), right.is_some());
         let this = cx.entity().downgrade();
         let resized = move |state: &Entity<ResizableState>, _: &mut Window, cx: &mut App| {
@@ -180,7 +168,7 @@ impl Workspace {
             resizable_panel()
                 .size(width)
                 .fixed()
-                .size_range(px(MIN_WIDTH)..Pixels::MAX)
+                .size_range(px(MIN_WIDTH)..widths.most(width))
                 .child(element)
         };
         // Named by which panels there are, so the sizes of another set do not
@@ -188,13 +176,15 @@ impl Workspace {
         let id = format!("chats-with-asides-{has_left}-{has_right}");
         // `children` would replace the panels added before it.
         h_resizable(id)
-            .when_some(left, |group, left| group.child(fixed(left, left_width)))
+            .when_some(left, |group, left| group.child(fixed(left, widths.left)))
             .child(
                 resizable_panel()
                     .size_range(px(MIN_WIDTH)..Pixels::MAX)
                     .child(chats),
             )
-            .when_some(right, |group, right| group.child(fixed(right, right_width)))
+            .when_some(right, |group, right| {
+                group.child(fixed(right, widths.right))
+            })
             .on_resize(resized)
             .into_any_element()
     }
@@ -215,33 +205,5 @@ impl Workspace {
         let height = window.viewport_size().height;
         let kept = self.side_panel.aside_bottom.map_or(height * 0.4, px);
         kept.min(height - px(MIN_HEIGHT * 2.)).max(px(MIN_HEIGHT))
-    }
-
-    /// The widths of the left and right panels, held so that the chats keep
-    /// their least width beside the side panel and both of them.
-    fn aside_widths(&self, left: bool, right: bool, window: &Window, cx: &App) -> (Pixels, Pixels) {
-        let side = if self.side_open() {
-            self.side_width(window, cx)
-        } else {
-            px(0.)
-        };
-        let room = window.viewport_size().width - side - px(MIN_WIDTH + MAX_BAR);
-        let kept = |width: Option<f32>, present: bool| {
-            let want = share(width, px(0.), window);
-            if present { want } else { px(0.) }
-        };
-        let (mut one, mut two) = (
-            kept(self.side_panel.aside_left, left),
-            kept(self.side_panel.aside_right, right),
-        );
-        if one + two > room {
-            let scale = (room / (one + two)).max(0.);
-            (one, two) = (one * scale, two * scale);
-        }
-        let least = px(MIN_WIDTH);
-        (
-            if left { one.max(least) } else { one },
-            if right { two.max(least) } else { two },
-        )
     }
 }

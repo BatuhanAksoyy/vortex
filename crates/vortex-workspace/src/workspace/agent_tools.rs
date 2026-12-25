@@ -6,7 +6,7 @@ use std::path::Path;
 
 use async_channel::Receiver;
 use gpui_kit::{App, Context, Entity, Task, WeakEntity, Window};
-use vortex_bridge::{Bridge, Call, Reply, Request};
+use vortex_bridge::{Bridge, Browse, Call, Reply, Request};
 
 use super::Workspace;
 use crate::{
@@ -122,6 +122,14 @@ impl Workspace {
                 let _ = call.reply.try_send(reply);
             }
             Request::Browse(request) => {
+                let root = panel.read(cx).chat().read(cx).cwd().to_owned();
+                let request = match with_whole_paths(request, &root) {
+                    Ok(request) => request,
+                    Err(wrong) => {
+                        let _ = call.reply.try_send(Reply::failed(wrong));
+                        return;
+                    }
+                };
                 let tabs = self.agent_browser(&panel, window, cx);
                 let agent = panel.read(cx).chat().read(cx).agent_name();
                 tabs.update(cx, |tabs, cx| {
@@ -150,24 +158,63 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Entity<BrowserTabs> {
-        let id = panel.entity_id();
-        let kept = self.browsers.iter().find(|(chat, _)| *chat == id);
-        let browser = if let Some((_, browser)) = kept {
-            browser.clone()
-        } else {
-            let browser = self.new_browser(panel, window, cx);
-            self.browsers.push((id, browser.clone()));
-            browser
-        };
+        let browser = self.chat_browser(panel, window, cx);
         let active = self.active_chat.as_ref() == Some(panel);
         let detached = browser.read(cx).is_detached();
-        if active && !detached && !self.side_panel.is_open(Aside::Browser) {
+        if active && !detached && self.browser(cx).is_none() {
             // So the user sees what the agent does; the keyboard stays put.
             self.side_panel.set_open(Aside::Browser, true);
+            self.ask_for_browser();
             self.uncover_chats(cx);
             self.save_side_panel(cx);
             self.sync_aside(window, cx);
         }
         browser
+    }
+}
+
+/// `request` with the files to upload as the browser finds them; none may
+/// be outside the project folder, `root`.
+fn with_whole_paths(request: Browse, root: &Path) -> Result<Browse, String> {
+    let Browse::Upload { target, files } = request else {
+        return Ok(request);
+    };
+    let root = vortex_sys::canonical(root).map_err(|error| error.to_string())?;
+    let whole = files.iter().map(|file| {
+        let whole = vortex_sys::canonical(&root.join(file)).ok();
+        let whole = whole.filter(|whole| whole.starts_with(&root) && whole.is_file());
+        let shown = vortex_sys::slashed(file);
+        whole.ok_or_else(|| format!("{shown} is not a file in the project folder."))
+    });
+    let files = whole.collect::<Result<_, _>>()?;
+    Ok(Browse::Upload { target, files })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_files_of_the_project_are_uploaded() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("project");
+        std::fs::create_dir(&root).unwrap();
+        std::fs::write(root.join("a.png"), "x").unwrap();
+        std::fs::write(dir.path().join("secret"), "x").unwrap();
+        let upload = |file: &str| {
+            let files = vec![file.into()];
+            with_whole_paths(Browse::Upload { target: 1, files }, &root)
+        };
+        let Ok(Browse::Upload { files, .. }) = upload("a.png") else {
+            panic!("the project's own is taken");
+        };
+        assert!(files[0].is_absolute());
+        for outside in ["../secret", "missing.png", "."] {
+            assert!(upload(outside).is_err(), "{outside}");
+        }
+        assert_eq!(
+            with_whole_paths(Browse::Snapshot, &root),
+            Ok(Browse::Snapshot)
+        );
     }
 }

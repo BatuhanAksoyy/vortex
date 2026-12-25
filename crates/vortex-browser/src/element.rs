@@ -11,6 +11,8 @@ const DESCRIBE: &str = include_str!("element.js");
 /// Larger pictures are sent as JPEG; agents take up to 5 MB.
 const MAX_PNG: usize = 4 * 1024 * 1024;
 const JPEG_QUALITY: u8 = 80;
+/// How much of a long page one picture holds, in page pixels.
+const MAX_LENGTH: f64 = 8000.;
 
 /// What the page says about one of its elements.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
@@ -76,7 +78,16 @@ impl Page {
 
     /// The part of the page in view.
     pub async fn screenshot(&self) -> anyhow::Result<Screenshot> {
-        self.capture(None).await
+        self.capture(json!({})).await
+    }
+
+    /// The whole page, the parts out of view too, but no more than a very
+    /// long page's start.
+    pub async fn full_screenshot(&self) -> anyhow::Result<Screenshot> {
+        let metrics = self.call("Page.getLayoutMetrics", json!({})).await?;
+        let clip = whole(&metrics["cssContentSize"]).context("the page has no size")?;
+        self.capture(json!({"clip": clip, "captureBeyondViewport": true}))
+            .await
     }
 
     /// The element at `node`, as far as it is in view.
@@ -85,12 +96,13 @@ impl Page {
         let quads = self.call("DOM.getContentQuads", at).await?;
         let metrics = self.call("Page.getLayoutMetrics", json!({})).await?;
         let clip = clip(&quads, &metrics["cssVisualViewport"]);
-        self.capture(Some(clip.context("the element is not in view")?))
-            .await
+        let clip = clip.context("the element is not in view")?;
+        self.capture(json!({"clip": clip})).await
     }
 
-    async fn capture(&self, clip: Option<Value>) -> anyhow::Result<Screenshot> {
-        let png = self.capture_as("png", clip.clone()).await?;
+    /// A picture of what `of` says, as the protocol names it.
+    async fn capture(&self, of: Value) -> anyhow::Result<Screenshot> {
+        let png = self.capture_as("png", of.clone()).await?;
         if png.len() <= MAX_PNG {
             return Ok(Screenshot {
                 media_type: "image/png",
@@ -99,22 +111,27 @@ impl Page {
         }
         Ok(Screenshot {
             media_type: "image/jpeg",
-            data: self.capture_as("jpeg", clip).await?,
+            data: self.capture_as("jpeg", of).await?,
         })
     }
 
-    async fn capture_as(&self, format: &str, clip: Option<Value>) -> anyhow::Result<Vec<u8>> {
-        let mut capture = json!({"format": format});
+    async fn capture_as(&self, format: &str, mut capture: Value) -> anyhow::Result<Vec<u8>> {
+        capture["format"] = format.into();
         if format == "jpeg" {
             capture["quality"] = JPEG_QUALITY.into();
-        }
-        if let Some(clip) = clip {
-            capture["clip"] = clip;
         }
         let captured = self.call("Page.captureScreenshot", capture).await?;
         let data = captured["data"].as_str().context("no picture came")?;
         Ok(base64::engine::general_purpose::STANDARD.decode(data)?)
     }
+}
+
+/// The document, or its start when it is longer than `MAX_LENGTH`.
+fn whole(content: &Value) -> Option<Value> {
+    let (width, height) = (content["width"].as_f64()?, content["height"].as_f64()?);
+    (width >= 1. && height >= 1.).then(
+        || json!({"x": 0, "y": 0, "width": width, "height": height.min(MAX_LENGTH), "scale": 1}),
+    )
 }
 
 /// The part of the document the element's first box takes up in view.
@@ -141,6 +158,14 @@ fn clip(quads: &Value, view: &Value) -> Option<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_very_long_page_is_pictured_from_its_start() {
+        let size = |height: f64| whole(&json!({"width": 800., "height": height}));
+        assert_eq!(size(900.).unwrap()["height"], 900.);
+        assert_eq!(size(90_000.).unwrap()["height"], MAX_LENGTH);
+        assert_eq!(size(0.), None);
+    }
 
     #[test]
     fn an_element_is_cut_to_what_is_in_view() {

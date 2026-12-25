@@ -18,7 +18,7 @@ use gpui_kit::{
 use vortex_chat::scale::ScaledButton as _;
 
 use super::{TerminalTabs, TerminalTabsEvent, moving, tab};
-use crate::chat_panel::tab_title;
+use crate::{chat_panel::tab_title, tab_width::tab_width};
 
 /// The session's name stops here, leaving the tabs room.
 const SESSION_WIDTH: f32 = 180.;
@@ -33,7 +33,7 @@ impl TerminalTabs {
         } else {
             self.width - px(BUTTONS_WIDTH)
         };
-        let width = tab::width(self.tabs.len(), room);
+        let width = tab_width(self.tabs.len(), room);
         let active = self.tabs.get(self.active);
         let tabs: Vec<Tab> = (self.tabs.iter())
             .map(|panel| {

@@ -34,7 +34,7 @@ impl Browser {
         } else {
             self.bounds.origin
         };
-        let position = from + point(px(select.x), px(select.y + GAP));
+        let position = from + point(px(select.x * self.zoom), px(select.y * self.zoom + GAP));
         let this = cx.weak_entity();
         let menu = PopupMenu::build(window, cx, |menu, _, _| {
             let menu = menu.min_w(px(select.width)).scrollable(true);
@@ -69,7 +69,7 @@ impl Browser {
                 .separator();
             menu.item(item("Back", |this, _, _| this.go_back()).disabled(!back))
                 .item(item("Forward", |this, _, _| this.go_forward()).disabled(!forward))
-                .item(item("Reload", |this, _, _| this.reload()))
+                .item(item("Reload", |this, _, cx| this.reload(cx)))
                 .item(item("Open in Your Browser", |this, _, cx| {
                     this.open_outside(cx);
                 }))

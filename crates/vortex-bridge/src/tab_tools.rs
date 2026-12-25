@@ -3,7 +3,7 @@
 
 use serde_json::{Value, json};
 
-use crate::tools::{SITES, tool as make};
+use crate::{browser_tools::SITES, tools::tool as make};
 
 /// What the agent does with the browser's tabs; every other call is for the
 /// tab that is open.
@@ -66,7 +66,10 @@ pub(crate) fn parse(arguments: &Value) -> Result<Tabs, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::tools::{Browse, Request, parse as parse_call};
+    use crate::{
+        browse::Browse,
+        tools::{Request, parse as parse_call},
+    };
 
     #[test]
     fn the_tabs_tool_takes_an_action_and_a_tab() {

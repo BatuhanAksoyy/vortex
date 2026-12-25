@@ -11,7 +11,7 @@ use anyhow::Context as _;
 use serde::{Deserialize, Serialize};
 use vortex_agent::{Effort, PermissionMode};
 
-use crate::terminal::KeptTerminals;
+use crate::{browser::KeptBrowser, terminal::KeptTerminals};
 
 /// A group of tabs, or groups split side by side or stacked.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -63,6 +63,9 @@ pub struct SavedChat {
     /// Its terminals; `None` when it used none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub terminals: Option<KeptTerminals>,
+    /// The pages its browser has; `None` when there are none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub browser: Option<KeptBrowser>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -241,6 +244,7 @@ mod tests {
                     draft: None,
                     settings: None,
                     terminals: None,
+                    browser: None,
                 })
                 .collect(),
         }

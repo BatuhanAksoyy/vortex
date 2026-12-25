@@ -5,6 +5,7 @@
 
 mod address;
 mod agent;
+mod choosing;
 mod chrome;
 mod console;
 mod device;

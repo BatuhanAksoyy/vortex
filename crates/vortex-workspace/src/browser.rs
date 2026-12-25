@@ -1,8 +1,10 @@
 //! The browser beside the chats: one page per session, drawn by the browser
 //! installed on this machine.
 
+mod acting;
 mod activity;
 mod agent;
+mod agent_network;
 mod agent_questions;
 mod console_panel;
 mod device_prompt;
@@ -19,24 +21,28 @@ mod network_panel;
 mod page_view;
 mod permission_prompt;
 mod picking;
+mod recents;
+mod refused;
 mod requests;
 mod site_permissions;
 mod site_question;
+mod size;
 mod storage_panel;
 mod tabs;
 mod toolbar;
 mod tools_panel;
+mod uploading;
 mod usage_panel;
 
 pub use frame::Frame as BrowserFrame;
-pub use tabs::BrowserTabs;
+pub use tabs::{BrowserTabs, KeptBrowser, Pin};
 
 use std::{cell::RefCell, collections::HashSet, path::PathBuf, rc::Rc, sync::Arc};
 
 use gpui_kit::prelude::*;
 use gpui_kit::{
     AnyElement, AnyWindowHandle, Bounds, Context, CursorStyle, Entity, EventEmitter, FocusHandle,
-    Focusable, Pixels, Point, RenderImage, SharedString, Subscription, Task, TestSupportExt,
+    Focusable, Pixels, Point, RenderImage, SharedString, Size, Subscription, Task, TestSupportExt,
     Window,
     component::{
         ActiveTheme, WindowExt,
@@ -44,22 +50,15 @@ use gpui_kit::{
         notification::Notification,
         v_flex,
     },
-    div, px,
 };
 use vortex_browser::{Frame, History, Viewport};
 use vortex_chat::Attachment;
 
 pub use keyboard::bind_keys;
 use live::State;
+use size::PageSize;
 
-const PHONE_WIDTH: f32 = 390.;
 const KEY_CONTEXT: &str = "BrowserPage";
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Device {
-    Desktop,
-    Phone,
-}
 
 #[derive(Clone)]
 pub enum BrowserEvent {
@@ -70,19 +69,31 @@ pub enum BrowserEvent {
     Detach,
     /// To go with the next message.
     Attach(Vec<Attachment>),
+    /// A tab opened, closed, came to the front or went to another page.
+    Moved,
+    /// To stay in view whichever session the user is in, or no longer.
+    Pin,
+    /// To make way for the browser of the session the user is in.
+    Own,
 }
 
 pub struct Browser {
     address: Entity<InputState>,
     /// The window the browser lives in.
     home: AnyWindowHandle,
-    device: Device,
+    size: PageSize,
+    /// What there is for a page of a size of its own.
+    room: Size<Pixels>,
+    /// How large the page is shown, of its own size.
+    zoom: f32,
     /// Where the browser keeps cookies and the like; `None` runs no browser.
     profile: Option<PathBuf>,
     state: State,
     url: String,
     history: History,
     loading: bool,
+    /// The server on this machine that did not answer.
+    refused: Option<String>,
     /// Whether the panel shows this page.
     shown: bool,
     /// The latest picture, and its pixels per page pixel.
@@ -105,6 +116,8 @@ pub struct Browser {
     /// The page waits on the user choosing a device.
     devices: Option<device_prompt::DevicePrompt>,
     permits: permission_prompt::Permits,
+    /// Files the agent wants to hand to a page, the user asked first.
+    uploads: Vec<uploading::Upload>,
     hardware: hardware::Hardware,
     downloads: Vec<downloads::Download>,
     console: console_panel::Console,
@@ -147,12 +160,15 @@ impl Browser {
         Self {
             address,
             home: window.window_handle(),
-            device: Device::Desktop,
+            size: PageSize::Panel,
+            room: Size::default(),
+            zoom: 1.,
             profile,
             state: State::Blank,
             url: String::new(),
             history: History::default(),
             loading: false,
+            refused: None,
             shown: false,
             picture: None,
             ahead: false,
@@ -172,6 +188,7 @@ impl Browser {
             dialog: None,
             devices: None,
             permits: permission_prompt::Permits::default(),
+            uploads: Vec::new(),
             hardware: hardware::Hardware::default(),
             downloads: Vec::new(),
             console: console_panel::Console::default(),
@@ -205,12 +222,17 @@ impl Browser {
         (address, enter)
     }
 
-    /// The page's address as a tab names it, without the scheme.
     /// Whether it shows no page yet.
     pub fn is_empty(&self) -> bool {
         self.url.is_empty()
     }
 
+    /// Where the page is; empty before there is one.
+    pub fn url(&self) -> &str {
+        &self.url
+    }
+
+    /// The page's address as a tab names it, without the scheme.
     pub fn label(&self) -> String {
         let address = self
             .url
@@ -255,7 +277,11 @@ impl Browser {
             .update(cx, |address, cx| address.set_value(url, window, cx));
     }
 
-    fn reload(&self) {
+    fn reload(&mut self, cx: &mut Context<Self>) {
+        if self.refused.is_some() {
+            self.retry(cx);
+            return;
+        }
         if let Some(page) = self.page() {
             page.reload();
         }
@@ -267,13 +293,15 @@ impl Browser {
         }
     }
 
-    fn go_back(&self) {
+    fn go_back(&mut self) {
+        self.refused = None;
         if let Some(page) = self.page() {
             page.go_back(&self.history);
         }
     }
 
-    fn go_forward(&self) {
+    fn go_forward(&mut self) {
+        self.refused = None;
         if let Some(page) = self.page() {
             page.go_forward(&self.history);
         }
@@ -281,30 +309,14 @@ impl Browser {
 
     fn content(&self, cx: &Context<Self>) -> AnyElement {
         match &self.state {
-            State::Blank => notice(
-                "Enter an address, such as localhost:3000, to open a page.",
-                cx,
-            ),
+            State::Blank => self.render_blank(cx),
             State::Opening | State::PutAway => notice("Opening…", cx),
             State::Failed(message) => notice(message, cx),
-            State::Open(_) => self.device_frame(cx),
+            State::Open(_) => match &self.refused {
+                Some(server) => Self::render_refused(server, cx),
+                None => self.render_sized(cx),
+            },
         }
-    }
-
-    fn device_frame(&self, cx: &Context<Self>) -> AnyElement {
-        let phone = self.device == Device::Phone;
-        let theme = cx.theme();
-        div()
-            .when(phone, |this| {
-                this.w(px(PHONE_WIDTH))
-                    .max_w_full()
-                    .border_1()
-                    .border_color(theme.border)
-            })
-            .when(!phone, Styled::w_full)
-            .h_full()
-            .child(self.render_page(cx))
-            .into_any_element()
     }
 }
 
@@ -325,8 +337,6 @@ fn notice(message: &str, cx: &Context<Browser>) -> AnyElement {
 
 impl Render for Browser {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = cx.theme();
-        let phone = self.device == Device::Phone;
         v_flex()
             .id("browser")
             .test_support()
@@ -338,13 +348,13 @@ impl Render for Browser {
                     .flex_1()
                     .min_h_0()
                     .items_center()
-                    .when(phone, |this| this.p_3().bg(theme.muted))
                     .child(self.content(cx))
                     .children(self.render_activity(cx))
                     .children(self.render_dialog(cx))
                     .children(self.render_device_prompt(cx))
                     .children(self.render_permission_question(cx))
                     .children(self.render_site_question(cx))
+                    .children(self.render_upload_question(cx))
                     .children(self.render_menu()),
             )
             .children(self.render_tools(cx))

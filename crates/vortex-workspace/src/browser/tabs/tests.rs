@@ -3,11 +3,11 @@ use gpui_kit::{
     AnyWindowHandle, AppContext as _, Bounds, Context, Entity, Image, ImageFormat, IntoElement,
     Render, RenderImage, TestAppContext, Window, WindowBounds, WindowOptions, img, px, size,
 };
-use vortex_bridge::{Browse, Content, Reply, TabAction, Tabs};
+use vortex_bridge::{Browse, Content, Reply, TabAction, Tabs, View};
 
 use std::{cell::Cell, rc::Rc, sync::Arc, time::Duration};
 
-use super::{BrowserEvent, BrowserTabs};
+use super::{BrowserEvent, BrowserTabs, KeptBrowser};
 use crate::browser::live::State;
 
 /// Tabs without a browser behind them: tests run none.
@@ -223,4 +223,46 @@ fn a_page_an_agent_opened_unseen_closes_when_unused(cx: &mut TestAppContext) {
     cx.executor().advance_clock(Duration::from_mins(11));
     cx.run_until_parked();
     assert!(is(cx, |state| matches!(state, State::PutAway)), "closed");
+}
+
+#[gpui_kit::test]
+fn tabs_come_back_and_only_the_one_in_front_opens(cx: &mut TestAppContext) {
+    let (window, tabs) = tabs(cx);
+    assert_eq!(cx.update(|cx| tabs.read(cx).to_keep(cx)), None);
+    let kept = KeptBrowser {
+        tabs: ["http://localhost:5173/", "http://localhost:6006/"]
+            .map(str::to_owned)
+            .into(),
+        active: 1,
+    };
+    let come_back = kept.clone();
+    cx.update_window(window, |_, window, cx| {
+        tabs.update(cx, |tabs, cx| {
+            tabs.restore(come_back, window, cx);
+            tabs.set_shown(true, window, cx);
+        });
+    })
+    .expect("window");
+    assert_eq!(cx.update(|cx| tabs.read(cx).to_keep(cx)), Some(kept));
+    let waits: Vec<bool> = cx.read_entity(&tabs, |tabs, cx| {
+        let browsers = tabs.tabs.iter().map(|tab| tab.browser.read(cx));
+        browsers
+            .map(|browser| matches!(browser.state, State::PutAway))
+            .collect()
+    });
+    assert_eq!(waits, [true, false], "the other waits to be seen");
+}
+
+#[gpui_kit::test]
+fn the_agent_sets_the_size_of_the_next_page(cx: &mut TestAppContext) {
+    let (window, tabs) = tabs(cx);
+    let (reply, answer) = async_channel::unbounded();
+    cx.update_window(window, |_, window, cx| {
+        tabs.update(cx, |tabs, cx| {
+            tabs.serve(Browse::View(View::Phone), reply, window, cx);
+        });
+    })
+    .expect("window");
+    let said = answer.try_recv().expect("answered");
+    assert_eq!(text(&said), "The page is laid out as Phone, 390 x 844 now.");
 }

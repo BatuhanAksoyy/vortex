@@ -36,7 +36,7 @@ impl Workspace {
         self.browsers.retain(|(chat, _)| *chat != panel.entity_id());
         self.terminals
             .retain(|(chat, _)| *chat != panel.entity_id());
-        self.sync_alone(cx);
+        self.sync_tabs(cx);
         if self.active_chat.as_ref() == Some(panel) {
             let next = self.displayed_chat(cx);
             self.activate(next, window, cx);
@@ -46,14 +46,5 @@ impl Workspace {
         }
         self.sync_running(cx);
         self.save_layout(cx);
-    }
-
-    /// Tells the only tab it is the last, as it then draws its own close
-    /// button.
-    pub(super) fn sync_alone(&self, cx: &mut Context<Self>) {
-        let alone = self.chats.len() == 1;
-        for tab in &self.chats {
-            tab.panel.update(cx, |panel, cx| panel.set_alone(alone, cx));
-        }
     }
 }

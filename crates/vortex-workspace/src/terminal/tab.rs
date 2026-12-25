@@ -10,22 +10,11 @@ use gpui_kit::{
         h_flex,
         tab::Tab,
     },
-    div, px,
+    div,
 };
 use vortex_chat::scale::ScaledButton as _;
 
 use super::{TerminalPanel, TerminalTabs, tab_menu, work::Mark};
-
-/// Every tab is as wide as the others, so a long command does not crowd
-/// them out: this wide while there is room, and no less than the second.
-const WIDTHS: (f32, f32) = (160., 90.);
-
-/// How wide each of `count` tabs is with `room` for all of them.
-pub(super) fn width(count: usize, room: Pixels) -> Pixels {
-    let count = f32::from(u16::try_from(count.max(1)).unwrap_or(u16::MAX));
-    let (most, least) = WIDTHS;
-    px((f32::from(room) / count).clamp(least, most))
-}
 
 /// The agent's carry its mark. `shown` is for one of several side by side,
 /// apart from the one the bar marks itself.

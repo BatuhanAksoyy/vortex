@@ -4,10 +4,10 @@
 
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyElement, Context, Focusable as _, MouseButton, MouseDownEvent, SharedString,
+    AnyElement, Context, Div, Focusable as _, MouseButton, MouseDownEvent, Pixels, SharedString,
     TestSupportExt as _, Window,
-    component::{ActiveTheme as _, Icon, Sizable as _, tooltip::Tooltip},
-    div,
+    component::{ActiveTheme as _, ElementExt as _, Icon, Sizable as _, h_flex, tooltip::Tooltip},
+    div, px,
 };
 
 use super::{ChatPanel, ChatPanelEvent};
@@ -37,6 +37,26 @@ pub(super) enum Front {
     Pressed,
 }
 
+/// How a chat's tab stands among the others.
+#[derive(Default)]
+pub(super) struct Tab {
+    /// Whether this is the chat the user is in.
+    pub front: Front,
+    /// Whether it is the only tab, which then offers its own close button.
+    pub alone: bool,
+    /// The same for every tab of its strip, so all of them fit while they
+    /// can; `None` until they are laid out.
+    pub width: Option<Pixels>,
+    /// Whether every tab is of the same project, which then goes unsaid
+    /// where there is no room for it.
+    one_project: bool,
+    /// How wide the chat is, as is the strip of tabs over it.
+    chat_width: Pixels,
+}
+
+/// Narrower, a tab names only the conversation.
+const NARROW: f32 = 180.;
+
 #[derive(Clone, Copy)]
 enum Part {
     Project,
@@ -44,10 +64,50 @@ enum Part {
 }
 
 impl ChatPanel {
+    /// Tells the tab whether it is the `only` one, and whether the others
+    /// are of the same project.
+    pub fn set_among(&mut self, only: bool, one_project: bool, cx: &mut Context<Self>) {
+        if (self.tab.alone, self.tab.one_project) != (only, one_project) {
+            (self.tab.alone, self.tab.one_project) = (only, one_project);
+            cx.notify();
+        }
+    }
+
+    pub fn set_tab_width(&mut self, width: Pixels, cx: &mut Context<Self>) {
+        if self.tab.width != Some(width) {
+            self.tab.width = Some(width);
+            cx.notify();
+        }
+    }
+
+    /// How wide the chat was drawn last.
+    pub fn width(&self) -> Pixels {
+        self.tab.chat_width
+    }
+
+    /// The chat's outermost element, which tells how wide it is.
+    pub(super) fn measured(cx: &Context<Self>) -> Div {
+        let view = cx.weak_entity();
+        div().on_prepaint(move |bounds, _, cx| {
+            let (view, width) = (view.clone(), bounds.size.width);
+            // Later: a frame being drawn cannot ask for another.
+            cx.defer(move |cx| {
+                let _ = view.update(cx, |this, cx| this.fit(width, cx));
+            });
+        })
+    }
+
+    fn fit(&mut self, width: Pixels, cx: &mut Context<Self>) {
+        if self.tab.chat_width != width {
+            self.tab.chat_width = width;
+            cx.emit(ChatPanelEvent::Resized);
+        }
+    }
+
     /// Whether this is the chat the user is in.
     pub fn set_front(&mut self, front: bool, cx: &mut Context<Self>) {
-        if (self.front != Front::No) != front {
-            self.front = if front { Front::Yes } else { Front::No };
+        if (self.tab.front != Front::No) != front {
+            self.tab.front = if front { Front::Yes } else { Front::No };
             cx.notify();
         }
     }
@@ -60,22 +120,30 @@ impl ChatPanel {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.front == Front::No {
+        if self.tab.front == Front::No {
             cx.emit(ChatPanelEvent::Activated);
             self.chat.read(cx).focus_handle(cx).focus(window, cx);
         }
     }
 
     /// The project, then the conversation.
-    pub(super) fn name_parts(&self, cx: &mut Context<Self>) -> [AnyElement; 3] {
+    pub(super) fn name(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let project = self.project.read(cx).name();
         let title = self.chat.read(cx).title().map(str::to_owned);
         let said = title.as_deref().unwrap_or("New conversation");
-        [
-            self.part(Part::Project, project.clone().into(), &project, cx),
-            div().child("·").into_any_element(),
-            self.part(Part::Conversation, tab_title(title.as_deref()), said, cx),
-        ]
+        let narrow = self.tab.width.is_some_and(|width| width < px(NARROW));
+        let front = self.tab.front != Front::No;
+        let shows_project = !self.tab.one_project || (front && !narrow);
+        h_flex()
+            .flex_1()
+            .min_w_0()
+            .overflow_hidden()
+            .gap_1p5()
+            .when(shows_project, |name| {
+                name.child(self.part(Part::Project, project.clone().into(), &project, cx))
+                    .child("·")
+            })
+            .child(self.part(Part::Conversation, tab_title(title.as_deref()), said, cx))
     }
 
     fn part(
@@ -100,33 +168,25 @@ impl ChatPanel {
             ),
         };
         // Tabs not in front have ids of their own, so each id names one.
-        let front = self.front != Front::No;
+        let front = self.tab.front != Front::No;
         let id: gpui_kit::ElementId = if front {
             id.into()
         } else {
             (other, cx.entity_id()).into()
         };
         let theme = cx.theme();
-        // Its room is kept on every tab: one that grew as it came to the
-        // front would put its close button where the next tab was.
-        let chevron = Icon::new(gpui_kit::assets::IconName::ChevronDown)
-            .xsmall()
-            .text_color(theme.muted_foreground);
         div()
             .id(id)
             .test_support()
             .aria_label(SharedString::from(format!("{label}: {said}")))
             .flex()
+            .min_w_0()
             .items_center()
             .gap_0p5()
             .px_0p5()
             .rounded(theme.radius)
-            .child(shown)
-            .child(
-                div()
-                    .when(!front, gpui_kit::Styled::invisible)
-                    .child(chevron),
-            )
+            .child(div().min_w_0().truncate().child(shown))
+            .child(chevron(front, cx))
             .when(front, |this| {
                 this.hover(|style| style.bg(gpui_kit::black().opacity(0.08)))
                     .tooltip(move |window, cx| Tooltip::new(tooltip).build(window, cx))
@@ -136,14 +196,14 @@ impl ChatPanel {
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, _, _, _| {
-                    if this.front == Front::Yes {
-                        this.front = Front::Pressed;
+                    if this.tab.front == Front::Yes {
+                        this.tab.front = Front::Pressed;
                     }
                 }),
             )
             .on_click(cx.listener(move |this, _, window, cx| {
-                if this.front == Front::Pressed {
-                    this.front = Front::Yes;
+                if this.tab.front == Front::Pressed {
+                    this.tab.front = Front::Yes;
                     cx.stop_propagation();
                     Self::change(part, window, cx);
                 }
@@ -158,6 +218,17 @@ impl ChatPanel {
             Part::Conversation => cx.defer_in(window, Self::open_picker),
         }
     }
+}
+
+/// Its room is kept on every tab: one that grew as it came to the front
+/// would leave less of its name.
+fn chevron(front: bool, cx: &gpui_kit::App) -> impl IntoElement + use<> {
+    let icon = Icon::new(gpui_kit::assets::IconName::ChevronDown);
+    let icon = icon.xsmall().text_color(cx.theme().muted_foreground);
+    div()
+        .flex_none()
+        .when(!front, gpui_kit::Styled::invisible)
+        .child(icon)
 }
 
 #[cfg(test)]

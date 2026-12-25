@@ -6,6 +6,7 @@ pub mod alert;
 mod assets;
 mod attachment;
 mod backends;
+mod browser_step;
 mod chat_view;
 mod clock;
 mod code_block;

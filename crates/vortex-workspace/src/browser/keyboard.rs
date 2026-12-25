@@ -53,7 +53,7 @@ impl Browser {
     fn command(&mut self, key: &str, window: &mut Window, cx: &mut Context<Self>) -> bool {
         match key {
             "l" => self.address.focus_handle(cx).focus(window, cx),
-            "r" => self.reload(),
+            "r" => self.reload(cx),
             "[" => self.go_back(),
             "]" => self.go_forward(),
             "c" => self.copy(false, cx),

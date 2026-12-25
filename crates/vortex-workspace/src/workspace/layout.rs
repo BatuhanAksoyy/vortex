@@ -58,6 +58,7 @@ impl Workspace {
                 .is_some_and(|it| !it.is_empty())
                 .then(|| own.clone()),
             terminals: self.terminals_to_keep(self.chat_in(id)?.entity_id(), cx),
+            browser: self.browser_to_keep(self.chat_in(id)?.entity_id(), cx),
         })
     }
 
@@ -223,6 +224,10 @@ impl Workspace {
         }
         if let Some(kept) = saved.terminals.clone() {
             let tabs = self.chat_terminals(&panel, window, cx);
+            tabs.update(cx, |tabs, cx| tabs.restore(kept, window, cx));
+        }
+        if let Some(kept) = saved.browser.clone() {
+            let tabs = self.chat_browser(&panel, window, cx);
             tabs.update(cx, |tabs, cx| tabs.restore(kept, window, cx));
         }
         panel

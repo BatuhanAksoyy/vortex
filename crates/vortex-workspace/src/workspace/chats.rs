@@ -48,6 +48,7 @@ impl Workspace {
         cx.subscribe_in(dock, window, |this, _, event, window, cx| {
             if matches!(event, DockEvent::LayoutChanged) {
                 this.note_tab_places(cx);
+                this.sync_tabs(cx);
                 this.follow_dock(window, cx);
                 // A split or a closed group changes which chats show.
                 this.sync_terminal(window, cx);
@@ -97,7 +98,7 @@ impl Workspace {
             _subscriptions: subscriptions,
         });
         remote::hub(cx).update(cx, |hub, cx| hub.register(&panel, window, cx));
-        self.sync_alone(cx);
+        self.sync_tabs(cx);
         panel
     }
 

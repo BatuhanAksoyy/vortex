@@ -213,8 +213,15 @@ impl ChatView {
     }
 
     /// What a call works on, with the lines it changes there if it edits.
-    fn detail_with(&self, input: &serde_json::Value, lines: Option<String>) -> String {
-        let detail = tool_format::detail(input, &self.cwd);
+    fn detail_with(
+        &self,
+        call: &vortex_agent::ToolCall,
+        result: Option<&ToolResult>,
+        lines: Option<String>,
+    ) -> String {
+        let output = result.filter(|result| !result.is_error);
+        let output = output.map(|result| result.output.as_str());
+        let detail = tool_format::told(call, output, &self.cwd);
         match lines {
             Some(lines) => format!("{detail}\n{lines}"),
             None => detail,
@@ -229,7 +236,7 @@ impl ChatView {
             let patch = result.map_or(&[][..], |result| result.patch.as_slice());
             let lines = edit_diff::marked_patch(patch, ROW_EDIT_CHARS)
                 .or_else(|| edit_lines(&call.name, &call.input, ROW_EDIT_CHARS));
-            self.detail_with(&call.input, lines)
+            self.detail_with(call, result, lines)
         });
         if let Some(result) = result.filter(|result| !result.output.is_empty()) {
             let output = decided::readable(call, &result.output);

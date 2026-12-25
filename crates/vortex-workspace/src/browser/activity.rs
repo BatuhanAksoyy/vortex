@@ -9,7 +9,7 @@ use gpui_kit::{
     component::{ActiveTheme, Sizable as _, h_flex, spinner::Spinner},
     div, ease_out_quint, px,
 };
-use vortex_bridge::Browse;
+use vortex_bridge::{Browse, Go};
 use vortex_browser::Target;
 
 use super::Browser;
@@ -102,7 +102,7 @@ impl Browser {
     }
 
     /// The element being used, and the ring where it was clicked, laid over
-    /// the page in its own pixels.
+    /// the page as large as it is shown.
     pub(super) fn render_marks(&self, cx: &Context<Self>) -> Vec<AnyElement> {
         let Some(doing) = &self.activity.doing else {
             return Vec::new();
@@ -111,6 +111,14 @@ impl Browser {
             return Vec::new();
         };
         let theme = cx.theme();
+        let zoom = self.zoom;
+        let target = Target {
+            x: target.x * zoom,
+            y: target.y * zoom,
+            width: target.width * zoom,
+            height: target.height * zoom,
+            name: String::new(),
+        };
         let mut marks = vec![
             div()
                 .id("browser-agent-target")
@@ -196,6 +204,9 @@ fn describe(request: &Browse) -> (&'static str, String) {
         Browse::Navigate { url } => ("", format!("Opening {}", short(url))),
         Browse::Click { .. } => ("Clicking", "Clicking".to_owned()),
         Browse::Type { .. } => ("Typing in", "Typing".to_owned()),
+        Browse::Go(go) => ("", going(*go).to_owned()),
+        Browse::Choose { .. } => ("Choosing in", "Choosing".to_owned()),
+        Browse::Upload { .. } => ("Uploading to", "Uploading".to_owned()),
         Browse::PressKey { key } => ("", format!("Pressing {key}")),
         other => ("", reading(other).to_owned()),
     }
@@ -204,17 +215,23 @@ fn describe(request: &Browse) -> (&'static str, String) {
 /// What a call that names no element does, in a line.
 fn reading(request: &Browse) -> &'static str {
     match request {
-        Browse::Screenshot => "Taking a screenshot",
+        Browse::Screenshot(_) => "Taking a screenshot",
+        Browse::View(_) => "Changing the page's size",
+        Browse::Network { .. } => "Reading the requests",
         Browse::Console => "Reading the console",
         Browse::Evaluate { .. } => "Running a script",
         Browse::Questions => "Reading what the page asks",
         Browse::Answer(_) => "Answering the page",
         Browse::Tabs(_) => "Managing the tabs",
-        Browse::Snapshot
-        | Browse::Navigate { .. }
-        | Browse::Click { .. }
-        | Browse::Type { .. }
-        | Browse::PressKey { .. } => "Reading the page",
+        _ => "Reading the page",
+    }
+}
+
+fn going(go: Go) -> &'static str {
+    match go {
+        Go::Back => "Going back",
+        Go::Forward => "Going forward",
+        Go::Reload => "Reloading",
     }
 }
 

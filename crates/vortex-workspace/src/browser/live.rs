@@ -8,9 +8,9 @@ use gpui_kit::{
     App, AsyncApp, BackgroundExecutor, Context, Image, ImageFormat, Task, WeakEntity, Window,
     component::{WindowExt, notification::Notification},
 };
-use vortex_browser::{Chrome, Frame, Page, PageEvent};
+use vortex_browser::{Chrome, Frame, History, Page, PageEvent};
 
-use super::{Browser, frame::at_home, host};
+use super::{Browser, BrowserEvent, frame::at_home, host, recents};
 
 /// How long a page nobody sees stays open after its last use.
 const KEEP_HIDDEN: Duration = Duration::from_mins(10);
@@ -57,7 +57,7 @@ impl Browser {
     pub(super) fn go_to(&mut self, url: String, window: &mut Window, cx: &mut Context<Self>) {
         self.url.clone_from(&url);
         if let Some(page) = self.page().cloned() {
-            self.navigation = cx.background_spawn(navigate(page, url));
+            self.navigate(page, url, cx);
         } else {
             self.open(url, cx);
         }
@@ -99,7 +99,7 @@ impl Browser {
         // The panel may have been sized meanwhile.
         open.page.resize(self.viewport);
         self.restore_permissions(open.page.clone(), cx);
-        self.navigation = cx.background_spawn(navigate(open.page.clone(), url));
+        self.navigate(open.page.clone(), url, cx);
         self.state = State::Open(open);
         cx.notify();
     }
@@ -221,13 +221,19 @@ impl Browser {
             let Ok(history) = page.history().await else {
                 return;
             };
-            let _ = this.update_in(cx, |this, window, cx| {
-                this.url.clone_from(&history.url);
-                this.history = history;
-                this.show_url(window, cx);
-                cx.notify();
-            });
+            let _ = this.update_in(cx, |this, window, cx| this.arrived(history, window, cx));
         });
+    }
+
+    fn arrived(&mut self, history: History, window: &mut Window, cx: &mut Context<Self>) {
+        if self.url != history.url {
+            self.url.clone_from(&history.url);
+            cx.emit(BrowserEvent::Moved);
+        }
+        recents::note(&history.url, self.profile.as_deref(), cx);
+        self.history = history;
+        self.show_url(window, cx);
+        cx.notify();
     }
 
     fn draw(
@@ -290,12 +296,6 @@ async fn show(page: Page, executor: BackgroundExecutor) {
 }
 
 /// Failures to load show on the page itself.
-async fn navigate(page: Page, url: String) {
-    if let Err(error) = page.navigate(&url).await {
-        log::debug!("{error:#}");
-    }
-}
-
 /// Takes the page's events until it, or the browser, is gone.
 async fn follow(this: &WeakEntity<Browser>, events: &Receiver<PageEvent>, cx: &mut AsyncApp) {
     while let Ok(event) = events.recv().await {

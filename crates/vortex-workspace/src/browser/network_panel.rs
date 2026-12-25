@@ -36,6 +36,10 @@ pub(super) struct Network {
 }
 
 impl Browser {
+    pub(super) fn requests(&self) -> &[NetworkRequest] {
+        self.network.log.requests()
+    }
+
     pub(super) fn on_network(&mut self, event: NetworkEvent, cx: &mut Context<Self>) {
         self.network.log.apply(event);
         if self.showing_tool(Tool::Network) {

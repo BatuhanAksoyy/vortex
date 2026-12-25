@@ -71,7 +71,9 @@ fn step_line(step: &Step, agents: &Subagents, root: &Path) -> String {
     match step {
         Step::Tool { call, result } => {
             let failed = result.as_ref().is_some_and(|result| result.is_error);
-            let what = first(&tool_format::detail(&call.input, root));
+            let output = result.as_ref().filter(|result| !result.is_error);
+            let output = output.map(|result| result.output.as_str());
+            let what = first(&tool_format::told(call, output, root));
             let mark = if failed { " (failed)" } else { "" };
             format!("• {} {what}{mark}", tool_format::title(&call.name))
         }

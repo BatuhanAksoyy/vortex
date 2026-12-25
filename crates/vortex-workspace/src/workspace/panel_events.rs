@@ -65,6 +65,7 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> bool {
         match event {
+            ChatPanelEvent::Resized => self.sync_tabs(cx),
             ChatPanelEvent::Removed => self.remove_chat(panel, window, cx),
             ChatPanelEvent::WorktreeGone => self.close_chat(panel, window, cx),
             ChatPanelEvent::SettingsChanged => self.save_layout(cx),

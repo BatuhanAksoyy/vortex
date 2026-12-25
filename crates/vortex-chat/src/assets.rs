@@ -62,6 +62,7 @@ gpui_kit::assets::icon_assets!(
         ReplaceAll,
         Rows2,
         Settings2,
+        Pin,
         Smartphone,
         Sparkles,
         SquareCode,

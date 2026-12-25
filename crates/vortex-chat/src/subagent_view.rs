@@ -279,6 +279,8 @@ pub fn step_row(step: &Step, id: SharedString, place: &StepPlace, cx: &App) -> A
                     cx,
                 )
             });
+            let output = result.as_ref().filter(|result| !result.is_error);
+            let output = output.map(|result| result.output.as_str());
             let pictures = result
                 .as_ref()
                 .filter(|result| !result.pictures.is_empty())
@@ -303,7 +305,7 @@ pub fn step_row(step: &Step, id: SharedString, place: &StepPlace, cx: &App) -> A
                                 .min_w_0()
                                 .truncate()
                                 .font_family(theme.mono_font_family.clone())
-                                .child(tool_format::detail(&call.input, place.root)),
+                                .child(tool_format::told(call, output, place.root)),
                         ),
                 )
                 .children(summary)

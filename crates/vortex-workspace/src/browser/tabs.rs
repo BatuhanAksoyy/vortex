@@ -6,28 +6,20 @@ use std::{cell::RefCell, collections::HashSet, path::PathBuf, rc::Rc};
 use async_channel::Sender;
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyWindowHandle, App, Context, Entity, EventEmitter, Focusable as _, SharedString,
-    Subscription, TestSupportExt, Window,
-    assets::IconName as Lucide,
-    component::{
-        IconName,
-        button::{Button, ButtonVariants as _},
-        h_flex,
-        tab::{Tab, TabBar},
-        tooltip::Tooltip,
-        v_flex,
-    },
-    px,
+    AnyWindowHandle, App, Context, Entity, EventEmitter, Focusable as _, Pixels, ScrollHandle,
+    Subscription, Window, px,
 };
 use vortex_bridge::{Browse, Reply, TabAction, Tabs};
-use vortex_chat::scale::ScaledButton as _;
+use vortex_chat::ChatView;
 
 use super::{Browser, BrowserEvent, frame::Frame};
 
-/// Every tab is this wide, so a long address does not crowd the others out.
-const TAB_WIDTH: f32 = 160.;
-
+mod keeping;
 mod moving;
+mod strip;
+
+pub use keeping::KeptBrowser;
+pub use strip::Pin;
 
 struct BrowserTab {
     /// Its number, which the agent names it by. A number is not used again
@@ -57,6 +49,14 @@ pub struct BrowserTabs {
     frame: Frame,
     /// The window they live in.
     home: AnyWindowHandle,
+    /// The session they belong to, named beside the tabs.
+    session: Option<(Entity<ChatView>, Subscription)>,
+    /// Whether they stay in the panel, or `None` with no other session's to
+    /// make way for.
+    pin: Option<Pin>,
+    /// The panel's width when last laid out.
+    width: Pixels,
+    strip: ScrollHandle,
 }
 
 /// What the tabs say of their browsers, so the panel's owner hears of them.
@@ -76,6 +76,10 @@ impl BrowserTabs {
             agent: "",
             frame: Frame::default(),
             home: window.window_handle(),
+            session: None,
+            pin: None,
+            width: px(0.),
+            strip: ScrollHandle::new(),
         };
         tabs.open(window, cx);
         tabs
@@ -125,8 +129,15 @@ impl BrowserTabs {
     /// is: only the user's own clicks move it, and the agent also selects.
     fn select(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
         self.active = index.min(self.tabs.len().saturating_sub(1));
+        self.strip.scroll_to_item(self.active);
         self.sync_shown(window, cx);
+        cx.emit(BrowserEvent::Moved);
         cx.notify();
+    }
+
+    /// Whether a tab has a page.
+    pub fn has_page(&self, cx: &App) -> bool {
+        self.tabs.iter().any(|tab| !tab.browser.read(cx).is_empty())
     }
 
     /// The tab the agent's calls go to.
@@ -315,73 +326,6 @@ impl BrowserTabs {
             })
             .collect();
         format!("{}\n{}", lines.join("\n"), super::agent::CAUTION)
-    }
-
-    fn tab_bar(&self, cx: &mut Context<Self>) -> TabBar {
-        let tabs: Vec<Tab> = self.tabs.iter().map(|tab| tab_of(tab, cx)).collect();
-        let new = Button::new("browser-new-tab")
-            .ghost()
-            .control_icon(Lucide::Plus)
-            .tooltip("New Tab")
-            .on_click(cx.listener(|this, _, window, cx| {
-                this.open(window, cx);
-                this.focus_content(window, cx);
-            }));
-        TabBar::new("browser-tabs")
-            .max_width(px(TAB_WIDTH))
-            .selected_index(self.active)
-            .on_click(cx.listener(|this, index: &usize, window, cx| {
-                this.select(*index, window, cx);
-                this.focus_content(window, cx);
-            }))
-            .children(tabs)
-            .suffix(
-                h_flex()
-                    .px_2()
-                    .gap_1()
-                    .child(new)
-                    .child(self.frame_buttons(cx)),
-            )
-    }
-}
-
-fn tab_of(tab: &BrowserTab, cx: &mut Context<BrowserTabs>) -> Tab {
-    let number = tab.number;
-    let label: SharedString = tab.browser.read(cx).label().into();
-    let tip = label.clone();
-    Tab::new()
-        .w(px(TAB_WIDTH))
-        .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
-        .label(label)
-        .suffix(
-            Button::new(("browser-close-tab", number))
-                .ghost()
-                .row_icon(IconName::Close)
-                .tooltip("Close Tab")
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    cx.stop_propagation();
-                    // The last one leaves an empty tab for the agent's sake;
-                    // to the user, closing it is closing the panel.
-                    let last = this.tabs.len() == 1;
-                    this.close(number, window, cx);
-                    if last {
-                        cx.emit(BrowserEvent::Close);
-                    } else {
-                        this.focus_content(window, cx);
-                    }
-                })),
-        )
-}
-
-impl Render for BrowserTabs {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let tab_bar = self.tab_bar(cx);
-        v_flex()
-            .id("browser-tabs-panel")
-            .test_support()
-            .size_full()
-            .child(tab_bar)
-            .children(self.active().cloned())
     }
 }
 

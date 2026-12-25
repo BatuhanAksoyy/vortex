@@ -26,6 +26,8 @@ pub enum ChatPanelEvent {
     CloseOthers,
     /// The tabs of its project are to close.
     CloseProject,
+    /// The chat was drawn at another width, and with it the tabs over it.
+    Resized,
     /// The tab was closed; its process ends with it.
     Removed,
     /// The tab's own close button, which shows where the dock has none: on

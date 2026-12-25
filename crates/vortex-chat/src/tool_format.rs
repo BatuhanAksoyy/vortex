@@ -1,11 +1,12 @@
 //! How tool calls read in the chat: a short argument for the row header, a
 //! one-line result summary, and for file edits the removed and added lines.
 
-use std::path::Path;
+use std::{fmt::Write as _, path::Path};
 
 use serde_json::Value;
+use vortex_agent::ToolCall;
 
-use crate::decided;
+use crate::{browser_step, decided};
 
 /// Input fields worth showing in a row header, most specific first.
 const DETAIL_KEYS: &[&str] = &[
@@ -44,6 +45,9 @@ pub fn title(tool: &str) -> String {
     let Some((server, name)) = mcp_name(tool) else {
         return tool.to_owned();
     };
+    if browser_step::browser_tool(tool).is_some() {
+        return browser_step::TITLE.to_owned();
+    }
     if server == "vortex" {
         return words(name);
     }
@@ -87,6 +91,13 @@ pub fn arguments(input: &Value) -> String {
     lines.join("\n")
 }
 
+/// What a call's row shows after the tool's name: what it did with the
+/// browser, or its argument. `output` is what an ended call answered.
+pub fn told(call: &ToolCall, output: Option<&str>, root: &Path) -> String {
+    let step = browser_step::said(&call.name, &call.input, output);
+    step.unwrap_or_else(|| detail(&call.input, root))
+}
+
 /// The argument shown after the tool name, e.g. `npm test` for Bash. Paths
 /// inside `root` are shown relative to it.
 pub fn detail(input: &Value, root: &Path) -> String {
@@ -119,7 +130,7 @@ fn relative(path: &str, root: &Path) -> String {
 
 /// A terminal's command in every line, cut to `limit` characters, for where
 /// the row's one line is not enough; `None` for another tool.
-pub fn whole_command(call: &vortex_agent::ToolCall, limit: usize) -> Option<String> {
+pub fn whole_command(call: &ToolCall, limit: usize) -> Option<String> {
     if !shows_output(&call.name) {
         return None;
     }
@@ -183,6 +194,9 @@ pub fn terminal_screen<'a>(tool: &str, output: &'a str) -> Option<Screen<'a>> {
 /// The text after `└` under a finished tool row.
 pub fn summary(tool: &str, output: &str) -> String {
     let count = output.lines().count();
+    if let Some(summary) = browser_step::summary(tool, output) {
+        return summary;
+    }
     match tool {
         "Read" => format!("Read {}", plural(count, "line")),
         "Glob" => format!("Found {}", plural(count, "file")),
@@ -208,6 +222,8 @@ pub fn summary(tool: &str, output: &str) -> String {
 pub enum Lookup {
     Read,
     Search,
+    /// A step in the browser.
+    Page,
 }
 
 impl Lookup {
@@ -215,7 +231,7 @@ impl Lookup {
         match tool {
             "Read" => Some(Self::Read),
             "Grep" | "Glob" | "LS" => Some(Self::Search),
-            _ => None,
+            _ => browser_step::browser_tool(tool).map(|_| Self::Page),
         }
     }
 
@@ -231,11 +247,14 @@ impl Lookup {
             times if read.is_some() => Some(format!("made {}", searches(times))),
             times => Some(format!("Made {}", searches(times))),
         };
-        [read, searched]
-            .into_iter()
-            .flatten()
-            .collect::<Vec<_>>()
-            .join(", ")
+        let looked = [read, searched].into_iter().flatten();
+        let mut said = looked.collect::<Vec<_>>().join(", ");
+        let steps = count(Self::Page);
+        if steps > 0 {
+            let used = if said.is_empty() { "Used" } else { ", used" };
+            let _ = write!(said, "{used} the browser, {}", plural(steps, "step"));
+        }
+        said
     }
 }
 
@@ -280,7 +299,8 @@ mod tests {
 
     #[test]
     fn mcp_tools_are_named_by_their_own_words() {
-        assert_eq!(title("mcp__vortex__browser_press_key"), "Browser Press Key");
+        assert_eq!(title("mcp__vortex__terminal_read"), "Terminal Read");
+        assert_eq!(title("mcp__vortex__browser_press_key"), "Browser");
         assert_eq!(title("mcp__github__list-issues"), "Github: List Issues");
         assert_eq!(
             title("mcp__claude_ai_Google_Drive__search_files"),

@@ -109,6 +109,7 @@ impl Workspace {
     ) {
         self.active_chat = panel;
         self.sync_front(cx);
+        self.sync_tabs(cx);
         self.sync_title(window, cx);
         self.sync_brand(cx);
         self.sync_aside(window, cx);

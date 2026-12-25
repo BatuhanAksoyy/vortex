@@ -224,7 +224,7 @@ impl Workspace {
         if let Some(start) = self.render_start_page(cx) {
             return start;
         }
-        if let Some(browser) = self.maximized_browser() {
+        if let Some(browser) = self.maximized_browser(cx) {
             return browser.into_any_element();
         }
         let Some(project) = self.project(cx).filter(|_| self.side_open()) else {
@@ -247,15 +247,15 @@ impl Workspace {
                 this.save_side_panel(cx);
             });
         };
-        // The browser keeps its own least width beside the chat's.
-        let panes = 1. + f32::from(self.sides_open(cx));
+        let widths = self.widths(window, cx);
         let side = resizable_panel()
-            .size(self.side_width(window, cx))
+            .size(widths.side)
             .fixed()
-            .size_range(px(least(wide))..self.side_max_width(window, cx))
+            .size_range(px(least(wide))..widths.most(widths.side))
             .child(side);
+        // The panels beside the chats keep their widths of now.
         let chats = resizable_panel()
-            .size_range(px(MIN_WIDTH * panes)..Pixels::MAX)
+            .size_range(px(MIN_WIDTH) + widths.left + widths.right..Pixels::MAX)
             .child(chats);
         let (first, second) = if right { (chats, side) } else { (side, chats) };
         // Named by side and by what it shows, so each starts its sizes
@@ -294,10 +294,8 @@ impl Workspace {
         }
     }
 
-    /// Kept from a wider window, a panel may leave the chat no room, so both
-    /// are held to what this one has.
-    pub(super) fn side_width(&self, window: &Window, cx: &App) -> Pixels {
-        let panes = 1. + f32::from(self.sides_open(cx));
+    /// How wide the panel is to be, and its least width.
+    pub(super) fn side_wanted(&self, window: &Window, cx: &App) -> (Pixels, Pixels) {
         let wide = self.shows_detail(cx);
         let width = if wide {
             let kept = self.side_panel.page_width.map(px);
@@ -305,8 +303,7 @@ impl Workspace {
         } else {
             px(self.side_panel.list_width.unwrap_or(DEFAULT_LIST))
         };
-        let room = window.viewport_size().width - px(MIN_WIDTH * panes + MAX_BAR);
-        width.min(room).max(px(least(wide)))
+        (width, px(least(wide)))
     }
 
     /// Enough for a list and lines of code beside it, but not all the room
@@ -316,14 +313,6 @@ impl Workspace {
         let list = window.rem_size() * TREE_WIDTH_REMS;
         let chat = px(COMFORTABLE_CHAT + MAX_BAR);
         (list + code).min(window.viewport_size().width - chat)
-    }
-
-    /// As wide as the panel may get: a window made narrower takes from it
-    /// first, so the chats keep their least width.
-    fn side_max_width(&self, window: &Window, cx: &App) -> Pixels {
-        let panes = 1. + f32::from(self.sides_open(cx));
-        let others = px(MIN_WIDTH * panes + self.side_panel.bar_width());
-        (window.viewport_size().width - others).max(px(MIN_WIDTH))
     }
 }
 

@@ -285,6 +285,8 @@ fn tool(
         Some(result) if result.is_error => theme.danger,
         Some(_) => theme.success,
     };
+    let output = result.filter(|result| !result.is_error);
+    let output = output.map(|result| result.output.as_str());
     let header = h_flex()
         .id(("tool", context.id))
         .test_support()
@@ -305,7 +307,7 @@ fn tool(
                 .truncate()
                 .font_family(theme.mono_font_family.clone())
                 .text_sm()
-                .child(tool_format::detail(&call.input, context.root))
+                .child(tool_format::told(call, output, context.root))
                 .when_some(tool_format::file_path(&call.input), |this, path| {
                     this.hover(gpui_kit::StyleRefinement::underline)
                         .tooltip(|window, cx| Tooltip::new("Open in Files").build(window, cx))

@@ -61,11 +61,9 @@ pub struct ChatPanel {
     worktree: worktree::WorktreeState,
     /// The settings chosen for this chat alone, over its project's.
     session: serde_json::Value,
-    /// Whether it is the only tab, which then offers its own close button.
-    alone: bool,
     unseen: mark::Unseen,
-    /// Whether this is the chat the user is in.
-    front: title::Front,
+    /// How its tab stands among the others.
+    tab: title::Tab,
     /// The dock tracks the active panel's handle on the group around it, so
     /// it must not be the chat's own, which the composer tracks too: one
     /// focus reported by two elements panics GPUI's accessibility tree.
@@ -112,9 +110,8 @@ impl ChatPanel {
             worktree: worktree::WorktreeState::default(),
             session: serde_json::Value::Object(serde_json::Map::new()),
             projects: None,
-            alone: false,
             unseen: mark::Unseen::default(),
-            front: title::Front::default(),
+            tab: title::Tab::default(),
             focus,
             terminals: None,
             terminal_under: None,
@@ -140,13 +137,6 @@ impl ChatPanel {
         };
         self.chat
             .update(cx, |chat, _| chat.watch_unsaved(Rc::new(unsaved)));
-    }
-
-    pub fn set_alone(&mut self, alone: bool, cx: &mut Context<Self>) {
-        if self.alone != alone {
-            self.alone = alone;
-            cx.notify();
-        }
     }
 
     /// Marks the tab while `tabs` hold a terminal.
@@ -231,7 +221,7 @@ impl Panel for ChatPanel {
         let running = self.is_working(cx);
         let terminals = self.has_terminals(cx);
         let (panel, chat) = (cx.entity().downgrade(), self.chat.clone());
-        let name = self.name_parts(cx);
+        let name = self.name(cx);
         h_flex()
             .id("chat-tab-title")
             .test_support()
@@ -241,8 +231,9 @@ impl Panel for ChatPanel {
                 cx.listener(|_, _, _, cx| cx.emit(ChatPanelEvent::Close)),
             )
             .gap_1p5()
+            .when_some(self.tab.width, gpui_kit::Styled::w)
             .children(self.mark(cx))
-            .children(name)
+            .child(name)
             .children(self.worktree_mark())
             .when(terminals, |this| {
                 this.child(
@@ -253,7 +244,7 @@ impl Panel for ChatPanel {
                         .tooltip(|window, cx| Tooltip::new("Has terminals").build(window, cx)),
                 )
             })
-            .when(self.alone || running || terminals, |this| {
+            .when(self.tab.alone || running || terminals, |this| {
                 this.child(Self::close_button(cx))
             })
             .context_menu(move |menu, window, cx| tab_menu::build(menu, &panel, &chat, window, cx))
@@ -379,7 +370,7 @@ impl Render for ChatPanel {
                 .bg(cx.theme().overlay)
                 .child(review.clone())
         });
-        div()
+        Self::measured(cx)
             .relative()
             .size_full()
             .capture_any_mouse_down(cx.listener(|_, _, _, cx| cx.emit(ChatPanelEvent::Activated)))

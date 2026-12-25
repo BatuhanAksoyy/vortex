@@ -6,9 +6,9 @@ use gpui_kit::{
     MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, NavigationDirection, Pixels, Point,
     ScrollEvent, TestSupportExt, Window, canvas, div, px, size,
 };
-use vortex_browser::{Button, Modifiers, MouseInput, MouseKind, Viewport, Wheel};
+use vortex_browser::{Button, Modifiers, MouseInput, MouseKind, Wheel};
 
-use super::{Browser, Device};
+use super::{Browser, size::PageSize};
 
 /// How far a wheel that counts lines moves the page per line.
 const LINE: f32 = 40.;
@@ -42,27 +42,17 @@ impl Browser {
             .children(self.render_marks(cx))
     }
 
-    /// Lays the page out to fill `bounds`.
+    /// Lays the page out for `bounds`, which it is shown in.
     fn fit(&mut self, bounds: Bounds<Pixels>, window: &Window) {
         self.bounds = bounds;
         self.scale = window.scale_factor();
-        let viewport = Viewport {
-            width: whole(bounds.size.width),
-            height: whole(bounds.size.height),
-            phone: self.device == Device::Phone,
+        let room = match self.size {
+            PageSize::Panel => bounds.size,
+            _ => self.room,
         };
-        if viewport == self.viewport || viewport.width == 0 || viewport.height == 0 {
-            return;
-        }
-        let other_device = self.viewport.phone != viewport.phone;
-        self.viewport = viewport;
-        if let Some(page) = self.page() {
-            page.resize(viewport);
-            // Sites choose the page they send by the device.
-            if other_device {
-                page.reload();
-            }
-        }
+        let fit = self.size.fit(room);
+        self.zoom = fit.zoom;
+        self.lay_out(self.size.viewport(fit));
     }
 
     fn paint_picture(&mut self, bounds: Bounds<Pixels>, window: &mut Window) {
@@ -70,10 +60,8 @@ impl Browser {
             let pixels = image.size(0);
             // Its own size, not the panel's: while the panel is dragged, the
             // page stays in place instead of stretching.
-            let natural = size(
-                px(f32::from(u16_of(pixels.width.into())) / scale),
-                px(f32::from(u16_of(pixels.height.into())) / scale),
-            );
+            let shown = |pixels: i32| px(f32::from(u16_of(pixels)) / scale * self.zoom);
+            let natural = size(shown(pixels.width.into()), shown(pixels.height.into()));
             let place = Bounds::new(bounds.origin, natural);
             let corners = Corners::default();
             if let Err(error) = window.paint_image(place, place, corners, image.clone(), 0, false) {
@@ -90,9 +78,13 @@ impl Browser {
         }
     }
 
+    /// `position` of the window in the page's own pixels.
     fn at(&self, position: Point<Pixels>) -> (f32, f32) {
         let place = position - self.bounds.origin;
-        (f32::from(place.x), f32::from(place.y))
+        (
+            f32::from(place.x) / self.zoom,
+            f32::from(place.y) / self.zoom,
+        )
     }
 
     fn send_mouse(&self, input: MouseInput) {
@@ -164,8 +156,8 @@ impl Browser {
             page.wheel(Wheel {
                 x,
                 y,
-                right: -f32::from(delta.x),
-                down: -f32::from(delta.y),
+                right: -f32::from(delta.x) / self.zoom,
+                down: -f32::from(delta.y) / self.zoom,
                 modifiers: modifiers(event.modifiers),
             });
         }
@@ -201,11 +193,6 @@ fn paint(
             released.update(cx, |this, _| this.on_mouse_up(event));
         }
     });
-}
-
-/// A panel's size in whole pixels.
-fn whole(length: Pixels) -> u32 {
-    u32::from(length.floor())
 }
 
 fn button(button: MouseButton) -> Button {

@@ -8,10 +8,7 @@ use futures::future::{Either, select};
 use gpui_kit::{AsyncWindowContext, Context, WeakEntity, Window};
 use vortex_bridge::{Answer, Content, Question, Reply};
 
-use super::{
-    Browser,
-    agent::{CAUTION, POLL},
-};
+use super::{Browser, acting::POLL, agent::CAUTION};
 
 impl Browser {
     /// What the page waits on the user for, in words; `None` when nothing.
