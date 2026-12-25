@@ -35,8 +35,8 @@ pub(super) fn meter(status: &Status) -> Meter {
             .branch
             .clone()
             .unwrap_or_else(|| "No branch".to_owned()),
-        percent: None,
         notes,
+        ..Meter::default()
     }
 }
 

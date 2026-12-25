@@ -166,8 +166,8 @@ impl UsageShown {
     pub const fn label(self) -> &'static str {
         match self {
             Self::Fuller => "Nearest limit",
-            Self::Session => "Session",
-            Self::Weekly => "Weekly",
+            Self::Session => "5-hour limit",
+            Self::Weekly => "Weekly limit",
             Self::Both => "Both",
         }
     }

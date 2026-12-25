@@ -143,6 +143,34 @@ fn a_partial_report_keeps_the_other_window() {
 }
 
 #[test]
+fn a_whole_report_drops_a_limit_the_account_no_longer_has() {
+    let window = |percent| vortex_agent::UsageWindow {
+        percent,
+        resets_at: None,
+    };
+    let mut state = AgentState::default();
+    state.apply(&AgentEvent::Usage(Usage {
+        session: Some(window(100)),
+        weekly: Some(window(3)),
+        long_window_days: Some(30),
+        ..Usage::default()
+    }));
+    // News during a turn of a week, on a plan that had a month.
+    state.apply(&AgentEvent::Usage(Usage {
+        weekly: Some(window(4)),
+        ..Usage::default()
+    }));
+    assert_eq!(state.usage().long_window_days, None, "a week now");
+    assert_eq!(state.usage().session, Some(window(100)));
+    state.apply(&AgentEvent::Usage(Usage {
+        weekly: Some(window(5)),
+        whole: true,
+        ..Usage::default()
+    }));
+    assert_eq!(state.usage().session, None);
+}
+
+#[test]
 fn a_limit_ends_at_its_reset_time() {
     let now = SystemTime::now();
     let hour = std::time::Duration::from_secs(3600);

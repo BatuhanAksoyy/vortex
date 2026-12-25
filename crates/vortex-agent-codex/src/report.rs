@@ -14,9 +14,14 @@ use crate::protocol::{self, RateLimitSnapshot, RateLimitWindow, ThreadTokenUsage
 /// hours and a week on paid plans, a month on the free one.
 const SHORT_WINDOW_MINUTES: i64 = 24 * 60;
 
-pub fn usage(snapshot: &RateLimitSnapshot) -> Usage {
+/// What `snapshot` says of the limits; `whole` when it answers an ask, where
+/// a limit it leaves out is one the account does not have.
+pub fn usage(snapshot: &RateLimitSnapshot, whole: bool) -> Usage {
     let windows = [&snapshot.primary, &snapshot.secondary];
-    let mut usage = Usage::default();
+    let mut usage = Usage {
+        whole,
+        ..Usage::default()
+    };
     for window in windows.into_iter().flatten() {
         let short = window
             .window_duration_mins
@@ -194,7 +199,7 @@ mod tests {
             secondary: Some(window(10_080, 7)),
             ..RateLimitSnapshot::default()
         };
-        let usage = usage(&snapshot);
+        let usage = usage(&snapshot, true);
         assert_eq!(usage.session.map(|w| w.percent), Some(42));
         assert_eq!(usage.weekly.map(|w| w.percent), Some(7));
         assert_eq!(usage.limited, None);
@@ -207,7 +212,7 @@ mod tests {
             rate_limit_reached_type: Some(crate::protocol::RateLimitReachedType::RateLimitReached),
             ..RateLimitSnapshot::default()
         };
-        let usage = usage(&snapshot);
+        let usage = usage(&snapshot, true);
         assert_eq!(usage.session, None);
         assert_eq!(usage.weekly.map(|w| w.percent), Some(100));
         assert_eq!(usage.limited.and_then(|l| l.until), Some(super::at(1000)));

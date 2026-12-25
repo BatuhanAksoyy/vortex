@@ -15,6 +15,8 @@ mod layouts {
 
     use super::common::{Stored, chats, click, labels, no_accounts, open_in, pick, spawned};
 
+    mod sign_ins;
+
     fn resumed(backend: &Stored) -> Vec<String> {
         let specs = backend.0.borrow();
         specs

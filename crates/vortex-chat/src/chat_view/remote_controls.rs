@@ -62,6 +62,10 @@ pub struct RemoteControls {
     pub harnesses: Vec<RemoteHarness>,
     /// What stops messages while a usage limit is reached; empty otherwise.
     pub limit: String,
+    /// When that limit opens, while it is known.
+    pub limit_opens_at: Option<std::time::SystemTime>,
+    /// Whether the limit cut a turn off that could go on then.
+    pub is_cut_off: bool,
     /// The messages waiting for the turn to end, each named by its text.
     pub waiting: Vec<RemoteChoice>,
 }
@@ -167,6 +171,8 @@ impl ChatView {
             working: self.working_words(),
             started_at: self.started_at(),
             limit: self.remote_limit(),
+            limit_opens_at: self.limit_opens_at(),
+            is_cut_off: self.is_cut_off(),
             waiting: self.remote_waiting(),
             harnesses: self
                 .offered_agents(cx)

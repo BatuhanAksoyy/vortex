@@ -255,6 +255,7 @@ mod conversations {
             session: session.to_owned(),
             text: text.to_owned(),
             attachments: Vec::new(),
+            waits: false,
         }
     }
 

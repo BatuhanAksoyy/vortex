@@ -22,6 +22,7 @@ mod literal;
 mod look;
 mod permission_prompt;
 mod pictures;
+mod plan_limits;
 mod processes;
 mod prompt_cache;
 mod question_form;
@@ -42,6 +43,7 @@ pub use attachment::{Attachment, Quote, extent};
 pub use backends::{Backends, title as agent_title};
 pub use chat_view::{
     ChatEvent, ChatView, Reading, Stored,
+    accounts_state::SignIn,
     asking::Question,
     pasted::PasteAsText,
     remote::{Facts, Standing},

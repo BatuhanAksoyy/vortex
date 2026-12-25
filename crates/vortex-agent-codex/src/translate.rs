@@ -222,7 +222,7 @@ impl Translator {
             }
             Asked::Limits => {
                 decode::<GetAccountRateLimitsResponse>(result).map_or_default(|read| {
-                    Step::event(AgentEvent::Usage(report::usage(&read.rate_limits)))
+                    Step::event(AgentEvent::Usage(report::usage(&read.rate_limits, true)))
                 })
             }
             Asked::Compact => {

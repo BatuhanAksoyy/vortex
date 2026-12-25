@@ -69,6 +69,9 @@ mod accounts {
         cx.run_until_parked();
         assert_eq!(cx.opened_url().as_deref(), Some(SIGN_IN_PAGE));
         assert!(shown(&harness, cx, "Finish signing in in your browser."));
+        click(&harness, cx, "chat-account-copy-link");
+        let copied = cx.read_from_clipboard().and_then(|item| item.text());
+        assert_eq!(copied.as_deref(), Some(SIGN_IN_PAGE), "for another browser");
         assert!(Path::new(&store).is_dir());
         finish_sign_in(
             &harness,
@@ -259,7 +262,7 @@ mod accounts {
         assert!(shown(
             &harness,
             cx,
-            "Second@example.com is already added. Right-click it to sign it in again."
+            "Second@example.com is already added. Its menu signs it in again."
         ));
         assert!(
             !Path::new(&store).exists(),
@@ -345,10 +348,13 @@ mod accounts {
             })
             .expect("window")
         };
-        assert!(meter(cx, "Session 42%"), "before the account's first reply");
+        assert!(
+            meter(cx, "5-hour limit 42%"),
+            "before the account's first reply"
+        );
 
         harness.emit(cx, AgentEvent::Usage(session(57)));
-        assert!(meter(cx, "Session 57%"));
+        assert!(meter(cx, "5-hour limit 57%"));
         let reloaded = vortex_accounts::Accounts::load(data.path().to_owned()).expect("list");
         let stored = reloaded.usage(&id).expect("kept");
         assert_eq!(stored.usage.session.map(|w| w.percent), Some(57));

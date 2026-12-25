@@ -42,7 +42,7 @@ impl ChatView {
     }
 
     /// Harness `agent` and the account to ask it on: the chat's own when
-    /// it runs on that harness, else the harness's first added account.
+    /// it runs on that harness, else the one a chat here would start on.
     fn asked_backend(
         &self,
         agent: &str,
@@ -53,7 +53,7 @@ impl ChatView {
         }
         let backend = self.backends.as_ref()?.get(agent);
         (backend.name() == agent).then(|| {
-            let account = super::first_added(self.accounts.read(cx), agent);
+            let account = self.first_sign_in(agent, cx);
             (backend, account)
         })
     }

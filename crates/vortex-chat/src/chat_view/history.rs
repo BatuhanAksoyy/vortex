@@ -8,7 +8,7 @@ use std::{
 
 use gpui_kit::{AppContext as _, Context, EventEmitter, Focusable as _, Window};
 
-use super::ChatView;
+use super::{ChatView, accounts_state::SignIn};
 use crate::{
     entry_view::links::Answer,
     kept_notes::KeptNotes,
@@ -111,9 +111,20 @@ impl ChatView {
         !stored && self.transcript.len() == 0
     }
 
-    /// Works in `folder` from now on, with a new conversation.
-    pub fn move_to(&mut self, folder: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+    /// Works in `folder` from now on, with a new conversation on `sign_in`;
+    /// `None` keeps the one in use.
+    pub fn move_to(
+        &mut self,
+        folder: PathBuf,
+        sign_in: Option<&SignIn>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.cwd = folder;
+        self.session = None;
+        if let Some(sign_in) = sign_in {
+            self.start_signed_in(sign_in, cx);
+        }
         self.new_conversation(window, cx);
     }
 
@@ -219,6 +230,7 @@ impl ChatView {
         self.note_closed(cx);
         self.session = None;
         self.handoff = None;
+        self.limit.cut = false;
         self.agent.leave_agreed_mode();
     }
 
@@ -234,6 +246,8 @@ impl ChatView {
             cx.emit(ChatEvent::AccountChanged);
         }
         self.leave_conversation(cx);
+        // They wait with their conversation, in its draft.
+        self.forget_waiting();
         self.conversation = Some(Conversation {
             id: id.to_owned(),
             fork: open_elsewhere,
@@ -302,6 +316,7 @@ impl ChatView {
                 "Open in another program. Messages sent here continue a copy of it.".to_owned(),
             );
         }
+        self.tell_removed_account(cx);
         let rows = self.transcript.len() + 1;
         self.scroller
             .update(cx, |scroller, cx| scroller.reset(rows, cx));

@@ -72,14 +72,7 @@ impl AgentState {
             }
             AgentEvent::ConversationReset => self.reset_context(),
             AgentEvent::Usage(usage) => {
-                // A report may leave a window out; the last known value
-                // stands until a report includes it.
-                self.usage = Usage {
-                    session: usage.session.or(self.usage.session),
-                    weekly: usage.weekly.or(self.usage.weekly),
-                    long_window_days: usage.long_window_days.or(self.usage.long_window_days),
-                    limited: usage.limited,
-                };
+                self.usage = usage.over(self.usage);
                 self.usage_updated_at = Some(SystemTime::now());
             }
             AgentEvent::Started { model, .. } | AgentEvent::ModelChanged(model) => {

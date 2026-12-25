@@ -73,7 +73,10 @@ impl Translator {
             "thread/tokenUsage/updated" => self.token_usage(params),
             "account/rateLimits/updated" => decode::<AccountRateLimitsUpdatedNotification>(params)
                 .map_or_default(|updated| {
-                    vec![AgentEvent::Usage(report::usage(&updated.rate_limits))]
+                    vec![AgentEvent::Usage(report::usage(
+                        &updated.rate_limits,
+                        false,
+                    ))]
                 }),
             _ => troubles(method, params),
         }

@@ -3,9 +3,8 @@
 
 mod account_sign_in;
 mod accounts;
-pub(crate) use accounts::first_added;
 mod accounts_panel;
-mod accounts_state;
+pub(crate) mod accounts_state;
 mod agent_switch;
 mod agents_dialog;
 mod agents_panel;
@@ -28,6 +27,7 @@ mod hooks_panel;
 mod install_card;
 mod layout;
 mod limit_notice;
+mod limit_wait;
 mod lookups;
 mod menu_keys;
 mod mode;
@@ -105,6 +105,9 @@ struct Limit {
     timer: Option<Task<()>>,
     /// A usage limit cut the last turn off; another account carries it on.
     cut: bool,
+    /// Where a message was told to wait for the limit, which sending it
+    /// needs.
+    window: Option<gpui_kit::AnyWindowHandle>,
 }
 
 /// The prompt shown in place of the composer while a request waits: a
@@ -143,8 +146,7 @@ pub struct ChatView {
     /// The added account the chat runs with, by id; `None` is the user's
     /// usual sign-in.
     account: Option<String>,
-    /// A deliberate choice of the usual sign-in survives account refreshes.
-    prefer_usual: bool,
+    choice: accounts_state::Choice,
     accounts_panel: AccountsPanel,
     cwd: PathBuf,
     transcript: Transcript,
@@ -239,7 +241,7 @@ impl ChatView {
         let subscriptions = Self::subscriptions(&composer, &accounts, window, cx);
         let (process_meter, meter_opened) = Self::new_meter(window, cx);
         let mut view = Self {
-            prefer_usual: false,
+            choice: accounts_state::Choice::default(),
             account: accounts::first_added(accounts.read(cx), backend.name()),
             agent: agent_switch::fresh_agent(backend.name(), cx),
             backends: None,

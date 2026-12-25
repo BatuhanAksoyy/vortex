@@ -121,6 +121,10 @@ impl AgentBackend for FakeBackend {
         self.0.borrow().own_accounts.is_none()
     }
 
+    fn reports_usage(&self) -> bool {
+        self.0.borrow().own_accounts.is_none()
+    }
+
     fn providers(&self) -> Pending<Vec<Provider>> {
         let providers = self.0.borrow().own_accounts.clone().unwrap_or_default();
         Box::pin(async move { Ok(providers) })

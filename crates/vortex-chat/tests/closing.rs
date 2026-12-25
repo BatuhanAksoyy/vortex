@@ -72,6 +72,31 @@ mod closing {
         harness.with_window(cx, |window, cx| window.input(text, cx));
     }
 
+    #[gpui_kit::test]
+    fn what_waits_for_a_limit_is_written_again_with_its_conversation(cx: &mut TestAppContext) {
+        let harness = with_stored(cx);
+        open(&harness, cx, "s-1");
+        harness.emit(
+            cx,
+            AgentEvent::Usage(vortex_agent::Usage {
+                limited: Some(vortex_agent::Limited {
+                    until: Some(std::time::SystemTime::now() + Duration::from_hours(1)),
+                }),
+                ..vortex_agent::Usage::default()
+            }),
+        );
+        write(&harness, cx, "then test it");
+        harness.with_window(cx, |window, cx| window.click("chat-limit-wait", cx));
+        assert_eq!(written(&harness, cx), "");
+        open(&harness, cx, "s-2");
+        assert_eq!(written(&harness, cx), "", "not in the other conversation");
+        harness.with_window(cx, |window, _| {
+            assert!(window.try_find("waiting-messages").is_none());
+        });
+        open(&harness, cx, "s-1");
+        assert_eq!(written(&harness, cx), "then test it");
+    }
+
     /// The box's text, by way of the clipboard.
     fn written(harness: &Harness, cx: &mut TestAppContext) -> String {
         cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(String::new()));

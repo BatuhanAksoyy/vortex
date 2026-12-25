@@ -65,7 +65,8 @@ impl ChatView {
     }
 
     /// Runs the chat on harness `name` from here on: its process restarts
-    /// with that harness, on its first added account. Only while the chat
+    /// with that harness, on the account last used in the project, else its
+    /// first added one. Only while the chat
     /// shows no conversation, which the other harness could not continue.
     pub fn use_agent(&mut self, name: &str, window: &mut Window, cx: &mut Context<Self>) {
         if !self.is_blank() {
@@ -80,7 +81,7 @@ impl ChatView {
         }
     }
 
-    /// Swaps in harness `name` and its first added account, with the
+    /// Swaps in harness `name` and the account it starts on, with the
     /// process stopped; whether it was another harness.
     pub(super) fn switch_backend(
         &mut self,
@@ -88,7 +89,7 @@ impl ChatView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        let account = super::first_added(self.accounts.read(cx), name);
+        let account = self.first_sign_in(name, cx);
         self.switch_to_account(name, account, window, cx)
     }
 
@@ -115,7 +116,7 @@ impl ChatView {
         for mode in modes.into_iter().flatten() {
             self.start_in_mode(mode, cx);
         }
-        self.prefer_usual = account.is_none() && self.has_added_accounts(cx);
+        self.choice.usual = account.is_none() && self.has_added_accounts(cx);
         self.account = account;
         self.recall_usage(cx);
         self.name_agent_in_composer(window, cx);

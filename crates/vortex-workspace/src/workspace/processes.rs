@@ -5,15 +5,17 @@ use std::time::Duration;
 
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyElement, App, AsyncApp, Context, EntityId, Global, SharedString, Task, TestSupportExt,
-    WeakEntity, Window, anchored,
+    AnyElement, App, AsyncApp, Context, Entity, EntityId, Global, SharedString, Subscription, Task,
+    TestSupportExt, WeakEntity, Window, anchored,
     component::{ActiveTheme, TITLE_BAR_HEIGHT},
     deferred, div, point, px,
 };
 use vortex_services::Monitor;
 
 use super::Workspace;
-use vortex_chat::{AgentProcesses, ProcessesDialog, ProcessesDialogEvent};
+use vortex_chat::{
+    AgentProcesses, ProcessMeter, ProcessMeterEvent, ProcessesDialog, ProcessesDialogEvent,
+};
 
 /// How often the processes are read again. CPU use is measured over this
 /// time; reading the whole process table costs a few milliseconds.
@@ -50,6 +52,17 @@ impl WindowsRoots {
 }
 
 impl Workspace {
+    /// Opens the page when the status bar's meter is clicked.
+    pub(super) fn watch_meter(
+        meter: &Entity<ProcessMeter>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Subscription {
+        cx.subscribe_in(meter, window, |this, _, event, window, cx| match event {
+            ProcessMeterEvent::Open => this.open_processes(window, cx),
+        })
+    }
+
     pub(super) fn open_processes(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let page = cx.new(|cx| ProcessesDialog::all(window, cx));
         let closed = cx.subscribe_in(&page, window, |this, _, event, window, cx| match event {

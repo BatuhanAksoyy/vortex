@@ -96,8 +96,8 @@ fn meter(cpu_total: f32, memory_total: u64, count: usize) -> RemoteMeter {
             cpu(step_cpu(cpu_total)),
             memory(step_memory(memory_total))
         ),
-        percent: None,
         notes,
+        ..RemoteMeter::default()
     }
 }
 

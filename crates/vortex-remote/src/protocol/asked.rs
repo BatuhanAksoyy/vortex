@@ -15,6 +15,9 @@ pub enum FromPhone {
         /// The uploads that go with it, by the ids `Attach` gave them.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         attachments: Vec<String>,
+        /// Sent once the usage limit in force opens.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        waits: bool,
     },
     /// One piece of a file to send with a message: `parts` pieces make it,
     /// each `data` the base64 of a piece, in order of `part`.

@@ -24,6 +24,7 @@ mod new_worktree;
 mod pickers;
 mod programs;
 mod project;
+mod project_accounts;
 mod project_picker;
 mod pushing;
 mod recent_projects;

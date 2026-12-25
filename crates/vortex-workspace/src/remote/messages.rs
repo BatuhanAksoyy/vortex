@@ -1,9 +1,9 @@
 //! What the phone says, and what Vortex says back first: watching a
 //! session, writing to it, allowing a request, and the greeting.
 
-use gpui_kit::{App, Context};
+use gpui_kit::{App, Context, Window};
 use vortex_agent::{Message, Picture};
-use vortex_chat::RemoteAnswer;
+use vortex_chat::{ChatView, RemoteAnswer};
 use vortex_remote::{FromPhone, ToPhone, uploads::Piece};
 
 use super::{Hub, sessions, theme};
@@ -30,7 +30,15 @@ impl Hub {
                 session,
                 text,
                 attachments,
-            } => self.send_message(&session, text, &attachments, cx),
+                waits,
+            } => {
+                let written = Written {
+                    text,
+                    attachments,
+                    waits,
+                };
+                self.send_message(&session, written, cx);
+            }
             FromPhone::Attach {
                 session,
                 upload,
@@ -141,26 +149,19 @@ impl Hub {
         }
     }
 
-    fn send_message(
-        &mut self,
-        session: &str,
-        text: String,
-        attachments: &[String],
-        cx: &mut Context<Self>,
-    ) {
+    fn send_message(&mut self, session: &str, written: Written, cx: &mut Context<Self>) {
         let Some((chat, window)) = self.chat_of(session, cx) else {
             // Its files would otherwise be held until the phone goes.
-            self.uploads.take(session, attachments).ok();
+            self.uploads.take(session, &written.attachments).ok();
             return self.refuse("That session is no longer open in Vortex.".to_owned());
         };
-        let message = match self.attached(session, text, attachments) {
+        let message = match self.attached(session, written.text, &written.attachments) {
             Ok(message) => message,
             Err(text) => return self.refuse(text),
         };
         let refused = window.update(cx, |_, window, cx| {
             chat.update(cx, |chat, cx| {
-                let limit = chat.remote_limit();
-                refusal(chat.remote_send(message, window, cx), &limit)
+                deliver(chat, message, written.waits, window, cx)
             })
         });
         if let Ok(Some(text)) = refused {
@@ -213,6 +214,30 @@ impl Hub {
             });
         });
     }
+}
+
+/// Gives `message` to the chat; what the phone is told when it is not taken.
+fn deliver(
+    chat: &mut ChatView,
+    message: Message,
+    waits: bool,
+    window: &mut Window,
+    cx: &mut Context<ChatView>,
+) -> Option<String> {
+    if waits {
+        return chat.remote_wait_for_limit(message, window, cx).err();
+    }
+    let limit = chat.remote_limit();
+    refusal(chat.remote_send(message, window, cx), &limit)
+}
+
+/// A message as a phone sent it.
+struct Written {
+    text: String,
+    /// By the ids their pieces came under.
+    attachments: Vec<String>,
+    /// For the usage limit in force to open.
+    waits: bool,
 }
 
 /// What the phone is told of a message it sent that was not: it would

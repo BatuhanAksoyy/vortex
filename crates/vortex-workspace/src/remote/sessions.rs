@@ -4,7 +4,7 @@ use gpui_kit::{AnyWindowHandle, Context, Entity, EntityId};
 use vortex_chat::{ChatView, RowKind, RowStatus};
 use vortex_remote::{
     Entry, EntryKind, EntryStatus, Harness, HarnessAccounts, Meter, PictureInfo, ProjectChoice,
-    Session, SessionStatus, ToPhone,
+    Session, SessionStatus, StartsOn, ToPhone,
 };
 
 use super::{Hub, Tracked};
@@ -210,6 +210,10 @@ impl Hub {
                     at: facts.at.filter(|_| idle),
                     unasked: facts.unasked,
                     starts_in: facts.starts_in,
+                    starts_on: Some(StartsOn {
+                        harness: chat.agent_name().to_owned(),
+                        account: chat.account().unwrap_or_default().to_owned(),
+                    }),
                 })
             })
             .collect()

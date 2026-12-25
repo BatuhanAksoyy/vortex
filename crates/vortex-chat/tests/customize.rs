@@ -137,7 +137,11 @@ mod customize {
             });
         });
         harness.with_window(cx, |window, _| {
-            assert!(window.find_by_label("Session 12% · Weekly 40%").visible());
+            assert!(
+                window
+                    .find_by_label("5-hour limit 12%, Weekly limit 40%")
+                    .visible()
+            );
         });
 
         harness.with_window(cx, |window, cx| window.click("chat-customize", cx));

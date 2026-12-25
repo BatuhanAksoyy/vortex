@@ -1,8 +1,9 @@
 // What the phone knows of Vortex, and how a message from it changes that.
 
 /**
- * @typedef {{ id: string, title: string, project: string, status: 'idle' | 'running' | 'asking', harness?: string, model?: string, account?: string, ended?: 'done' | 'failed' | 'limited' | 'signed_out', said?: string, at?: number, unasked?: boolean, starts_in?: string }} Session
- * @typedef {{ id: string, name: string, place: string }} ProjectChoice
+ * @typedef {{ id: string, title: string, project: string, status: 'idle' | 'running' | 'asking', harness?: string, model?: string, account?: string, ended?: 'done' | 'failed' | 'limited' | 'signed_out', said?: string, at?: number, unasked?: boolean, starts_in?: string, starts_on?: StartsOn }} Session
+ * @typedef {{ harness: string, account?: string }} StartsOn  what a session started there runs on by itself
+ * @typedef {{ id: string, name: string, place: string, starts_on?: StartsOn }} ProjectChoice
  * @typedef {{ id: number, kind: 'user' | 'agent' | 'tool' | 'subagent' | 'thought' | 'notice', text: string, detail?: string, status?: 'pending' | 'ok' | 'error', pictures?: { media_type: string, bytes: number }[], at?: number, cut?: boolean, edit?: boolean, files?: string[], short?: boolean }} Entry  `short` is the phone's own: Vortex sends no more of it
  * @typedef {{ id: string, name: string, description?: string }} Choice
  * @typedef {{ id: string, name: string, description?: string, efforts?: Choice[] }} ModelChoice
@@ -10,10 +11,10 @@
  * @typedef {{
  *   session: string, harness?: string, model?: string, models?: ModelChoice[], effort?: string,
  *   mode?: string, mode_name?: string, unasked?: boolean, modes?: Choice[], account?: string, accounts?: Choice[], running?: boolean, working?: string, started_at?: number,
- *   harnesses?: Harness[], limit?: string,
+ *   harnesses?: Harness[], limit?: string, limit_opens_at?: number, cut_off?: boolean,
  *   waiting?: Choice[],
  * }} Controls
- * @typedef {{ name: string, value: string, percent?: number, notes?: string[] }} Meter
+ * @typedef {{ name: string, title?: string, value: string, percent?: number, notes?: string[], resets_at?: number }} Meter
  * @typedef {{ name: string, description?: string, hint?: string, aliases?: string[] }} Command
  * @typedef {{ id: string, name: string, detail?: string, usual?: boolean, meters?: Meter[], limit?: string }} AccountUsage
  * @typedef {{ id: string, name: string, accounts?: AccountUsage[] }} HarnessAccounts
@@ -367,8 +368,39 @@ export function readKinds(saved) {
   }
 }
 
-/** What the desktop calls the plan's long window, by how long it is. */
+/** The names Vortex sends the plan's long limit under, by how long it is; an older page knows it by them. */
 const LONG_WINDOWS = ['Weekly', 'Monthly', 'Long'];
+
+/** What the plan's limits are called, for a Vortex that sends no `title`. */
+const LIMIT_NAMES = /** @type {Record<string, string>} */ ({ 'Current session': '5-hour limit', Weekly: 'Weekly limit', Monthly: 'Monthly limit', Long: 'Long limit' });
+
+/** What a meter is called. */
+export function meterName(/** @type {Meter} */ meter) {
+  return meter.title ?? LIMIT_NAMES[meter.name] ?? meter.name;
+}
+
+/** How long until something, as the desktop writes it: "48m", "2h 18m", "3d 4h". */
+export function waitWords(/** @type {number} */ ms) {
+  const minutes = Math.max(1, Math.ceil(ms / 60000));
+  const hours = Math.floor(minutes / 60);
+  if (hours === 0) return `${minutes}m`;
+  if (hours < 24) return `${hours}h ${minutes % 60}m`;
+  return `${Math.floor(hours / 24)}d ${hours % 24}h`;
+}
+
+/**
+ * The lines under a meter. When a limit starts over is counted here: the
+ * line Vortex sends holds the time alone, which does not age.
+ * @param {Meter} meter
+ * @param {number} [now]
+ * @returns {string[]}
+ */
+export function meterNotes(meter, now = Date.now()) {
+  const notes = meter.notes ?? [];
+  const left = (meter.resets_at ?? 0) - now;
+  if (left <= 0) return notes;
+  return notes.map((note) => (note.startsWith('Resets ') ? `Resets in ${waitWords(left)} (${note.slice('Resets '.length)})` : note));
+}
 
 /** The context window's fill, which the strip below keeps in sight; `undefined` while it is not known. */
 export function contextPercent(/** @type {Meter[] | undefined} */ meters) {
@@ -384,10 +416,13 @@ export function contextPercent(/** @type {Meter[] | undefined} */ meters) {
  */
 export function meterParts(meters, short = false) {
   const percent = (/** @type {string} */ name) => meters?.find((meter) => meter.name === name)?.percent;
-  const named = (/** @type {string} */ name, /** @type {number | undefined} */ value) =>
-    value === undefined ? '' : short ? `${value}%` : `${WINDOW_MARKS[name] ?? name} ${value}%`;
-  const long = LONG_WINDOWS.find((name) => percent(name) !== undefined);
-  const parts = [named('Session', percent('Current session')), long ? named(long, percent(long)) : ''].filter(Boolean);
+  const marked = (/** @type {string} */ name) => {
+    const value = percent(name);
+    if (value === undefined) return '';
+    const days = meters?.find((meter) => meter.name === name)?.title?.match(/^(\d+)-day/)?.[1];
+    return short ? `${value}%` : `${WINDOW_MARKS[name] ?? (days ? `${days}d` : name)} ${value}%`;
+  };
+  const parts = ['Current session', ...LONG_WINDOWS].map(marked).filter(Boolean);
   return parts.length ? parts : ['Usage'];
 }
 
@@ -395,13 +430,18 @@ export function meterParts(meters, short = false) {
  * How long each plan window is, as the chip writes it: the bar of a phone has
  * no room for the names. "Long" is a window of no length the phone is told.
  */
-const WINDOW_MARKS = /** @type {Record<string, string>} */ ({ Session: '5h', Weekly: '7d', Monthly: '30d' });
+const WINDOW_MARKS = /** @type {Record<string, string>} */ ({ 'Current session': '5h', Weekly: '7d', Monthly: '30d' });
 
 /**
  * The meters that are not the plan's: Vortex sends them in the same list,
  * and an older phone, which knows no better, shows them with the usage.
  */
 const DETAIL_METERS = ['Subagents', 'Resources', 'Git', 'Terminals'];
+
+/** The plan's limits, which stand first in the usage sheet. */
+export function limitMeters(/** @type {Meter[] | undefined} */ meters) {
+  return (meters ?? []).filter((meter) => meter.name in LIMIT_NAMES);
+}
 
 /** The meters of the usage sheet: what the plan, the context and the cache say. */
 export function usageMeters(/** @type {Meter[] | undefined} */ meters) {
@@ -433,10 +473,9 @@ export function chipWord(meter) {
  * chip itself writes as their lengths.
  */
 export function meterSummary(/** @type {Meter[] | undefined} */ meters) {
-  const percent = (/** @type {string} */ name) => meters?.find((meter) => meter.name === name)?.percent;
-  const session = percent('Current session');
-  const long = LONG_WINDOWS.find((name) => percent(name) !== undefined);
-  const parts = [session === undefined ? '' : `Session ${session}%`, long ? `${long} ${percent(long)}%` : ''].filter(Boolean);
+  const parts = limitMeters(meters)
+    .filter((meter) => meter.percent !== undefined)
+    .map((meter) => `${meterName(meter)} ${meter.percent}%`);
   return parts.length ? parts.join(', ') : 'Usage';
 }
 
@@ -671,6 +710,21 @@ export function accountParts(account) {
  */
 export function mayWrite(now) {
   return !now.sending && !now.limit && (now.text.trim() !== '' || now.files > 0);
+}
+
+/**
+ * The words of the button that has Vortex send something once the usage limit
+ * opens: what is written, else the turn the limit cut off. None without
+ * either, or while Vortex does not say when that is.
+ * @param {{ limit?: string, limit_opens_at?: number, cut_off?: boolean } | null | undefined} controls
+ * @param {boolean} written
+ * @param {number} [now]
+ */
+export function waitOffer(controls, written, now = Date.now()) {
+  if (!controls?.limit || !controls.limit_opens_at) return '';
+  const at = stampWords(controls.limit_opens_at, now);
+  if (written) return `Send at ${at}`;
+  return controls.cut_off ? `Continue at ${at}` : '';
 }
 
 /**

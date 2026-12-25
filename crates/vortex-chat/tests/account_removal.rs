@@ -75,6 +75,46 @@ mod account_removal {
         assert!(shown(&harness, cx, "Removed second@example.com."));
     }
 
+    #[gpui_kit::test]
+    fn the_button_at_the_rows_end_opens_the_same_menu(cx: &mut TestAppContext) {
+        let harness = ready(cx);
+        click(&harness, cx, "chat-account");
+        let first = add(&harness, cx, "first@example.com");
+        let second = add(&harness, cx, "second@example.com");
+        click(&harness, cx, format!("chat-account-more-{second}"));
+        assert_eq!(
+            account_of(&harness, cx),
+            Some(first),
+            "the row under it is not clicked"
+        );
+        harness.with_window(cx, |window, cx| {
+            window.render_frame(cx);
+            window.within("popup-menu").click(1usize, cx);
+        });
+        cx.run_until_parked();
+        harness.with_window(cx, |window, cx| {
+            window.render_frame(cx);
+            assert!(window.try_find("ok").is_some(), "asked first");
+        });
+    }
+
+    #[gpui_kit::test]
+    fn an_account_added_elsewhere_leaves_a_conversation_where_it_is(cx: &mut TestAppContext) {
+        let (harness, accounts) = ready_shared(cx);
+        let blank_data = tempfile::tempdir().expect("temp dir");
+        let blank = Harness::with_accounts(cx, None, accounts, blank_data);
+        harness.type_and_send(cx, "write the parser");
+        harness.emit(cx, AgentEvent::TurnEnded(TurnOutcome::Completed));
+        assert_eq!(account_of(&harness, cx), None);
+        // Added from the blank one.
+        click(&blank, cx, "chat-account");
+        let added = add(&blank, cx, "work@example.com");
+        assert_eq!(account_of(&blank, cx), Some(added));
+        assert_eq!(account_of(&harness, cx), None, "it stays as it was held");
+        harness.emit(cx, AgentEvent::TurnEnded(TurnOutcome::Completed));
+        assert_eq!(account_of(&harness, cx), None);
+    }
+
     fn account_of(harness: &Harness, cx: &mut TestAppContext) -> Option<String> {
         cx.update(|cx| harness.view.read(cx).account().map(str::to_owned))
     }

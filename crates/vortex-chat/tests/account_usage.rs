@@ -41,7 +41,7 @@ mod account_usage {
         let config = asks[0].iter().any(|(var, _)| var == "CLAUDE_CONFIG_DIR");
         assert!(config, "a configuration of the account's own");
         assert!(harness.with_window(cx, |window, _| {
-            window.try_find_by_label("Session 12%").is_some()
+            window.try_find_by_label("5-hour limit 12%").is_some()
         }));
 
         harness.emit(cx, AgentEvent::TurnEnded(TurnOutcome::Completed));
@@ -90,14 +90,15 @@ mod account_usage {
             assert!(found.visible(), "under its name");
             assert_eq!(
                 found.label(),
-                Some("Session 64% used · Weekly 30% used"),
+                Some("5-hour limit 64% used, Weekly limit 30% used"),
                 "both windows in one bar"
             );
-            let resets = window.within(lane).find("resets");
-            let said = resets.label().unwrap_or_default();
+            let row = window.within(lane);
+            assert_eq!(row.find("5h").label(), Some("5h 64%"));
+            let said = row.find("7d").label().map_or_default(str::to_owned);
             assert!(
-                said.starts_with("Session · Weekly resets "),
-                "each window named, with the reset that is known: {said}"
+                said.starts_with("7d 30% resets "),
+                "with the reset that is known: {said}"
             );
         });
     }
@@ -124,7 +125,7 @@ mod account_usage {
                 .find("chat-account-usage-usual-claude")
                 .label()
                 .map_or_default(str::to_owned);
-            assert!(said.starts_with("Session 40%"), "{said}");
+            assert!(said.starts_with("5-hour limit 40%"), "{said}");
             assert_eq!(
                 row.label(),
                 Some("dev@example.com"),
@@ -165,7 +166,7 @@ mod account_usage {
                 .find("chat-account-usage-usual-claude")
                 .label()
                 .map_or_default(str::to_owned);
-            assert!(said.starts_with("Session 55%"), "{said}");
+            assert!(said.starts_with("5-hour limit 55%"), "{said}");
         });
     }
 
@@ -215,7 +216,7 @@ mod account_usage {
                 ..Usage::default()
             }),
         );
-        assert!(shown(&harness, cx, "Session 7%"));
+        assert!(shown(&harness, cx, "5-hour limit 7%"));
         let refused = harness.with_window(cx, |window, _| window.try_find("chat-usage-refused"));
         assert!(refused.is_none(), "the account answered");
     }

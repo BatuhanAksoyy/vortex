@@ -3,11 +3,15 @@
 //! questions and starting another. The chat checks each against its own
 //! lists; whatever it refuses comes back to the phone as a note saying why.
 
-use std::path::PathBuf;
+use std::{
+    path::PathBuf,
+    time::{SystemTime, UNIX_EPOCH},
+};
 
 use gpui_kit::{AnyWindowHandle, Context, EntityId};
 use vortex_chat::{
-    RemoteChoice, RemoteControls, RemoteHarness, RemoteHarnessAccounts, RemoteMeter, RemoteQuestion,
+    RemoteChoice, RemoteControls, RemoteHarness, RemoteHarnessAccounts, RemoteMeter,
+    RemoteQuestion, SignIn,
 };
 use vortex_remote::{
     AccountUsage, Choice, Command, Controls, FromPhone, Harness, HarnessAccounts, Meter,
@@ -28,7 +32,7 @@ pub struct StartSession {
     pub window: AnyWindowHandle,
     pub from: Origin,
     pub harness: String,
-    pub account: Option<String>,
+    pub sign_in: SignIn,
 }
 
 impl gpui_kit::EventEmitter<StartSession> for Hub {}
@@ -44,10 +48,18 @@ fn choice(choice: RemoteChoice) -> Choice {
 pub(super) fn meter(meter: RemoteMeter) -> Meter {
     Meter {
         name: meter.name,
+        title: meter.title,
         value: meter.value,
         percent: meter.percent,
         notes: meter.notes,
+        resets_at: meter.resets_at.and_then(millis),
     }
+}
+
+/// `at` as the phone counts time: in milliseconds since the epoch.
+fn millis(at: SystemTime) -> Option<u64> {
+    let since = at.duration_since(UNIX_EPOCH).ok()?;
+    u64::try_from(since.as_millis()).ok()
 }
 
 /// What the chat is set to, as the phone is told.
@@ -77,6 +89,8 @@ pub(super) fn controls(session: String, own: RemoteControls) -> Controls {
         working: own.working,
         started_at: (own.started_at != 0).then_some(own.started_at),
         limit: own.limit,
+        limit_opens_at: own.limit_opens_at.and_then(millis),
+        cut_off: own.is_cut_off,
         waiting: own.waiting.into_iter().map(choice).collect(),
         harnesses: own.harnesses.into_iter().map(harness).collect(),
     }
@@ -283,17 +297,18 @@ impl Hub {
             .iter()
             .find(|offered| offered.id == harness)
             .ok_or("Vortex does not offer that harness.")?;
-        let account = (!account.is_empty()).then_some(account);
-        if let Some(account) = &account
-            && !found.accounts.iter().any(|added| &added.id == account)
-        {
+        let sign_in = if account.is_empty() {
+            SignIn::Usual
+        } else if found.accounts.iter().any(|added| added.id == account) {
+            SignIn::Added(account)
+        } else {
             return Err("That account is not one added for that harness.".to_owned());
-        }
+        };
         cx.emit(StartSession {
             window,
             from,
             harness,
-            account,
+            sign_in,
         });
         Ok(())
     }

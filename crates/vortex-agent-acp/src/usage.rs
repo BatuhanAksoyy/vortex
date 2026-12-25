@@ -81,6 +81,7 @@ fn parse(text: &str, model: Option<&str>) -> Option<Usage> {
         weekly,
         long_window_days: None,
         limited: reached.map(|until| Limited { until }),
+        whole: true,
     })
 }
 

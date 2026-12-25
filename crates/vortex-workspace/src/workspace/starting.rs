@@ -1,13 +1,15 @@
 //! Starting a chat in a project: beside the one in use, or on a harness and
 //! account the phone chose.
 
+use std::path::Path;
+
 use gpui_kit::{
     App, Context, Entity, Window,
     base::Placement,
     component::dock::{DockPlacement, NodeId, PaneRef, PanelId},
 };
 use vortex_agent::{Effort, PermissionMode};
-use vortex_chat::ChatView;
+use vortex_chat::{ChatEvent, ChatView, SignIn};
 
 use super::{Workspace, chats::Place};
 use crate::{chat_panel::ChatPanel, project::Project, remote};
@@ -16,7 +18,8 @@ use crate::{chat_panel::ChatPanel, project::Project, remote};
 pub(super) struct Start<'a> {
     pub(super) place: Place,
     pub(super) agent: &'a str,
-    pub(super) account: Option<String>,
+    /// `None` leaves it to the harness's accounts.
+    pub(super) sign_in: Option<SignIn>,
     pub(super) choices: Choices,
 }
 
@@ -63,19 +66,50 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Entity<ChatView> {
-        // A new tab goes on in the mode and effort the user last worked in.
+        // A new tab goes on in the mode and effort the user last worked in,
+        // and on that harness.
         let active = (self.active_chat.as_ref()).map(|active| active.read(cx).chat().read(cx));
         let choices = active.map_or_default(Choices::of);
-        // And with the harness and account the user last worked with.
         let agent = active.map_or("", ChatView::agent_name).to_owned();
-        let account = active.and_then(ChatView::account).map(str::to_owned);
         let start = Start {
             place,
             agent: &agent,
-            account,
+            sign_in: self.next_sign_in(project.read(cx).root(), &agent, cx),
             choices,
         };
         self.add_chat_as(&start, project, window, cx)
+    }
+
+    /// The sign-in a new chat in `folder` starts with on harness `agent`:
+    /// the one in use there, else the one last used there, else the one the
+    /// user works with elsewhere.
+    pub(crate) fn next_sign_in(&self, folder: &Path, agent: &str, cx: &App) -> Option<SignIn> {
+        let active = self.active_chat.as_ref().map(|active| active.read(cx));
+        let used = active.map(|panel| panel.chat().read(cx).sign_in());
+        if active.is_some_and(|panel| panel.project().read(cx).root() == folder) {
+            return used;
+        }
+        let agent = self.backends.get(agent).name();
+        let last = self.project_accounts.of(folder).remove(agent);
+        last.filter(|last| last.is_there(self.accounts.read(cx)))
+            .or(used)
+    }
+
+    /// Notes which account `panel`'s project is worked on with, as `event`
+    /// says that it is.
+    pub(super) fn note_account(&mut self, event: &ChatEvent, panel: &Entity<ChatPanel>, cx: &App) {
+        if !matches!(event, ChatEvent::TurnStarted | ChatEvent::AccountChanged) {
+            return;
+        }
+        let panel = panel.read(cx);
+        let chat = panel.chat().read(cx);
+        let folder = panel.project().read(cx).root();
+        let noted = self
+            .project_accounts
+            .used(folder, chat.agent_name(), chat.sign_in());
+        if let Err(error) = noted {
+            log::warn!("cannot keep the project's account: {error:#}");
+        }
     }
 
     /// Starts a chat in `project` on `agent` and `account`, with `choices`.
@@ -89,7 +123,7 @@ impl Workspace {
         let Start {
             place,
             agent,
-            account,
+            sign_in,
             choices,
         } = start;
         let place = *place;
@@ -102,8 +136,8 @@ impl Workspace {
             if let Some(effort) = choices.effort {
                 chat.start_with_effort(effort, cx);
             }
-            if let Some(account) = &account {
-                chat.start_with_account(account, cx);
+            if let Some(sign_in) = sign_in {
+                chat.start_signed_in(sign_in, cx);
             }
         });
         self.place(&panel, place, window, cx);
@@ -180,7 +214,7 @@ impl Workspace {
         let start = Start {
             place: Place::Tab,
             agent: &event.harness,
-            account: event.account.clone(),
+            sign_in: Some(event.sign_in.clone()),
             choices,
         };
         self.add_chat_as(&start, &project, window, cx);

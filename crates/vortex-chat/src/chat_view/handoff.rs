@@ -62,6 +62,7 @@ impl ChatView {
         if std::mem::take(&mut self.limit.cut) {
             self.submit(CARRY_ON.into(), window, cx);
         }
+        self.after_limit(cx);
         cx.emit(ChatEvent::AccountChanged);
         cx.notify();
     }

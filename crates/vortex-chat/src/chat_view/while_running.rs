@@ -1,10 +1,11 @@
-//! A message sent while the agent works waits over the composer and starts
+//! A message sent while the agent works, or told to wait for a usage limit,
+//! waits over the composer. The first starts
 //! the next turn once this one ends, as Codex does. Until then it can be
 //! steered into the running turn, which the agent takes at its next step,
 //! or handed to a subagent that works in the background while the turn
 //! goes on.
 
-use std::collections::VecDeque;
+use std::{collections::VecDeque, time::SystemTime};
 
 use gpui_kit::prelude::*;
 use gpui_kit::{
@@ -19,7 +20,11 @@ use gpui_kit::{
 use vortex_agent::{Message, SessionCommand, Steering};
 
 use super::{ChatView, remote_controls::RemoteChoice};
-use crate::{scale::ScaledButton as _, transcript::Status};
+use crate::{
+    clock,
+    scale::{ScaledButton as _, ScaledText as _},
+    transcript::Status,
+};
 
 /// The messages waiting for the running turn to end, oldest first.
 #[derive(Default)]
@@ -112,9 +117,16 @@ impl ChatView {
             .map(|item| RemoteChoice {
                 id: item.id.to_string(),
                 name: preview(&item.message),
-                description: String::new(),
+                description: self.waits_until().unwrap_or_default(),
             })
             .collect()
+    }
+
+    /// When the waiting messages go, while a usage limit holds them.
+    fn waits_until(&self) -> Option<String> {
+        let at = self.limit_opens_at()?;
+        let at = clock::reset_label(at, SystemTime::now());
+        Some(format!("Sends at {at}"))
     }
 
     /// Drops the waiting message `id`, as asked on the phone.
@@ -149,6 +161,11 @@ impl ChatView {
         waiting.push_front(first);
         waiting.append(&mut self.busy.waiting);
         self.put_back(waiting.into_iter().map(|item| item.message), window, cx);
+    }
+
+    /// Drops the waiting messages, which were kept elsewhere.
+    pub(super) fn forget_waiting(&mut self) {
+        self.busy.waiting.clear();
     }
 
     /// Puts every waiting message back into the box.
@@ -196,9 +213,9 @@ impl ChatView {
         )
     }
 
-    fn render_waiting(&self, index: u64, message: &Message, cx: &Context<Self>) -> AnyElement {
+    /// `row` with the ways its message may go into the running turn.
+    fn with_steering<Row: ParentElement>(&self, row: Row, index: u64, cx: &Context<Self>) -> Row {
         let compact = self.fit.is_compact();
-        let steers = self.backend.features().steering == Steering::Taken;
         let id = |name: &str| SharedString::from(format!("waiting-{name}-{index}"));
         let steer = Button::new(id("steer"))
             .outline()
@@ -224,6 +241,13 @@ impl ChatView {
             .on_click(cx.listener(move |this, _, window, cx| {
                 this.steer(index, true, window, cx);
             }));
+        row.child(steer).child(background)
+    }
+
+    fn render_waiting(&self, index: u64, message: &Message, cx: &Context<Self>) -> AnyElement {
+        let steers =
+            self.status() == Status::Running && self.backend.features().steering == Steering::Taken;
+        let id = |name: &str| SharedString::from(format!("waiting-{name}-{index}"));
         let withdraw = Button::new(id("withdraw"))
             .ghost()
             .xsmall()
@@ -253,7 +277,17 @@ impl ChatView {
                     .text_color(cx.theme().muted_foreground)
                     .child(SharedString::from(preview(message))),
             )
-            .when(steers, |row| row.child(steer).child(background))
+            .when(steers, |row| self.with_steering(row, index, cx))
+            .children(self.waits_until().map(|text| {
+                div()
+                    .id(id("until"))
+                    .test_support()
+                    .aria_label(SharedString::from(text.clone()))
+                    .flex_none()
+                    .text_caption()
+                    .text_color(cx.theme().muted_foreground)
+                    .child(text)
+            }))
             .child(withdraw)
             .into_any_element()
     }

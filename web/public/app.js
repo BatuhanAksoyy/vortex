@@ -26,6 +26,7 @@ import {
   SILENT_AFTER,
   askToShow,
   accountParts,
+  limitMeters,
   mayWrite,
   draftOwner,
   forgetDrafts,
@@ -39,6 +40,7 @@ import {
   meterParts,
   meterSummary,
   usageMeters,
+  waitOffer,
   NOTIFY_NOTES,
   newSessionIn,
   otherProjects,
@@ -123,6 +125,7 @@ const ui = {
   limit: find('limit', HTMLElement),
   limitText: find('limit-text', HTMLElement),
   limitSwitch: find('limit-switch', HTMLButtonElement),
+  limitWait: find('limit-wait', HTMLButtonElement),
   side: find('side', HTMLElement),
   nothing: find('nothing', HTMLElement),
   projects: find('projects', HTMLElement),
@@ -262,7 +265,7 @@ const state = {
   /** What a new session may be started on, from Vortex's `sessions`. */
   /** @type {import('./state.js').Harness[]} */ harnesses: [],
   /** Where a new session starts: beside a session, in its project and as it is set, or in a recent project. */
-  /** @type {{ from: string, project: string, mode: string } | null} */ newIn: null,
+  /** @type {{ from: string, project: string, mode: string, on?: import('./state.js').StartsOn } | null} */ newIn: null,
   /** The projects Vortex lets a phone start a session in, the latest first. */
   /** @type {import('./state.js').ProjectChoice[]} */ projects: [],
   /** @type {Map<string, Entry[]>} */ entries: new Map(),
@@ -510,8 +513,9 @@ WIDE.addEventListener('change', () => {
 });
 
 /** Opens the sheet that starts a session. */
-function askNew(/** @type {{ from: string, project: string, mode: string }} */ where) {
+function askNew(/** @type {{ from: string, project: string, mode: string, on?: import('./state.js').StartsOn }} */ where) {
   state.newIn = where;
+  if (where.on) state.pick = { harness: where.on.harness, account: where.on.account ?? '' };
   drawNew();
   openSheet(ui.newSheet);
 }
@@ -529,7 +533,7 @@ function drawHome() {
         const add = button('icon-button', '');
         add.setAttribute('aria-label', `New session in ${group.project}`);
         add.append(icon('plus'));
-        add.addEventListener('click', () => askNew({ from: first.id, project: group.project, mode: first.starts_in ?? '' }));
+        add.addEventListener('click', () => askNew({ from: first.id, project: group.project, mode: first.starts_in ?? '', on: first.starts_on }));
         head.append(add);
       }
       const list = make('ul', 'cards');
@@ -541,7 +545,7 @@ function drawHome() {
   const others = state.harnesses.length > 0 ? otherProjects(state.projects, state.sessions) : [];
   ui.projects.hidden = others.length === 0;
   const list = make('ul', 'cards');
-  list.append(...others.map((project) => projectCard(project, (picked) => askNew({ from: picked.id, project: picked.name, mode: '' }))));
+  list.append(...others.map((project) => projectCard(project, (picked) => askNew({ from: picked.id, project: picked.name, mode: '', on: picked.starts_on }))));
   ui.projects.replaceChildren(make('h2', 'section-title', 'Recent projects'), list);
 }
 
@@ -1423,7 +1427,16 @@ function drawLimit() {
   ui.limit.hidden = text === '';
   ui.limitText.textContent = text;
   ui.limitSwitch.hidden = !controls || !(controls.accounts?.length || otherHarnesses(controls).length);
+  drawLimitWait();
 }
+/** What is written, or the turn the limit cut off, may wait for the limit in Vortex. */
+function drawLimitWait() {
+  const words = waitOffer(state.controls, ui.message.value.trim() !== '' || state.attached.length > 0);
+  ui.limitWait.hidden = words === '';
+  ui.limitWait.textContent = words;
+  ui.limitWait.disabled = state.sending;
+}
+ui.limitWait.addEventListener('click', () => sendWritten(true));
 ui.limitSwitch.addEventListener('click', () => openControls('account'));
 
 /** The messages that wait for the running turn to end, the next one first, as the desktop shows them over its composer. */
@@ -1440,7 +1453,7 @@ function drawWaiting() {
       drop.addEventListener('click', () => {
         if (session) send({ type: 'unqueue', session, message: message.id });
       });
-      item.append(make('span', 'name', message.name), make('span', 'caption', 'Waiting'), drop);
+      item.append(make('span', 'name', message.name), make('span', 'caption', message.description || 'Waiting'), drop);
       return item;
     }),
   );
@@ -1929,8 +1942,21 @@ function openDetails(topic) {
 
 /** The session's meters, as the desktop's strip and usage panel show them. */
 function drawUsage() {
-  ui.usageBody.replaceChildren(...usageMeters(state.meters).map((meter) => meterView(meter)));
+  const all = usageMeters(state.meters);
+  const limits = limitMeters(all);
+  const others = all.filter((meter) => !limits.includes(meter));
+  const titled = limits.length > 0 && others.length > 0;
+  ui.usageBody.replaceChildren(
+    ...(titled ? [make('h3', 'section-title', 'Plan limits')] : []),
+    ...limits.map((meter) => meterView(meter)),
+    ...(titled ? [make('h3', 'section-title', 'This session')] : []),
+    ...others.map((meter) => meterView(meter)),
+  );
 }
+// How long a limit takes to open is counted here, so an open sheet goes on counting.
+setInterval(() => {
+  if (ui.usageSheet.open) drawUsage();
+}, 30000);
 
 /** The details sheet's title and the icon of each detail meter. */
 const DETAIL_HEADS = /** @type {Record<DetailTopic, [string, string]>} */ ({ Subagents: ['Subagents', 'bot'], Resources: ['Processes', 'cpu'], Terminals: ['Terminals', 'square-terminal'], Git: ['Git', 'git-branch'] });
@@ -2498,6 +2524,7 @@ function drawSend() {
   ui.send.disabled = !mayWrite({ sending: state.sending, limit: state.controls?.limit, text: ui.message.value, files: state.attached.length });
   ui.send.setAttribute('aria-busy', String(state.sending));
   ui.attach.disabled = state.sending;
+  drawLimitWait();
 }
 
 function drawAttachments() {
@@ -2627,16 +2654,23 @@ function runOnPhone(text) {
   else openUsage();
   return true;
 }
-ui.composer.addEventListener('submit', async (event) => {
+ui.composer.addEventListener('submit', (event) => {
   event.preventDefault();
   const text = ui.message.value.trim();
-  const session = state.watching;
-  if ((!text && state.attached.length === 0) || !session || state.sending) return;
+  if ((!text && state.attached.length === 0) || !state.watching || state.sending) return;
   if (runOnPhone(text)) return;
   if (state.controls?.limit) {
     toast(`${state.controls.limit}. Switch account or wait for the reset.`);
     return;
   }
+  sendWritten(false);
+});
+
+/** Sends what is written with its files; one that `waits` goes to the agent once the usage limit opens. */
+async function sendWritten(/** @type {boolean} */ waits) {
+  const text = ui.message.value.trim();
+  const session = state.watching;
+  if (!session || state.sending) return;
   if (state.socket?.readyState !== WebSocket.OPEN) {
     toast('Not connected to Vortex. Your message is kept; send it again once connected.');
     return;
@@ -2651,7 +2685,7 @@ ui.composer.addEventListener('submit', async (event) => {
       toast('The connection dropped while sending. Your message is kept; send it again once connected.');
       return;
     }
-    await send({ type: 'send', session, text, ...(attachments.length ? { attachments } : {}) });
+    await send({ type: 'send', session, text, ...(attachments.length ? { attachments } : {}), ...(waits ? { waits } : {}) });
     state.attached = [];
     writeDraft(localStorage, session, '', '');
     if (state.watching === session && ui.message.value.trim() === text) ui.message.value = '';
@@ -2662,7 +2696,7 @@ ui.composer.addEventListener('submit', async (event) => {
     drawCommands();
   }
   toEnd(true);
-});
+}
 
 ui.deny.addEventListener('click', () => {
   const note = ui.permissionNoteText.value.trim();

@@ -6,9 +6,13 @@
 use std::time::SystemTime;
 
 use gpui_kit::App;
-use vortex_agent::{Limited, Usage};
+use vortex_agent::Limited;
 
-use super::{ChatView, header, remote_meters::RemoteMeter, remote_meters::window_meter};
+use super::{
+    ChatView,
+    accounts::short_plan,
+    remote_meters::{RemoteMeter, limit_meters},
+};
 use crate::clock;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -45,20 +49,6 @@ pub(super) fn limit_words(limited: Option<Limited>, now: SystemTime) -> String {
     }
 }
 
-fn meters(usage: &Usage, now: SystemTime) -> Vec<RemoteMeter> {
-    [
-        usage
-            .session
-            .map(|window| window_meter("Current session", window, None, now)),
-        usage
-            .weekly
-            .map(|window| window_meter(header::long_name(usage), window, None, now)),
-    ]
-    .into_iter()
-    .flatten()
-    .collect()
-}
-
 impl ChatView {
     /// What stops this chat's messages now, in words; empty when nothing does.
     #[must_use]
@@ -79,7 +69,7 @@ impl ChatView {
                 name,
                 detail,
                 usual,
-                meters: known.map_or_default(|usage| meters(&usage, now)),
+                meters: known.map_or_default(|usage| limit_meters(&usage, None, now)),
                 limit: limit_words(known.and_then(|usage| usage.limited), now),
             }
         };
@@ -93,14 +83,14 @@ impl ChatView {
                         || format!("Default {} sign-in", crate::agent_title(agent)),
                         |usual| usual.email.clone(),
                     ),
-                    usual.map_or_else(String::new, |usual| short_plan(&usual.plan)),
+                    usual.map_or_else(String::new, |usual| short_plan(&usual.plan).to_owned()),
                     true,
                 );
                 let added = accounts.added_for(agent).map(|added| {
                     account(
                         &added.id,
                         added.email.clone(),
-                        short_plan(&added.plan),
+                        short_plan(&added.plan).to_owned(),
                         false,
                     )
                 });
@@ -112,9 +102,4 @@ impl ChatView {
             })
             .collect()
     }
-}
-
-/// "Claude Max" is "Max".
-fn short_plan(plan: &str) -> String {
-    plan.strip_prefix("Claude ").unwrap_or(plan).to_owned()
 }

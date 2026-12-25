@@ -4,7 +4,7 @@
 use gpui_kit::{AppContext as _, Context, Window};
 use vortex_accounts::{Account, Accounts};
 
-use super::{ChatView, accounts_state::PendingSignIn};
+use super::{ChatView, accounts_state::PendingSignIn, provider_sign_in::open_page};
 
 /// Where a sign-in is kept, and the harness it is for.
 struct Reserved {
@@ -79,12 +79,7 @@ impl ChatView {
                 return Err(error);
             }
         };
-        let url = sign_in.url;
-        let opener = cx.spawn(async move |_, cx| {
-            if let Ok(url) = url.recv().await {
-                cx.update(|cx| cx.open_url(&url));
-            }
-        });
+        let opener = open_page(sign_in.url, cx);
         let signing_in = cx.background_spawn(sign_in.done);
         let reserved = Reserved {
             id: id.clone(),
@@ -108,6 +103,8 @@ impl ChatView {
     ) {
         self.accounts_panel.signing_in = None;
         let (id, agent) = (reserved.id.as_str(), reserved.agent);
+        // Set before the accounts tell of it, which is what moves the chat.
+        self.choice.takes_added = agent == self.backend.name();
         let kept = result.and_then(|signed_in| {
             self.accounts.update(cx, |accounts, cx| {
                 cx.notify();
@@ -120,6 +117,7 @@ impl ChatView {
                 self.go_on_signed_in(agent, signed_in.id, window, cx);
             }
             Err(error) => {
+                self.choice.takes_added = false;
                 self.accounts.read(cx).release(id);
                 self.accounts_panel.error = Some(format!("The sign-in failed: {error:#}"));
             }
@@ -196,7 +194,7 @@ fn added(
         return Ok(SignedIn {
             id: known,
             notice: format!(
-                "{} is already added. Right-click it to sign it in again.",
+                "{} is already added. Its menu signs it in again.",
                 signed_in.email
             ),
         });

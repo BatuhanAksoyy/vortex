@@ -117,6 +117,11 @@ pub trait AgentBackend {
         true
     }
 
+    /// Whether the harness tells how much of a plan's limits is spent.
+    fn reports_usage(&self) -> bool {
+        true
+    }
+
     /// For a harness that keeps its own accounts and signs them in only at
     /// its terminal: the shell command that does it.
     fn sign_in_command(&self) -> Option<String> {

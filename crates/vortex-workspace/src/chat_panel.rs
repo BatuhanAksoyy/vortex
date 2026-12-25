@@ -31,7 +31,7 @@ use gpui_kit::{
     },
     div,
 };
-use vortex_chat::{ChatEvent, ChatView, Status, scale::ScaledButton as _};
+use vortex_chat::{ChatEvent, ChatView, SignIn, Status, scale::ScaledButton as _};
 
 mod tab_menu;
 
@@ -155,10 +155,12 @@ impl ChatPanel {
         &self.project
     }
 
-    /// Works in `project` from now on, with a new conversation.
+    /// Works in `project` from now on, with a new conversation on
+    /// `sign_in`; `None` keeps the one in use.
     pub fn move_to(
         &mut self,
         project: Entity<Project>,
+        sign_in: Option<&SignIn>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -166,7 +168,7 @@ impl ChatPanel {
             let root = project.read(cx).root().to_owned();
             self.project = project;
             self.chat
-                .update(cx, |chat, cx| chat.move_to(root, window, cx));
+                .update(cx, |chat, cx| chat.move_to(root, sign_in, window, cx));
             self.read_worktree(cx);
             self.settings_changed(cx);
             self.follow_repo(cx);

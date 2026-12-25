@@ -597,8 +597,8 @@ dialog.sheet:focus-visible { outline: none; }
 .account-head .meta { font-size: 0.75rem; color: var(--muted); }
 .account .limited { margin: 0; font-weight: 600; color: var(--danger-ink); }
 /* Said above the composer while a limit stops the session's messages. */
-.limit { display: flex; align-items: center; gap: 0.5rem; padding: 0 0.75rem; min-block-size: 2.75rem; font-size: 0.875rem; font-weight: 600; color: var(--danger-ink); border-block-end: 1px solid var(--border); }
-.limit > span { flex: 1; min-inline-size: 0; padding-block: 0.5rem; }
+.limit { display: flex; flex-wrap: wrap; align-items: center; gap: 0 0.5rem; padding: 0 0.75rem; min-block-size: 2.75rem; font-size: 0.875rem; font-weight: 600; color: var(--danger-ink); border-block-end: 1px solid var(--border); }
+.limit > span { flex: 1 1 12rem; min-inline-size: 0; padding-block: 0.5rem; }
 .limit > button { flex: none; font-size: 0.875rem; }
 
 /* Messages sent while a turn runs, over the composer until their own turn. */

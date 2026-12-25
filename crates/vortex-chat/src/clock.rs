@@ -12,6 +12,30 @@ pub fn reset_label(at: SystemTime, now: SystemTime) -> String {
     }
 }
 
+/// How long until something, to the minute: "48m", "2h 18m", "3d 4h".
+pub fn wait(time: Duration) -> String {
+    let mins = time.as_secs().div_ceil(60);
+    let (days, hours) = (mins / (24 * 60), mins / 60 % 24);
+    match (days, mins / 60) {
+        (0, 0) => format!("{mins}m"),
+        (0, hours) => format!("{hours}h {}m", mins % 60),
+        _ => format!("{days}d {hours}h"),
+    }
+}
+
+/// About when something comes, in words: "16:30" today, "Thursday" within a
+/// week, "3 February" later.
+pub fn around(at: SystemTime, now: SystemTime) -> String {
+    let (at, now) = (local(at), local(now));
+    let days = (at.date() - now.date()).get_days();
+    let format = match days {
+        0 => "%H:%M",
+        1..7 => "%A",
+        _ => "%-d %B",
+    };
+    at.strftime(format).to_string()
+}
+
 fn local(time: SystemTime) -> jiff::Zoned {
     jiff::Timestamp::try_from(time)
         .unwrap_or(jiff::Timestamp::UNIX_EPOCH)
@@ -70,6 +94,24 @@ mod tests {
         assert_eq!(reset_label(now, now).len(), "15:00".len());
         let next_week = now + Duration::from_hours(72);
         assert!(reset_label(next_week, now).contains(' '));
+    }
+
+    #[test]
+    fn a_wait_is_told_to_the_minute_and_past_a_day_to_the_hour() {
+        let mins = |mins: u64| wait(Duration::from_mins(mins));
+        assert_eq!(mins(48), "48m");
+        assert_eq!(mins(138), "2h 18m");
+        assert_eq!(mins(76 * 60 + 30), "3d 4h");
+        assert_eq!(wait(Duration::from_secs(5)), "1m");
+    }
+
+    #[test]
+    fn a_guess_names_the_day_once_it_is_another_one() {
+        let now = SystemTime::now();
+        assert!(around(now, now).contains(':'));
+        let named = around(now + Duration::from_hours(72), now);
+        assert!(named.ends_with("day"), "{named}");
+        assert!(around(now + Duration::from_hours(24 * 20), now).contains(' '));
     }
 
     #[test]

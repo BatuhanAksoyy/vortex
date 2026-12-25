@@ -47,6 +47,9 @@ impl ChatView {
     }
 
     fn poll_usage(&mut self, cx: &mut Context<Self>) {
+        // The timer that lifts a limit does not count the time the computer
+        // slept.
+        self.after_limit(cx);
         self.ask_usage(POLLED_FRESH_FOR, cx);
     }
 

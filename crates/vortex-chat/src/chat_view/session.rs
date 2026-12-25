@@ -1,15 +1,18 @@
 //! The agent process behind the chat: starting it, folding its events in,
 //! and the commands the composer sends (model, mode, effort, context usage).
 
-use gpui_kit::prelude::*;
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime};
 
+use gpui_kit::prelude::*;
 use gpui_kit::{Context, Window};
 use vortex_agent::{AgentEvent, Boosts, Effort, SessionCommand, SessionSpec, ToolServer};
 
 use super::{ChatView, LiveSession};
-
 use crate::agent_state::AgentState;
+
+/// How long after a limit's reset time it is lifted: what waits for it is
+/// sent then, and a clock a little ahead of the agent's would have it refused.
+const LATE: Duration = Duration::from_secs(5);
 
 impl ChatView {
     /// Gives the chat's agent Vortex's tools from its next process on; call it
@@ -44,7 +47,7 @@ impl ChatView {
             .and_then(|until| until.duration_since(SystemTime::now()).ok());
         self.limit.timer = wait.map(|wait| {
             cx.spawn(async move |this, cx| {
-                cx.background_executor().timer(wait).await;
+                cx.background_executor().timer(wait + LATE).await;
                 let _ = this.update(cx, Self::end_limit);
             })
         });
@@ -52,6 +55,7 @@ impl ChatView {
 
     pub(super) fn end_limit(&mut self, cx: &mut Context<Self>) {
         self.agent.end_limit();
+        self.after_limit(cx);
         self.refresh_usage(cx);
         cx.notify();
     }
@@ -202,6 +206,7 @@ impl ChatView {
                 self.sync_limit_timer(cx);
                 let running = self.status() == crate::transcript::Status::Running;
                 self.limit.cut |= running && self.is_limited();
+                self.after_limit(cx);
             }
             AgentEvent::TurnEnded(_) => {
                 self.limit.cut |= self.is_limited();

@@ -69,7 +69,13 @@ impl Hub {
                 .into_iter()
                 .map(super::control::harness)
                 .collect(),
-            projects: folders.iter().map(|folder| choice(folder)).collect(),
+            projects: folders
+                .iter()
+                .map(|folder| ProjectChoice {
+                    starts_on: Some(workspace.starts_on(folder, cx)),
+                    ..choice(folder)
+                })
+                .collect(),
             folders,
         };
         self.offer = Some(offer.clone());
@@ -97,5 +103,6 @@ fn choice(folder: &Path) -> ProjectChoice {
         id: format!("project:{}", vortex_sys::slashed(folder)),
         name: folder_name(folder),
         place: from_home.unwrap_or(place),
+        starts_on: None,
     }
 }

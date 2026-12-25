@@ -70,6 +70,18 @@ pub struct Session {
     pub model: String,
     #[serde(default)]
     pub account: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub starts_on: Option<StartsOn>,
+}
+
+/// What a session started somewhere runs on unless the phone picks another.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StartsOn {
+    /// The harness by its id, as `FromPhone::NewSession` names it.
+    pub harness: String,
+    /// Empty for the harness's usual sign-in.
+    #[serde(default)]
+    pub account: String,
 }
 
 /// A project a phone may start a session in with none open there.
@@ -80,6 +92,8 @@ pub struct ProjectChoice {
     pub name: String,
     /// The folder it is in, to tell two of one name apart.
     pub place: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub starts_on: Option<StartsOn>,
 }
 
 /// Which look a theme is made for.

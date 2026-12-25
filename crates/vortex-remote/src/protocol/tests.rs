@@ -6,6 +6,7 @@ fn messages_have_the_shape_the_phone_reads() {
         session: "s1".into(),
         text: "hi".into(),
         attachments: Vec::new(),
+        waits: false,
     };
     let json = serde_json::to_string(&sent).unwrap();
     assert_eq!(json, r#"{"type":"send","session":"s1","text":"hi"}"#);
@@ -99,7 +100,7 @@ fn meters_and_subagent_rows_have_the_shape_the_phone_reads() {
         name: "Context window".into(),
         value: "50k of 200k".into(),
         percent: Some(25),
-        notes: Vec::new(),
+        ..crate::Meter::default()
     };
     let meters = ToPhone::Meters {
         session: "c1".into(),

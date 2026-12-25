@@ -9,7 +9,7 @@ use gpui_kit::{
     px,
 };
 
-use vortex_chat::ChatView;
+use vortex_chat::{ChatView, SignIn};
 
 use super::Workspace;
 use crate::{
@@ -297,9 +297,8 @@ pub(super) fn resume(
     window: &mut Window,
     cx: &mut Context<ChatView>,
 ) {
-    if let Some(account) = &saved.account {
-        chat.start_with_account(account, cx);
-    }
+    let sign_in = saved.account.clone().map_or(SignIn::Usual, SignIn::Added);
+    chat.start_signed_in(&sign_in, cx);
     for mode in [saved.after_plan, saved.mode].into_iter().flatten() {
         chat.start_in_mode(mode, cx);
     }

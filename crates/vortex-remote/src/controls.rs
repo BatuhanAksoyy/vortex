@@ -74,6 +74,14 @@ pub struct Controls {
     /// when it resets, as the desktop's notice does. Empty when none does.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub limit: String,
+    /// When that limit opens, in milliseconds since the epoch: a message may
+    /// be sent to wait for it. None from a Vortex that takes no such one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limit_opens_at: Option<u64>,
+    /// Whether the limit cut a turn off, which an empty message sent to wait
+    /// goes on with.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub cut_off: bool,
     /// The messages waiting for the running turn to end, the next one first,
     /// each named by its text; the phone may have one dropped by its id.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -98,12 +106,20 @@ pub struct Command {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Meter {
     pub name: String,
+    /// What it is called, for a page that knows more than the names the
+    /// first ones went by.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
     pub value: String,
     /// How full it is, 0–100, for a meter that fills.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub percent: Option<u8>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub notes: Vec<String>,
+    /// When a limit starts over, in milliseconds since the epoch, for the
+    /// phone to count down to.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resets_at: Option<u64>,
 }
 
 /// A harness a new session may run on, and the accounts added for it.

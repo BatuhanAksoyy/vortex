@@ -1,8 +1,8 @@
 //! An account's plan usage under its name in the accounts panel, as it was
 //! last reported, so the user sees what is left before moving to it. One
-//! bar holds both windows: the session in the full tone, the longer window
-//! in a lighter one, named under it with when each one resets.
-//! As in the usage panel, the color says only how near the limit each is.
+//! bar holds both limits: the five-hour one in the full tone, the longer one
+//! in a lighter one, each named under it with its percent and when it
+//! resets. As in the usage panel, the color says only how near it is.
 
 use std::cmp::Reverse;
 use std::time::SystemTime;
@@ -13,13 +13,13 @@ use gpui_kit::{
     component::{ActiveTheme, Colorize as _, h_flex, tooltip::Tooltip, v_flex},
     div, px, relative,
 };
-use vortex_agent::{Usage, UsageWindow};
+use vortex_agent::Usage;
 
-use super::super::header::{level_color, long_name};
-use crate::{clock, scale::ScaledText as _};
+use super::super::header::limit_color;
+use crate::{clock, plan_limits::PlanLimit, scale::ScaledText as _};
 
 const NOT_KNOWN: &str = "No usage reported yet";
-/// How much of its own color the longer window's fill keeps; the rest is
+/// How much of its own color the longer limit's fill keeps; the rest is
 /// the track's.
 const LIGHTER: f32 = 0.5;
 const DOT: f32 = 6.;
@@ -31,7 +31,7 @@ pub(super) struct RowUsage {
     pub(super) reported_at: Option<SystemTime>,
 }
 
-/// Both windows in one bar; the limit instead while it is reached. `None`
+/// Both limits in one bar; the one reached instead while it is. `None`
 /// shows that nothing is known yet.
 pub(super) fn render(id: &str, usage: Option<&RowUsage>, cx: &App) -> impl IntoElement + use<> {
     let theme = cx.theme();
@@ -59,57 +59,57 @@ pub(super) fn render(id: &str, usage: Option<&RowUsage>, cx: &App) -> impl IntoE
             .text_color(theme.danger)
             .child(text);
     }
-    let used = windows(&usage.usage)
-        .map(|(name, window)| format!("{name} {}% used", percent(window)))
+    let fills = fills(&usage.usage, now, cx);
+    let used = PlanLimit::all(&usage.usage)
+        .map(|limit| used(limit, now))
         .collect::<Vec<_>>()
-        .join(" · ");
-    let fills = fills(&usage.usage, cx);
+        .join(", ");
     lane.aria_label(SharedString::from(used))
         .child(bar(&fills, cx))
-        .children(legend(&usage.usage, &fills, now, cx))
+        .child(legend(&fills, now, cx))
 }
 
 fn known(usage: &Usage) -> bool {
     usage.session.is_some() || usage.weekly.is_some() || usage.limited.is_some()
 }
 
-/// The windows reported, the session first.
-fn windows(usage: &Usage) -> impl Iterator<Item = (&'static str, UsageWindow)> {
-    [
-        usage.session.map(|window| ("Session", window)),
-        (usage.weekly).map(|window| (long_name(usage), window)),
-    ]
-    .into_iter()
-    .flatten()
+/// "Weekly limit 30% used", or that it started over since.
+fn used(limit: PlanLimit, now: SystemTime) -> String {
+    if limit.window.is_over(now) {
+        format!("{} reset", limit.name())
+    } else {
+        format!("{} {}% used", limit.name(), limit.percent())
+    }
 }
 
-fn percent(window: UsageWindow) -> u8 {
-    window.percent.min(100)
-}
-
-/// Each window's percent and the color of its fill: the session in its
-/// level's full tone, the longer window in a lighter one. The session first.
-fn fills(usage: &Usage, cx: &App) -> Vec<(u8, Hsla)> {
-    let lighter = |color: Hsla| color.mix(cx.theme().muted, LIGHTER);
-    let fills = [
-        usage.session.map(|window| (percent(window), false)),
-        (usage.weekly).map(|window| (percent(window), true)),
-    ];
-    fills
-        .into_iter()
-        .flatten()
-        .map(|(percent, light)| {
-            let color = level_color(percent, cx);
-            (percent, if light { lighter(color) } else { color })
+/// Each limit and the color of its fill: the five-hour one in its level's
+/// full tone, the longer one in a lighter one.
+fn fills(usage: &Usage, now: SystemTime, cx: &App) -> Vec<(PlanLimit, Hsla)> {
+    let session = PlanLimit::session(usage);
+    PlanLimit::all(usage)
+        .map(|limit| {
+            let color = limit_color(limit, now, cx);
+            if Some(limit) == session {
+                (limit, color)
+            } else {
+                (limit, color.mix(cx.theme().muted, LIGHTER))
+            }
         })
         .collect()
 }
 
-/// The track with a fill for each window. The longer fill lies under the
-/// shorter, so both show whichever window is further along.
-fn bar(fills: &[(u8, Hsla)], cx: &App) -> impl IntoElement + use<> {
-    // The session's last, so it is on top when they are equal.
-    let mut drawn: Vec<(u8, Hsla)> = fills.iter().rev().copied().collect();
+/// The track with a fill for each limit that did not start over since. The
+/// longer fill lies under the shorter, so both show whichever is further
+/// along.
+fn bar(fills: &[(PlanLimit, Hsla)], cx: &App) -> impl IntoElement + use<> {
+    let now = SystemTime::now();
+    // The five-hour one last, so it is on top when they are equal.
+    let mut drawn: Vec<(u8, Hsla)> = fills
+        .iter()
+        .rev()
+        .filter(|(limit, _)| !limit.window.is_over(now))
+        .map(|(limit, color)| (limit.percent(), *color))
+        .collect();
     drawn.sort_by_key(|(percent, _)| Reverse(*percent));
     div()
         .relative()
@@ -130,60 +130,54 @@ fn bar(fills: &[(u8, Hsla)], cx: &App) -> impl IntoElement + use<> {
         }))
 }
 
-/// Under the bar: each window by a dot of its fill's color and its name,
-/// with when it resets once that is known.
-fn legend(
-    usage: &Usage,
-    fills: &[(u8, Hsla)],
-    now: SystemTime,
-    cx: &App,
-) -> Option<impl IntoElement + use<>> {
+/// Under the bar: each limit by a dot of its fill's color, its percent and
+/// when it resets once that is known.
+fn legend(fills: &[(PlanLimit, Hsla)], now: SystemTime, cx: &App) -> impl IntoElement + use<> {
     let foreground = cx.theme().foreground;
-    // `fills` is in the windows' order.
-    let keys: Vec<(&str, Hsla, Option<String>)> = (windows(usage).zip(fills))
-        .map(|((name, window), &(_, color))| {
-            let at =
-                (window.resets_at.filter(|at| *at > now)).map(|at| clock::reset_label(at, now));
-            (name, color, at)
-        })
-        .collect();
-    let said = (keys.iter())
-        .map(|(name, _, at)| match at {
-            Some(at) => format!("{name} resets {at}"),
-            None => (*name).to_owned(),
-        })
-        .collect::<Vec<_>>()
-        .join(" · ");
-    (!keys.is_empty()).then(|| {
+    let keys = fills.iter().map(|&(limit, color)| {
+        let over = limit.window.is_over(now);
+        let used = (!over).then(|| format!("{} {}%", limit.mark(), limit.percent()));
+        let resets = limit
+            .window
+            .resets_at
+            .map(|at| clock::reset_label(at, now))
+            .map(|at| {
+                if over {
+                    format!("{} reset {at}", limit.mark())
+                } else {
+                    format!("resets {at}")
+                }
+            });
+        let said = [used.clone(), resets.clone()]
+            .into_iter()
+            .flatten()
+            .collect::<Vec<_>>()
+            .join(" ");
         h_flex()
             // Under the lane's id, so each account's are apart.
-            .id("resets")
+            .id(SharedString::from(limit.mark()))
             .test_support()
             .aria_label(SharedString::from(said))
-            .flex_wrap()
-            .mt_1()
-            .gap_x_3()
-            .children(keys.into_iter().map(|(name, color, at)| {
-                h_flex()
-                    .gap_1()
-                    .child(div().flex_none().size(px(DOT)).rounded_full().bg(color))
-                    .child(name)
-                    .children(at.map(|at| div().text_color(foreground).child(at)))
-            }))
-    })
+            .gap_1()
+            .child(div().flex_none().size(px(DOT)).rounded_full().bg(color))
+            .children(used.map(|used| div().text_color(foreground).child(used)))
+            .children(resets)
+    });
+    h_flex()
+        .flex_wrap()
+        .mt_1()
+        .gap_x_3()
+        .children(keys.collect::<Vec<_>>())
 }
 
-/// How far along each window is, when it resets and when the numbers were
+/// How far along each limit is, when it resets and when the numbers were
 /// reported, for the tooltip: an account not in use reports only when
 /// asked.
 fn details(usage: &RowUsage, now: SystemTime) -> String {
-    let windows = windows(&usage.usage).map(|(name, window)| {
-        let used = format!("{name} {}% used", percent(window));
-        match window.resets_at {
-            Some(at) => format!("{used} · resets {}", clock::reset_label(at, now)),
-            None => used,
-        }
+    let limits = PlanLimit::all(&usage.usage).map(|limit| match limit.resets(now) {
+        Some(resets) => format!("{}. {resets}", used(limit, now)),
+        None => used(limit, now),
     });
     let updated = (usage.reported_at).map(|at| format!("Updated {}", clock::reset_label(at, now)));
-    windows.chain(updated).collect::<Vec<_>>().join("\n")
+    limits.chain(updated).collect::<Vec<_>>().join("\n")
 }

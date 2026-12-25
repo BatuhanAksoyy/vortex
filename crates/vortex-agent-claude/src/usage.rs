@@ -73,6 +73,7 @@ pub fn from_reply(response: &Value) -> Option<Usage> {
         session: limits.five_hour.as_ref().map(window),
         weekly: limits.seven_day.as_ref().map(window),
         limited: latest(locked),
+        whole: true,
         ..Usage::default()
     })
 }

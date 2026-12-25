@@ -1,11 +1,13 @@
 //! Which account the chat runs with, and moving the conversation to another
 //! one.
 
+use std::collections::BTreeMap;
+
 use gpui_kit::{App, Context, Subscription, Window};
 use vortex_accounts::{Accounts, KnownUsage, UsualSignIn, usual_id};
 use vortex_agent::AgentEvent;
 
-use super::ChatView;
+use super::{ChatView, accounts_state::SignIn};
 use crate::{
     alert,
     transcript::Status,
@@ -97,17 +99,64 @@ impl ChatView {
         self.account.as_deref()
     }
 
-    /// Runs the chat with added account `id` from its first process, as
-    /// when a kept layout reopens it. Ignored once a process has started,
-    /// and for an account no longer added.
-    pub fn start_with_account(&mut self, id: &str, cx: &mut Context<Self>) {
-        if self.session.is_some() || self.accounts.read(cx).find(id).is_none() {
+    /// The sign-in the chat runs with.
+    #[must_use]
+    pub fn sign_in(&self) -> SignIn {
+        self.account.clone().map_or(SignIn::Usual, SignIn::Added)
+    }
+
+    /// Runs the chat with `sign_in` from its first process, as when a kept
+    /// layout reopens it. Ignored once a process has started, and for an
+    /// account no longer added.
+    pub fn start_signed_in(&mut self, sign_in: &SignIn, cx: &mut Context<Self>) {
+        if self.session.is_some() {
             return;
         }
-        let left = self.account.replace(id.to_owned());
-        self.agent.change_account(left, Some(id));
+        if !sign_in.is_there(self.accounts.read(cx)) {
+            self.choice.was_removed = true;
+            return;
+        }
+        let id = match sign_in {
+            SignIn::Usual => None,
+            SignIn::Added(id) => Some(id.clone()),
+        };
+        self.choice.usual = id.is_none() && self.has_added_accounts(cx);
+        if id == self.account {
+            return;
+        }
+        let left = std::mem::replace(&mut self.account, id.clone());
+        self.agent.change_account(left, id.as_deref());
         self.recall_usage(cx);
         cx.notify();
+    }
+
+    /// The sign-ins last used in the chat's project, by harness: a harness
+    /// picked while the chat is blank starts on its own.
+    pub fn know_project_sign_ins(&mut self, last: BTreeMap<String, SignIn>) {
+        self.choice.in_project = last;
+    }
+
+    /// The sign-in last used in the chat's project on harness `agent`,
+    /// while it is still there; else the first account added.
+    pub(super) fn first_sign_in(&self, agent: &str, cx: &App) -> Option<String> {
+        let accounts = self.accounts.read(cx);
+        let last = self.choice.in_project.get(agent);
+        match last.filter(|last| last.is_there(accounts)) {
+            Some(SignIn::Usual) => None,
+            Some(SignIn::Added(id)) => Some(id.clone()),
+            None => first_added(accounts, agent),
+        }
+    }
+
+    /// The name of the plan the chat runs on, once known: "Max".
+    pub(super) fn plan(&self, cx: &App) -> Option<String> {
+        let accounts = self.accounts.read(cx);
+        let plan = match &self.account {
+            Some(id) => &accounts.find(id)?.plan,
+            None => &self.agent.account()?.plan,
+        };
+        let plan = short_plan(plan);
+        (!plan.is_empty()).then(|| plan.to_owned())
     }
 
     pub(super) fn set_accounts_open(&mut self, open: bool, cx: &mut Context<Self>) {
@@ -154,14 +203,27 @@ impl ChatView {
             return;
         }
         let next = first_added(accounts, self.backend.name());
-        let notice = match &next {
-            Some(next) => format!(
-                "Its account was removed; continuing with {}",
-                self.account_label(next, cx)
-            ),
-            None => "Its account was removed; continuing with your default sign-in".to_owned(),
-        };
+        let notice = self.removed_notice(next.as_deref(), cx);
         self.move_to_account(next.as_deref(), notice, window, cx);
+    }
+
+    /// Says that the conversation goes on with `next`, as its own account
+    /// was removed.
+    fn removed_notice(&self, next: Option<&str>, cx: &App) -> String {
+        let next = next.map_or_else(
+            || "your default sign-in".to_owned(),
+            |next| self.account_label(next, cx),
+        );
+        format!("Its account was removed; continuing with {next}")
+    }
+
+    /// Tells a reopened conversation of an account removed while it was
+    /// closed.
+    pub(super) fn tell_removed_account(&mut self, cx: &App) {
+        if std::mem::take(&mut self.choice.was_removed) {
+            let notice = self.removed_notice(self.account.as_deref(), cx);
+            let _ = self.transcript.push_notice(notice);
+        }
     }
 
     fn move_to_account(
@@ -174,7 +236,8 @@ impl ChatView {
         if self.account.as_deref() == id || self.status() == Status::Running {
             return;
         }
-        self.prefer_usual = id.is_none() && self.has_added_accounts(cx);
+        self.choice.usual = id.is_none() && self.has_added_accounts(cx);
+        self.choice.takes_added = false;
         let left = std::mem::replace(&mut self.account, id.map(str::to_owned));
         self.agent.change_account(left, id);
         self.recall_usage(cx);
@@ -186,6 +249,7 @@ impl ChatView {
         if std::mem::take(&mut self.limit.cut) {
             self.submit(super::handoff::CARRY_ON.into(), window, cx);
         }
+        self.after_limit(cx);
         cx.emit(super::ChatEvent::AccountChanged);
         cx.notify();
     }
@@ -198,21 +262,20 @@ impl ChatView {
             .is_some()
     }
 
-    /// Leaves the usual sign-in for the first added account once there is
-    /// one, between turns.
+    /// Leaves the usual sign-in for the first account added, between turns:
+    /// in the chat it is added from, and in those with nothing said yet. A
+    /// conversation stays with the sign-in it was held on.
     pub(super) fn adopt_added_account(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.account.is_some() {
             return;
         }
-        let first = first_added(self.accounts.read(cx), self.backend.name());
-        if first.is_none() {
-            self.prefer_usual = false;
-        }
-        if let Some(id) = first
-            && !self.prefer_usual
-        {
+        let Some(first) = first_added(self.accounts.read(cx), self.backend.name()) else {
+            self.choice.usual = false;
+            return;
+        };
+        if !self.choice.usual && (self.choice.takes_added || self.is_blank()) {
             let agent = self.backend.name();
-            self.pick_account(agent, Some(id), window, cx);
+            self.pick_account(agent, Some(first), window, cx);
         }
     }
 
@@ -234,9 +297,16 @@ impl ChatView {
         };
         alert::confirm(
             format!("Remove {label}?"),
-            "Its sign-in is deleted from Vortex and the Keychain. Chats using it carry on with \
-             another account, or your default sign-in. You can add the account again by signing \
-             in.",
+            format!(
+                "Its sign-in is deleted from {}. Chats using it carry on with another account, or \
+                 your default sign-in. You can add the account again by signing in.",
+                // Claude Code keeps a sign-in there on macOS alone.
+                if cfg!(target_os = "macos") {
+                    "Vortex and the Keychain"
+                } else {
+                    "Vortex"
+                }
+            ),
             ("Remove Account", remove),
             window,
             cx,
@@ -282,4 +352,9 @@ pub(crate) fn first_added(accounts: &Accounts, agent: &str) -> Option<String> {
         .added_for(agent)
         .next()
         .map(|account| account.id.clone())
+}
+
+/// "Claude Max" is "Max".
+pub(super) fn short_plan(plan: &str) -> &str {
+    plan.strip_prefix("Claude ").unwrap_or(plan)
 }

@@ -49,7 +49,7 @@ mod usage {
             limited: limited_for.map(|wait| Limited {
                 until: Some(now + wait),
             }),
-            long_window_days: None,
+            ..Usage::default()
         })
     }
 
@@ -64,9 +64,9 @@ mod usage {
                 window.try_find_by_label(label).is_some()
             })
         };
-        assert!(shown(cx, "Weekly 19%"));
+        assert!(shown(cx, "Weekly limit 19%"));
         harness.emit(cx, usage(30, None));
-        assert!(shown(cx, "Session 30%"));
+        assert!(shown(cx, "5-hour limit 30%"));
     }
 
     #[gpui_kit::test]
@@ -88,7 +88,7 @@ mod usage {
                 window.try_find_by_label(label).is_some()
             })
         };
-        assert!(shown(cx, "Weekly 8%"));
+        assert!(shown(cx, "Weekly limit 8%"));
         // Codex's free plan has one window, of 30 days.
         harness.emit(
             cx,
@@ -101,7 +101,7 @@ mod usage {
                 ..Usage::default()
             }),
         );
-        assert!(shown(cx, "Monthly 8%"));
+        assert!(shown(cx, "Monthly limit 8%"));
     }
 
     #[gpui_kit::test]
@@ -112,7 +112,7 @@ mod usage {
         harness.emit(cx, usage(42, None));
         harness.with_window(cx, |window, _| {
             assert!(window.find_by_label("Claude · dev@example.com").visible());
-            assert!(window.find_by_label("Session 42%").visible());
+            assert!(window.find_by_label("5-hour limit 42%").visible());
         });
         harness.commands();
         harness.with_window(cx, |window, cx| window.click("chat-usage", cx));
@@ -204,7 +204,7 @@ mod usage {
         harness.emit(cx, ready());
         harness.commands();
         harness.emit(cx, usage(100, Some(HOUR)));
-        cx.executor().advance_clock(HOUR + Duration::from_secs(1));
+        cx.executor().advance_clock(HOUR + Duration::from_secs(10));
         cx.run_until_parked();
         assert!(harness.commands().contains(&SessionCommand::RefreshUsage));
         assert!(!cx.update(|cx| harness.view.read(cx).is_limited()));
@@ -255,7 +255,13 @@ mod usage {
         assert_eq!(usual.name, "dev@example.com");
         assert_eq!(usual.detail, "Pro");
         let names: Vec<_> = usual.meters.iter().map(|m| m.name.as_str()).collect();
-        assert_eq!(names, ["Current session", "Weekly"]);
+        assert_eq!(
+            names,
+            ["Current session", "Weekly"],
+            "as every page knows them"
+        );
+        let titles: Vec<_> = usual.meters.iter().map(|m| m.title.as_deref()).collect();
+        assert_eq!(titles, [Some("5-hour limit"), Some("Weekly limit")]);
         assert_eq!(usual.meters[0].percent, Some(100));
         assert!(usual.limit.starts_with("Usage limit reached"), "{usual:?}");
     }

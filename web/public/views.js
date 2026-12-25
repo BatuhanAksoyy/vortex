@@ -4,7 +4,7 @@
 // reader read the whole log again.
 
 import { parseMarkdown } from './md.js';
-import { describeParts, markOf, stampWords } from './state.js';
+import { describeParts, markOf, meterName, meterNotes, stampWords } from './state.js';
 
 /** @typedef {import('./state.js').Session} Session */
 /** @typedef {import('./state.js').Entry} Entry */
@@ -559,8 +559,9 @@ export class Log {
 export function meterView(meter, mark) {
   const box = make('section', mark ? 'meter compact' : 'meter');
   const head = make('div', 'meter-head');
-  const name = mark ? make('span', 'name') : make('span', 'name', meter.name);
-  if (mark) name.append(icon(mark), make('span', 'visually-hidden', meter.name));
+  const called = meterName(meter);
+  const name = mark ? make('span', 'name') : make('span', 'name', called);
+  if (mark) name.append(icon(mark), make('span', 'visually-hidden', called));
   head.append(name, make('span', 'value', meter.value));
   box.append(head);
   if (meter.percent !== undefined) {
@@ -574,10 +575,10 @@ export function meterView(meter, mark) {
     bar.setAttribute('aria-valuenow', String(percent));
     bar.setAttribute('aria-valuemin', '0');
     bar.setAttribute('aria-valuemax', '100');
-    bar.setAttribute('aria-label', meter.name);
+    bar.setAttribute('aria-label', called);
     bar.append(fill);
     box.append(bar);
   }
-  for (const note of meter.notes ?? []) box.append(make('p', 'caption', note));
+  for (const note of meterNotes(meter)) box.append(make('p', 'caption', note));
   return box;
 }

@@ -5,7 +5,10 @@ use gpui_kit::App;
 use vortex_accounts::{UsualSignIn, usual_id};
 
 use super::row_usage;
-use crate::{backends::title, chat_view::ChatView};
+use crate::{
+    backends::title,
+    chat_view::{ChatView, accounts::short_plan},
+};
 
 /// One account as the panel lists it.
 pub(super) struct Row {
@@ -101,9 +104,4 @@ fn usual_detail(usual: Option<&UsualSignIn>) -> String {
         Some(plan) if !plan.is_empty() => format!("Default sign-in, {plan}"),
         _ => "Default sign-in".to_owned(),
     }
-}
-
-/// "Claude Max" → "Max".
-fn short_plan(plan: &str) -> &str {
-    plan.strip_prefix("Claude ").unwrap_or(plan)
 }

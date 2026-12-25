@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { NOTIFY_NOTES, answerOf, askToShow, completeCommand, groupByProject, matchCommands, phoneCommand, typedCommand, mayInterrupt, meterParts, meterSummary, newSessionIn, notifyStatus, readKinds, shown } from '../public/state.js';
+import { NOTIFY_NOTES, answerOf, askToShow, completeCommand, groupByProject, matchCommands, phoneCommand, typedCommand, mayInterrupt, meterParts, meterSummary, newSessionIn, notifyStatus, readKinds, shown, limitMeters, meterName, meterNotes, stampWords, waitOffer, waitWords } from '../public/state.js';
 
 const session = (id, status = 'idle') => ({ id, title: id, project: 'p', status });
 const controls = {
@@ -92,11 +92,14 @@ test('the usage chip writes the session and the long window by their lengths, th
   assert.deepEqual(meterParts([{ name: 'Context window', value: '50k of 200k', percent: 25 }]), ['Usage'], 'the context has its own chip');
   const both = [{ name: 'Current session', value: '0% used', percent: 0 }, { name: 'Weekly', value: '', percent: 12 }];
   assert.deepEqual(meterParts(both), ['5h 0%', '7d 12%']);
-  assert.equal(meterSummary(both), 'Session 0%, Weekly 12%', 'a screen reader hears the names');
+  assert.equal(meterSummary(both), '5-hour limit 0%, Weekly limit 12%', 'a screen reader hears the names');
   const monthly = [{ name: 'Monthly', value: '', percent: 3 }];
   assert.deepEqual(meterParts(monthly), ['30d 3%']);
-  assert.equal(meterSummary(monthly), 'Monthly 3%');
+  assert.equal(meterSummary(monthly), 'Monthly limit 3%');
   assert.deepEqual(meterParts([{ name: 'Long', value: '', percent: 3 }]), ['Long 3%'], 'a window of no known length keeps its name');
+  const fortnight = [{ name: 'Long', title: '14-day limit', value: '', percent: 3 }];
+  assert.deepEqual(meterParts(fortnight), ['14d 3%']);
+  assert.equal(meterSummary(fortnight), '14-day limit 3%');
 });
 
 test('a command name is typed only in the first word, as on the desktop', () => {
@@ -142,4 +145,27 @@ test('the phone answers the usage, the context and the model list with its own s
   assert.equal(phoneCommand('/clear'), undefined);
   assert.equal(phoneCommand('/goal ship it'), undefined);
   assert.equal(phoneCommand('usage'), undefined);
+});
+
+test('a limit counts down to its reset, and keeps the line of a Vortex that does not say when', () => {
+  const now = 1_000_000;
+  const minutes = (/** @type {number} */ count) => count * 60_000;
+  const meter = { name: 'Current session', value: '92% used', percent: 92, notes: ['Resets 19:19'] };
+  assert.deepEqual(meterNotes(meter, now), ['Resets 19:19']);
+  assert.deepEqual(meterNotes({ ...meter, resets_at: now + minutes(138) }, now), ['Resets in 2h 18m (19:19)']);
+  assert.equal(waitWords(minutes(48)), '48m');
+  assert.equal(waitWords(minutes(76 * 60)), '3d 4h');
+  assert.equal(meterName(meter), '5-hour limit', 'from a Vortex that sends no title too');
+  assert.deepEqual(limitMeters([meter, { name: 'Prompt cache', value: 'warm' }]), [meter]);
+});
+
+test('what is written may wait for the limit, else the turn it cut off', () => {
+  const now = Date.now();
+  const limited = { limit: 'Usage limit reached', limit_opens_at: now + 60_000 };
+  const at = stampWords(limited.limit_opens_at, now);
+  assert.equal(waitOffer(limited, true, now), `Send at ${at}`);
+  assert.equal(waitOffer(limited, false, now), '');
+  assert.equal(waitOffer({ ...limited, cut_off: true }, false, now), `Continue at ${at}`);
+  assert.equal(waitOffer({ limit: 'Usage limit reached' }, true, now), '', 'an older Vortex takes no such message');
+  assert.equal(waitOffer({ limit_opens_at: now }, true, now), '');
 });

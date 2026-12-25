@@ -12,7 +12,7 @@ use gpui_kit::{
 };
 use vortex_accounts::Accounts;
 use vortex_agent::AgentBackend;
-use vortex_chat::{Backends, ProcessMeter, ProcessMeterEvent, Processes, ProcessesDialog};
+use vortex_chat::{Backends, ProcessMeter, Processes, ProcessesDialog};
 
 use crate::{
     browser::BrowserTabs,
@@ -20,6 +20,7 @@ use crate::{
     cli_version::{CliVersion, CliVersionEvent},
     config,
     project::Project,
+    project_accounts::ProjectAccounts,
     project_picker::ProjectPicker,
     recent_projects::RecentProjects,
     saved_layout::{LayoutFile, Pane},
@@ -86,6 +87,7 @@ pub struct Workspace {
     /// The folder the side panel shows: the active session's.
     shown_root: Option<PathBuf>,
     recent: RecentProjects,
+    project_accounts: ProjectAccounts,
     /// The folders to choose from while no session is open.
     start_page: Option<(Entity<ProjectPicker>, Subscription)>,
     /// Starts the agent behind the chat; injected so tests run no real CLI.
@@ -177,9 +179,7 @@ impl Workspace {
         let meter = cx.new(|cx| ProcessMeter::all(processes.clone(), cx));
         let dock = chats::new_dock(window, cx);
         let mut subscriptions = vec![
-            cx.subscribe_in(&meter, window, |this, _, event, window, cx| match event {
-                ProcessMeterEvent::Open => this.open_processes(window, cx),
-            }),
+            Self::watch_meter(&meter, window, cx),
             Self::watch_dock(&dock, window, cx),
         ];
         subscriptions.extend(Self::watch_window(window, cx));
@@ -198,6 +198,7 @@ impl Workspace {
             projects: Vec::new(),
             shown_root: None,
             recent: RecentProjects::default(),
+            project_accounts: ProjectAccounts::default(),
             start_page: None,
             backends: Backends::new(backend, Vec::new()),
             accounts,
@@ -291,6 +292,7 @@ impl Workspace {
         self.data_dir = path.parent().map(Path::to_path_buf);
         self.agent_tools = path.parent().and_then(agent_tools::AgentTools::start);
         self.recent = RecentProjects::load(path.with_file_name("projects.json"), Vec::new);
+        self.project_accounts = ProjectAccounts::load(path.with_file_name("project-accounts.json"));
         self
     }
 

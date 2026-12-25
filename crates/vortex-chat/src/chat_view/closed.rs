@@ -46,7 +46,16 @@ impl ChatView {
                 super::session::write_kept(&path, &contents);
             }
         }
-        self.keep_draft(cx);
+        // What still waits to be sent would go with the session.
+        let mut draft = Draft::default();
+        for message in self.waiting() {
+            let mut waiting = Draft::new(message.text.clone());
+            waiting.files.clone_from(&message.files);
+            waiting.others = message.pictures.iter().map(pasted_picture).collect();
+            draft.append(waiting);
+        }
+        draft.append(self.draft(cx));
+        self.keep(draft, cx);
     }
 
     /// Tells of the turn the conversation was closed in, which the row
@@ -81,15 +90,15 @@ impl ChatView {
     }
 
     fn keep_settled_draft(&mut self, cx: &mut Context<Self>) {
-        if self.keep_draft(cx) {
+        let draft = self.draft(cx);
+        if self.keep(draft, cx) {
             cx.emit(ChatEvent::DraftKept);
         }
     }
 
     /// Whether what a blank chat is kept with changed.
-    fn keep_draft(&mut self, cx: &mut App) -> bool {
+    fn keep(&mut self, draft: Draft, cx: &mut App) -> bool {
         self.drafting.settling = None;
-        let draft = self.draft(cx);
         let conversation = self.session_id().filter(|_| !self.is_blank());
         if let Some(id) = conversation.map(str::to_owned) {
             Drafts::keep(&id, draft, cx);
@@ -144,6 +153,13 @@ impl ChatView {
         let files = draft.files.into_iter().map(Attachment::File);
         self.attachments = pasted.chain(files).chain(draft.others).collect();
         cx.notify();
+    }
+}
+
+fn pasted_picture(picture: &vortex_agent::Picture) -> Attachment {
+    Attachment::Picture {
+        name: "Pasted image".into(),
+        picture: picture.clone(),
     }
 }
 

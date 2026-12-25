@@ -2,6 +2,8 @@
 //! much of the subscription's usage is spent, and what else sits there. The
 //! conversation's name and project are in the chat's tab.
 
+use std::time::SystemTime;
+
 use gpui_kit::prelude::*;
 use gpui_kit::{
     Context,
@@ -12,11 +14,15 @@ use gpui_kit::{
 mod customize;
 mod usage;
 
-use usage::{Shown, ThisChat, UsageTimes, usage_meter};
-pub(in crate::chat_view) use usage::{level_color, long_name};
+pub(in crate::chat_view) use usage::limit_color;
+use usage::{Offers, ThisChat, UsagePanel, usage_meter};
 
 use super::{ChatView, StripPanel};
-use crate::{edit_diff::is_edit, look::Spot, transcript::Entry};
+use crate::{
+    edit_diff::is_edit,
+    look::Spot,
+    transcript::{Entry, Status},
+};
 
 impl ChatView {
     pub(super) fn render_header(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -42,15 +48,8 @@ impl ChatView {
         div()
             .flex_none()
             .child(usage_meter(
-                self.agent.usage(),
-                UsageTimes {
-                    updated: self.agent.usage_updated_at(),
-                    refused_until: self.usage_refused_until(cx),
-                    this_chat: self.this_chat(cx),
-                },
-                Shown {
-                    open: self.is_open(StripPanel::Usage),
-                },
+                self.usage_panel(cx),
+                self.is_open(StripPanel::Usage),
                 cx.entity().downgrade(),
                 cx,
             ))
@@ -59,6 +58,23 @@ impl ChatView {
 }
 
 impl ChatView {
+    fn usage_panel(&self, cx: &Context<Self>) -> UsagePanel {
+        let agent = self.backend.name();
+        UsagePanel {
+            usage: self.agent.usage(),
+            plan: self.plan(cx),
+            unreported_by: (!self.backend.reports_usage()).then_some(agent),
+            updated: self.agent.usage_updated_at(),
+            refused_until: self.usage_refused_until(cx),
+            this_chat: self.this_chat(cx),
+            offers: Offers {
+                accounts: self.has_added_accounts(cx),
+                harness: self.other_harness(SystemTime::now(), cx),
+                busy: self.status() == Status::Running,
+            },
+        }
+    }
+
     /// What this chat did with the plan, for the usage panel.
     fn this_chat(&self, cx: &Context<Self>) -> ThisChat {
         let mut files = std::collections::HashSet::new();

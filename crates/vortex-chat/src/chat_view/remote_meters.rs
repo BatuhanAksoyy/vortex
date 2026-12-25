@@ -5,10 +5,10 @@
 use std::time::SystemTime;
 
 use gpui_kit::{App, Entity, EntityId};
-use vortex_agent::UsageWindow;
+use vortex_agent::Usage;
 
-use super::{ChatView, header};
-use crate::{agent_state::tokens, clock, subagent_view};
+use super::ChatView;
+use crate::{agent_state::tokens, clock, plan_limits::PlanLimit, subagent_view};
 
 /// How many subagents a phone is told of one by one.
 const SUBAGENT_NOTES: usize = 8;
@@ -18,9 +18,13 @@ const SUBAGENT_NOTES: usize = 8;
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct RemoteMeter {
     pub name: String,
+    /// What it is called where that is not `name`.
+    pub title: Option<String>,
     pub value: String,
     pub percent: Option<u8>,
     pub notes: Vec<String>,
+    /// When it starts over, for a phone to say how long that is.
+    pub resets_at: Option<SystemTime>,
 }
 
 impl ChatView {
@@ -31,19 +35,9 @@ impl ChatView {
         let now = SystemTime::now();
         let usage = self.agent.usage();
         let share = crate::usage_share::share(cx, &self.share_key(), chat);
-        let mut meters: Vec<RemoteMeter> = [
-            usage
-                .session
-                .map(|window| window_meter("Current session", window, share, now)),
-            usage
-                .weekly
-                .map(|window| window_meter(header::long_name(&usage), window, None, now)),
-            self.phone_context(),
-            self.phone_tokens(),
-        ]
-        .into_iter()
-        .flatten()
-        .collect();
+        let mut meters = limit_meters(&usage, share, now);
+        meters.extend(self.phone_context());
+        meters.extend(self.phone_tokens());
         meters.extend(super::cache_panel::phone_meter(
             self.agent.prompt_cache(),
             now,
@@ -75,7 +69,7 @@ impl ChatView {
                 tokens(usage.max_tokens)
             ),
             percent: Some(u8::try_from(percent.min(100)).unwrap_or(100)),
-            notes: Vec::new(),
+            ..RemoteMeter::default()
         })
     }
 
@@ -97,8 +91,8 @@ impl ChatView {
         Some(RemoteMeter {
             name: "Tokens spent".to_owned(),
             value: tokens(spent.total()),
-            percent: None,
             notes,
+            ..RemoteMeter::default()
         })
     }
 
@@ -123,36 +117,65 @@ impl ChatView {
         (total > 0).then(|| RemoteMeter {
             name: "Subagents".to_owned(),
             value: format!("{} running of {total}", agents.running()),
-            percent: None,
             notes,
+            ..RemoteMeter::default()
         })
     }
 }
 
-/// A window of the plan, as the usage panel's row says it.
-pub(super) fn window_meter(
-    name: &str,
-    window: UsageWindow,
-    here: Option<u8>,
-    now: SystemTime,
-) -> RemoteMeter {
-    let here = here.map(|here| here.min(window.percent));
-    let notes = here
-        .map(|here| {
-            let elsewhere = window.percent - here;
-            format!("About {here}% in this chat, {elsewhere}% elsewhere")
-        })
+/// The plan's limits as the usage panel's rows say them; `here` is this
+/// chat's part of the five-hour one.
+pub(super) fn limit_meters(usage: &Usage, here: Option<u8>, now: SystemTime) -> Vec<RemoteMeter> {
+    let session = usage.session.is_some().then_some("Current session");
+    let long = usage.weekly.map(|_| match usage.long_window_days {
+        None => "Weekly",
+        Some(28..=31) => "Monthly",
+        Some(_) => "Long",
+    });
+    [session, long]
         .into_iter()
-        .chain(
-            window
-                .resets_at
-                .map(|at| format!("Resets {}", clock::reset_label(at, now))),
+        .flatten()
+        .zip(PlanLimit::all(usage))
+        .map(|(name, limit)| {
+            let here = here.filter(|_| name == "Current session");
+            limit_meter(name, limit, here, now)
+        })
+        .collect()
+}
+
+/// `name` is what a phone whose page is older than Vortex knows the limit
+/// by, and `title` what it is called.
+fn limit_meter(name: &str, limit: PlanLimit, here: Option<u8>, now: SystemTime) -> RemoteMeter {
+    let title = Some(limit.name());
+    let resets_at = limit.window.resets_at;
+    if limit.window.is_over(now) {
+        return RemoteMeter {
+            name: name.to_owned(),
+            title,
+            value: "Started over".to_owned(),
+            percent: None,
+            notes: limit.resets(now).into_iter().collect(),
+            resets_at: None,
+        };
+    }
+    let used = limit.percent();
+    let split = here.map(|here| here.min(used)).map(|here| {
+        let elsewhere = used - here;
+        format!("About {here}% in this chat, {elsewhere}% elsewhere")
+    });
+    let pace = limit.runs_out(now).map(|at| {
+        format!(
+            "At this pace it runs out around {}.",
+            clock::around(at, now)
         )
-        .collect();
+    });
+    let resets = resets_at.map(|at| format!("Resets {}", clock::reset_label(at, now)));
     RemoteMeter {
         name: name.to_owned(),
-        value: format!("{}% used", window.percent),
-        percent: Some(window.percent.min(100)),
-        notes,
+        title,
+        value: format!("{used}% used"),
+        percent: Some(used),
+        notes: pace.into_iter().chain(split).chain(resets).collect(),
+        resets_at,
     }
 }

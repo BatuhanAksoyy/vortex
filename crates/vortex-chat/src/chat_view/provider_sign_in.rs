@@ -81,12 +81,22 @@ impl ChatView {
     }
 }
 
-/// Opens the sign-in page in the browser once the harness has it.
-fn open_page(url: async_channel::Receiver<String>, cx: &mut Context<ChatView>) -> Task<()> {
-    cx.spawn(async move |_, cx| {
+/// Opens the sign-in page in the browser once the harness has it, and keeps
+/// its address for the panel's button.
+pub(super) fn open_page(
+    url: async_channel::Receiver<String>,
+    cx: &mut Context<ChatView>,
+) -> Task<()> {
+    cx.spawn(async move |this, cx| {
         let Ok(url) = url.recv().await else {
             return;
         };
         cx.update(|cx| cx.open_url(&url));
+        let _ = this.update(cx, |this, cx| {
+            if let Some(pending) = &mut this.accounts_panel.signing_in {
+                pending.page = Some(url);
+            }
+            cx.notify();
+        });
     })
 }

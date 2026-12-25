@@ -168,7 +168,16 @@ impl Workspace {
         let blank = active.filter(|panel| panel.read(cx).chat().read(cx).is_blank());
         let chat = match blank {
             Some(panel) => {
-                panel.update(cx, |panel, cx| panel.move_to(project, window, cx));
+                let root = project.read(cx).root().to_owned();
+                let agent = panel.read(cx).chat().read(cx).agent_name();
+                let sign_in = self.next_sign_in(&root, agent, cx);
+                let known = self.project_accounts.of(&root);
+                panel.update(cx, |panel, cx| {
+                    panel
+                        .chat()
+                        .update(cx, |chat, _| chat.know_project_sign_ins(known));
+                    panel.move_to(project, sign_in.as_ref(), window, cx);
+                });
                 self.activate(Some(panel.clone()), window, cx);
                 panel.read(cx).chat().clone()
             }

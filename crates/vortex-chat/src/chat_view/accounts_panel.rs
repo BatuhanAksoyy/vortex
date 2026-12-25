@@ -7,7 +7,7 @@ use gpui_kit::prelude::*;
 use gpui_kit::{
     Anchor, App, Context, FontWeight, Hsla, Rems, SharedString, TestSupportExt, WeakEntity,
     component::{
-        ActiveTheme, Icon, IconName, Sizable,
+        ActiveTheme, Icon, IconName,
         button::{Button, ButtonVariants},
         h_flex,
         popover::Popover,
@@ -17,7 +17,7 @@ use gpui_kit::{
     div, px, rems,
 };
 
-mod remove_menu;
+mod row_menu;
 mod row_usage;
 mod rows;
 mod sign_ins;
@@ -54,6 +54,8 @@ struct Shown {
     /// A turn is running; switching would cut it off.
     status: Status,
     signing_in: bool,
+    /// The page the sign-in goes on at, once known.
+    sign_in_page: Option<String>,
     error: Option<String>,
     notice: Option<String>,
     /// Other harnesses whose CLI is missing.
@@ -120,6 +122,7 @@ impl ChatView {
             providers: panel.providers.clone(),
             status: self.status(),
             signing_in: panel.signing_in.is_some(),
+            sign_in_page: (panel.signing_in.as_ref()).and_then(|pending| pending.page.clone()),
             error: panel.error.clone(),
             notice: panel.notice.clone(),
             missing: self.missing_agents(cx),
@@ -144,7 +147,8 @@ fn panel(shown: &Shown, view: &WeakEntity<ChatView>, cx: &App) -> impl IntoEleme
                 format!("You're not signed in to {agent}. Add your account to start.")
             } else {
                 format!(
-                    "Using your default {agent} sign-in. Accounts you add here are used instead."
+                    "Using your default {agent} sign-in. An account you add is used here and in \
+                     new sessions; other open sessions keep theirs."
                 )
             };
             this.child(message("chat-account-usual", &text, muted))
@@ -233,7 +237,8 @@ fn account_row(
         .child(row_text(row, current, cx))
         .when(row.account.is_some(), |this| {
             this.relative()
-                .child(remove_menu::cover(&row.id, current, &view))
+                .child(row_menu::cover(&row.id, current, &view))
+                .child(row_menu::button(row, current, &view))
         })
         .when(switchable && !busy, |this| {
             this.cursor_pointer()
@@ -284,25 +289,7 @@ fn row_text(row: &Row, current: bool, cx: &App) -> impl IntoElement + use<> {
 fn add_control(shown: &Shown, view: &WeakEntity<ChatView>, cx: &App) -> gpui_kit::AnyElement {
     let view = view.clone();
     if shown.signing_in {
-        return h_flex()
-            .gap_2()
-            .justify_between()
-            .child(div().flex_1().min_w_0().child(message(
-                "chat-account-waiting",
-                "Finish signing in in your browser.",
-                cx.theme().muted_foreground,
-            )))
-            .child(
-                Button::new("chat-account-cancel")
-                    .ghost()
-                    .small()
-                    .flex_none()
-                    .label("Cancel")
-                    .on_click(move |_, _, cx| {
-                        let _ = view.update(cx, ChatView::cancel_sign_in);
-                    }),
-            )
-            .into_any_element();
+        return sign_ins::waiting(shown, view, cx).into_any_element();
     }
     let several = shown.groups.len() > 1;
     let buttons = shown

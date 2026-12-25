@@ -71,12 +71,14 @@ impl Workspace {
             project.read(cx).root().to_owned(),
         );
         let backend = backends.get(agent);
+        let sign_ins = self.project_accounts.of(&root);
         let notes = self.data_dir.as_ref().map(|dir| dir.join("notes"));
         let chat = cx.new(|cx| {
             let mut chat = ChatView::new(backend, accounts, root, window, cx).offering(backends);
             if let Some(dir) = notes {
                 chat.keep_notes_in(dir);
             }
+            chat.know_project_sign_ins(sign_ins);
             chat
         });
         let panel = cx.new(|cx| ChatPanel::new(chat.clone(), project.clone(), window, cx));
@@ -246,6 +248,7 @@ impl Workspace {
         let Some(panel) = panel.upgrade() else {
             return;
         };
+        self.note_account(event, &panel, cx);
         match event {
             ChatEvent::SessionChanged => self.on_session_changed(&panel, window, cx),
             ChatEvent::AccountChanged => {

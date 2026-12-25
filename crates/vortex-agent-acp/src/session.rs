@@ -98,6 +98,10 @@ impl AgentBackend for AcpBackend {
         false
     }
 
+    fn reports_usage(&self) -> bool {
+        self.agent == Agent::Antigravity
+    }
+
     fn providers(&self) -> Pending<Vec<Provider>> {
         let program = self.program.path();
         if self.agent == Agent::Antigravity {

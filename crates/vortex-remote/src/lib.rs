@@ -21,7 +21,7 @@ pub use protocol::{
     AccountUsage, AgentRow, Answers, ChangedFile, Changes, Choice, Command, CommitInfo, Controls,
     Ended, Entry, EntryKind, EntryStatus, FromPhone, Harness, HarnessAccounts, Look, Meter,
     ModelChoice, PROTOCOL, PagePicture, Palette, PictureInfo, ProcessRow, ProjectChoice, Question,
-    Session, SessionStatus, TerminalRow, ThemeChoice, ToPhone,
+    Session, SessionStatus, StartsOn, TerminalRow, ThemeChoice, ToPhone,
 };
 pub use store::{DEFAULT_RELAY, Saved};
 pub use transport::{Event, Remote, Wake};

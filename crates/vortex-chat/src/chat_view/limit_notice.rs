@@ -66,6 +66,7 @@ impl ChatView {
         let offers = h_flex()
             .gap_2()
             .children(self.other_model_offer(cx))
+            .children(self.wait_offer(now, cx))
             .children(self.limit_offer(now, cx));
         Some(notice("chat-limit", text, cx).child(offers))
     }
@@ -112,23 +113,12 @@ impl ChatView {
     /// On the usage limit notice: carry on with the first other account
     /// not known to be limited too, else with another harness.
     pub(super) fn limit_offer(&self, now: SystemTime, cx: &Context<Self>) -> Option<Button> {
-        let accounts = self.accounts.read(cx);
-        let mut added = accounts.added_for(self.backend.name());
-        let other = added.find(|account| {
-            self.account.as_deref() != Some(account.id.as_str())
-                && self.agent.left_limit_at(&account.id, now).is_none()
-                && available(accounts, &account.id, now)
-        });
-        let (agent, id, label) = if let Some(account) = other {
-            let harness = short_title(self.backend.name());
-            let label = format!("Continue with {harness} · {}", account.email);
-            (self.backend.name(), Some(account.id.clone()), label)
+        let own = self.backend.name();
+        let (agent, id, label) = if let Some((id, email)) = self.other_account(now, cx) {
+            let label = format!("Continue with {} · {email}", short_title(own));
+            (own, Some(id), label)
         } else {
-            let (agent, id) = self
-                .offered_agents(cx)
-                .into_iter()
-                .skip(1)
-                .find_map(|agent| available_sign_in(accounts, agent, now))?;
+            let (agent, id) = self.other_harness(now, cx)?;
             (agent, id, format!("Continue in {}", title(agent)))
         };
         Some(
@@ -140,6 +130,32 @@ impl ChatView {
                     this.continue_with(agent, id.clone(), window, cx);
                 })),
         )
+    }
+
+    /// The first other account added for the chat's harness that is not
+    /// known to be limited: its id and email.
+    fn other_account(&self, now: SystemTime, cx: &App) -> Option<(String, String)> {
+        let accounts = self.accounts.read(cx);
+        let mut added = accounts.added_for(self.backend.name());
+        let other = added.find(|account| {
+            self.account.as_deref() != Some(account.id.as_str())
+                && self.agent.left_limit_at(&account.id, now).is_none()
+                && available(accounts, &account.id, now)
+        })?;
+        Some((other.id.clone(), other.email.clone()))
+    }
+
+    /// Another harness with a sign-in not known to be limited.
+    pub(super) fn other_harness(
+        &self,
+        now: SystemTime,
+        cx: &App,
+    ) -> Option<(&'static str, Option<String>)> {
+        let accounts = self.accounts.read(cx);
+        self.offered_agents(cx)
+            .into_iter()
+            .skip(1)
+            .find_map(|agent| available_sign_in(accounts, agent, now))
     }
 }
 

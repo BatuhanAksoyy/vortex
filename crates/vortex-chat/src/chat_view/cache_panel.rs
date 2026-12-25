@@ -19,7 +19,7 @@ use gpui_kit::{
 };
 use vortex_agent::PromptTokens;
 
-use super::{ChatView, StripPanel};
+use super::{ChatView, StripPanel, remote_meters::RemoteMeter};
 use crate::{
     agent_state::tokens,
     clock,
@@ -159,7 +159,7 @@ fn next_change(left: Duration) -> Duration {
 pub(super) fn phone_meter(
     cache: &crate::prompt_cache::PromptCache,
     now: SystemTime,
-) -> Option<super::remote_meters::RemoteMeter> {
+) -> Option<RemoteMeter> {
     let shown = CacheShown {
         last: cache.last()?,
         hit_percent: cache.hit_percent(),
@@ -183,11 +183,11 @@ pub(super) fn phone_meter(
         tokens(shown.last.written),
         tokens(shown.last.uncached)
     ));
-    Some(super::remote_meters::RemoteMeter {
+    Some(RemoteMeter {
         name: "Prompt cache".to_owned(),
         value,
-        percent: None,
         notes,
+        ..RemoteMeter::default()
     })
 }
 
