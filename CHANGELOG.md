@@ -1,5 +1,81 @@
 # Changelog
 
+## 1.14.0 — 2026-12-25
+
+### Added
+
+- When a plan's limit is reached, a message can wait and is sent when the
+  limit opens, and a turn it cut off can go on by itself. The usage panel
+  says how long until a reset and whether the limit will last.
+- Each project goes on with the account last used in it.
+- The Changes page fetches, pulls and pushes, stages or discards a file, a
+  hunk or picked lines, shows pictures before and after, and picks among
+  the repositories in a folder. The commit card has a tick for each file
+  and names the session another file was changed in.
+- A worktree starts from any branch, under a name you give.
+- Search has whole words, patterns, a filter for files, and replacing with
+  a way back.
+- The editor has go to line, commenting, moving and copying lines, Ctrl+D
+  and comparing two files, and keeps to a file's own indentation. Pictures
+  zoom, and a file that cannot be shown says why.
+- The terminal has clickable paths and addresses, find, a right-click menu,
+  any number of splits, tabs named after what runs in them, and a font of
+  its own. Terminals come back after a restart with their last output.
+- Browser tabs come back with their session. Pages can be laid out as a
+  phone, a tablet or a laptop, and the agent can go back, read requests,
+  choose from lists and upload the project's files.
+- Conversations are found by what was said in them, and can be renamed and
+  deleted, one or several at a time.
+- Sessions move to another window, reopen with Ctrl+Shift+T, close in
+  groups, and are reached by name from the command palette.
+- Files the agent names open at the line it gives, pictures in its answers
+  show, runs of lookups fold into one line, and long pastes become cards.
+- Subagents can stand beside the chat, and a setting picks the model Claude
+  Code's subagents run on.
+- The phone starts sessions, commits and pushes, opens files, follows the
+  agent's terminals and shows long answers whole. Press Update the relay in
+  Vortex to get this.
+
+### Changed
+
+- The settings page takes a value once you have typed it, resets one
+  setting or a page with a way back, and shows themes as pictures.
+- Customize Chat is one small panel with ticks. OpenCode and Antigravity
+  have their own color and mark. The permission mode always shows.
+- Session commands have default keys, and the shortcuts page asks before it
+  takes a key from another command. In a terminal, Ctrl with a letter goes
+  to the shell, except Ctrl+J.
+- Ctrl+B hides only the side panel, which is as wide as its list until a
+  file opens.
+- Bypass permissions, and edits accepted from a card, end with the
+  conversation they were given in.
+
+### Fixed
+
+- A failed turn says why and offers Try Again, Sign In or Compact. While an
+  agent waits for its server, the chat says so.
+- Permission cards show every file of a change, what a connected app's tool
+  is given and which subagent asks, and keep their answers in view.
+- OpenCode and Antigravity show edits, questions, subagents, limits and
+  errors as the other agents do. Codex asks its questions on a card, plans
+  in its own plan mode and lists all its conversations.
+- Words typed at a permission card go to the message box. An unsent message
+  stays with its conversation after a restart.
+- A turn cut off by closing Vortex says so and can go on.
+- Adding an account no longer moves other sessions to it, and the usual
+  sign-in stays chosen.
+- A conversation opens in one window only, and starting Vortex again no
+  longer opens copies of its windows. Only the sessions shown start their
+  agent at launch.
+- A file changed or deleted by an agent keeps your cursor and undo, and
+  says so. A file that is not UTF-8 opens for reading.
+- The chat's scrollbar covers the whole conversation, and Page Up and Down
+  scroll it.
+- Closing a session or quitting asks about programs running in terminals.
+- A project whose folder is away keeps its tabs.
+- A settings file with a mistake is named with its line, and the other
+  settings stay in use.
+
 ## 1.13.1 — 2026-12-24
 
 ### Added
