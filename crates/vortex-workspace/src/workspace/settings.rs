@@ -37,6 +37,7 @@ impl Workspace {
     }
 
     pub fn open_settings_page(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.close_picker(window, cx);
         if let Some((page, _)) = &self.settings_page {
             page.focus_handle(cx).focus(window, cx);
             return;

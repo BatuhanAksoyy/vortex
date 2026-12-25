@@ -89,12 +89,18 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.close_picker(window, cx);
+        self.picker = Some(view.downgrade().into());
+        pickers::open_in_dialog(view, window, cx);
+    }
+
+    /// A picker is drawn over everything else, so what opens in its place
+    /// closes it first.
+    pub(super) fn close_picker(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let open = self.picker.take();
         if open.is_some_and(|open| open.upgrade().is_some()) {
             window.close_dialog(cx);
         }
-        self.picker = Some(view.downgrade().into());
-        pickers::open_in_dialog(view, window, cx);
     }
 
     pub fn show_commands(&mut self, window: &mut Window, cx: &mut Context<Self>) {

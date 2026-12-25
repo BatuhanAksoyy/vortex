@@ -27,6 +27,19 @@ fn one_picker_takes_the_place_of_the_other(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn the_settings_take_the_place_of_a_picker(cx: &mut TestAppContext) {
+    let dir = project();
+    let (window, _) = open_workspace(cx, dir.path().to_path_buf());
+    let window = window.into();
+    press(cx, window, &primary("shift-p"));
+    press(cx, window, &primary(","));
+    assert!(has(cx, window, "settings-page"));
+    assert!(!has(cx, window, "command-palette"));
+    press(cx, window, "escape");
+    assert!(!has(cx, window, "settings-page"), "the keyboard is theirs");
+}
+
+#[gpui_kit::test]
 async fn quick_open_finds_a_file_made_since_the_last_look(cx: &mut TestAppContext) {
     let dir = project();
     let root = vortex_sys::canonical(dir.path()).expect("canonical root");
