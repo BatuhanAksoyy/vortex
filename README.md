@@ -6,7 +6,7 @@
 </p>
 
 <p align="center">
-  A lightweight, native IDE for running Claude Code and Codex sessions side by side.
+  A native IDE for working with Claude Code, Codex, OpenCode and Antigravity side by side.
 </p>
 
 <p align="center">
@@ -18,34 +18,70 @@
 
 ---
 
-Vortex drives the official `claude` and `codex` CLIs on your own subscriptions
-and puts their sessions, your code and your git work in one GPU-drawn window.
-There is no API key, no Electron and no bundled Chromium.
+Vortex runs coding agents through their local command-line tools. Open two
+chats side by side, give each a separate Git worktree, then review both diffs
+in the same window. Vortex is built in Rust with GPUI.
 
-## Features
+[Download Vortex](https://github.com/BatuhanAksoyy/vortex/releases/latest) ·
+[Release notes](CHANGELOG.md) · [Build from source](#from-source)
 
-- **Claude Code and Codex together.** Open any number of sessions from either
-  harness in tabs and splits, each with its own model, effort and permission mode.
-- **Several subscriptions.** Sign in to more than one Claude or Codex account.
-  Every chat and subagent shows the account it runs on, with its session and
-  weekly usage.
-- **Approvals in the chat.** Permission prompts, plans and questions from the
-  agent are answered inline. Subagents get a card with their own steps and report.
-- **A worktree per chat.** A chat can work on a branch of its own beside your
-  checkout and merge back when it is done.
-- **Git built in.** Status, diffs, staging and commits. Vortex commits a chat's
-  work for it under the project's own commit rules.
-- **Code reading and editing.** A file tree, fuzzy file search, project-wide
-  text search, and a tree-sitter editor with diffs.
-- **A browser the agent can use.** Pages render in your installed
-  Chromium-based browser, headless. The agent drives it through Vortex's MCP
-  tools and asks before it visits a new site.
-- **Processes.** See what each session started, such as dev servers, with what
-  they use, and stop them.
-- **Made to fit.** Settings are VS Code-style JSONC with a settings page,
-  keybindings come with a recorder, and the layout and chat toolbar can be
-  rearranged. Every change shows at once.
-- **Updates itself** from GitHub releases on macOS, Linux and Windows.
+## Start your first chat
+
+1. [Install Vortex](#install) and put at least one of these commands on your
+   `PATH`.
+
+   | Agent | Command |
+   |---|---|
+   | Claude Code | `claude` |
+   | Codex | `codex` |
+   | OpenCode | `opencode` |
+   | Antigravity | `agy` |
+
+2. Open a project. In the chat's account menu, choose an agent and sign in
+   if needed. For OpenCode, you can also connect a provider through the terminal.
+3. Choose a model in the composer and send a prompt. To resume earlier work,
+   search past conversations by message content from the chat tab.
+
+## Working in Vortex
+
+- **Parallel chats.** Split the window to follow several tasks at once.
+  Switch agents or accounts mid-conversation to hand off work. Vortex remembers
+  the last account used in each project. If you reach a usage limit, you
+  can queue a message for the next reset.
+- **Approvals and plans.** Review tool requests, answer questions and
+  follow subagent progress in the transcript. Permission modes vary by agent.
+- **Git and worktrees.** Install Git to give a chat its own branch and
+  worktree. Stage individual lines, hunks or files. Commit, pull and push
+  from the Changes page, or browse earlier commits in the history graph.
+- **Editor and search.** Find files with Quick Open, compare two files or
+  search and replace across the project with regular expressions and file
+  filters. Follow a file reference in chat straight to the relevant line.
+- **Terminals and processes.** Each split chat has its own terminal. Split
+  a terminal to run two shells together, or use the process list to find
+  and stop a dev server started in another window.
+- **Browser.** Let an agent test a local app while you watch in the browser
+  panel. Vortex runs an installed Chromium-based browser such as Chrome,
+  Edge or Brave in headless mode. By default, it asks before the agent
+  visits a new site. Preview layouts at phone, tablet and laptop sizes.
+- **Claude in Chrome.** To let Claude Code use sites where you're already
+  signed in, install the optional Claude in Chrome extension, enable it in
+  **Settings → Chat** and sign in to the extension with the chat's account.
+- **Window layouts.** Arrange panels and chats across windows. Vortex
+  restores open windows and their layouts on restart.
+
+### Continue from your phone
+
+Use the phone button at the bottom of the activity bar to enable remote
+control. Choose **Create invitation** and scan the QR code with your phone.
+Check that the six digits match on both devices before choosing **Allow**.
+
+Keep Vortex running on your computer. From your phone you can start chats,
+answer approval requests, open files, follow terminal output, commit and
+push. If these controls are missing, choose **Update the relay** in Vortex.
+
+Vortex uses a
+shared relay by default. See [Vortex Remote](web/README.md) to host your own
+relay on Cloudflare.
 
 ## Install
 
@@ -79,28 +115,27 @@ Windows 10 1803 or later is needed.
 
 ### From source
 
+Install Git and use rustup to install Rust. The first build uses the toolchain pinned in
+[`rust-toolchain.toml`](rust-toolchain.toml).
+
+On Ubuntu 24.04, install the same development packages used by the
+[release workflow](.github/workflows/release.yml) before building.
+
+```sh
+sudo apt-get update
+sudo apt-get install -y libxkbcommon-x11-dev libwayland-dev libfontconfig-dev \
+  libx11-xcb-dev libxcb1-dev libvulkan-dev libasound2-dev libzstd-dev
+```
+
 ```sh
 git clone https://github.com/BatuhanAksoyy/vortex.git
 cd vortex
-cargo run --release
+cargo run --release --locked -p vortex
 ```
 
-`rust-toolchain.toml` pins the Rust version, and rustup installs it on the
-first build. On Linux, install the system libraries GPUI needs (Wayland or X11,
-Vulkan and fontconfig headers).
-
-## Requirements
-
-- **Claude Code** (`claude`) and/or **Codex** (`codex`) on your `PATH`.
-  You can sign in from inside Vortex.
-- **git**, for the git panel and worktrees.
-- **A Chromium-based browser** such as Chrome, Edge, Brave or Chromium, for the
-  browser panel. It is optional.
-- **The Claude in Chrome extension**, to let Claude Code use your own Chrome with your
-  sign-ins. It is optional: turn on Claude in Chrome in the settings, under Chat, and sign the
-  extension in to the same account as the chat.
-
 ## Configuration
+
+Use the settings page or edit the JSONC files directly.
 
 | What | Where |
 |---|---|
@@ -120,17 +155,20 @@ and process logic are GPUI-free and tested without a UI.
 
 | Crate | What it does |
 |---|---|
-| `vortex` | The binary: the window, and `vortex mcp` for the agents' tools |
+| `vortex` | The application window and `vortex mcp` for the agents' tools |
 | `vortex-workspace` | The window's layout, panels, pickers and commands |
-| `vortex-chat` | The chat panel: transcript, prompts and composer |
+| `vortex-chat` | Chat transcript, prompts and composer |
 | `vortex-agent` | The agent-neutral session model |
 | `vortex-agent-claude` | Drives `claude -p` over `stream-json` |
 | `vortex-agent-codex` | Drives `codex app-server` over JSON-RPC |
+| `vortex-agent-acp` | Runs OpenCode and Antigravity over the Agent Client Protocol |
 | `vortex-accounts` | Subscription accounts and their usage |
 | `vortex-bridge` | Vortex's MCP tools for the agents |
 | `vortex-browser` | The headless browser panel |
 | `vortex-git` | git status, diffs, commits and worktrees |
 | `vortex-project` | The file tree, search and file changes |
+| `vortex-terminal` | Shell processes and terminal emulation |
+| `vortex-remote` | Phone pairing, encryption and remote control |
 | `vortex-services` | The processes behind a session |
 | `vortex-settings` | Layered JSONC settings |
 | `vortex-keymap` | VS Code-compatible keybindings |
@@ -162,6 +200,5 @@ Vortex is released under the [MIT License](LICENSE). The file icons are from
 [Material Icon Theme](https://github.com/material-extensions/vscode-material-icon-theme)
 (MIT).
 
-Vortex is an independent project. It is not affiliated with or endorsed by
-Anthropic or OpenAI. Claude Code and Codex are their respective owners'
-products and are used under their own terms.
+Vortex is an independent project. The supported agents belong to their
+respective owners and are subject to their own terms.
