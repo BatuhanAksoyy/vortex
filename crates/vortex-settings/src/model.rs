@@ -132,6 +132,22 @@ pub enum UsageMeter {
 pub struct HarnessColors {
     pub claude: String,
     pub codex: String,
+    pub opencode: String,
+    pub antigravity: String,
+}
+
+impl HarnessColors {
+    /// The one of harness `name`.
+    #[must_use]
+    pub fn of(&self, name: &str) -> Option<&str> {
+        Some(match name {
+            "claude" => &self.claude,
+            "codex" => &self.codex,
+            "opencode" => &self.opencode,
+            "antigravity" => &self.antigravity,
+            _ => return None,
+        })
+    }
 }
 
 /// `color` as `0xrrggbb`, when it is a `#rrggbb` color.
@@ -359,6 +375,8 @@ impl Settings {
         for (key, color) in [
             ("chat.colors.claude", &self.chat.colors.claude),
             ("chat.colors.codex", &self.chat.colors.codex),
+            ("chat.colors.opencode", &self.chat.colors.opencode),
+            ("chat.colors.antigravity", &self.chat.colors.antigravity),
         ] {
             if !color.is_empty() && parse_color(color).is_none() {
                 errors.push(format!(

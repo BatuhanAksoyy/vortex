@@ -11,7 +11,7 @@ use gpui_kit::{
     AnyElement, AnyView, Context, Div, ExternalPaths, Hsla, StyleRefinement, TestSupportExt,
     Window, canvas,
     component::{
-        ActiveTheme,
+        ActiveTheme, Icon,
         input::Search,
         message_scroller::{MessageScroller, MessageScrollerState},
         scroll::Scrollbar,
@@ -64,7 +64,11 @@ impl ChatView {
                 .justify_center()
                 .gap_2()
                 .text_color(cx.theme().muted_foreground)
-                .child(div().text_2xl().text_color(spinner::accent(cx)).child("✻"))
+                .child(
+                    Icon::new(spinner::Brand::of(self.agent_name()).icon())
+                        .size_6()
+                        .text_color(spinner::accent(cx)),
+                )
                 .child(format!(
                     "Ask {} about this project.",
                     self.agent_short_name()
@@ -288,7 +292,6 @@ impl ChatView {
             .size_full()
             .child(self.fit.probe())
             .child(self.render_header(cx))
-            .children(self.render_look_bar(cx))
             .children(self.render_find(cx))
             .child(self.render_transcript(cx))
             .child(

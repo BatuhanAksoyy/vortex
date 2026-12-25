@@ -1,9 +1,13 @@
 //! How every chat is laid out: which buttons and meters sit in the title
 //! bar and which on the composer's strip, in what order, how the usage
 //! meter reads and each harness's color. The window sets it from the
-//! settings; the chat's customize mode changes it and reports the change.
+//! settings; the chat's panel for it changes it and reports the change.
+
+use std::collections::BTreeMap;
 
 use gpui_kit::{App, Global};
+
+use crate::Brand;
 
 /// The colors offered for a harness, beside its own.
 pub const HARNESS_COLORS: [(u32, &str); 8] = [
@@ -70,6 +74,19 @@ impl Item {
         self.names().1
     }
 
+    /// What the agent may do without asking is never out of sight.
+    #[must_use]
+    pub const fn is_always_shown(self) -> bool {
+        matches!(self, Self::Mode)
+    }
+
+    /// The bar it is in unless moved.
+    #[must_use]
+    pub fn usual_spot(self) -> Spot {
+        let place = ChatLook::default().place(self);
+        place.map_or(Spot::Top, |(spot, _)| spot)
+    }
+
     /// Its name in the settings and the one shown.
     fn names(self) -> (&'static str, &'static str) {
         NAMES
@@ -110,11 +127,10 @@ pub enum Spot {
 impl Spot {
     pub const ALL: [Self; 3] = [Self::Top, Self::BottomStart, Self::BottomEnd];
 
-    /// What customize mode calls it.
     #[must_use]
     pub const fn label(self) -> &'static str {
         match self {
-            Self::Top => "Title bar",
+            Self::Top => "Top row",
             Self::BottomStart => "Composer, left",
             Self::BottomEnd => "Composer, right",
         }
@@ -179,11 +195,8 @@ pub struct ChatLook {
     pub bottom_start: Vec<Item>,
     pub bottom_end: Vec<Item>,
     pub usage: UsageShown,
-    /// Each harness's color as `0xrrggbb`, `None` for its own.
-    pub claude_color: Option<u32>,
-    pub codex_color: Option<u32>,
-    /// Whether the chats show their customize mode.
-    pub editing: bool,
+    /// The color the user gave a harness, as `0xrrggbb`.
+    pub colors: BTreeMap<Brand, u32>,
 }
 
 impl Default for ChatLook {
@@ -197,9 +210,7 @@ impl Default for ChatLook {
             bottom_start: vec![Attach, Skills, Hooks, Mode, Model, Effort],
             bottom_end: vec![Agents, Tokens, Cache, Context],
             usage: UsageShown::Fuller,
-            claude_color: None,
-            codex_color: None,
-            editing: false,
+            colors: BTreeMap::new(),
         }
     }
 }
@@ -245,7 +256,7 @@ impl ChatLook {
     /// `item` moved to `spot`, before `before` or at its end.
     #[must_use]
     pub fn moved(&self, item: Item, spot: Spot, before: Option<Item>) -> Self {
-        let mut look = self.without(item);
+        let mut look = self.taken_out(item);
         let items = look.items_mut(spot);
         let at = before
             .and_then(|before| items.iter().position(|it| *it == before))
@@ -256,25 +267,47 @@ impl ChatLook {
 
     /// The color the user gave `brand`, if any.
     #[must_use]
-    pub const fn color(&self, brand: crate::Brand) -> Option<u32> {
-        match brand {
-            crate::Brand::Claude => self.claude_color,
-            crate::Brand::Codex => self.codex_color,
-            crate::Brand::Vortex => None,
+    pub fn color(&self, brand: Brand) -> Option<u32> {
+        self.colors.get(&brand).copied()
+    }
+
+    #[must_use]
+    pub fn colored(&self, brand: Brand, color: Option<u32>) -> Self {
+        let mut look = self.clone();
+        match color {
+            Some(color) => look.colors.insert(brand, color),
+            None => look.colors.remove(&brand),
+        };
+        look
+    }
+
+    /// The items where they are unless moved, all else as it is.
+    #[must_use]
+    pub fn with_usual_layout(&self) -> Self {
+        Self {
+            usage: self.usage,
+            colors: self.colors.clone(),
+            ..Self::default()
         }
     }
 
-    /// With `color` for `brand`; Vortex's own takes none, as a chat is
-    /// always on a harness.
+    /// A hidden `item` back in its usual bar, before what follows it there.
     #[must_use]
-    pub fn colored(&self, brand: crate::Brand, color: Option<u32>) -> Self {
-        let mut look = self.clone();
-        match brand {
-            crate::Brand::Claude => look.claude_color = color,
-            crate::Brand::Codex => look.codex_color = color,
-            crate::Brand::Vortex => {}
-        }
-        look
+    pub fn with(&self, item: Item) -> Self {
+        let usual = Self::default();
+        let Some((spot, at)) = usual.place(item) else {
+            return self.clone();
+        };
+        let after = &usual.items(spot)[at + 1..];
+        let next = after.iter().find(|it| self.items(spot).contains(it));
+        self.moved(item, spot, next.copied())
+    }
+
+    /// With the items that are never hidden.
+    #[must_use]
+    pub fn complete(&self) -> Self {
+        let missing = self.hidden().into_iter().filter(|it| it.is_always_shown());
+        missing.fold(self.clone(), |look, item| look.with(item))
     }
 
     /// Where `item` sits and its place there.
@@ -301,9 +334,16 @@ impl ChatLook {
         look
     }
 
-    /// `item` hidden.
+    /// `item` hidden, unless it is always shown.
     #[must_use]
     pub fn without(&self, item: Item) -> Self {
+        if item.is_always_shown() {
+            return self.clone();
+        }
+        self.taken_out(item)
+    }
+
+    fn taken_out(&self, item: Item) -> Self {
         let mut look = self.clone();
         for spot in Spot::ALL {
             look.items_mut(spot).retain(|it| *it != item);
@@ -313,46 +353,4 @@ impl ChatLook {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::{ChatLook, Item, Spot, UsageShown};
-
-    #[test]
-    fn an_item_moves_between_spots_and_hides() {
-        let look = ChatLook::default();
-        let moved = look.moved(Item::Usage, Spot::BottomEnd, Some(Item::Context));
-        assert!(!moved.top.contains(&Item::Usage));
-        assert_eq!(
-            moved.bottom_end,
-            [
-                Item::Agents,
-                Item::Tokens,
-                Item::Cache,
-                Item::Usage,
-                Item::Context
-            ]
-        );
-        let back = moved.moved(Item::Usage, Spot::Top, None);
-        assert_eq!(back.top.last(), Some(&Item::Usage));
-        assert_eq!(look.hidden(), []);
-        assert_eq!(look.without(Item::Tokens).hidden(), [Item::Tokens]);
-        let shifted = look.shifted(Item::Account, false);
-        assert_eq!(shifted.top[..2], [Item::Account, Item::Processes]);
-        assert_eq!(
-            shifted.shifted(Item::Account, false),
-            shifted,
-            "already first"
-        );
-        assert_eq!(look.shifted(Item::NewChat, true), look, "already last");
-        assert_eq!(look.place(Item::Mode), Some((Spot::BottomStart, 3)));
-    }
-
-    #[test]
-    fn names_go_both_ways() {
-        for item in Item::ALL {
-            assert_eq!(Item::named(item.name()), Some(item));
-        }
-        assert_eq!(Item::named("nope"), None);
-        assert_eq!(UsageShown::named("both"), UsageShown::Both);
-        assert_eq!(UsageShown::named("nope"), UsageShown::Fuller);
-    }
-}
+mod tests;

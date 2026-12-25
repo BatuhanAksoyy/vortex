@@ -69,7 +69,7 @@
     // "fuller" (the window nearer its limit), "session", "weekly" or "both".
     "usage_meter": "fuller",
     // Each harness's color as "#rrggbb"; empty keeps its own.
-    "colors": { "claude": "", "codex": "" }
+    "colors": { "claude": "", "codex": "", "opencode": "", "antigravity": "" }
   },
   "files": {
     // Hidden from the file tree and quick open, besides .git, .DS_Store and what

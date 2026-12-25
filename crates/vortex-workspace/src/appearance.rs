@@ -71,27 +71,26 @@ pub fn apply(settings: &Settings, zoom: f32, defaults: &DefaultFonts, cx: &mut A
     diagnostics
 }
 
-/// Puts Codex's monochrome look, which Vortex's own graphite shares, over
-/// the theme's brand color; Claude's is the theme's own.
+/// Puts the harness's color over the theme's own, which is Claude's. Codex's
+/// look is monochrome, which Vortex's own graphite shares.
 fn apply_brand(cx: &mut App) {
-    if cx.try_global::<Brand>().copied().unwrap_or_default() == Brand::Claude {
+    let brand = cx.try_global::<Brand>().copied().unwrap_or_default();
+    if brand == Brand::Claude {
         return;
     }
-    // Codex's look is monochrome: the accent is the theme's own text color,
-    // white in a dark theme and near black in a light one.
+    let (color, on_it) = (brand.own_color(cx), brand.own_foreground(cx));
     Theme::update(cx, |theme| {
         let colors = &mut theme.colors;
-        let (text, page) = (colors.foreground, colors.background);
-        colors.primary = text;
-        colors.primary_hover = text.opacity(0.85);
-        colors.primary_active = text.opacity(0.7);
-        colors.primary_foreground = page;
-        colors.button_primary_foreground = page;
-        colors.ring = text.opacity(0.6);
-        colors.sidebar_primary = text;
-        colors.sidebar_primary_foreground = page;
-        colors.link = text;
-        colors.selection = text.opacity(0.2);
+        colors.primary = color;
+        colors.primary_hover = color.opacity(0.85);
+        colors.primary_active = color.opacity(0.7);
+        colors.primary_foreground = on_it;
+        colors.button_primary_foreground = on_it;
+        colors.ring = color.opacity(0.6);
+        colors.sidebar_primary = color;
+        colors.sidebar_primary_foreground = on_it;
+        colors.link = color;
+        colors.selection = color.opacity(0.2);
     });
 }
 

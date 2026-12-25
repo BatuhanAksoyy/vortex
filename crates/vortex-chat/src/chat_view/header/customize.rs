@@ -1,61 +1,40 @@
 //! The chat's buttons and meters, set out as the chats' look has them, and
-//! the customize mode that changes the look: items are dragged between the
-//! title bar and the composer's strip or hidden, the usage meter reads one
-//! window or both, and the harness takes a color of its own.
+//! the panel that changes the look.
 
 use gpui_kit::prelude::*;
 use gpui_kit::{
     AnyElement, Context, SharedString, TestSupportExt,
-    assets::IconName as Lucide,
-    base::Selectable as _,
     component::{
-        ActiveTheme, IconName, Sizable as _,
+        IconName,
         button::{Button, ButtonVariants as _},
         h_flex,
-        tab::{Tab, TabBar},
-        v_flex,
     },
-    div, px, rgb,
+    px,
 };
 
-mod frame;
-mod rows;
+mod chips;
+mod panel;
 
-use frame::{DraggedItem, caption, editable};
-
-use crate::chat_view::{ChatEvent, ChatView};
 use crate::{
-    look::{ChatLook, HARNESS_COLORS, Item, Spot, UsageShown},
+    chat_view::ChatView,
+    look::{ChatLook, Item, Spot},
     scale::ScaledButton as _,
-    spinner::Brand,
 };
 
 /// The least the strip's start keeps: a button and the gap after it.
 const START_LEAST: f32 = 36.;
 
 impl ChatView {
-    /// The items of `spot`; in customize mode each can be dragged, and the
-    /// row takes dropped ones at its end.
     pub(in crate::chat_view) fn render_spot(
         &self,
         spot: Spot,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let look = ChatLook::current(cx).clone();
-        let items: Vec<AnyElement> = look
-            .items(spot)
-            .iter()
-            .filter_map(|item| {
-                let element = self.item_element(*item, cx)?;
-                Some(if look.editing {
-                    editable(*item, spot, element, cx)
-                } else {
-                    element
-                })
-            })
+        let items: Vec<AnyElement> = (look.items(spot).iter())
+            .filter_map(|item| self.item_element(*item, cx))
             .collect();
-        let empty = items.is_empty();
-        let row = h_flex()
+        h_flex()
             .id(SharedString::from(format!("chat-spot-{}", spot.name())))
             .test_support()
             .gap_1()
@@ -68,38 +47,8 @@ impl ChatView {
                     row.flex_1().min_w(px(START_LEAST))
                 }
             })
-            .when(look.editing, |row| row.child(caption(spot, cx)))
-            .children(items);
-        if !look.editing {
-            return row.into_any_element();
-        }
-        let theme = cx.theme();
-        // Outlined, so it is plain which bar an item goes to.
-        row.when(empty, |row| {
-            row.child(
-                div()
-                    .text_xs()
-                    .text_color(theme.muted_foreground)
-                    .child("Drop here"),
-            )
-        })
-        .min_w(px(48.))
-        .min_h(px(28.))
-        .p_0p5()
-        .rounded(theme.radius)
-        .border_1()
-        .border_dashed()
-        .border_color(theme.primary.opacity(0.6))
-        .bg(theme.primary.opacity(0.04))
-        .drag_over::<DraggedItem>(|row, _, _, cx| {
-            row.border_color(cx.theme().primary)
-                .bg(cx.theme().primary.opacity(0.12))
-        })
-        .on_drop(cx.listener(move |_, dragged: &DraggedItem, _, cx| {
-            let look = ChatLook::current(cx).moved(dragged.0, spot, None);
-            Self::change_look(look, cx);
-        }))
-        .into_any_element()
+            .children(items)
+            .into_any_element()
     }
 
     fn item_element(&self, item: Item, cx: &mut Context<Self>) -> Option<AnyElement> {
@@ -154,153 +103,4 @@ impl ChatView {
             _ => return None,
         })
     }
-
-    /// The button that starts and ends customize mode, which every chat
-    /// shows at once.
-    pub(in crate::chat_view) fn customize_button(cx: &Context<Self>) -> impl IntoElement + use<> {
-        let editing = ChatLook::current(cx).editing;
-        Button::new("chat-customize")
-            .ghost()
-            .control_icon(Lucide::PenLine)
-            .selected(editing)
-            .tooltip(if editing {
-                "Done Customizing"
-            } else {
-                "Customize Chat"
-            })
-            .on_click(cx.listener(|_, _, _, cx| {
-                let look = ChatLook::current(cx);
-                let look = ChatLook {
-                    editing: !look.editing,
-                    ..look.clone()
-                };
-                cx.set_global(look);
-                cx.refresh_windows();
-            }))
-    }
-
-    /// Shows `look` in every chat at once, and hands it to the window to
-    /// keep in the settings.
-    fn change_look(look: ChatLook, cx: &mut Context<Self>) {
-        cx.set_global(look.clone());
-        cx.refresh_windows();
-        cx.emit(ChatEvent::LookChanged(look));
-    }
-
-    /// The bar of customize mode, under the title bar.
-    pub(in crate::chat_view) fn render_look_bar(
-        &self,
-        cx: &mut Context<Self>,
-    ) -> Option<AnyElement> {
-        let look = ChatLook::current(cx).clone();
-        if !look.editing {
-            return None;
-        }
-        let theme = cx.theme();
-        let brand = Brand::of(self.backend.name());
-        let bar = v_flex()
-            .id("chat-look-bar")
-            .test_support()
-            .gap_2()
-            .px_5()
-            .py_2()
-            .border_b_1()
-            .border_color(theme.border)
-            .bg(theme.secondary)
-            .text_sm()
-            .child(
-                h_flex()
-                    .gap_2()
-                    .child(div().flex_1().min_w_0().child(
-                        "Drag an item onto another to put it before it, or onto a row's \
-                         free end: in the list below, or on the bars themselves. The ⋯ \
-                         button moves or hides one without a drag.",
-                    ))
-                    .child(
-                        Button::new("chat-look-reset")
-                            .ghost()
-                            .control()
-                            .label("Reset")
-                            .on_click(cx.listener(|_, _, _, cx| {
-                                let editing = ChatLook {
-                                    editing: true,
-                                    ..ChatLook::default()
-                                };
-                                Self::change_look(editing, cx);
-                            })),
-                    ),
-            )
-            .child(rows::rows(&look, cx))
-            .child(labelled("Usage", Self::usage_choice(&look, cx)))
-            .child(labelled(
-                brand.title(),
-                Self::color_choice(&look, brand, cx),
-            ));
-        Some(bar.into_any_element())
-    }
-
-    fn usage_choice(look: &ChatLook, cx: &Context<Self>) -> AnyElement {
-        let selected = UsageShown::ALL
-            .iter()
-            .position(|shown| *shown == look.usage);
-        TabBar::new("chat-look-usage")
-            .segmented()
-            .small()
-            .selected_index(selected.unwrap_or_default())
-            .children(UsageShown::ALL.map(|shown| Tab::new().label(shown.label())))
-            .on_click(cx.listener(|_, index: &usize, _, cx| {
-                if let Some(shown) = UsageShown::ALL.get(*index) {
-                    let look = ChatLook {
-                        usage: *shown,
-                        ..ChatLook::current(cx).clone()
-                    };
-                    Self::change_look(look, cx);
-                }
-            }))
-            .into_any_element()
-    }
-
-    fn color_choice(look: &ChatLook, brand: Brand, cx: &Context<Self>) -> AnyElement {
-        let current = look.color(brand);
-        let own = std::iter::once((None, "Its own"));
-        let offered = own.chain(
-            HARNESS_COLORS
-                .iter()
-                .map(|(color, name)| (Some(*color), *name)),
-        );
-        let swatches = offered.map(|(color, name)| {
-            let shown = color.map_or_else(|| brand.own_color(cx), |color| rgb(color).into());
-            div()
-                .id(SharedString::from(format!(
-                    "chat-look-color-{}",
-                    name.to_lowercase()
-                )))
-                .test_support()
-                .size(px(18.))
-                .rounded_full()
-                .bg(shown)
-                .border_2()
-                .border_color(if color == current {
-                    cx.theme().foreground
-                } else {
-                    cx.theme().border
-                })
-                .cursor_pointer()
-                .tooltip(move |window, cx| {
-                    gpui_kit::component::tooltip::Tooltip::new(name).build(window, cx)
-                })
-                .on_click(cx.listener(move |_, _, _, cx| {
-                    let look = ChatLook::current(cx).colored(brand, color);
-                    Self::change_look(look, cx);
-                }))
-        });
-        h_flex().gap_1p5().children(swatches).into_any_element()
-    }
-}
-
-fn labelled(label: &'static str, element: AnyElement) -> impl IntoElement {
-    h_flex()
-        .gap_3()
-        .child(div().w(px(120.)).flex_none().child(label))
-        .child(element)
 }

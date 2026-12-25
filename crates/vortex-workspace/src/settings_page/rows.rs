@@ -111,8 +111,8 @@ fn harness_of(key: &str) -> Option<&'static str> {
         | "agents.claude_subagent_model"
         | "chat.colors.claude" => "claude",
         "agents.codex_path" | "chat.colors.codex" => "codex",
-        "agents.opencode_path" => "opencode",
-        "agents.antigravity_path" => "antigravity",
+        "agents.opencode_path" | "chat.colors.opencode" => "opencode",
+        "agents.antigravity_path" | "chat.colors.antigravity" => "antigravity",
         _ => return None,
     })
 }

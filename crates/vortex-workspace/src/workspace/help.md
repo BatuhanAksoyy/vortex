@@ -6,7 +6,7 @@ Where things are:
 - The session's name at the left of the title bar opens the list of this project's conversations, and other folders.
 - The activity bar at the window's side shows Files, Search, Changes (git) and Remote control; its gear holds the settings, keyboard shortcuts, theme and updates.
 - The chat's title bar has the account: a click changes it or adds one. The plan usage beside it is of that account.
-- The strip under the message box has the permission mode, model and effort. "Customize Chat" at the title bar's end chooses what is on it and in the title bar.
+- The strip under the message box has the permission mode, model and effort. The pencil at the top right of a chat ("Customize Chat") chooses what is on it and in the row at the top.
 - A phone is paired under Remote control in the activity bar: "Set Up Remote Control…" shows a code to scan.
 - Changes lists what differs from the last commit; a click shows a file's difference, and commit and push are there too.
 - The browser and the terminal open beside or under the chat; the settings' Layout page says where.

@@ -39,7 +39,7 @@ impl ChatView {
             .border_b_1()
             .border_color(theme.border)
             .child(self.render_spot(Spot::Top, cx))
-            .child(Self::customize_button(cx))
+            .child(self.customize_button(cx))
     }
 
     fn usage_element(&self, cx: &mut Context<Self>) -> gpui_kit::AnyElement {

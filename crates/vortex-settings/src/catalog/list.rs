@@ -22,6 +22,10 @@ const fn entry(
     }
 }
 
+const fn color(key: &'static str, title: &'static str) -> Entry {
+    entry(Chat, key, title, "As #rrggbb; empty keeps its own.", Text)
+}
+
 const FONT: Kind = Kind::Number {
     min: 6.,
     max: 72.,
@@ -269,20 +273,10 @@ pub const CATALOG: &[Entry] = &[
             ("both", "Both"),
         ]),
     ),
-    entry(
-        Chat,
-        "chat.colors.claude",
-        "Claude Code color",
-        "As #rrggbb; empty keeps its own. The chat's pencil button offers some.",
-        Text,
-    ),
-    entry(
-        Chat,
-        "chat.colors.codex",
-        "Codex color",
-        "As #rrggbb; empty keeps its own.",
-        Text,
-    ),
+    color("chat.colors.claude", "Claude Code color"),
+    color("chat.colors.codex", "Codex color"),
+    color("chat.colors.opencode", "OpenCode color"),
+    color("chat.colors.antigravity", "Antigravity color"),
     entry(
         Chat,
         "agents.ask_before_browsing",

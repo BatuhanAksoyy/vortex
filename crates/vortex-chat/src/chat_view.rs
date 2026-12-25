@@ -133,6 +133,7 @@ enum StripPanel {
     Skills,
     Hooks,
     Models,
+    Look,
 }
 
 pub struct ChatView {

@@ -1,25 +1,18 @@
-//! The chats' look, read from the settings and written back when a chat's
-//! customize mode changes it.
+//! The chats' look, read from the settings and written back when it is
+//! changed in a chat.
 
 use gpui_kit::{
     App, Context, Window, component::WindowExt as _, component::notification::Notification,
 };
 use serde_json::Value;
-use vortex_chat::{ChatItem, ChatLook, ChatSpot, UsageShown};
+use vortex_chat::{Brand, ChatItem, ChatLook, ChatSpot, UsageShown};
 use vortex_settings::{Scope, Settings, UsageMeter};
 
 use super::Workspace;
 use crate::config;
 
-/// Sets the look `settings` give, keeping whether the chats are being
-/// customized.
 pub fn apply(cx: &mut App) {
-    let editing = cx.try_global::<ChatLook>().is_some_and(|look| look.editing);
-    let look = ChatLook {
-        editing,
-        ..from_settings(config::settings(cx))
-    };
-    cx.set_global(look);
+    cx.set_global(from_settings(config::settings(cx)));
 }
 
 fn from_settings(settings: &Settings) -> ChatLook {
@@ -40,10 +33,15 @@ fn from_settings(settings: &Settings) -> ChatLook {
             UsageMeter::Weekly => UsageShown::Weekly,
             UsageMeter::Both => UsageShown::Both,
         },
-        claude_color: vortex_settings::parse_color(&chat.colors.claude),
-        codex_color: vortex_settings::parse_color(&chat.colors.codex),
-        editing: false,
+        colors: Brand::HARNESSES
+            .into_iter()
+            .filter_map(|(brand, name)| {
+                let color = chat.colors.of(name)?;
+                Some((brand, vortex_settings::parse_color(color)?))
+            })
+            .collect(),
     }
+    .complete()
 }
 
 /// The settings `look` takes that `kept` does not have yet.
@@ -58,19 +56,12 @@ fn changes(kept: &ChatLook, look: &ChatLook) -> Vec<(Vec<&'static str>, Value)> 
     if kept.usage != look.usage {
         changes.push((vec!["chat", "usage_meter"], look.usage.name().into()));
     }
-    let color =
-        |color: Option<u32>| color.map_or_else(String::new, |color| format!("#{color:06x}"));
-    if kept.claude_color != look.claude_color {
-        changes.push((
-            vec!["chat", "colors", "claude"],
-            color(look.claude_color).into(),
-        ));
-    }
-    if kept.codex_color != look.codex_color {
-        changes.push((
-            vec!["chat", "colors", "codex"],
-            color(look.codex_color).into(),
-        ));
+    for (brand, name) in Brand::HARNESSES {
+        let color = look.color(brand);
+        if kept.color(brand) != color {
+            let color = color.map_or_else(String::new, |color| format!("#{color:06x}"));
+            changes.push((vec!["chat", "colors", name], color.into()));
+        }
     }
     changes
 }
@@ -106,7 +97,7 @@ impl Workspace {
 #[cfg(test)]
 mod tests {
     use serde_json::json;
-    use vortex_chat::{ChatItem, ChatLook, ChatSpot, UsageShown};
+    use vortex_chat::{Brand, ChatItem, ChatLook, ChatSpot, UsageShown};
 
     use super::{changes, from_settings};
 
@@ -124,9 +115,9 @@ mod tests {
         let kept = ChatLook::default();
         let look = ChatLook {
             usage: UsageShown::Both,
-            codex_color: Some(0xe5_48_4d),
             ..kept.moved(ChatItem::Usage, ChatSpot::BottomEnd, None)
-        };
+        }
+        .colored(Brand::OpenCode, Some(0xe5_48_4d));
         let written: Vec<_> = changes(&kept, &look)
             .into_iter()
             .map(|(key, value)| (key.join("."), value))
@@ -143,7 +134,7 @@ mod tests {
                     json!(["agents", "tokens", "cache", "context", "usage"])
                 ),
                 ("chat.usage_meter".to_owned(), json!("both")),
-                ("chat.colors.codex".to_owned(), json!("#e5484d")),
+                ("chat.colors.opencode".to_owned(), json!("#e5484d")),
             ]
         );
     }

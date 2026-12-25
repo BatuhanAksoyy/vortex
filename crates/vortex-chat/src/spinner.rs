@@ -5,8 +5,8 @@ use std::time::Duration;
 
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyElement, App, Global, Hsla, SharedString, TestSupportExt as _, component::ActiveTheme as _,
-    div, px, rgb, white,
+    AnyElement, App, Global, Hsla, SharedString, TestSupportExt as _, assets::IconName as Lucide,
+    component::ActiveTheme as _, div, px, rgb, white,
 };
 
 use crate::entry_view::{EntryContext, timeline_row};
@@ -31,27 +31,48 @@ const VERBS: &[&str] = &[
 
 /// The brand color of the harness the user works with, set by the window
 /// that shows it: Vortex follows Claude's orange, or for Codex the theme's
-/// own text color, white in a dark theme, as Codex's monochrome look.
+/// own text color, white in a dark theme, as Codex's monochrome look; the
+/// other two have a color each that is no other's.
 /// Before a chat picks its harness, Vortex is in its own graphite, as its
 /// mark, and no harness's color.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Brand {
     #[default]
     Vortex,
     Claude,
     Codex,
+    OpenCode,
+    Antigravity,
 }
 
 impl Global for Brand {}
 
 impl Brand {
-    /// The brand of harness `name`, as `AgentBackend::name` gives it.
+    /// Every harness's, with its name as `AgentBackend::name` and the
+    /// settings give it.
+    pub const HARNESSES: [(Self, &str); 4] = [
+        (Self::Claude, "claude"),
+        (Self::Codex, "codex"),
+        (Self::OpenCode, "opencode"),
+        (Self::Antigravity, "antigravity"),
+    ];
+
+    /// The brand of harness `name`.
     #[must_use]
     pub fn of(name: &str) -> Self {
-        if name == "codex" {
-            Self::Codex
-        } else {
-            Self::Claude
+        let mut all = Self::HARNESSES.into_iter();
+        all.find(|(_, harness)| *harness == name)
+            .map_or(Self::Claude, |(brand, _)| brand)
+    }
+
+    /// The harness's mark in a list or on a tab.
+    #[must_use]
+    pub const fn icon(self) -> Lucide {
+        match self {
+            Self::Vortex | Self::Claude => Lucide::Asterisk,
+            Self::Codex => Lucide::Hexagon,
+            Self::OpenCode => Lucide::Braces,
+            Self::Antigravity => Lucide::Orbit,
         }
     }
 
@@ -67,6 +88,8 @@ impl Brand {
         match self {
             Self::Claude => rgb(0xd9_77_57).into(),
             Self::Codex | Self::Vortex => cx.theme().foreground,
+            Self::OpenCode => rgb(0x8e_4e_c6).into(),
+            Self::Antigravity => rgb(0x3e_63_dd).into(),
         }
     }
 
@@ -85,8 +108,13 @@ impl Brand {
                 white()
             };
         }
+        self.own_foreground(cx)
+    }
+
+    #[must_use]
+    pub fn own_foreground(self, cx: &App) -> Hsla {
         match self {
-            Self::Claude => white(),
+            Self::Claude | Self::OpenCode | Self::Antigravity => white(),
             Self::Codex | Self::Vortex => cx.theme().background,
         }
     }
@@ -96,6 +124,8 @@ impl Brand {
         match self {
             Self::Claude => "Claude Code",
             Self::Codex => "Codex",
+            Self::OpenCode => "OpenCode",
+            Self::Antigravity => "Antigravity",
             Self::Vortex => "Vortex",
         }
     }
