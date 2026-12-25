@@ -57,6 +57,7 @@ impl Workspace {
                 .as_object()
                 .is_some_and(|it| !it.is_empty())
                 .then(|| own.clone()),
+            terminals: self.terminals_to_keep(self.chat_in(id)?.entity_id(), cx),
         })
     }
 
@@ -219,6 +220,10 @@ impl Workspace {
         let panel = self.new_chat_panel(project, &agent, window, cx);
         if let Some(own) = saved.settings.clone() {
             panel.update(cx, |panel, cx| panel.restore_session_settings(own, cx));
+        }
+        if let Some(kept) = saved.terminals.clone() {
+            let tabs = self.chat_terminals(&panel, window, cx);
+            tabs.update(cx, |tabs, cx| tabs.restore(kept, window, cx));
         }
         panel
     }

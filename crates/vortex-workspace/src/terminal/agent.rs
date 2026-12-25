@@ -9,7 +9,7 @@ use async_channel::Sender;
 use gpui_kit::{AsyncApp, Context, Entity, WeakEntity, Window};
 use vortex_bridge::{Reply, TerminalCall};
 
-use super::{TerminalPanel, TerminalTabs};
+use super::{TerminalPanel, TerminalTabs, Work};
 
 /// The lines a run or a send answers with.
 const LINES: usize = 80;
@@ -21,30 +21,51 @@ struct Patience {
     /// Settled once nothing arrived for this long.
     quiet: Duration,
     limit: Duration,
-    /// Whether to wait for something to arrive first, as a starting shell
-    /// prints its prompt.
-    first_output: bool,
+    until: Until,
 }
+
+/// What ends the wait early.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Until {
+    /// Something arrived, as a starting shell prints its prompt.
+    Prompt,
+    /// The command ended, where the shell tells.
+    Ended,
+    Quiet,
+}
+
+impl Until {
+    fn is_there(self, work: &Work) -> bool {
+        match self {
+            Self::Prompt => work.is_told(),
+            Self::Ended => work.is_told() && work.running().is_none(),
+            Self::Quiet => false,
+        }
+    }
+}
+
+/// Long enough for what came with the shell's word that it is ready.
+const TOLD: Duration = Duration::from_millis(200);
 
 /// For a new shell's prompt, before a command is typed.
 const STARTING: Patience = Patience {
     quiet: Duration::from_millis(300),
     limit: Duration::from_secs(5),
-    first_output: true,
+    until: Until::Prompt,
 };
 
 /// For what typed keys set off.
 const SENT: Patience = Patience {
     quiet: Duration::from_millis(500),
     limit: Duration::from_secs(3),
-    first_output: false,
+    until: Until::Quiet,
 };
 
 fn running(wait: u32) -> Patience {
     Patience {
         quiet: Duration::from_secs(1),
         limit: Duration::from_secs(u64::from(wait)),
-        first_output: false,
+        until: Until::Ended,
     }
 }
 
@@ -63,18 +84,30 @@ impl TerminalTabs {
         } else {
             command
         };
-        let panel = self.open(None, window, cx).downgrade();
+        let panel = self.open(None, window, cx);
         self.focus_content(window, cx);
-        cx.spawn(async move |_, cx| {
-            settle(&panel, &STARTING, cx).await;
-            let _ = panel.update(cx, |panel, cx| {
-                cx.notify();
-                panel.finished = finished;
-                panel.run(&command)
-            });
-        })
-        .detach();
+        panel.update(cx, |panel, cx| {
+            panel.finished = finished;
+            type_once_ready(&cx.entity(), command, cx);
+        });
     }
+}
+
+/// Types `command` in a new shell's terminal once its prompt is there.
+pub(super) fn type_once_ready(
+    panel: &Entity<TerminalPanel>,
+    command: String,
+    cx: &mut Context<TerminalPanel>,
+) {
+    let panel = panel.downgrade();
+    cx.spawn(async move |_, cx| {
+        settle(&panel, &STARTING, cx).await;
+        let _ = panel.update(cx, |panel, cx| {
+            cx.notify();
+            panel.run(&command)
+        });
+    })
+    .detach();
 }
 
 impl TerminalPanel {
@@ -83,7 +116,7 @@ impl TerminalPanel {
         let shell = self.shell()?;
         shell.paste(command);
         shell.write(b"\r".to_vec());
-        self.command = Some(command.lines().next().unwrap_or(command).to_owned());
+        self.work.typed(command);
         Ok(())
     }
 
@@ -117,8 +150,10 @@ impl TerminalPanel {
         if text.is_empty() {
             return Ok(format!("Terminal {number} shows nothing yet."));
         }
+        let stands = self.work.said();
+        let stands = stands.map_or_else(String::new, |said| format!(" ({said})"));
         Ok(format!(
-            "Terminal {number}, its last lines:\n{CAUTION}\n```\n{text}\n```"
+            "Terminal {number}{stands}, its last lines:\n{CAUTION}\n```\n{text}\n```"
         ))
     }
 
@@ -129,9 +164,10 @@ impl TerminalPanel {
     fn describe(&self) -> String {
         let who = self.opener.unwrap_or("the user");
         let state = if self.running() {
-            "running"
+            let said = self.work.said();
+            said.unwrap_or_else(|| "its shell runs".to_owned())
         } else {
-            "no shell"
+            "no shell".to_owned()
         };
         format!(
             "{}. {} (opened by {who}, {state})",
@@ -165,13 +201,16 @@ impl TerminalTabs {
                 terminal,
                 wait,
             } => {
-                let command = Command {
+                let mut command = Command {
                     text: command,
                     wait,
                     fresh: terminal.is_none(),
                 };
                 let panel = match terminal {
-                    Some(number) => self.own(number, cx),
+                    Some(number) => self.own(number, cx).inspect(|panel| {
+                        command.fresh = panel.read(cx).is_asleep();
+                        panel.update(cx, |panel, cx| panel.start(window, cx));
+                    }),
                     None => Ok(self.open(Some(self.agent), window, cx)),
                 };
                 panel.map(|panel| run_in(&panel, command, reply.clone(), cx))
@@ -216,7 +255,7 @@ impl TerminalTabs {
 
     /// The agent's own terminal `number`.
     fn own(&self, number: u32, cx: &Context<Self>) -> Result<Entity<TerminalPanel>, String> {
-        let panel = self.find(number, cx).ok_or_else(|| missing(number))?;
+        let panel = self.numbered(number, cx).ok_or_else(|| missing(number))?;
         if panel.read(cx).opener().is_none() {
             return Err(format!(
                 "Terminal {number} is the user's; only terminal_read works on it."
@@ -226,7 +265,7 @@ impl TerminalTabs {
     }
 
     fn read(&self, number: u32, lines: u32, cx: &Context<Self>) -> Result<String, String> {
-        let panel = self.find(number, cx).ok_or_else(|| missing(number))?;
+        let panel = self.numbered(number, cx).ok_or_else(|| missing(number))?;
         let lines = usize::try_from(lines).unwrap_or(usize::MAX);
         panel.read(cx).tail(lines)
     }
@@ -271,7 +310,11 @@ fn run_in(
             return;
         }
         settle(&panel, &running(command.wait), cx).await;
-        let _ = reply.try_send(last_lines(&panel, cx));
+        let mut said = last_lines(&panel, cx);
+        // As any command that fails: the agent is told, and so is the user.
+        let code = panel.read_with(cx, |panel, _| panel.work.code());
+        said.error |= code.is_ok_and(|code| code.is_some_and(|code| code != 0));
+        let _ = reply.try_send(said);
     })
     .detach();
 }
@@ -307,18 +350,18 @@ async fn settle(panel: &WeakEntity<TerminalPanel>, patience: &Patience, cx: &mut
     let mut quiet = Duration::ZERO;
     let mut last = None;
     while waited < patience.limit {
-        let Ok(Some(output)) = panel.read_with(cx, |panel, _| panel.output()) else {
+        let now = panel.read_with(cx, |panel, _| {
+            Some((panel.output()?, patience.until.is_there(&panel.work)))
+        });
+        let Ok(Some((output, told))) = now else {
             return;
         };
-        let started = output > 0 || !patience.first_output;
-        if last == Some(output) && started {
-            quiet += POLL;
-            if quiet >= patience.quiet {
-                return;
-            }
-        } else {
-            quiet = Duration::ZERO;
-            last = Some(output);
+        let started = output > 0 || patience.until != Until::Prompt;
+        let still = last == Some(output) && started;
+        quiet = if still { quiet + POLL } else { Duration::ZERO };
+        last = Some(output);
+        if still && quiet >= if told { TOLD } else { patience.quiet } {
+            return;
         }
         cx.background_executor().timer(POLL).await;
         waited += POLL;

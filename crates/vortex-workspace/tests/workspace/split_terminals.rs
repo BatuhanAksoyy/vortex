@@ -10,7 +10,7 @@ use super::{beside_chat::laid_out, bounds};
 fn all_left_to_right(
     cx: &mut TestAppContext,
     window: gpui_kit::AnyWindowHandle,
-    id: &'static str,
+    id: impl Into<gpui_kit::ElementId>,
 ) -> Vec<gpui_kit::Bounds<gpui_kit::Pixels>> {
     let mut found = cx
         .update_window(window, |_, window, cx| {
@@ -76,13 +76,14 @@ fn a_terminal_splits_to_show_two_shells_side_by_side(cx: &mut TestAppContext) {
     let (window, _) = open_workspace(cx, dir.path().to_path_buf());
     let window = window.into();
     press(cx, window, "ctrl-`");
-    assert!(!has(cx, window, "terminal-beside"));
+    assert!(!has(cx, window, ("terminal-beside", 1_usize)));
     click(cx, window, "terminal-split");
     assert!(
-        has(cx, window, "terminal-beside"),
+        has(cx, window, ("terminal-beside", 1_usize)),
         "a second shell on the right"
     );
-    let [terminal, beside, _] = bounds(cx, window, ["terminal", "terminal-beside", "activity-bar"]);
+    let [terminal, _, _] = bounds(cx, window, ["terminal", "terminal-split", "activity-bar"]);
+    let beside = all_left_to_right(cx, window, ("terminal-beside", 1_usize))[0];
     assert!(
         beside.left() > terminal.left() + terminal.size.width / 4.,
         "{terminal:?} {beside:?}"
@@ -95,7 +96,7 @@ fn a_terminal_splits_to_show_two_shells_side_by_side(cx: &mut TestAppContext) {
     })
     .expect("window");
     cx.run_until_parked();
-    assert!(has(cx, window, "terminal-beside"));
+    assert!(has(cx, window, ("terminal-beside", 1_usize)));
 
     cx.update_window(window, |_, window, cx| {
         window.render_frame(cx);
@@ -104,7 +105,10 @@ fn a_terminal_splits_to_show_two_shells_side_by_side(cx: &mut TestAppContext) {
     .expect("window");
     cx.run_until_parked();
     assert!(has(cx, window, "terminal"), "one shell is left");
-    assert!(!has(cx, window, "terminal-beside"), "and fills the panel");
+    assert!(
+        !has(cx, window, ("terminal-beside", 1_usize)),
+        "and fills the panel"
+    );
 }
 
 /// Where each terminal tab numbered `number` sits, left to right.

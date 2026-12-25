@@ -310,7 +310,7 @@ impl ChatPanel {
 
     fn has_terminals(&self, cx: &App) -> bool {
         let terminals = self.terminals.as_ref();
-        terminals.is_some_and(|(tabs, _)| tabs.read(cx).count() > 0)
+        terminals.is_some_and(|(tabs, _)| tabs.read(cx).at_work(cx))
     }
 
     /// The programs its terminals run, which end with the tab.

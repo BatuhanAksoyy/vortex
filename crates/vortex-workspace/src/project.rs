@@ -14,6 +14,7 @@ use gpui_kit::{
     Context, Entity, EventEmitter, Subscription, Task, Window,
     component::{WindowExt, notification::Notification},
 };
+use vortex_chat::Quote;
 use vortex_project::ListOptions;
 
 pub use open_files::OpenFiles;
@@ -46,6 +47,8 @@ pub enum ProjectEvent {
     CommitSettings,
     /// The Git page's diff is put away and the user picked something to see.
     ShowGitDiff,
+    /// Something found is to go with the message being written.
+    AddToMessage(Quote),
     /// The user moved a divider inside a page.
     SplitMoved(Split, f32),
 }
@@ -65,7 +68,7 @@ pub struct Project {
     /// land after it.
     scan: Option<Task<()>>,
     keeping: Option<open_files::Keeping>,
-    _subscriptions: [Subscription; 9],
+    _subscriptions: [Subscription; 10],
 }
 
 impl EventEmitter<ProjectEvent> for Project {}
@@ -78,8 +81,8 @@ impl Project {
         let aside = cx.new(|cx| EditorPane::new(root.clone(), cx));
         let panes = [editor.clone(), aside.clone()];
         let files_page = cx.new(|cx| FilesPage::new(root.clone(), panes.clone(), repo.clone(), cx));
-        let git_page = cx.new(|cx| GitPage::new(repo.clone(), panes, window, cx));
-        let search_page = cx.new(|cx| SearchPage::new(root.clone(), editor.clone(), window, cx));
+        let git_page = cx.new(|cx| GitPage::new(repo.clone(), panes.clone(), window, cx));
+        let search_page = cx.new(|cx| SearchPage::new(root.clone(), panes.clone(), window, cx));
         let subscriptions = [
             cx.subscribe(&sessions, |_, _, event, cx| match event {
                 SessionListEvent::Loaded => cx.emit(ProjectEvent::SessionsListed),
@@ -108,6 +111,9 @@ impl Project {
             follow_splits(&files_page, cx),
             follow_splits(&search_page, cx),
             follow_splits(&git_page, cx),
+            cx.subscribe(&search_page, |_, _, quote: &Quote, cx| {
+                cx.emit(ProjectEvent::AddToMessage(quote.clone()));
+            }),
             cx.subscribe(&git_page, |_, _, event, cx| match event {
                 GitPageEvent::OpenFile(path) => cx.emit(ProjectEvent::OpenFile(path.clone())),
                 GitPageEvent::CommitSettings => cx.emit(ProjectEvent::CommitSettings),

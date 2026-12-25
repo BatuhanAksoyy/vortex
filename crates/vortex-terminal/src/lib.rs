@@ -2,15 +2,18 @@
 //! panel. The emulation is `alacritty_terminal`'s; the panel sees only the
 //! types here.
 
+mod find;
+mod integration;
 mod job;
 mod keys;
 mod mouse;
 mod screen;
+mod sight;
 
 use std::{
     borrow::Cow,
     collections::HashMap,
-    path::Path,
+    path::{Path, PathBuf},
     sync::{
         Arc, OnceLock,
         atomic::{AtomicU64, Ordering},
@@ -26,12 +29,17 @@ use alacritty_terminal::{
     sync::FairMutex,
     term::{Config, Term, TermMode, viewport_to_point},
     tty,
+    vte::ansi::{Processor, StdSyncHandler},
 };
 use async_channel::{Receiver, Sender};
 
+use integration::Integration;
+
+pub use find::{Found, Link, Stretch};
 pub use keys::{Key, Modifiers, encode, parse_key};
 pub use mouse::{Button, Mouse, MouseAction};
 pub use screen::{Cursor, CursorShape, Decoration, Ink, Screen, Span, Style};
+pub use sight::{Position, Scroller};
 
 /// The grid in cells, and a cell in pixels, which some programs ask for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -85,6 +93,11 @@ pub enum TerminalEvent {
     Title(Option<String>),
     /// Text a program asked to put on the clipboard.
     Copy(String),
+    /// The shell runs this line now. Only shells Vortex knows tell.
+    Ran(String),
+    /// The shell waits at its prompt in `folder` again; `code` is what the
+    /// last command ended with.
+    Ended { code: i32, folder: PathBuf },
     /// The shell ended.
     Exited,
 }
@@ -108,7 +121,9 @@ impl EventListener for Listener {
             Event::Wakeup | Event::MouseCursorDirty | Event::CursorBlinkingChange => {
                 TerminalEvent::Changed
             }
-            Event::Title(title) => TerminalEvent::Title(Some(title)),
+            Event::Title(title) => {
+                integration::told(&title).unwrap_or(TerminalEvent::Title(Some(title)))
+            }
             Event::ResetTitle => TerminalEvent::Title(None),
             Event::ClipboardStore(_, text) => TerminalEvent::Copy(text),
             Event::Exit => TerminalEvent::Exited,
@@ -129,6 +144,16 @@ impl EventListener for Listener {
     }
 }
 
+/// What a shell starts with.
+#[derive(Clone, Copy, Default)]
+pub struct Start<'a> {
+    /// Where files that shells read at their start may be kept; without it,
+    /// some do not tell what they run.
+    pub scripts: Option<&'a Path>,
+    /// Shown above its first line, such as what an earlier one showed.
+    pub above: Option<&'a str>,
+}
+
 /// The user's shell in a folder. Dropping it ends the shell.
 pub struct Terminal {
     term: Arc<FairMutex<Term<Listener>>>,
@@ -141,19 +166,29 @@ pub struct Terminal {
     /// Whether that process is macOS's `login`, which starts the shell as
     /// its child and leaves it in a group of its own.
     wrapped: bool,
+    scroller: Scroller,
 }
 
 impl Terminal {
     /// Starts the user's login shell in `folder`; what it does arrives on
     /// the receiver.
-    pub fn spawn(folder: &Path, size: Size) -> anyhow::Result<(Self, Receiver<TerminalEvent>)> {
-        Self::spawn_shell(job::default_shell(), folder, size)
+    pub fn spawn(
+        folder: &Path,
+        size: Size,
+        start: Start<'_>,
+    ) -> anyhow::Result<(Self, Receiver<TerminalEvent>)> {
+        let known = std::env::var("SHELL").ok().filter(|_| cfg!(unix));
+        let told = known.map(|shell| integration::of(&shell, start.scripts));
+        let mut told = told.unwrap_or_default();
+        told.shell = told.shell.or_else(job::default_shell);
+        Self::spawn_shell(told, folder, size, start.above)
     }
 
     fn spawn_shell(
-        shell: Option<tty::Shell>,
+        Integration { env, shell }: Integration,
         folder: &Path,
         size: Size,
+        above: Option<&str>,
     ) -> anyhow::Result<(Self, Receiver<TerminalEvent>)> {
         let (events, received) = async_channel::unbounded();
         let slot = Arc::new(OnceLock::new());
@@ -163,12 +198,15 @@ impl Terminal {
             pty: slot.clone(),
             output: output.clone(),
         };
-        let term = Term::new(Config::default(), &size, listener.clone());
+        let mut term = Term::new(Config::default(), &size, listener.clone());
+        if let Some(above) = above {
+            Processor::<StdSyncHandler>::new().advance(&mut term, above.as_bytes());
+        }
         let term = Arc::new(FairMutex::new(term));
         let options = tty::Options {
             shell,
             working_directory: Some(folder.to_owned()),
-            env: environment(),
+            env: environment(env),
             ..tty::Options::default()
         };
         let pty = tty::new(&options, size.window(), 0)?;
@@ -184,6 +222,7 @@ impl Terminal {
         drop(event_loop.spawn());
         Ok((
             Self {
+                scroller: Scroller::new(term.clone()),
                 term,
                 pty,
                 size,
@@ -200,6 +239,7 @@ impl Terminal {
         let mut term = self.term.lock();
         term.selection = None;
         term.scroll_display(Scroll::Bottom);
+        self.scroller.left_at(&term);
         drop(term);
         let _ = self.pty.send(Msg::Input(Cow::Owned(bytes)));
     }
@@ -248,6 +288,7 @@ impl Terminal {
         let alternate = TermMode::ALT_SCREEN | TermMode::ALTERNATE_SCROLL;
         if !term.mode().contains(alternate) {
             term.scroll_display(Scroll::Delta(lines));
+            self.scroller.left_at(&term);
             return;
         }
         let app_cursor = term.mode().contains(TermMode::APP_CURSOR);
@@ -320,16 +361,16 @@ impl Drop for Terminal {
     }
 }
 
-/// What programs look at to tell what this terminal can draw.
-fn environment() -> HashMap<String, String> {
-    [
+/// What programs look at to tell what this terminal can draw, and what the
+/// shell itself takes from `own`.
+fn environment(own: Vec<(String, String)>) -> HashMap<String, String> {
+    let ours = [
         ("TERM", "xterm-256color"),
         ("COLORTERM", "truecolor"),
         ("TERM_PROGRAM", "vortex"),
-    ]
-    .into_iter()
-    .map(|(key, value)| (key.to_owned(), value.to_owned()))
-    .collect()
+    ];
+    let ours = ours.map(|(key, value)| (key.to_owned(), value.to_owned()));
+    ours.into_iter().chain(own).collect()
 }
 
 fn pasted(text: &str, bracketed: bool) -> Vec<u8> {

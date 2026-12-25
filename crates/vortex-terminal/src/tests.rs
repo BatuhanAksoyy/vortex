@@ -1,7 +1,5 @@
 use std::time::{Duration, Instant};
 
-use alacritty_terminal::vte::ansi::Processor;
-
 use super::*;
 #[cfg(unix)]
 use crate::job::runs_a_job;
@@ -25,6 +23,16 @@ fn emulator(bytes: &[u8]) -> Term<Listener> {
     parser.advance(&mut term, bytes);
     term
 }
+
+fn start(shell: tty::Shell, folder: &Path) -> anyhow::Result<(Terminal, Receiver<TerminalEvent>)> {
+    let shell = Integration {
+        shell: Some(shell),
+        ..Integration::default()
+    };
+    Terminal::spawn_shell(shell, folder, SIZE, None)
+}
+
+mod marks;
 
 fn texts(screen: &Screen, line: usize) -> Vec<(usize, String)> {
     let spans = &screen.lines[line];
@@ -96,7 +104,7 @@ fn a_shell_runs_in_its_folder_and_ends() {
         "/bin/sh".to_owned(),
         vec!["-c".to_owned(), "ls; printf done".to_owned()],
     );
-    let (terminal, events) = Terminal::spawn_shell(Some(shell), folder.path(), SIZE).unwrap();
+    let (terminal, events) = start(shell, folder.path()).unwrap();
     let deadline = Instant::now() + Duration::from_secs(10);
     let mut exited = false;
     while !exited && Instant::now() < deadline {
@@ -134,7 +142,7 @@ fn selected_text_is_read_back() {
         "/bin/sh".to_owned(),
         vec!["-c".to_owned(), "printf 'hello world'; sleep 5".to_owned()],
     );
-    let (terminal, events) = Terminal::spawn_shell(Some(shell), folder.path(), SIZE).unwrap();
+    let (terminal, events) = start(shell, folder.path()).unwrap();
     let deadline = Instant::now() + Duration::from_secs(10);
     while terminal.screen().lines[0].is_empty() && Instant::now() < deadline {
         let _ = futures::executor::block_on(events.recv());
@@ -164,7 +172,7 @@ fn selected_text_is_read_back() {
 fn named_keys_reach_the_program_and_its_output_is_counted() {
     let folder = tempfile::tempdir().unwrap();
     let shell = tty::Shell::new("/bin/cat".to_owned(), Vec::new());
-    let (terminal, events) = Terminal::spawn_shell(Some(shell), folder.path(), SIZE).unwrap();
+    let (terminal, events) = start(shell, folder.path()).unwrap();
     assert_eq!(terminal.key_named("hyper+x"), None);
     assert_eq!(terminal.key_named("ctrl+c"), Some(vec![3]));
     let before = terminal.output();
@@ -240,7 +248,7 @@ mod mouse {
         let script =
             r"stty -icanon -echo; printf '\033[?1000h\033[?1006h'; head -c 9 | tr '\033' E";
         let shell = tty::Shell::new("/bin/sh".to_owned(), vec!["-c".into(), script.into()]);
-        let (terminal, events) = Terminal::spawn_shell(Some(shell), folder.path(), SIZE).unwrap();
+        let (terminal, events) = start(shell, folder.path()).unwrap();
         let deadline = Instant::now() + Duration::from_secs(10);
         while !terminal.wants_mouse(false) && Instant::now() < deadline {
             let _ = futures::executor::block_on(events.recv());
@@ -292,8 +300,7 @@ fn a_shell_is_busy_while_a_command_runs_in_front() {
         };
         let folder = tempfile::tempdir().unwrap();
         let shell = tty::Shell::new(program.to_owned(), args);
-        let (mut terminal, _events) =
-            Terminal::spawn_shell(Some(shell), folder.path(), SIZE).unwrap();
+        let (mut terminal, _events) = start(shell, folder.path()).unwrap();
         terminal.wrapped = wrapped;
         let becomes = |busy: bool| {
             let deadline = Instant::now() + Duration::from_secs(10);
@@ -330,7 +337,7 @@ mod windows {
         let folder = tempfile::tempdir().unwrap();
         std::fs::write(folder.path().join("marker"), "").unwrap();
         let shell = cmd("/c dir /b");
-        let (terminal, events) = Terminal::spawn_shell(Some(shell), folder.path(), SIZE).unwrap();
+        let (terminal, events) = start(shell, folder.path()).unwrap();
         let deadline = Instant::now() + Duration::from_secs(10);
         let mut exited = false;
         while !exited && Instant::now() < deadline {
@@ -345,8 +352,7 @@ mod windows {
     #[test]
     fn a_shell_is_busy_while_a_command_runs() {
         let folder = tempfile::tempdir().unwrap();
-        let (terminal, _events) =
-            Terminal::spawn_shell(Some(cmd("/q")), folder.path(), SIZE).unwrap();
+        let (terminal, _events) = start(cmd("/q"), folder.path()).unwrap();
         let becomes = |busy: bool| {
             let deadline = Instant::now() + Duration::from_secs(10);
             while terminal.is_busy() != busy && Instant::now() < deadline {

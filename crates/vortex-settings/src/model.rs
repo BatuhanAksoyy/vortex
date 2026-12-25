@@ -7,6 +7,7 @@ pub struct Settings {
     pub theme: ThemeSettings,
     pub ui: UiSettings,
     pub editor: EditorSettings,
+    pub terminal: TerminalSettings,
     pub chat: ChatSettings,
     pub files: FilesSettings,
     pub git: GitSettings,
@@ -50,6 +51,13 @@ pub struct EditorSettings {
     pub show_whitespace: Whitespace,
     pub markdown: MarkdownView,
     pub scroll_beyond_last_line: ScrollBeyond,
+}
+
+/// 0 and an empty name follow the editor's.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+pub struct TerminalSettings {
+    pub font_size: f32,
+    pub font_family: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -318,8 +326,10 @@ impl Settings {
         for (key, size) in [
             ("ui.font_size", self.ui.font_size),
             ("editor.font_size", self.editor.font_size),
+            ("terminal.font_size", self.terminal.font_size),
         ] {
-            if !FONT_SIZE_RANGE.contains(&size) {
+            let follows = key == "terminal.font_size" && size == 0.;
+            if !FONT_SIZE_RANGE.contains(&size) && !follows {
                 errors.push(format!(
                     "`{key}` must be between {} and {}, got {size}",
                     FONT_SIZE_RANGE.start(),

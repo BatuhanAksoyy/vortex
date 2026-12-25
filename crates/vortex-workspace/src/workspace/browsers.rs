@@ -143,6 +143,16 @@ impl Workspace {
         }
     }
 
+    /// Shows `url` in the active session's browser.
+    pub(super) fn open_page(&mut self, url: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.side_panel.is_open(Aside::Browser) && !self.front_detached_browser(cx) {
+            self.toggle_browser(window, cx);
+        }
+        if let Some(browser) = self.browser().cloned() {
+            browser.update(cx, |tabs, cx| tabs.show_page(url, window, cx));
+        }
+    }
+
     pub(super) fn focus_browser(&self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(browser) = self.browser().cloned() {
             browser.update(cx, |tabs, cx| tabs.focus_content(window, cx));

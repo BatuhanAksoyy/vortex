@@ -9,15 +9,18 @@ use gpui_kit::{
     component::{ActiveTheme, Theme},
     fill, outline, point, px, size,
 };
-use vortex_terminal::{Cursor, CursorShape, Decoration, Ink, Screen, Size, Span, Spot, Style};
+use vortex_terminal::{
+    Cursor, CursorShape, Decoration, Ink, Screen, Size, Span, Spot, Stretch, Style,
+};
 
-use super::{TerminalPanel, contrast};
+use super::{OwnFont, TerminalPanel, contrast};
 
 const LINE_HEIGHT: f32 = 1.3;
 /// Space between the panel's edges and the text.
 pub(super) const PADDING: f32 = 8.;
 const BAR: f32 = 2.;
 const FAINT: f32 = 0.6;
+const FOUND: f32 = 0.35;
 
 pub(super) struct Grid {
     font: Font,
@@ -30,9 +33,8 @@ pub(super) struct Grid {
 
 impl Grid {
     pub(super) fn measure(window: &Window, cx: &App) -> Self {
-        let theme = cx.theme();
-        let font = gpui_kit::font(theme.mono_font_family.clone());
-        let font_size = theme.mono_font_size;
+        let (family, font_size) = OwnFont::now(cx);
+        let font = gpui_kit::font(family);
         let text = window.text_system();
         let id = text.resolve_font(&font);
         let advance = text.advance(id, font_size, 'm');
@@ -48,8 +50,7 @@ impl Grid {
 
     /// Measures again after the font changed in the settings.
     fn follow_font(&mut self, window: &Window, cx: &App) {
-        let theme = cx.theme();
-        if self.font.family != theme.mono_font_family || self.font_size != theme.mono_font_size {
+        if (self.font.family.clone(), self.font_size) != OwnFont::now(cx) {
             *self = Self {
                 bounds: self.bounds,
                 ..Self::measure(window, cx)
@@ -95,17 +96,23 @@ impl Grid {
         self.line_height
     }
 
+    pub(super) fn family(&self) -> SharedString {
+        self.font.family.clone()
+    }
+
+    pub(super) fn font_size(&self) -> Pixels {
+        self.font_size
+    }
+
     pub(super) fn render(
         &mut self,
-        screen: Screen,
-        focused: bool,
+        shown: Shown,
         window: &Window,
         cx: &Context<TerminalPanel>,
     ) -> AnyElement {
         self.follow_font(window, cx);
         let drawing = Drawing {
-            screen,
-            focused,
+            shown,
             palette: Palette::of(cx.theme()),
             font: self.font.clone(),
             font_size: self.font_size,
@@ -139,6 +146,7 @@ struct Palette {
     foreground: Hsla,
     background: Hsla,
     selection: Hsla,
+    found: Hsla,
     cursor: Hsla,
 }
 
@@ -175,6 +183,7 @@ impl Palette {
             foreground: theme.foreground,
             background: theme.background,
             selection: theme.selection,
+            found: theme.warning.opacity(FOUND),
             cursor: theme.caret,
         }
     }
@@ -205,9 +214,18 @@ fn cells(count: usize) -> f32 {
     f32::from(u16::try_from(count).unwrap_or(u16::MAX))
 }
 
+/// What is on the screen now.
+pub(super) struct Shown {
+    pub screen: Screen,
+    /// The words looked for.
+    pub found: Vec<Stretch>,
+    /// What a click would open.
+    pub link: Option<Vec<Stretch>>,
+    pub focused: bool,
+}
+
 struct Drawing {
-    screen: Screen,
-    focused: bool,
+    shown: Shown,
     palette: Palette,
     font: Font,
     font_size: Pixels,
@@ -221,12 +239,22 @@ impl Drawing {
     fn paint(mut self, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App) {
         self.origin = bounds.origin + point(px(PADDING), px(PADDING));
         window.with_content_mask(Some(gpui_kit::ContentMask { bounds }), |window| {
-            let lines = self.screen.lines.iter().enumerate();
+            for found in &self.shown.found {
+                let place = self.cell(found.line, found.column, found.cells);
+                window.paint_quad(fill(place, self.palette.found));
+            }
+            let lines = self.shown.screen.lines.iter().enumerate();
             let spans = lines.flat_map(|(line, spans)| spans.iter().map(move |span| (line, span)));
             for (line, span) in spans {
                 self.paint_span(line, span, window, cx);
             }
-            if let Some(cursor) = &self.screen.cursor {
+            for link in self.shown.link.iter().flatten() {
+                let place = self.cell(link.line, link.column, link.cells);
+                let under = size(place.size.width, px(1.));
+                let at = point(place.origin.x, place.bottom() - px(1.));
+                window.paint_quad(fill(Bounds::new(at, under), self.palette.foreground));
+            }
+            if let Some(cursor) = &self.shown.screen.cursor {
                 self.paint_cursor(cursor, window, cx);
             }
         });
@@ -323,7 +351,7 @@ impl Drawing {
         let place = self.cell(cursor.line, cursor.column, width);
         let color = self.palette.cursor;
         let bar = px(BAR);
-        match (cursor.shape, self.focused) {
+        match (cursor.shape, self.shown.focused) {
             (CursorShape::Block, true) => {
                 window.paint_quad(fill(place, color));
                 let ink = self.palette.background;

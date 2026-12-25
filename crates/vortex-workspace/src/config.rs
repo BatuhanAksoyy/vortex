@@ -243,6 +243,7 @@ fn apply_appearance(cx: &mut App) -> Vec<String> {
         state.zoom,
         state.default_fonts.clone(),
     );
+    crate::terminal::OwnFont::follow(&settings.terminal, cx);
     appearance::apply(&settings, zoom, &fonts, cx)
 }
 

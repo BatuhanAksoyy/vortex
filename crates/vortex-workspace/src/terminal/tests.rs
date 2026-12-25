@@ -7,7 +7,7 @@ use gpui_kit::{
 };
 use vortex_bridge::{Content, Reply, TerminalCall};
 
-use super::TerminalTabs;
+use super::{Before, Home, KeptTerminals, TerminalPanel, TerminalTabs, keeping::KeptTerminal};
 
 fn tabs(cx: &mut TestAppContext) -> (AnyWindowHandle, Entity<TerminalTabs>) {
     cx.update(gpui_kit::init);
@@ -21,7 +21,7 @@ fn tabs(cx: &mut TestAppContext) -> (AnyWindowHandle, Entity<TerminalTabs>) {
         };
         let window = gpui_kit::open_window(options, cx, |window, cx| {
             cx.new(|cx| {
-                let mut tabs = TerminalTabs::new(None);
+                let mut tabs = TerminalTabs::new(Home::default());
                 tabs.open(None, window, cx);
                 tabs
             })
@@ -89,7 +89,7 @@ fn tabs_open_and_close(cx: &mut TestAppContext) {
     click(cx, window, ("terminal-close-tab", 2_u32));
     click(cx, window, ("terminal-close-tab", 3_u32));
     cx.update_window(window, |_, window, cx| {
-        tabs.update(cx, |tabs, cx| tabs.shown(window, cx));
+        tabs.update(cx, |tabs, cx| tabs.wake(window, cx));
     })
     .expect("window");
     assert!(
@@ -171,47 +171,134 @@ fn a_terminal_running_nothing_closes_without_a_question(cx: &mut TestAppContext)
     assert_eq!(cx.read_entity(&tabs, |tabs, _| tabs.count()), 0);
 }
 
-/// The numbers of the active tab and of the one beside it.
-fn split_shown(cx: &mut TestAppContext, tabs: &Entity<TerminalTabs>) -> (u32, Option<u32>) {
+/// The number of the active tab, and those of the tabs in view.
+fn split_shown(cx: &mut TestAppContext, tabs: &Entity<TerminalTabs>) -> (u32, Vec<u32>) {
     cx.update(|cx| {
         let tabs = tabs.read(cx);
-        let active = tabs.tabs[tabs.active].read(cx).number();
-        (
-            active,
-            tabs.shown_beside().map(|beside| beside.read(cx).number()),
-        )
+        let number = |tab: &Entity<TerminalPanel>| tab.read(cx).number();
+        let shown = tabs.shown.iter().map(number).collect();
+        (number(&tabs.tabs[tabs.active]), shown)
     })
 }
 
+type Act = fn(&mut TerminalTabs, &mut gpui_kit::Window, &mut gpui_kit::Context<TerminalTabs>);
+
 #[gpui_kit::test]
-fn a_split_keeps_both_shells_in_view_until_one_closes(cx: &mut TestAppContext) {
+fn a_split_shows_every_shell_until_there_is_no_room(cx: &mut TestAppContext) {
     let (window, tabs) = tabs(cx);
-    let act = |cx: &mut TestAppContext,
-               f: fn(
-        &mut TerminalTabs,
-        &mut gpui_kit::Window,
-        &mut gpui_kit::Context<TerminalTabs>,
-    )| {
+    let act = |cx: &mut TestAppContext, act: Act| {
         cx.update_window(window, |_, window, cx| {
-            tabs.update(cx, |tabs, cx| f(tabs, window, cx));
+            window.render_frame(cx);
+            tabs.update(cx, |tabs, cx| act(tabs, window, cx));
         })
         .expect("window");
+        cx.run_until_parked();
     };
     act(cx, TerminalTabs::split);
-    assert_eq!(split_shown(cx, &tabs), (1, Some(2)));
-    act(cx, |tabs, window, cx| tabs.activate(1, window, cx));
-    assert_eq!(split_shown(cx, &tabs), (2, Some(1)), "swapped, not hidden");
+    assert_eq!(
+        split_shown(cx, &tabs),
+        (2, vec![1, 2]),
+        "the new one is in use"
+    );
+    act(cx, |tabs, window, cx| tabs.activate(0, window, cx));
+    assert_eq!(
+        split_shown(cx, &tabs),
+        (1, vec![1, 2]),
+        "each stays in place"
+    );
+    act(cx, TerminalTabs::split);
+    assert_eq!(
+        split_shown(cx, &tabs),
+        (3, vec![1, 3, 2]),
+        "beside the one in use"
+    );
     act(cx, TerminalTabs::new_tab);
     assert_eq!(
         split_shown(cx, &tabs),
-        (3, Some(1)),
-        "a new tab takes the left"
+        (4, vec![1, 4, 2]),
+        "a new tab takes the place of the one in use"
     );
+    act(cx, |tabs, window, cx| tabs.activate(2, window, cx));
+    assert_eq!(
+        split_shown(cx, &tabs),
+        (3, vec![1, 3, 2]),
+        "as does a hidden one"
+    );
+    act(cx, TerminalTabs::split);
+    act(cx, TerminalTabs::split);
+    let (_, shown) = split_shown(cx, &tabs);
+    assert_eq!(shown.len(), 5, "800 px hold five");
+    act(cx, TerminalTabs::split);
+    assert_eq!(split_shown(cx, &tabs).1, shown);
     act(cx, |tabs, window, cx| {
-        let right = tabs.beside.clone().expect("split");
-        tabs.remove(&right, window, cx);
+        let active = tabs.tabs[tabs.active].clone();
+        tabs.remove(&active, window, cx);
     });
-    assert_eq!(split_shown(cx, &tabs), (3, None));
+    assert_eq!(split_shown(cx, &tabs).1.len(), 4, "its place closes");
+}
+
+#[gpui_kit::test]
+fn a_tab_opened_past_the_edge_is_brought_into_view(cx: &mut TestAppContext) {
+    let (window, _) = tabs(cx);
+    for _ in 0..11 {
+        click(cx, window, "terminal-new");
+    }
+    let tab = cx.update_window(window, |_, window, cx| {
+        window.render_frame(cx);
+        window.find(("terminal-tab-menu", 12_u32)).bounds()
+    });
+    let tab = tab.expect("window");
+    assert!(tab.left() >= px(0.) && tab.right() < px(800.), "{tab:?}");
+}
+
+#[gpui_kit::test]
+fn terminals_come_back_with_what_they_showed_and_start_nothing(cx: &mut TestAppContext) {
+    let (window, tabs) = tabs(cx);
+    let before = Before {
+        text: "listening on 5173".into(),
+        at: 0,
+        command: Some("npm run dev".into()),
+    };
+    let kept = KeptTerminals {
+        tabs: vec![
+            KeptTerminal {
+                number: 2,
+                name: Some("server".into()),
+                before: Some(before),
+                ..KeptTerminal::default()
+            },
+            KeptTerminal {
+                number: 5,
+                ..KeptTerminal::default()
+            },
+        ],
+        shown: vec![0, 1],
+        active: 1,
+    };
+    let restored = cx.update_window(window, |_, window, cx| {
+        tabs.update(cx, |tabs, cx| {
+            let panel = tabs.tabs[0].clone();
+            tabs.remove(&panel, window, cx);
+            tabs.restore(kept.clone(), window, cx);
+            tabs.to_keep(cx)
+        })
+    });
+    assert_eq!(restored.expect("window"), Some(kept));
+    assert_eq!(split_shown(cx, &tabs), (5, vec![2, 5]));
+    let labels = cx.update(|cx| {
+        let tabs = tabs.read(cx);
+        tabs.tabs
+            .iter()
+            .map(|tab| tab.read(cx).label().to_string())
+            .collect::<Vec<_>>()
+    });
+    assert_eq!(labels, ["server", "Terminal"]);
+    click(cx, window, "terminal-run-again");
+    let gone = cx.update_window(window, |_, window, cx| {
+        window.render_frame(cx);
+        window.try_find("terminal-run-again").is_none()
+    });
+    assert!(gone.expect("window"));
 }
 
 #[cfg(unix)]

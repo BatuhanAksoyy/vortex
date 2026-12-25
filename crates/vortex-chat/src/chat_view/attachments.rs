@@ -22,7 +22,7 @@ use vortex_agent::{Message, Picture, SessionCommand};
 
 use super::{ChatEvent, ChatView};
 use crate::{
-    attachment::{Attachment, load, message},
+    attachment::{Attachment, Quote, load, message},
     scale::ScaledButton as _,
     slash,
     transcript::Status,
@@ -116,6 +116,11 @@ impl ChatView {
         cx: &mut Context<Self>,
     ) {
         self.attach(vec![Attachment::lines(file, lines, text)], cx);
+    }
+
+    /// Attaches a text with where it is from.
+    pub fn attach_quote(&mut self, quote: &Quote, cx: &mut Context<Self>) {
+        self.attach(vec![Attachment::quote(quote)], cx);
     }
 
     /// Takes back a withdrawn message's attachments, so it can be sent again.

@@ -258,8 +258,8 @@ impl Workspace {
             | ChatEvent::ProviderSignedIn(_)
             | ChatEvent::RunInTerminal { .. } => self.on_cli_request(event, window, cx),
             ChatEvent::LookChanged(look) => self.keep_chat_look(look, window, cx),
-            ChatEvent::OpenFile { .. } | ChatEvent::SaveFiles => {
-                self.on_files_request(panel, event, window, cx);
+            ChatEvent::OpenFile { .. } | ChatEvent::ShowTerminal(_) | ChatEvent::SaveFiles => {
+                self.on_link(panel, event, window, cx);
             }
             ChatEvent::TurnEnded { .. } => self.move_if_waiting(&panel, window, cx),
             ChatEvent::TurnStarted => {}
@@ -284,20 +284,28 @@ impl Workspace {
         self.save_layout(cx);
     }
 
-    /// A chat asks for something to be done with its project's files.
-    fn on_files_request(
+    /// The user followed what a chat's transcript names, to its project's
+    /// files or its session's terminal.
+    fn on_link(
         &mut self,
         panel: Entity<ChatPanel>,
         event: &ChatEvent,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if let ChatEvent::OpenFile { path, line } = event {
-            self.activate(Some(panel), window, cx);
-            self.open_absolute_at(path.clone(), *line, window, cx);
-        } else {
-            let project = panel.read(cx).project().clone();
-            project.update(cx, |project, cx| project.save_all(window, cx));
+        match event {
+            ChatEvent::OpenFile { path, line } => {
+                self.activate(Some(panel), window, cx);
+                self.open_absolute_at(path.clone(), *line, window, cx);
+            }
+            ChatEvent::ShowTerminal(number) => {
+                self.activate(Some(panel), window, cx);
+                self.show_terminal(*number, window, cx);
+            }
+            _ => {
+                let project = panel.read(cx).project().clone();
+                project.update(cx, |project, cx| project.save_all(window, cx));
+            }
         }
     }
 

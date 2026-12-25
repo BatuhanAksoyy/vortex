@@ -11,6 +11,8 @@ use anyhow::Context as _;
 use serde::{Deserialize, Serialize};
 use vortex_agent::{Effort, PermissionMode};
 
+use crate::terminal::KeptTerminals;
+
 /// A group of tabs, or groups split side by side or stacked.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
@@ -58,6 +60,9 @@ pub struct SavedChat {
     /// The settings chosen for the chat alone; `None` when there are none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub settings: Option<serde_json::Value>,
+    /// Its terminals; `None` when it used none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub terminals: Option<KeptTerminals>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -235,6 +240,7 @@ mod tests {
                     effort: (*id == "s-2").then_some(Effort::Max),
                     draft: None,
                     settings: None,
+                    terminals: None,
                 })
                 .collect(),
         }

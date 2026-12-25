@@ -6,7 +6,7 @@ use gpui_kit::{
     Context, Entity, SharedString, Stateful, WeakEntity, Window, component::ActiveTheme, div,
 };
 
-use super::{ShellExited, TerminalPanel, TerminalTabs};
+use super::{TerminalPanel, TerminalTabs, TerminalTabsEvent};
 
 /// A terminal's tab on its way to another place.
 #[derive(Clone)]
@@ -82,6 +82,7 @@ impl TerminalTabs {
         if before == Some(panel) {
             return;
         }
+        let active = self.tabs.get(self.active).cloned();
         if let Some(at) = self.tabs.iter().position(|tab| tab == panel) {
             self.tabs.remove(at);
         } else {
@@ -96,8 +97,9 @@ impl TerminalTabs {
             .unwrap_or(self.tabs.len());
         self.tabs.insert(at, panel.clone());
         self.active = at;
-        self.unsplit_if_alone();
+        self.show_active(active.as_ref());
         self.focus_content(window, cx);
+        cx.emit(TerminalTabsEvent::Changed);
         cx.notify();
     }
 
@@ -111,9 +113,6 @@ impl TerminalTabs {
         let number = self.next;
         self.next += 1;
         panel.update(cx, |panel, cx| panel.renumber(number, cx));
-        let exited = cx.subscribe_in(panel, window, |this, panel, _: &ShellExited, window, cx| {
-            this.remove(panel, window, cx);
-        });
-        exited.detach();
+        Self::follow(panel, window, cx);
     }
 }

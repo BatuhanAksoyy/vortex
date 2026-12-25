@@ -37,7 +37,7 @@ mod usage_share;
 
 pub use agent_setup::{AgentSetup, Setup, is_not_found as is_not_installed};
 pub use assets::Assets;
-pub use attachment::Attachment;
+pub use attachment::{Attachment, Quote, extent};
 pub use backends::{Backends, title as agent_title};
 pub use chat_view::{
     ChatEvent, ChatView, Reading, Stored,

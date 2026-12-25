@@ -111,6 +111,16 @@ impl BrowserTabs {
         browser
     }
 
+    /// Shows `url`: in the open tab when that is empty, else in a new one.
+    pub fn show_page(&mut self, url: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let empty = self.active().filter(|browser| browser.read(cx).is_empty());
+        let browser = match empty.cloned() {
+            Some(browser) => browser,
+            None => self.open(window, cx),
+        };
+        browser.update(cx, |browser, cx| browser.go_to_link(url, window, cx));
+    }
+
     /// Switches the user's view to tab `index`. The keyboard stays where it
     /// is: only the user's own clicks move it, and the agent also selects.
     fn select(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {

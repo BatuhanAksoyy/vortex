@@ -33,13 +33,24 @@ pub enum Attachment {
         title: String,
         text: String,
     },
-    /// Lines of a file, which go after it with where they are from.
+    /// Lines of a file, a terminal or a search, which go after it with where
+    /// they are from.
     Lines {
         title: String,
         text: String,
     },
     /// A long text pasted into the box, which also goes after it.
     Pasted(String),
+}
+
+/// Text of somewhere in Vortex to put with a message.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Quote {
+    /// What its card says.
+    pub title: String,
+    /// What the agent reads before the text.
+    pub from: String,
+    pub text: String,
 }
 
 impl Attachment {
@@ -51,15 +62,24 @@ impl Attachment {
         } else {
             (format!("{from}-{to}"), format!("lines {from}-{to}"))
         };
+        let (title, from) = (format!("{name}:{short}"), format!("From {file}, {long}"));
+        Self::quote(&Quote {
+            title,
+            from,
+            text: text.to_owned(),
+        })
+    }
+
+    pub(crate) fn quote(quote: &Quote) -> Self {
         // Longer than any fence in the text, so none ends it early.
         let mut fence = "```".to_owned();
-        while text.contains(&fence) {
+        while quote.text.contains(&fence) {
             fence.push('`');
         }
-        let text = text.trim_end_matches(['\r', '\n']);
+        let text = quote.text.trim_end_matches(['\r', '\n']);
         Self::Lines {
-            title: format!("{name}:{short}"),
-            text: format!("From {file}, {long}:\n{fence}\n{text}\n{fence}"),
+            title: quote.title.clone(),
+            text: format!("{}:\n{fence}\n{text}\n{fence}", quote.from),
         }
     }
 
@@ -107,7 +127,8 @@ impl Attachment {
 }
 
 /// How long `text` is, by its lines, or its characters when it is one.
-pub(crate) fn extent(text: &str) -> String {
+#[must_use]
+pub fn extent(text: &str) -> String {
     match text.lines().count() {
         0 | 1 => format!("{} characters", grouped(text.chars().count())),
         lines => format!("{} lines", grouped(lines)),

@@ -6,7 +6,7 @@ use gpui_kit::{
     Context, Window,
     component::{WindowExt as _, notification::Notification},
 };
-use vortex_chat::ChatView;
+use vortex_chat::{ChatView, Quote};
 use vortex_project::LineChange;
 
 use super::{Workspace, actions::Ask};
@@ -35,23 +35,41 @@ impl Workspace {
         self.write_in_chat(window, cx, |chat, cx| chat.attach_paths(paths, cx));
     }
 
-    /// Puts what is selected in the editor with the message, with the file
-    /// and lines it is from.
+    /// Puts what is selected with the message and says where it is from: in
+    /// the terminal while the keyboard is there, else in the editor, whose
+    /// whole file goes with nothing selected.
     pub fn add_selection_to_message(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let terminal = self
+            .terminal()
+            .filter(|tabs| tabs.read(cx).has_focus(window, cx));
+        if let Some(tabs) = terminal {
+            match tabs.read(cx).selected(cx) {
+                Some(quote) => self.quote(&quote, window, cx),
+                None => tell("Select some text in the terminal first.", window, cx),
+            }
+            return;
+        }
         let Some(project) = self.project(cx).cloned() else {
             return;
         };
         let pane = project.read(cx).active_editor(cx);
         let root = project.read(cx).root().to_owned();
         let Some((path, lines, text)) = pane.read(cx).selected_lines(cx) else {
-            let told = "Select some text in the editor first.";
-            window.push_notification(Notification::info(told), cx);
+            match self.active_file(cx) {
+                Some(path) => self.add_to_message(vec![path], window, cx),
+                None => tell("Open a file or select some text first.", window, cx),
+            }
             return;
         };
         let name = vortex_sys::slashed(path.strip_prefix(&root).unwrap_or(&path));
         self.write_in_chat(window, cx, |chat, cx| {
             chat.attach_lines(&name, lines, &text, cx);
         });
+    }
+
+    /// Puts a text from elsewhere in Vortex with the message.
+    pub fn quote(&mut self, quote: &Quote, window: &mut Window, cx: &mut Context<Self>) {
+        self.write_in_chat(window, cx, |chat, cx| chat.attach_quote(quote, cx));
     }
 
     fn write_in_chat(
@@ -61,8 +79,11 @@ impl Workspace {
         act: impl FnOnce(&mut ChatView, &mut Context<ChatView>),
     ) {
         if self.active_chat.is_none() {
-            let told = "Open a session first: the message is written there.";
-            window.push_notification(Notification::info(told), cx);
+            tell(
+                "Open a session first: the message is written there.",
+                window,
+                cx,
+            );
             return;
         }
         self.uncover_chats(cx);
@@ -73,8 +94,7 @@ impl Workspace {
     /// Asks for the file to compare the one shown with.
     pub fn compare_active_file(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.active_file(cx).is_none() {
-            let told = "Open the file to compare first.";
-            window.push_notification(Notification::info(told), cx);
+            tell("Open the file to compare first.", window, cx);
             return;
         }
         let asked = Ask {
@@ -93,4 +113,8 @@ impl Workspace {
             EditorPane::compare([one, other], window, cx);
         });
     }
+}
+
+fn tell(what: &'static str, window: &mut Window, cx: &mut Context<Workspace>) {
+    window.push_notification(Notification::info(what), cx);
 }

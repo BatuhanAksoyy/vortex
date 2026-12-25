@@ -4,12 +4,12 @@
 use gpui_kit::prelude::*;
 use gpui_kit::{
     AnyElement, App, ClipboardItem, Context, CursorStyle, KeyBinding, KeyDownEvent, Keystroke,
-    MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, NoAction, Pixels, Point,
-    ScrollEvent, Window, div,
+    ModifiersChangedEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, NoAction,
+    Pixels, Point, Window, component::menu::ContextMenuExt as _, div,
 };
 use vortex_terminal::{Button, Key, Modifiers, Mouse, MouseAction};
 
-use super::{KEY_CONTEXT, TerminalPanel};
+use super::{KEY_CONTEXT, TerminalPanel, screen_menu};
 
 /// Leaves to the shell the keys that elsewhere move the focus.
 pub fn bind_keys(cx: &mut App) {
@@ -29,14 +29,18 @@ impl TerminalPanel {
         content: AnyElement,
         cx: &Context<Self>,
     ) -> impl IntoElement + use<> {
-        div()
+        let screen = div()
             .id("terminal-screen")
             .key_context(KEY_CONTEXT)
             .track_focus(&self.focus)
             .flex_1()
             .min_h_0()
             .overflow_hidden()
-            .cursor(CursorStyle::IBeam)
+            .cursor(if self.link.is_some() {
+                CursorStyle::PointingHand
+            } else {
+                CursorStyle::IBeam
+            })
             .on_key_down(cx.listener(Self::on_key_down))
             .on_any_mouse_down(cx.listener(Self::on_mouse_down))
             .on_mouse_move(cx.listener(Self::on_mouse_move))
@@ -45,11 +49,29 @@ impl TerminalPanel {
             .on_mouse_up(MouseButton::Right, cx.listener(Self::on_mouse_up))
             .on_mouse_up_out(MouseButton::Left, cx.listener(Self::on_mouse_up))
             .on_scroll(cx.listener(Self::on_scroll))
+            .on_modifiers_changed(cx.listener(|this, event: &ModifiersChangedEvent, _, cx| {
+                if !event.modifiers.secondary(cx) && this.link.take().is_some() {
+                    cx.notify();
+                }
+            }))
             .child(content)
+            .children(self.scrollbar());
+        if !self.has_menu() {
+            return screen.into_any_element();
+        }
+        let panel = cx.weak_entity();
+        screen
+            .context_menu(move |menu, _, cx| screen_menu::build(menu, &panel, cx))
+            .into_any_element()
     }
 
-    fn on_key_down(&mut self, event: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
+    fn on_key_down(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let stroke = &event.keystroke;
+        if self.is_asleep() && !stroke.modifiers.platform {
+            cx.stop_propagation();
+            self.start(window, cx);
+            return;
+        }
         match clipboard(stroke, cx) {
             Some(Clipboard::Copy) => return self.copy(cx),
             Some(Clipboard::Paste) => return self.paste(cx),
@@ -78,7 +100,7 @@ impl TerminalPanel {
         }
     }
 
-    fn copy(&self, cx: &mut Context<Self>) {
+    pub(super) fn copy(&self, cx: &mut Context<Self>) {
         cx.stop_propagation();
         if let Some(text) = self
             .terminal()
@@ -88,7 +110,7 @@ impl TerminalPanel {
         }
     }
 
-    fn paste(&self, cx: &mut Context<Self>) {
+    pub(super) fn paste(&self, cx: &mut Context<Self>) {
         cx.stop_propagation();
         let text = cx.read_from_clipboard().and_then(|item| item.text());
         if let (Some(terminal), Some(text)) = (self.terminal(), text) {
@@ -103,6 +125,13 @@ impl TerminalPanel {
         cx: &mut Context<Self>,
     ) {
         self.focus.focus(window, cx);
+        if event.button == MouseButton::Left
+            && event.modifiers.secondary(cx)
+            && let Some(leads) = self.leads_at(event.position)
+        {
+            Self::open_link(leads, cx);
+            return;
+        }
         if let Some(button) = button(event.button) {
             let action = MouseAction::Press(button);
             if self.tell_program(action, event.position, event.modifiers) {
@@ -124,6 +153,12 @@ impl TerminalPanel {
         let held = event.pressed_button.and_then(button);
         let spot = self.grid.spot(event.position);
         let cell = (spot.line, spot.column);
+        let over = event.modifiers.secondary(cx) && held.is_none();
+        let link = over.then(|| self.leads_at(event.position)).flatten();
+        if self.link != link {
+            self.link = link;
+            cx.notify();
+        }
         if !self.selecting && self.pointed != Some(cell) {
             let action = MouseAction::Move(held);
             if self.tell_program(action, event.position, event.modifiers) {
@@ -156,7 +191,7 @@ impl TerminalPanel {
 
     /// Tells the program in the shell about the mouse, if it asked for it;
     /// whether it was told.
-    fn tell_program(
+    pub(super) fn tell_program(
         &self,
         action: MouseAction,
         position: Point<Pixels>,
@@ -178,34 +213,6 @@ impl TerminalPanel {
             },
         });
         true
-    }
-
-    fn on_scroll(&mut self, event: &ScrollEvent, _: &mut Window, cx: &mut Context<Self>) {
-        let height = f32::from(self.grid.line_height());
-        self.scrolled += f32::from(event.delta.pixel_delta(self.grid.line_height()).y);
-        let lines = (self.scrolled / height).trunc();
-        if lines == 0. {
-            return;
-        }
-        self.scrolled -= lines * height;
-        // Wheels move a few lines at a time, far from the limits.
-        let whole = i32::try_from(usize::from(gpui_kit::px(lines.abs()))).unwrap_or(0);
-        let wheel = if lines > 0. {
-            Button::WheelUp
-        } else {
-            Button::WheelDown
-        };
-        let action = MouseAction::Press(wheel);
-        if self.tell_program(action, event.position, event.modifiers) {
-            for _ in 1..whole {
-                self.tell_program(action, event.position, event.modifiers);
-            }
-            return;
-        }
-        if let Some(terminal) = self.terminal() {
-            terminal.scroll(if lines > 0. { whole } else { -whole });
-            cx.notify();
-        }
     }
 }
 

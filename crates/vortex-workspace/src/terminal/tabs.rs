@@ -5,45 +5,40 @@ use std::path::{Path, PathBuf};
 
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    App, Context, Entity, EventEmitter, SharedString, Subscription, TestSupportExt, Window,
-    assets::IconName as Lucide,
-    component::{
-        ActiveTheme, Icon, IconName, Sizable as _,
-        button::{Button, ButtonVariants as _},
-        h_flex,
-        tab::{Tab, TabBar},
-        tooltip::Tooltip,
-        v_flex,
-    },
-    div, px,
+    App, Context, Entity, EventEmitter, Pixels, ScrollHandle, Subscription, Window, px,
 };
 use vortex_chat::{
-    ChatView,
+    ChatView, Quote,
     alert::{self, Choice},
-    scale::ScaledButton as _,
 };
 
-use super::{ShellExited, TerminalPanel, moving, tab_menu};
-use crate::chat_panel::tab_title;
-
-/// Every tab is this wide, so a long command does not crowd the others out.
-const TAB_WIDTH: f32 = 160.;
-/// The session's name stops here, leaving the tabs room.
-const SESSION_WIDTH: f32 = 180.;
+use super::{Home, TerminalPanel, TerminalPanelEvent};
 
 pub enum TerminalTabsEvent {
     Close,
     /// The last tab closed.
     Emptied,
+    /// Its tabs are not those kept for the next start.
+    Changed,
+    /// A file named on a screen, and its line from 0.
+    OpenFile(PathBuf, Option<u32>),
+    /// The page of a server on this computer.
+    OpenPage(String),
+    AddToMessage(Quote),
 }
 
 pub struct TerminalTabs {
-    folder: Option<PathBuf>,
+    pub(super) home: Home,
     pub(super) tabs: Vec<Entity<TerminalPanel>>,
     pub(super) active: usize,
-    /// The tab shown to the active one's right, while the panel is split.
-    /// Held as the tab, not its place, which closing another tab moves.
-    pub(super) beside: Option<Entity<TerminalPanel>>,
+    /// The tabs in view, side by side from the left; the active one is
+    /// among them. Held as the tabs, not their places, which closing another
+    /// tab moves.
+    pub(super) shown: Vec<Entity<TerminalPanel>>,
+    /// Of the whole panel, as it was laid out last.
+    pub(super) width: Pixels,
+    /// Brings the active tab into view.
+    pub(super) strip: ScrollHandle,
     /// The number the next tab gets. Numbers are not reused while a tab is
     /// open, so one the agent kept does not come to name another tab; with
     /// every tab closed, counting starts again.
@@ -55,19 +50,21 @@ pub struct TerminalTabs {
     pub(super) unseen: bool,
     /// The session these terminals belong to, named in the tab bar since the
     /// panel changes with the active chat.
-    session: Option<(Entity<ChatView>, Subscription)>,
+    pub(super) session: Option<(Entity<ChatView>, Subscription)>,
 }
 
 impl EventEmitter<TerminalTabsEvent> for TerminalTabs {}
 
 impl TerminalTabs {
     /// Tabs whose shells start in `folder`; without one, they run none.
-    pub fn new(folder: Option<PathBuf>) -> Self {
+    pub fn new(home: Home) -> Self {
         Self {
-            folder,
+            home,
             tabs: Vec::new(),
             active: 0,
-            beside: None,
+            shown: Vec::new(),
+            width: px(0.),
+            strip: ScrollHandle::new(),
             next: 1,
             agent: "The agent",
             unseen: false,
@@ -91,6 +88,16 @@ impl TerminalTabs {
         busy.count()
     }
 
+    /// Whether something is going on in one: a command runs, or the agent
+    /// opened it. A shell alone, which opens by itself, is nothing to tell.
+    pub fn at_work(&self, cx: &App) -> bool {
+        self.tabs.iter().any(|tab| {
+            let tab = tab.read(cx);
+            let unknown = tab.running() && !tab.work.is_told();
+            tab.work.running().is_some() || tab.opener().is_some() || unknown
+        })
+    }
+
     pub fn is_unseen(&self) -> bool {
         self.unseen
     }
@@ -100,11 +107,21 @@ impl TerminalTabs {
         self.unseen = false;
     }
 
-    /// The user sees the tabs now; with none, a shell starts.
-    pub fn shown(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    /// The user sees the tabs now; with none, there is one that starts its
+    /// shell once they press a key.
+    pub fn come_into_view(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.seen();
         if self.tabs.is_empty() {
-            self.open(None, window, cx);
+            let home = self.home.clone();
+            self.add(home, None, window, cx);
+        }
+    }
+
+    /// The user asked for the terminal: a shell runs in the tab shown.
+    pub fn wake(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.come_into_view(window, cx);
+        if let Some(panel) = self.tabs.get(self.active) {
+            panel.update(cx, |panel, cx| panel.start_if_fresh(window, cx));
         }
     }
 
@@ -120,47 +137,92 @@ impl TerminalTabs {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Entity<TerminalPanel> {
-        let folder = self.folder.clone();
-        self.add(folder.as_deref(), opener, window, cx)
+        let panel = self.add(self.home.clone(), opener, window, cx);
+        panel.update(cx, |panel, cx| panel.start(window, cx));
+        cx.emit(TerminalTabsEvent::Changed);
+        panel
     }
 
     /// Opens a tab with its shell in `folder`, ready to type in.
-    pub fn open_in(&mut self, folder: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
-        // Shells run only where the session's own would.
-        let folder = self.folder.as_ref().map(|_| folder);
-        self.add(folder.as_deref(), None, window, cx);
+    pub fn open_in(&mut self, folder: &Path, window: &mut Window, cx: &mut Context<Self>) {
+        let panel = self.add(self.home.at(Some(folder)), None, window, cx);
+        panel.update(cx, |panel, cx| panel.start(window, cx));
         self.focus_content(window, cx);
+        cx.emit(TerminalTabsEvent::Changed);
     }
 
-    fn add(
+    /// A tab with no shell yet, in the place of the active one.
+    pub(super) fn add(
         &mut self,
-        folder: Option<&Path>,
+        home: Home,
         opener: Option<&'static str>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Entity<TerminalPanel> {
         let number = self.next;
         self.next += 1;
-        let panel = cx.new(|cx| TerminalPanel::new(folder, number, opener, window, cx));
-        let exited = cx.subscribe_in(
-            &panel,
-            window,
-            |this, panel, _: &ShellExited, window, cx| {
-                this.remove(panel, window, cx);
-            },
-        );
-        exited.detach();
+        let panel = cx.new(|cx| TerminalPanel::new(home, number, opener, window, cx));
+        Self::follow(&panel, window, cx);
+        let before = self.tabs.get(self.active).cloned();
         self.tabs.push(panel.clone());
         self.active = self.tabs.len() - 1;
+        self.show_active(before.as_ref());
+        self.reveal_active();
         cx.notify();
         panel
+    }
+
+    pub(super) fn follow(
+        panel: &Entity<TerminalPanel>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let events = cx.subscribe_in(panel, window, |this, panel, event, window, cx| {
+            // One moved to another session's is that one's to follow.
+            if !this.tabs.contains(panel) {
+                return;
+            }
+            match event {
+                TerminalPanelEvent::ShellExited => this.remove(panel, window, cx),
+                TerminalPanelEvent::Focused => this.went_to(panel, cx),
+                TerminalPanelEvent::WorkChanged => {
+                    cx.emit(TerminalTabsEvent::Changed);
+                    cx.notify();
+                }
+                TerminalPanelEvent::OpenFile(path, line) => {
+                    cx.emit(TerminalTabsEvent::OpenFile(path.clone(), *line));
+                }
+                TerminalPanelEvent::OpenPage(url) => {
+                    cx.emit(TerminalTabsEvent::OpenPage(url.clone()));
+                }
+                TerminalPanelEvent::AddToMessage(quote) => {
+                    cx.emit(TerminalTabsEvent::AddToMessage(quote.clone()));
+                }
+            }
+        });
+        events.detach();
+    }
+
+    pub(super) fn reveal_active(&self) {
+        self.strip.scroll_to_item(self.active);
     }
 
     pub(super) fn tabs(&self) -> &[Entity<TerminalPanel>] {
         &self.tabs
     }
 
-    pub(super) fn find(&self, number: u32, cx: &Context<Self>) -> Option<Entity<TerminalPanel>> {
+    pub fn has(&self, number: u32, cx: &App) -> bool {
+        self.numbered(number, cx).is_some()
+    }
+
+    pub fn go_to(&mut self, number: u32, window: &mut Window, cx: &mut Context<Self>) {
+        let mut tabs = self.tabs.iter();
+        if let Some(at) = tabs.position(|tab| tab.read(cx).number() == number) {
+            self.activate(at, window, cx);
+        }
+    }
+
+    pub(super) fn numbered(&self, number: u32, cx: &App) -> Option<Entity<TerminalPanel>> {
         let mut tabs = self.tabs.iter();
         tabs.find(|panel| panel.read(cx).number() == number)
             .cloned()
@@ -177,17 +239,23 @@ impl TerminalTabs {
             return;
         };
         let focused = panel.read(cx).focus.contains_focused(window, cx);
+        let active = self.tabs.get(self.active).cloned();
         self.tabs.remove(index);
-        if index < self.active || self.active == self.tabs.len() {
-            self.active = self.active.saturating_sub(1);
-        }
-        self.unsplit_if_alone();
+        self.shown.retain(|shown| shown != panel);
+        // The active one stays; without it, one in view, or its neighbor.
+        let next = active.filter(|active| active != panel);
+        let next = next.as_ref().or(self.shown.last());
+        let next = next.and_then(|next| self.tabs.iter().position(|tab| tab == next));
+        self.active = next.unwrap_or(index.min(self.tabs.len().saturating_sub(1)));
+        self.show_active(None);
+        self.reveal_active();
         if self.tabs.is_empty() {
             self.next = 1;
             cx.emit(TerminalTabsEvent::Emptied);
         } else if focused {
             self.focus_content(window, cx);
         }
+        cx.emit(TerminalTabsEvent::Changed);
         cx.notify();
     }
 
@@ -239,13 +307,10 @@ impl TerminalTabs {
     }
 
     pub(super) fn activate(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
-        let index = index.min(self.tabs.len().saturating_sub(1));
-        // Picking the tab on the right swaps the two, so both stay in view.
-        if self.beside.as_ref() == self.tabs.get(index) {
-            self.beside = self.tabs.get(self.active).cloned();
-        }
-        self.active = index;
-        self.unsplit_if_alone();
+        let before = self.tabs.get(self.active).cloned();
+        self.active = index.min(self.tabs.len().saturating_sub(1));
+        self.show_active(before.as_ref());
+        self.reveal_active();
         self.focus_content(window, cx);
         cx.notify();
     }
@@ -261,54 +326,21 @@ impl TerminalTabs {
         }
     }
 
-    fn tab_bar(&self, cx: &mut Context<Self>) -> TabBar {
-        let tabs: Vec<Tab> = self.tabs.iter().map(|panel| tab(panel, cx)).collect();
-        let new = Button::new("terminal-new")
-            .ghost()
-            .control_icon(Lucide::Plus)
-            .tooltip("New Terminal")
-            .on_click(cx.listener(|this, _, window, cx| this.new_tab(window, cx)));
-        let split = Button::new("terminal-split")
-            .ghost()
-            .control_icon(Lucide::Columns2)
-            .tooltip("Split Terminal")
-            .on_click(cx.listener(|this, _, window, cx| this.split(window, cx)));
-        let close = Button::new("terminal-close")
-            .ghost()
-            .control_icon(IconName::Close)
-            .tooltip("Close Panel")
-            .on_click(cx.listener(|_, _, _, cx| cx.emit(TerminalTabsEvent::Close)));
-        // Plain caption in the bar's end, not among the tabs: it is not
-        // something to click.
-        let session = self.session.as_ref().map(|(chat, _)| {
-            let title = tab_title(chat.read(cx).title());
-            let caption: SharedString = format!("Session: {title}").into();
-            div()
-                .id("terminal-session")
-                .test_support()
-                .min_w_0()
-                .max_w(px(SESSION_WIDTH))
-                .truncate()
-                .text_xs()
-                .text_color(cx.theme().muted_foreground)
-                .child(caption.clone())
-                .tooltip(move |window, cx| Tooltip::new(caption.clone()).build(window, cx))
-        });
-        TabBar::new("terminal-tabs")
-            .max_width(px(TAB_WIDTH))
-            .selected_index(self.active)
-            .on_click(cx.listener(|this, index: &usize, window, cx| {
-                this.activate(*index, window, cx);
-            }))
-            .children(tabs)
-            .suffix(
-                h_flex()
-                    .px_2()
-                    .gap_2()
-                    .items_center()
-                    .children(session)
-                    .child(h_flex().gap_1().child(new).child(split).child(close)),
-            )
+    pub fn has_focus(&self, window: &Window, cx: &App) -> bool {
+        let mut tabs = self.tabs.iter();
+        tabs.any(|panel| panel.read(cx).focus.contains_focused(window, cx))
+    }
+
+    /// What is selected in the one the keyboard is in.
+    pub fn selected(&self, cx: &App) -> Option<Quote> {
+        self.tabs.get(self.active)?.read(cx).selected()
+    }
+
+    /// Looks for words in the one the keyboard is in.
+    pub fn find(&self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(panel) = self.tabs.get(self.active) {
+            panel.update(cx, |panel, cx| panel.find(window, cx));
+        }
     }
 }
 
@@ -334,47 +366,4 @@ fn ask_to_end(
     });
     let choices = vec![Choice::cancel("keep-terminals"), end.main().danger()];
     alert::ask(title, description, choices, window, cx);
-}
-
-/// A tab; the agent's carry its mark and run its command as their label.
-fn tab(panel: &Entity<TerminalPanel>, cx: &Context<TerminalTabs>) -> Tab {
-    let read = panel.read(cx);
-    let closed = panel.clone();
-    let label: SharedString = format!("{} {}", read.number(), read.label()).into();
-    let mark = read
-        .opener()
-        .map(|_| div().pl_2().child(Icon::new(Lucide::Bot).small()));
-    let tip = label.clone();
-    Tab::new()
-        .w(px(TAB_WIDTH))
-        .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
-        .label(label.clone())
-        .when_some(mark, Tab::prefix)
-        .child(tab_menu::cover(panel, read.number(), label, cx))
-        .suffix(
-            Button::new(("terminal-close-tab", read.number()))
-                .ghost()
-                .row_icon(IconName::Close)
-                .tooltip("Close Terminal")
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    cx.stop_propagation();
-                    this.close(&closed, window, cx);
-                })),
-        )
-}
-
-impl Render for TerminalTabs {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let tab_bar = self.tab_bar(cx);
-        let theme = cx.theme();
-        let content = self.render_split(cx);
-        let root = v_flex().id("terminal");
-        moving::landing(root, cx)
-            .test_support()
-            .aria_label("Terminal")
-            .size_full()
-            .bg(theme.background)
-            .child(tab_bar)
-            .child(div().flex_1().min_h_0().children(content))
-    }
 }

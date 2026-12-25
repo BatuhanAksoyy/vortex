@@ -305,6 +305,7 @@ fn icon(page: Page) -> Lucide {
             Section::Appearance => Lucide::Palette,
             Section::Editor => Lucide::SquareCode,
             Section::Files => Lucide::Folder,
+            Section::Terminal => Lucide::SquareTerminal,
             Section::Layout => Lucide::PanelsTopLeft,
             Section::Chat => Lucide::MessageSquare,
             Section::Git => Lucide::GitBranch,

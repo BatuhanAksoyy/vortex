@@ -119,7 +119,11 @@ pub fn click_label(cx: &mut TestAppContext, window: gpui_kit::AnyWindowHandle, l
     cx.run_until_parked();
 }
 
-pub fn click(cx: &mut TestAppContext, window: gpui_kit::AnyWindowHandle, id: &'static str) {
+pub fn click(
+    cx: &mut TestAppContext,
+    window: gpui_kit::AnyWindowHandle,
+    id: impl Into<gpui_kit::ElementId>,
+) {
     cx.update_window(window, |_, window, cx| {
         window.render_frame(cx);
         window.click(id, cx);
@@ -155,7 +159,11 @@ pub fn type_text(cx: &mut TestAppContext, window: gpui_kit::AnyWindowHandle, tex
     cx.run_until_parked();
 }
 
-pub fn has(cx: &mut TestAppContext, window: gpui_kit::AnyWindowHandle, id: &'static str) -> bool {
+pub fn has(
+    cx: &mut TestAppContext,
+    window: gpui_kit::AnyWindowHandle,
+    id: impl Into<gpui_kit::ElementId>,
+) -> bool {
     cx.update_window(window, |_, window, cx| {
         window.render_frame(cx);
         window.try_find(id).is_some()

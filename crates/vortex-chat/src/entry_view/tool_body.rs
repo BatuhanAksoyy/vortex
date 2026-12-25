@@ -1,15 +1,21 @@
 //! What a tool row shows under its header: a file edit's lines, a
 //! terminal's command and output, or the one line that sums a result up.
 
-use gpui_kit::{AnyElement, App, IntoElement, component::text::TextView};
+use gpui_kit::prelude::*;
+use gpui_kit::{
+    AnyElement, App, TestSupportExt,
+    component::{text::TextView, tooltip::Tooltip},
+    div,
+};
 use vortex_agent::ToolCall;
 
 use super::{EntryContext, links, show_more, sub_line};
 use crate::{
+    chat_view::ChatEvent,
     code_block::{self, CodeLine, Keep, Part},
     decided,
     edit_diff::{self, EditDiff, LineKind, Tense},
-    tool_format,
+    tool_format::{self, Screen},
     transcript::ToolResult,
 };
 
@@ -49,7 +55,7 @@ pub(super) fn render(
         return body;
     };
     if let Some(screen) = tool_format::terminal_screen(&call.name, &result.output) {
-        body.push(sub_line(screen.heading, result.is_error, cx));
+        body.push(terminal_line(&screen, result.is_error, context, cx));
         body.extend(printed(screen.text, result.is_error, context, cx));
         return body;
     }
@@ -65,6 +71,30 @@ pub(super) fn render(
         ));
     }
     body
+}
+
+/// Says which terminal the screen is of, and goes to it when clicked.
+fn terminal_line(screen: &Screen, is_error: bool, context: &EntryContext, cx: &App) -> AnyElement {
+    let line = sub_line(screen.heading, is_error, cx);
+    let Some(number) = screen.terminal() else {
+        return line;
+    };
+    let view = context.view.clone();
+    div()
+        .id(("tool-terminal", context.id))
+        .test_support()
+        .cursor_pointer()
+        .hover(gpui_kit::Styled::underline)
+        .tooltip(move |window, cx| {
+            Tooltip::new(format!("Show Terminal {number}")).build(window, cx)
+        })
+        .on_click(move |_, _, cx| {
+            // The row's own click expands it.
+            cx.stop_propagation();
+            let _ = view.update(cx, |_, cx| cx.emit(ChatEvent::ShowTerminal(number)));
+        })
+        .child(line)
+        .into_any_element()
 }
 
 /// Lines of a running command shown until it is done; all, once opened.

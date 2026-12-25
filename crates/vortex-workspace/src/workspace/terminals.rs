@@ -3,7 +3,7 @@
 //! under the chats while the dock shows more than one, each shown chat has
 //! its own terminal under it instead of one for the active chat.
 
-use std::{collections::HashSet, path::PathBuf};
+use std::{collections::HashSet, path::Path};
 
 use gpui_kit::prelude::*;
 use gpui_kit::{
@@ -17,7 +17,7 @@ use crate::{
     chat_panel::ChatPanel,
     config,
     side_panel::Aside,
-    terminal::{TerminalTabs, TerminalTabsEvent},
+    terminal::{Home, KeptTerminals, OwnFont, TerminalTabs, TerminalTabsEvent},
 };
 
 /// Whether the shown chats each have their terminal under them.
@@ -46,6 +46,10 @@ impl Workspace {
         terminals.find_map(|(id, tabs)| (*id == chat).then(|| tabs.clone()))
     }
 
+    pub(super) fn terminals_to_keep(&self, chat: EntityId, cx: &App) -> Option<KeptTerminals> {
+        self.kept_terminals(chat)?.read(cx).to_keep(cx)
+    }
+
     /// Whether the user sees `chat`'s terminals.
     fn terminal_shown(&self, chat: &Entity<ChatPanel>, cx: &App) -> bool {
         if !self.side_panel.is_open(Aside::Terminal) {
@@ -58,9 +62,9 @@ impl Workspace {
         self.active_chat.as_ref() == Some(chat)
     }
 
-    /// Opens a shell for each session the terminal is open on with none,
-    /// and puts the terminals under their chats while the dock shows more
-    /// than one under which the terminal is placed.
+    /// Has a tab for each session the terminal is open on with none, and puts
+    /// the terminals under their chats while the dock shows more than one
+    /// under which the terminal is placed.
     pub(super) fn sync_terminal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let open = self.side_panel.is_open(Aside::Terminal);
         let shown = self.shown_chats(cx);
@@ -80,7 +84,7 @@ impl Workspace {
                 && !self.terminal_split.hidden.contains(&panel.entity_id());
             let tabs = under.then(|| self.chat_terminals(&panel, window, cx));
             if let Some(tabs) = &tabs {
-                tabs.update(cx, |tabs, cx| tabs.shown(window, cx));
+                tabs.update(cx, |tabs, cx| tabs.come_into_view(window, cx));
             }
             panel.update(cx, |panel, cx| panel.set_terminal_under(tabs, height, cx));
         }
@@ -88,7 +92,7 @@ impl Workspace {
             && !self.terminal_split.on
         {
             let tabs = self.chat_terminals(&chat, window, cx);
-            tabs.update(cx, |tabs, cx| tabs.shown(window, cx));
+            tabs.update(cx, |tabs, cx| tabs.come_into_view(window, cx));
         }
         cx.notify();
     }
@@ -105,10 +109,13 @@ impl Workspace {
             return tabs;
         }
         let folder = chat.read(cx).project().read(cx).root().to_owned();
-        let folder = self.data_dir.as_ref().map(|_| folder);
+        let home = Home {
+            folder: self.data_dir.as_ref().map(|_| folder),
+            scripts: self.data_dir.as_ref().map(|data| data.join("shells")),
+        };
         let session = chat.read(cx).chat().clone();
         let tabs = cx.new(|cx| {
-            let mut tabs = TerminalTabs::new(folder);
+            let mut tabs = TerminalTabs::new(home);
             tabs.belong_to(&session, cx);
             tabs
         });
@@ -118,6 +125,12 @@ impl Workspace {
             move |this, _, event, window, cx| match event {
                 TerminalTabsEvent::Close => this.close_terminal_of(id, window, cx),
                 TerminalTabsEvent::Emptied => this.terminals_emptied(id, window, cx),
+                TerminalTabsEvent::Changed => this.save_layout(cx),
+                TerminalTabsEvent::OpenFile(path, line) => {
+                    this.open_absolute_at(path.clone(), *line, window, cx);
+                }
+                TerminalTabsEvent::OpenPage(url) => this.open_page(url, window, cx),
+                TerminalTabsEvent::AddToMessage(quote) => this.quote(quote, window, cx),
             },
         );
         events.detach();
@@ -184,18 +197,34 @@ impl Workspace {
     }
 
     /// Opens a tab of the terminal in `folder`.
-    pub fn open_terminal_in(
-        &mut self,
-        folder: PathBuf,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    pub fn open_terminal_in(&mut self, folder: &Path, window: &mut Window, cx: &mut Context<Self>) {
         let opened = self.in_terminals(window, cx, |tabs, window, cx| {
             tabs.open_in(folder, window, cx);
         });
         if let Err(told) = opened {
             window.push_notification(Notification::info(told), cx);
         }
+    }
+
+    /// Shows the active session's terminal of this number, which it may have
+    /// closed by now.
+    pub(super) fn show_terminal(
+        &mut self,
+        number: u32,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let there = self
+            .terminal()
+            .is_some_and(|tabs| tabs.read(cx).has(number, cx));
+        if !there {
+            let told = format!("Terminal {number} is closed.");
+            window.push_notification(Notification::info(told), cx);
+            return;
+        }
+        let _ = self.in_terminals(window, cx, |tabs, window, cx| {
+            tabs.go_to(number, window, cx);
+        });
     }
 
     /// Shows the active session's terminal once `act` is done to it.
@@ -270,6 +299,26 @@ impl Workspace {
         }
     }
 
+    /// Looks for words in the terminal shown.
+    pub fn find_in_terminal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let open = self.side_panel.is_open(Aside::Terminal);
+        if let Some(tabs) = self.terminal().filter(|_| open) {
+            tabs.update(cx, |tabs, cx| tabs.find(window, cx));
+        }
+    }
+
+    pub fn terminal_zoom_in(&mut self, _: &mut Window, cx: &mut Context<Self>) {
+        OwnFont::zoom(Some(1.), cx);
+    }
+
+    pub fn terminal_zoom_out(&mut self, _: &mut Window, cx: &mut Context<Self>) {
+        OwnFont::zoom(Some(-1.), cx);
+    }
+
+    pub fn terminal_zoom_reset(&mut self, _: &mut Window, cx: &mut Context<Self>) {
+        OwnFont::zoom(None, cx);
+    }
+
     pub fn toggle_terminal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.project(cx).is_none() {
             Self::needs_project(window, cx);
@@ -289,7 +338,10 @@ impl Workspace {
         self.save_side_panel(cx);
         self.sync_aside(window, cx);
         match self.terminal().filter(|_| open) {
-            Some(tabs) => tabs.update(cx, |tabs, cx| tabs.focus_content(window, cx)),
+            Some(tabs) => tabs.update(cx, |tabs, cx| {
+                tabs.wake(window, cx);
+                tabs.focus_content(window, cx);
+            }),
             None => self.focus_active_chat(window, cx),
         }
     }

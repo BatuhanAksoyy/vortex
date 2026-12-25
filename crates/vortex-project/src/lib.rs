@@ -18,5 +18,5 @@ pub use lines::{
     Edit, LineChange, change_lines, line_home, next_same, surround, whole_lines, word_at,
 };
 pub use operations::{create_file, create_folder, duplicate, move_into, rename, trash};
-pub use search::{Found, Hit, MAX_HITS, search};
+pub use search::{Finder, Found, Hit, MAX_HITS, Query, Replaced, replace, search, undo};
 pub use tree::{TreeNode, build_tree};

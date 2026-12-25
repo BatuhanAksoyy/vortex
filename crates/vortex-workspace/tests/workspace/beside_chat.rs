@@ -87,9 +87,11 @@ fn the_terminal_opens_under_the_chats_by_default(cx: &mut TestAppContext) {
     let dir = laid_out(r#"{ "browser": "right" }"#);
     let (window, _) = open_workspace(cx, dir.path().to_path_buf());
     let window = window.into();
-    assert!(!has(cx, window, "chat-terminal-mark"));
     press(cx, window, "ctrl-`");
-    assert!(has(cx, window, "chat-terminal-mark"), "its tab says so");
+    assert!(
+        !has(cx, window, "chat-terminal-mark"),
+        "a shell nothing runs in is nothing to tell"
+    );
     let [chat, terminal, _] = bounds(cx, window, ["chat", "terminal", "activity-bar"]);
     assert!(chat.bottom() <= terminal.top(), "{chat:?} {terminal:?}");
     click(cx, window, "toggle-browser");
@@ -237,8 +239,8 @@ fn a_terminal_tab_has_a_menu_that_closes_the_others(cx: &mut TestAppContext) {
     cx.update_window(window, |_, window, cx| {
         window.render_frame(cx);
         assert!(window.try_find("popup-menu").is_some());
-        // New Terminal, a separator, Close, Close Others.
-        window.within("popup-menu").click(3usize, cx);
+        // New Terminal, Rename…, a separator, Close, Close Others.
+        window.within("popup-menu").click(4usize, cx);
     })
     .expect("window");
     cx.run_until_parked();

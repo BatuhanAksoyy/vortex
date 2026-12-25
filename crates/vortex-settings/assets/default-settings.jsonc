@@ -38,6 +38,11 @@
     // "half_page" past the last line, or "off" to stop there.
     "scroll_beyond_last_line": "half_page"
   },
+  "terminal": {
+    // 0 and an empty name follow the editor's.
+    "font_size": 0,
+    "font_family": ""
+  },
   "chat": {
     // Minutes a chat may stay idle before its agent's process stops, to
     // start again on the same conversation with the next message; 0 keeps

@@ -46,6 +46,8 @@ pub enum ChatEvent {
         /// From 0.
         line: Option<u32>,
     },
+    /// The terminal of this number, which a tool worked in, was clicked.
+    ShowTerminal(u32),
     /// The user wants the files edited and not saved to be saved.
     SaveFiles,
     /// The user asked to install the CLI of harness `agent`, missing here.

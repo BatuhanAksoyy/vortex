@@ -2,8 +2,8 @@
 
 use super::{
     Entry,
-    Kind::{self, Choice, Text, Theme, Toggle},
-    Section::{self, Appearance, Chat, Editor, Files, Git, Layout, Updates},
+    Kind::{self, Choice, Number, Text, Theme, Toggle},
+    Section::{self, Appearance, Chat, Editor, Files, Git, Layout, Terminal, Updates},
 };
 
 const fn entry(
@@ -159,6 +159,24 @@ pub const CATALOG: &[Entry] = &[
             max: 60_000.,
             step: 100.,
         },
+    ),
+    entry(
+        Terminal,
+        "terminal.font_size",
+        "Font size",
+        "The size of text in terminals. 0 follows the editor's.",
+        Number {
+            min: 0.,
+            max: 72.,
+            step: 1.,
+        },
+    ),
+    entry(
+        Terminal,
+        "terminal.font_family",
+        "Font",
+        "Empty follows the editor's. A font with icons shows those that prompts draw.",
+        Text,
     ),
     entry(
         Layout,

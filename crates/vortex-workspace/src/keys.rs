@@ -4,7 +4,8 @@
 use std::rc::Rc;
 
 use gpui_kit::{
-    App, KeyBinding, KeyBindingContextPredicate, Keystroke, OperatingSystem, component::kbd::Kbd,
+    App, KeyBinding, KeyBindingContextPredicate, Keystroke, NoAction, OperatingSystem,
+    component::kbd::Kbd,
 };
 use vortex_keymap::{Binding, Keymap, Platform};
 
@@ -12,6 +13,8 @@ use crate::commands::{self, COMMANDS, TEXT_COMMANDS, TextCommand};
 
 /// Where the text commands' keys count without a `when`.
 const TEXT_CONTEXT: &str = "Input";
+/// The `when` of a binding for terminals alone.
+const IN_TERMINALS: &str = "terminalFocus";
 
 /// Binds every key again, after the user's file changed; what is wrong with
 /// it in words.
@@ -163,9 +166,16 @@ fn build_bindings(keymap: &Keymap, cx: &App) -> (Vec<KeyBinding>, Vec<String>) {
     let mut diagnostics = keymap.diagnostics.clone();
     let mut bindings = Vec::new();
     let mut unknown_commands = 0_usize;
+    let mut in_terminals = Vec::new();
     for binding in &keymap.bindings {
         match build_binding(binding, cx) {
-            Ok(Some(key_binding)) => bindings.push(key_binding),
+            Ok(Some(key_binding)) if binding.when.as_deref() == Some(IN_TERMINALS) => {
+                in_terminals.push(key_binding);
+            }
+            Ok(Some(key_binding)) => {
+                bindings.push(key_binding);
+                bindings.extend(left_to_the_shell(binding, cx));
+            }
             Ok(None) => unknown_commands += 1,
             Err(message) => diagnostics.push(message),
         }
@@ -175,6 +185,8 @@ fn build_bindings(keymap: &Keymap, cx: &App) -> (Vec<KeyBinding>, Vec<String>) {
             "{unknown_commands} keybinding(s) skipped: their commands do not exist in Vortex"
         ));
     }
+    // Last, so they win over what is left to the shell.
+    bindings.extend(in_terminals);
     (bindings, diagnostics)
 }
 
@@ -209,11 +221,34 @@ fn build_binding(binding: &Binding, cx: &App) -> Result<Option<KeyBinding>, Stri
         })
 }
 
+/// Takes the keys of `binding` back in terminals when it begins with one that
+/// shells and what runs in them live by, such as Ctrl+W. macOS has Cmd for
+/// its own commands.
+fn left_to_the_shell(binding: &Binding, cx: &App) -> Option<KeyBinding> {
+    // Closes the terminal it opened; to a shell it is one more Enter.
+    let toggles = binding.command == "workbench.action.terminal.toggleTerminal";
+    if cfg!(target_os = "macos") || toggles || !is_shells(binding) {
+        return None;
+    }
+    let terminals = KeyBindingContextPredicate::parse("Terminal").ok()?;
+    let (nothing, terminals) = (Box::new(NoAction {}), Some(Rc::new(terminals)));
+    KeyBinding::load(&binding.keystrokes, nothing, terminals, false, None, cx).ok()
+}
+
+fn is_shells(binding: &Binding) -> bool {
+    let first = binding.keystrokes.split(' ').next().unwrap_or_default();
+    let key = first.strip_prefix("ctrl-");
+    let mut key = key.unwrap_or_default().chars();
+    let letter = |key: char| key.is_ascii_lowercase() || r"\]".contains(key);
+    key.next().is_some_and(letter) && key.next().is_none()
+}
+
 /// Supported VSCode `when` clauses and the GPUI key context each maps to.
 fn context_for_when(when: &str) -> Result<&'static str, String> {
     match when.trim() {
         "editorTextFocus" | "editorFocus" | "textInputFocus" => Ok("Input && mode == editor"),
         "filesExplorerFocus" | "explorerViewletFocus" => Ok("FileTree"),
+        IN_TERMINALS => Ok("Terminal"),
         "inQuickOpen" => Ok("Command"),
         // At a box's own depth, so a key it binds as well comes here first.
         "inChat" => Ok("Chat > Input || Chat"),

@@ -49,6 +49,10 @@ actions!(
         NextEditor,
         PreviousEditor,
         ZoomIn,
+        FindInTerminal,
+        TerminalZoomIn,
+        TerminalZoomOut,
+        TerminalZoomReset,
         ZoomOut,
         ZoomReset,
         Quit,
@@ -147,6 +151,10 @@ pub fn register(cx: &mut App) {
     on::<ToggleSidePanel>(cx, Workspace::toggle_side_panel);
     on::<ToggleBrowser>(cx, Workspace::toggle_browser);
     on::<ToggleTerminal>(cx, Workspace::toggle_terminal);
+    on::<FindInTerminal>(cx, Workspace::find_in_terminal);
+    on::<TerminalZoomIn>(cx, Workspace::terminal_zoom_in);
+    on::<TerminalZoomOut>(cx, Workspace::terminal_zoom_out);
+    on::<TerminalZoomReset>(cx, Workspace::terminal_zoom_reset);
     on::<ToggleChanges>(cx, Workspace::toggle_changes);
     on::<ShowSettings>(cx, Workspace::toggle_settings_page);
     on::<ShowShortcuts>(cx, Workspace::toggle_shortcuts_page);
@@ -256,7 +264,7 @@ fn register_for_text(cx: &mut App) {
     cx.on_action(|action: &OpenTerminalIn, cx: &mut App| {
         let folder = action.0.clone();
         with_workspace(cx, move |workspace, window, cx| {
-            workspace.open_terminal_in(folder, window, cx);
+            workspace.open_terminal_in(&folder, window, cx);
         });
     });
 }

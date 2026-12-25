@@ -82,6 +82,7 @@ impl Workspace {
                 self.save_side_panel(cx);
             }
             ProjectEvent::OpenFile(path) => self.open_absolute(path.clone(), window, cx),
+            ProjectEvent::AddToMessage(quote) => self.quote(quote, window, cx),
             ProjectEvent::ShowGitDiff => {
                 if self.side_panel.put_away.git().1 {
                     self.toggle_diff(cx);

@@ -8689,8 +8689,10 @@ dependencies = [
  "anyhow",
  "ignore",
  "nucleo-matcher",
+ "regex",
  "tempfile",
  "trash",
+ "vortex-sys",
 ]
 
 [[package]]

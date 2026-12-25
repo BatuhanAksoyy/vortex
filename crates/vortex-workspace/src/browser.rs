@@ -206,6 +206,11 @@ impl Browser {
     }
 
     /// The page's address as a tab names it, without the scheme.
+    /// Whether it shows no page yet.
+    pub fn is_empty(&self) -> bool {
+        self.url.is_empty()
+    }
+
     pub fn label(&self) -> String {
         let address = self
             .url

@@ -47,7 +47,7 @@ pub(crate) fn list() -> [Value; 5] {
     [
         tool(
             "terminal_run",
-            "Runs a shell command in a terminal tab beside the chat, which the user sees, marked as yours, and can stop with Ctrl+C. Use it for servers, watchers and anything long-running, such as `bun dev`. Without `terminal` it opens a new tab in the project folder; with one of your terminals it types the command there. It waits until the output has been quiet for a second, at most `wait` seconds (default 10, at most 120), and returns the terminal's number and its last lines; the command may well still be running. Read on with terminal_read.",
+            "Runs a shell command in a terminal tab beside the chat, which the user sees, marked as yours, and can stop with Ctrl+C. Use it for servers, watchers and anything long-running, such as `bun dev`. Without `terminal` it opens a new tab in the project folder; with one of your terminals it types the command there. It waits until the output has been quiet for a second, at most `wait` seconds (default 10, at most 120), and returns the terminal's number, whether the command still runs or how it ended, and the last lines. Read on with terminal_read.",
             &json!({
                 "command": {"type": "string"},
                 "terminal": terminal,
@@ -57,7 +57,7 @@ pub(crate) fn list() -> [Value; 5] {
         ),
         tool(
             "terminal_read",
-            "The last lines a terminal shows, scrollback included: `lines` of them (default 80, at most 2000). Works on the user's terminals too.",
+            "The last lines a terminal shows, scrollback included: `lines` of them (default 80, at most 2000), and whether a command runs there or how the last one ended. Works on the user's terminals too.",
             &json!({"terminal": terminal, "lines": {"type": "integer"}}),
             &["terminal"],
         ),
@@ -73,7 +73,7 @@ pub(crate) fn list() -> [Value; 5] {
         ),
         tool(
             "terminal_list",
-            "The chat's terminals: number, title, whether you or the user opened it, and whether its shell still runs.",
+            "The chat's terminals: number, title, whether you or the user opened it, and what it runs or how its last command ended.",
             &json!({}),
             &[],
         ),

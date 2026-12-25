@@ -5,6 +5,7 @@ pub enum Section {
     Appearance,
     Editor,
     Files,
+    Terminal,
     Layout,
     Chat,
     Git,
@@ -13,10 +14,11 @@ pub enum Section {
 }
 
 impl Section {
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 9] = [
         Self::Appearance,
         Self::Editor,
         Self::Files,
+        Self::Terminal,
         Self::Layout,
         Self::Chat,
         Self::Git,
@@ -30,6 +32,7 @@ impl Section {
             Self::Appearance => "Appearance",
             Self::Editor => "Editor",
             Self::Files => "Files",
+            Self::Terminal => "Terminal",
             Self::Layout => "Layout",
             Self::Chat => "Chat",
             Self::Git => "Git",

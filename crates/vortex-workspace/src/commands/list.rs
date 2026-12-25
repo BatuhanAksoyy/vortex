@@ -7,16 +7,16 @@ use vortex_chat::{
 
 use super::{
     AddSelectionToMessage, CheckForUpdates, CloseEditor, CloseOtherSessions, CloseSession,
-    CommandSpec, CompareActiveFile, CopyLinesDown, CopyLinesUp, DeleteLines, FocusEditor,
-    FocusNextGroup, FocusPreviousGroup, GoToLine, InsertLineAbove, InsertLineBelow, MoveLinesDown,
-    MoveLinesUp, MoveSessionToNewWindow, NewSession, NewWindow, NewWorktreeSession, NextEditor,
-    NextSession, NextWaitingSession, OpenCommitSettings, OpenDefaultKeybindings,
+    CommandSpec, CompareActiveFile, CopyLinesDown, CopyLinesUp, DeleteLines, FindInTerminal,
+    FocusEditor, FocusNextGroup, FocusPreviousGroup, GoToLine, InsertLineAbove, InsertLineBelow,
+    MoveLinesDown, MoveLinesUp, MoveSessionToNewWindow, NewSession, NewWindow, NewWorktreeSession,
+    NextEditor, NextSession, NextWaitingSession, OpenCommitSettings, OpenDefaultKeybindings,
     OpenDefaultSettings, OpenFolder, OpenKeybindings, OpenSettings, PreviousEditor,
     PreviousSession, QuickOpen, Quit, ReopenClosedEditor, ReopenClosedSession, ResetGroupSizes,
     Save, SelectLine, SelectNextSame, ShowChat, ShowCommands, ShowFiles, ShowGit, ShowSearch,
-    ShowSettings, ShowShortcuts, SplitEditor, SplitSessionDown, SplitSessionRight, ToggleBrowser,
-    ToggleChanges, ToggleComment, ToggleSidePanel, ToggleTabMovesFocus, ToggleTerminal, ZoomIn,
-    ZoomOut, ZoomReset,
+    ShowSettings, ShowShortcuts, SplitEditor, SplitSessionDown, SplitSessionRight, TerminalZoomIn,
+    TerminalZoomOut, TerminalZoomReset, ToggleBrowser, ToggleChanges, ToggleComment,
+    ToggleSidePanel, ToggleTabMovesFocus, ToggleTerminal, ZoomIn, ZoomOut, ZoomReset,
 };
 
 pub const COMMANDS: &[CommandSpec] = &[
@@ -127,6 +127,26 @@ pub const COMMANDS: &[CommandSpec] = &[
     spec("workbench.action.zoomReset", "Reset Zoom", || {
         Box::new(ZoomReset)
     }),
+    spec(
+        "workbench.action.terminal.focusFind",
+        "Find in Terminal",
+        || Box::new(FindInTerminal),
+    ),
+    spec(
+        "workbench.action.terminal.fontZoomIn",
+        "Larger Text in Terminals",
+        || Box::new(TerminalZoomIn),
+    ),
+    spec(
+        "workbench.action.terminal.fontZoomOut",
+        "Smaller Text in Terminals",
+        || Box::new(TerminalZoomOut),
+    ),
+    spec(
+        "workbench.action.terminal.fontZoomReset",
+        "Reset Text Size in Terminals",
+        || Box::new(TerminalZoomReset),
+    ),
     spec("workbench.action.quit", "Quit", || Box::new(Quit)),
     spec("workbench.action.chat.newChat", "New Session", || {
         Box::new(NewSession)

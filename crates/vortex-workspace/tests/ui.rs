@@ -343,6 +343,21 @@ mod workspace {
         assert_eq!(active, Some(root.join("README.md")));
     }
 
+    /// What the elements `id` say of themselves.
+    pub(crate) fn says(
+        cx: &mut TestAppContext,
+        window: gpui_kit::AnyWindowHandle,
+        id: impl Into<gpui_kit::ElementId>,
+    ) -> Vec<String> {
+        cx.update_window(window, |_, window, cx| {
+            window.render_frame(cx);
+            let found = window.find_all(id);
+            let labels = found.iter().filter_map(|found| found.label());
+            labels.map(str::to_owned).collect()
+        })
+        .expect("window")
+    }
+
     /// Where the elements `ids` were drawn, in a frame rendered now.
     fn bounds(
         cx: &mut TestAppContext,

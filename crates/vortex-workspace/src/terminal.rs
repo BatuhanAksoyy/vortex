@@ -3,15 +3,25 @@
 //! the chat's agent others.
 
 mod agent;
+mod asleep;
 mod contrast;
+mod finding;
 mod grid;
 mod input;
+mod keeping;
+mod linking;
 mod moving;
+mod own_font;
+mod screen_menu;
+mod scrolling;
 mod split;
+mod strip;
+mod tab;
 mod tab_menu;
 mod tabs;
+mod work;
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use gpui_kit::prelude::*;
 use gpui_kit::{
@@ -20,18 +30,38 @@ use gpui_kit::{
     component::{ActiveTheme, Icon, Sizable as _, h_flex, v_flex},
     div,
 };
-use vortex_terminal::{Size, Terminal, TerminalEvent};
+use vortex_chat::Quote;
+use vortex_terminal::{Size, Start, Terminal, TerminalEvent};
 
+use asleep::Before;
 pub use input::bind_keys;
+pub use keeping::KeptTerminals;
+pub use own_font::OwnFont;
 pub use tabs::{TerminalTabs, TerminalTabsEvent};
+use work::Work;
 
 const KEY_CONTEXT: &str = "Terminal";
 
-/// The shell ended, as `exit` ends it.
-pub struct ShellExited;
+/// What a terminal tells the tabs it is in.
+pub enum TerminalPanelEvent {
+    /// The shell ended, as `exit` ends it.
+    ShellExited,
+    /// The user went to it.
+    Focused,
+    /// What it runs, or its name, changed.
+    WorkChanged,
+    /// A file named on the screen, and its line from 0.
+    OpenFile(PathBuf, Option<u32>),
+    /// The page of a server on this computer.
+    OpenPage(String),
+    /// What is selected goes with the message being written.
+    AddToMessage(Quote),
+}
 
 enum State {
     Running(Terminal),
+    /// No shell yet: one starts once the user presses a key.
+    Asleep(Option<Before>),
     Failed(String),
     Exited,
 }
@@ -51,18 +81,35 @@ fn tracked_command(command: &str) -> String {
     }
 }
 
+/// Where a terminal's shell starts.
+#[derive(Clone, Default)]
+pub struct Home {
+    /// Without one, no shell runs.
+    pub folder: Option<PathBuf>,
+    /// Where files that shells read at their start may be kept.
+    pub scripts: Option<PathBuf>,
+}
+
+impl Home {
+    fn at(&self, folder: Option<&Path>) -> Self {
+        let folder = self.folder.as_deref().map(|own| folder.unwrap_or(own));
+        Self {
+            folder: folder.map(Path::to_path_buf),
+            scripts: self.scripts.clone(),
+        }
+    }
+}
+
 pub struct TerminalPanel {
     finished: Option<async_channel::Sender<()>>,
     state: State,
+    home: Home,
     /// What the tab is called by, to the user and to the agent.
     number: u32,
     /// The harness that opened it, such as `Claude Code`; `None` for the
     /// user's own.
     opener: Option<&'static str>,
-    /// The command the agent ran in it last.
-    command: Option<String>,
-    /// What the shell calls itself, as it sets the window title.
-    title: Option<String>,
+    work: Work,
     focus: FocusHandle,
     grid: grid::Grid,
     /// Whether the mouse is held over the screen, selecting.
@@ -72,10 +119,13 @@ pub struct TerminalPanel {
     pointed: Option<(usize, usize)>,
     /// Scrolling not yet a whole line, in pixels.
     scrolled: f32,
-    _events: Task<()>,
+    finding: Option<finding::Finding>,
+    /// What the mouse is over that opens.
+    link: Option<linking::Leads>,
+    events: Task<()>,
 }
 
-impl EventEmitter<ShellExited> for TerminalPanel {}
+impl EventEmitter<TerminalPanelEvent> for TerminalPanel {}
 
 impl Focusable for TerminalPanel {
     fn focus_handle(&self, _: &gpui_kit::App) -> FocusHandle {
@@ -84,50 +134,65 @@ impl Focusable for TerminalPanel {
 }
 
 impl TerminalPanel {
-    /// The user's shell in `folder`; without one, the panel runs none.
+    /// A terminal at `home` with no shell yet, which [`Self::start`] runs.
     fn new(
-        folder: Option<&Path>,
+        home: Home,
         number: u32,
         opener: Option<&'static str>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let grid = grid::Grid::measure(window, cx);
+        let focus = cx.focus_handle();
+        cx.on_focus(&focus, window, |_, _, cx| {
+            cx.emit(TerminalPanelEvent::Focused);
+        })
+        .detach();
+        Self {
+            state: State::Asleep(None),
+            home,
+            number,
+            opener,
+            work: Work::default(),
+            finished: None,
+            focus,
+            grid: grid::Grid::measure(window, cx),
+            selecting: false,
+            pointed: None,
+            scrolled: 0.,
+            finding: None,
+            link: None,
+            events: Task::ready(()),
+        }
+    }
+
+    /// Runs the user's shell, under what an earlier one showed.
+    fn start(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let State::Asleep(before) = &self.state else {
+            return;
+        };
+        let above = before.as_ref().map(Before::above);
         // The size is a guess until the panel is laid out.
         let size = Size {
             columns: 80,
             lines: 24,
-            cell_width: grid.cell_pixels().0,
-            cell_height: grid.cell_pixels().1,
+            cell_width: self.grid.cell_pixels().0,
+            cell_height: self.grid.cell_pixels().1,
         };
-        let spawned = folder.map(|folder| Terminal::spawn(folder, size));
-        let (state, events) = match spawned {
+        let start = Start {
+            scripts: self.home.scripts.as_deref(),
+            above: above.as_deref(),
+        };
+        let folder = self.home.folder.as_deref();
+        self.state = match folder.map(|folder| Terminal::spawn(folder, size, start)) {
             Some(Ok((terminal, events))) => {
-                (State::Running(terminal), Self::follow(events, window, cx))
+                self.events = Self::follow(events, window, cx);
+                State::Running(terminal)
             }
-            None => (
-                State::Failed("No shell runs here.".to_owned()),
-                Task::ready(()),
-            ),
-            Some(Err(error)) => (
-                State::Failed(format!("The shell did not start: {error:#}")),
-                Task::ready(()),
-            ),
+            None => State::Failed("No shell runs here.".to_owned()),
+            Some(Err(error)) => State::Failed(format!("The shell did not start: {error:#}")),
         };
-        Self {
-            state,
-            number,
-            opener,
-            command: None,
-            finished: None,
-            title: None,
-            focus: cx.focus_handle(),
-            grid,
-            selecting: false,
-            pointed: None,
-            scrolled: 0.,
-            _events: events,
-        }
+        cx.emit(TerminalPanelEvent::WorkChanged);
+        cx.notify();
     }
 
     fn follow(
@@ -144,35 +209,46 @@ impl TerminalPanel {
 
     fn on_event(&mut self, event: TerminalEvent, cx: &mut Context<Self>) {
         match event {
-            TerminalEvent::Changed => {}
-            TerminalEvent::Title(Some(title))
-                if self.finished.is_some() && matches!(title.as_str(), SUCCESS | FAILURE) =>
-            {
-                if let Some(done) = self.finished.take()
-                    && title == SUCCESS
-                {
-                    let _ = done.try_send(());
-                }
-            }
-            TerminalEvent::Title(title) => self.title = title,
+            TerminalEvent::Changed => self.find_again(cx),
+            TerminalEvent::Title(title) => self.titled(title),
             TerminalEvent::Copy(text) => {
                 cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(text));
             }
+            TerminalEvent::Ran(line) => {
+                self.work.ran(line);
+                cx.emit(TerminalPanelEvent::WorkChanged);
+            }
+            TerminalEvent::Ended { code, folder } => {
+                self.work.ended(code);
+                self.home.folder = Some(folder);
+                cx.emit(TerminalPanelEvent::WorkChanged);
+            }
+            TerminalEvent::Exited if matches!(self.state, State::Exited) => return,
             TerminalEvent::Exited => {
-                if matches!(self.state, State::Exited) {
-                    return;
-                }
                 self.state = State::Exited;
-                cx.emit(ShellExited);
+                cx.emit(TerminalPanelEvent::ShellExited);
             }
         }
         cx.notify();
     }
 
+    fn titled(&mut self, title: Option<String>) {
+        let result = title
+            .as_deref()
+            .filter(|it| [SUCCESS, FAILURE].contains(it));
+        let Some((result, done)) = result.zip(self.finished.as_ref()) else {
+            return self.work.titled(title);
+        };
+        if result == SUCCESS {
+            let _ = done.try_send(());
+        }
+        self.finished = None;
+    }
+
     fn terminal(&self) -> Option<&Terminal> {
         match &self.state {
             State::Running(terminal) => Some(terminal),
-            State::Failed(_) | State::Exited => None,
+            _ => None,
         }
     }
 
@@ -204,30 +280,35 @@ impl TerminalPanel {
         self.opener
     }
 
-    /// What its tab says: the agent's command, or what the shell calls
-    /// itself.
+    /// What its tab says.
     pub fn label(&self) -> SharedString {
-        let label = self.command.as_ref().or(self.title.as_ref());
-        label.map_or_else(|| "Terminal".into(), |label| label.clone().into())
+        self.work.label(self.opener.is_some()).into()
     }
 
     /// The shell, or why there is none.
     fn shell(&self) -> Result<&Terminal, String> {
         match &self.state {
             State::Running(terminal) => Ok(terminal),
+            State::Asleep(_) => Err("No shell runs in it now.".to_owned()),
             State::Failed(message) => Err(message.clone()),
             State::Exited => Err("The shell ended.".to_owned()),
         }
     }
 
     fn content(&mut self, window: &mut Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
-        let screen = match &self.state {
-            State::Running(terminal) => terminal.screen(),
+        let (screen, found) = match &self.state {
+            State::Running(terminal) => (terminal.screen(), self.found_in_sight(terminal)),
+            State::Asleep(before) => return self.render_asleep(before.as_ref(), cx),
             State::Failed(message) => return notice(message.clone(), cx),
             State::Exited => return notice("The shell ended.".to_owned(), cx),
         };
-        let focused = self.focus.is_focused(window);
-        self.grid.render(screen, focused, window, cx)
+        let shown = grid::Shown {
+            screen,
+            found,
+            link: self.link.as_ref().map(linking::Leads::cells),
+            focused: self.focus.is_focused(window),
+        };
+        self.grid.render(shown, window, cx)
     }
 
     /// Who opened the terminal, over an agent's, so the user can tell it is
@@ -292,9 +373,12 @@ impl Render for TerminalPanel {
         let theme = cx.theme();
         v_flex()
             .size_full()
+            .relative()
             .bg(theme.background)
             .children(self.opened_by(cx))
+            .children(self.render_finding(cx))
             .child(self.screen_area(content, cx))
+            .children(self.render_new_lines(cx))
     }
 }
 
