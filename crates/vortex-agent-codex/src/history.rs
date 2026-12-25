@@ -5,7 +5,7 @@ use std::{path::Path, time::Duration};
 
 use serde_json::json;
 use vortex_agent::{
-    AgentEvent, BlockKey, Compaction, Message, PastMessage, PastSession, TurnOutcome,
+    AgentEvent, BlockKey, Compaction, FoundSession, Message, PastMessage, PastSession, TurnOutcome,
 };
 
 use crate::{
@@ -37,6 +37,31 @@ pub async fn list(program: &Path, cwd: &Path) -> anyhow::Result<Vec<PastSession>
             return Ok(sessions);
         }
     }
+}
+
+/// The threads of `cwd` in which `words` were said, with where.
+pub async fn search(program: &Path, cwd: &Path, words: &str) -> anyhow::Result<Vec<FoundSession>> {
+    let mut client = Client::start(program, Vec::new(), None).await?;
+    // It searches every folder's, so its first page may hold others' only.
+    let params = json!({ "searchTerm": words, "limit": PAGE });
+    let found = client.request("thread/search", params).await?;
+    let found = found["data"].as_array().into_iter().flatten();
+    Ok(found
+        .filter(|found| found["thread"]["cwd"].as_str().map(Path::new) == Some(cwd))
+        .filter_map(|found| {
+            Some(FoundSession {
+                id: found["thread"]["id"].as_str()?.to_owned(),
+                snippet: one_line(found["snippet"].as_str()?),
+            })
+        })
+        .collect())
+}
+
+/// Deletes a thread for good.
+pub async fn delete(program: &Path, thread_id: &str) -> anyhow::Result<()> {
+    let mut client = Client::start(program, Vec::new(), None).await?;
+    let params = json!({ "threadId": thread_id });
+    client.request("thread/delete", params).await.map(drop)
 }
 
 fn session(thread: &Thread) -> PastSession {

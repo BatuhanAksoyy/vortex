@@ -4,8 +4,8 @@
 
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyElement, Context, Div, Focusable as _, MouseButton, MouseDownEvent, Pixels, SharedString,
-    TestSupportExt as _, Window,
+    AnyElement, App, Context, Div, Focusable as _, MouseButton, MouseDownEvent, Pixels,
+    SharedString, TestSupportExt as _, Window,
     component::{ActiveTheme as _, ElementExt as _, Icon, Sizable as _, h_flex, tooltip::Tooltip},
     div, px,
 };
@@ -42,16 +42,24 @@ pub(super) enum Front {
 pub(super) struct Tab {
     /// Whether this is the chat the user is in.
     pub front: Front,
-    /// Whether it is the only tab, which then offers its own close button.
-    pub alone: bool,
+    pub among: Among,
     /// The same for every tab of its strip, so all of them fit while they
     /// can; `None` until they are laid out.
     pub width: Option<Pixels>,
-    /// Whether every tab is of the same project, which then goes unsaid
-    /// where there is no room for it.
-    one_project: bool,
     /// How wide the chat is, as is the strip of tabs over it.
     chat_width: Pixels,
+}
+
+/// What a tab has in common with the others of its window.
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub struct Among {
+    /// Whether it is the only tab, which then offers its own close button.
+    pub alone: bool,
+    /// Whether every tab is of the same project, which then goes unsaid
+    /// where there is no room for it.
+    pub one_project: bool,
+    /// Whether the tabs run on more than one harness, which each then marks.
+    pub several_harnesses: bool,
 }
 
 /// Narrower, a tab names only the conversation.
@@ -64,11 +72,14 @@ enum Part {
 }
 
 impl ChatPanel {
-    /// Tells the tab whether it is the `only` one, and whether the others
-    /// are of the same project.
-    pub fn set_among(&mut self, only: bool, one_project: bool, cx: &mut Context<Self>) {
-        if (self.tab.alone, self.tab.one_project) != (only, one_project) {
-            (self.tab.alone, self.tab.one_project) = (only, one_project);
+    /// The harness its chat runs on.
+    pub fn agent(&self, cx: &App) -> &'static str {
+        self.chat.read(cx).agent_name()
+    }
+
+    pub fn set_among(&mut self, among: Among, cx: &mut Context<Self>) {
+        if self.tab.among != among {
+            self.tab.among = among;
             cx.notify();
         }
     }
@@ -133,7 +144,7 @@ impl ChatPanel {
         let said = title.as_deref().unwrap_or("New conversation");
         let narrow = self.tab.width.is_some_and(|width| width < px(NARROW));
         let front = self.tab.front != Front::No;
-        let shows_project = !self.tab.one_project || (front && !narrow);
+        let shows_project = !self.tab.among.one_project || (front && !narrow);
         h_flex()
             .flex_1()
             .min_w_0()

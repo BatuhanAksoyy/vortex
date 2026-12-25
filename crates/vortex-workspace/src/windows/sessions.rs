@@ -76,6 +76,11 @@ pub(crate) fn showing_elsewhere(
         .map(|(window, _)| *window)
 }
 
+/// Whether a tab of any window shows the conversation `session`.
+pub(crate) fn is_shown(session: &str, cx: &App) -> bool {
+    workspaces(None, cx).any(|it| it.read(cx).chat_showing(session, cx).is_some())
+}
+
 /// Brings `window` to the front, on its tab with the conversation `session`.
 pub(crate) fn show_conversation(window: AnyWindowHandle, session: String, cx: &mut App) {
     // Deferred: the window asking is still being updated.

@@ -253,6 +253,7 @@ impl Workspace {
             ChatEvent::SessionChanged => self.on_session_changed(&panel, window, cx),
             ChatEvent::AccountChanged => {
                 self.sync_brand(cx);
+                self.sync_tabs(cx);
                 self.save_layout(cx);
             }
             ChatEvent::ChoicesChanged | ChatEvent::DraftKept => self.save_layout(cx),
@@ -285,6 +286,7 @@ impl Workspace {
             project.scan_files(window, cx);
             project.reload_sessions(&backends, cx);
         });
+        self.sync_tabs(cx);
         self.save_layout(cx);
     }
 

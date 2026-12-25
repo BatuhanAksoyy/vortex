@@ -16,8 +16,10 @@ use gpui_kit::{
 use vortex_agent::PastSession;
 
 mod listing;
+mod naming;
 
 pub use listing::{Listing, merged};
+pub use naming::ask as ask_name;
 
 use crate::session_names::SessionNames;
 use vortex_chat::scale::ScaledText as _;
@@ -64,6 +66,13 @@ impl SessionList {
         cx.emit(SessionListEvent::Loaded);
         cx.notify();
         Ok(())
+    }
+
+    /// Lists the conversations `gone` no longer: they were deleted.
+    pub fn remove(&mut self, gone: &[String], cx: &mut Context<Self>) {
+        self.sessions.retain(|session| !gone.contains(&session.id));
+        cx.emit(SessionListEvent::Loaded);
+        cx.notify();
     }
 
     /// The name the user gave conversation `id`, listed or not.

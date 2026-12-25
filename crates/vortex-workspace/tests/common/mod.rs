@@ -4,6 +4,7 @@ use std::{
     cell::RefCell,
     path::{Path, PathBuf},
     rc::Rc,
+    sync::{Arc, Mutex},
     time::{Duration, SystemTime},
 };
 
@@ -11,13 +12,21 @@ use gpui_kit::test::{TestQueryExt, TestWindowExt};
 use gpui_kit::{
     AnyWindowHandle, AppContext, Bounds, TestAppContext, WindowBounds, WindowOptions, px, size,
 };
+use serde_json::Value;
 use vortex_accounts::Accounts;
-use vortex_agent::{AgentBackend, PastMessage, PastSession, Pending, Session, SessionSpec, SignIn};
+use vortex_agent::{
+    AgentBackend, Deletion, FoundSession, Lifespan, PastMessage, PastSession, Pending, Session,
+    SessionSpec, SignIn,
+};
 use vortex_workspace::Workspace;
 
-/// Hands out three stored conversations and records each process start.
+/// Hands out three stored conversations and records each process start, and
+/// what it was told to delete or set.
 #[derive(Clone, Default)]
-pub struct Stored(pub Rc<RefCell<Vec<SessionSpec>>>);
+pub struct Stored(
+    pub Rc<RefCell<Vec<SessionSpec>>>,
+    pub Arc<Mutex<Vec<String>>>,
+);
 
 /// A folder of this name has one conversation of its own, `s-tree`.
 pub const WORKTREE: &str = "kept-tree";
@@ -60,6 +69,41 @@ impl AgentBackend for Stored {
                     ..session("s-busy", "Review the PR", now - Duration::from_hours(80))
                 },
             ])
+        })
+    }
+
+    fn search_sessions(&self, folder: &Path, words: &str) -> Pending<Vec<FoundSession>> {
+        const SAID: &str = "Then retry the queue once more";
+        let found = SAID.to_lowercase().contains(words) && !folder.ends_with(WORKTREE);
+        let found = found.then(|| FoundSession {
+            id: "s-old".to_owned(),
+            snippet: SAID.to_owned(),
+        });
+        Box::pin(async move { Ok(found.into_iter().collect()) })
+    }
+
+    fn delete_session(&self, _: &Path, id: &str) -> Option<Deletion> {
+        let (told, id) = (self.1.clone(), id.to_owned());
+        Some(Deletion::ForGood(Box::pin(async move {
+            told.lock().expect("told").push(format!("delete {id}"));
+            Ok(())
+        })))
+    }
+
+    fn session_lifespan(&self, _: &Path) -> Pending<Option<Lifespan>> {
+        let keeps = Lifespan {
+            days: 5,
+            setting: Some("cleanupPeriodDays".to_owned()),
+        };
+        Box::pin(async move { Ok(Some(keeps)) })
+    }
+
+    fn set_harness_setting(&self, _: &Path, key: String, value: Option<Value>) -> Pending<()> {
+        let told = self.1.clone();
+        Box::pin(async move {
+            let value = value.unwrap_or_default();
+            told.lock().expect("told").push(format!("{key} {value}"));
+            Ok(())
         })
     }
 

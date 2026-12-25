@@ -159,6 +159,22 @@ pub fn user_prompt(line: &Value) -> Option<String> {
     }
 }
 
+/// What the user or the agent said in a stored line, if anything.
+pub fn said(line: &Value) -> Option<String> {
+    if let Some(prompt) = user_prompt(line) {
+        return Some(prompt);
+    }
+    let Ok(Stored::Assistant { message, .. }) = Stored::deserialize(line) else {
+        return None;
+    };
+    let texts = message.content.into_iter().filter_map(|block| match block {
+        AssistantBlock::Text { text } => Some(text),
+        _ => None,
+    });
+    let texts: Vec<String> = texts.collect();
+    (!texts.is_empty()).then(|| texts.join("\n"))
+}
+
 /// The branch ending at the last message, oldest first. A compaction starts
 /// a new chain whose first line still names the one before it.
 fn conversation(lines: &[Value]) -> Vec<&Value> {

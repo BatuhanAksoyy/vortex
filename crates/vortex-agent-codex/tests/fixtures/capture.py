@@ -6,7 +6,7 @@ usage: capture.py <case> <out.jsonl>
   case: controls | turn | command | deny | edit | interrupt | resume | history
         | picture | view | fast | thinking | subagent | mcp | mcp_approval | mcp_auto_review
         | question | steer | aside | login | slash | config
-        | trouble | changes | plan | grant | search | signed_out
+        | trouble | changes | plan | grant | search | signed_out | stored
 
 "controls" sends no prompt, so it spends no usage: it lists the models and
 reads the account and its rate limits, then starts a thread.
@@ -58,7 +58,7 @@ config as Vortex's settings page does, sets a key, a key in a table and
 takes the model out, then reads it again. Codex refuses a CODEX_HOME under
 /tmp, so run it in a directory under the home folder.
 
-The last five talk to `stand_in.py`, a stand-in for the model, in a CODEX_HOME
+The last six talk to `stand_in.py`, a stand-in for the model, in a CODEX_HOME
 of their own, so they spend no usage and need no account; what the app-server
 says is Codex's own. Run them in a directory under the home folder too.
 "trouble" starts with an MCP server that cannot start and sends two messages:
@@ -71,6 +71,8 @@ instead, and then run a command that prints a line every half second.
 "grant" has the model ask for leave to write in a folder outside its own,
 behind the feature the case turns on.
 "search" has the model search the web.
+"stored" runs a turn in each of two threads, searches what was said in them,
+deletes one and lists what is left.
 
 Run it in an empty directory outside the repository, from a plain terminal,
 then turn the result into a fixture with scrub.py.
@@ -82,7 +84,7 @@ MODEL = "gpt-6-luna"
 
 case, out_path = sys.argv[1], sys.argv[2]
 env = {k: v for k, v in os.environ.items() if k not in STRIP}
-STAND_IN = ("trouble", "changes", "plan", "grant", "search")
+STAND_IN = ("trouble", "changes", "plan", "grant", "search", "stored")
 if case in ("login", "config", "signed_out") + STAND_IN:
     env["CODEX_HOME"] = os.path.abspath("codex-home")
     os.makedirs(env["CODEX_HOME"], exist_ok=True)
@@ -120,6 +122,7 @@ if case in STAND_IN:
                      "action": {"type": "search", "query": "gpui tab index",
                                 "queries": ["gpui tab index"]}},
                     stand_in.message("Found it.")]],
+        "stored": ["A lantern hangs over the door.", "Nothing yet."],
     }
     extra = {"trouble": '[mcp_servers.linear]\ncommand = "/nonexistent/linear"\n',
              "grant": "[features]\nrequest_permissions_tool = true\n"}.get(case, "")
@@ -408,6 +411,13 @@ def run():
              lambda request: {"permissions": request["params"]["permissions"], "scope": "turn"})
     elif case == "search":
         turn(server, thread(server), text("Look up how tab indexes work in gpui."))
+    elif case == "stored":
+        first = thread(server)
+        turn(server, first, text("What hangs over the door?"))
+        turn(server, thread(server), text("Is there news?"))
+        server.request("thread/search", {"searchTerm": "LANTERN", "limit": 100})
+        server.request("thread/delete", {"threadId": first})
+        server.request("thread/list", {"cwd": os.getcwd()})
     elif case == "subagent":
         thread_id = thread(server)
         server.request("turn/start", {"threadId": thread_id, "input": text(

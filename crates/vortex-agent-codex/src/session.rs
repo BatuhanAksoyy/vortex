@@ -5,8 +5,9 @@ use async_process::{Child, ChildStdin, Stdio};
 use futures::{AsyncBufReadExt as _, AsyncReadExt as _, StreamExt as _, io::BufReader, stream};
 use serde_json::Value;
 use vortex_agent::{
-    AgentBackend, AgentEvent, Boosts, Features, HarnessSettings, OneShot, PastMessage, PastSession,
-    Pending, Refusals, Session, SessionCommand, SessionSpec, SignIn, Steering,
+    AgentBackend, AgentEvent, Boosts, Deletion, Features, FoundSession, HarnessSettings, OneShot,
+    PastMessage, PastSession, Pending, Refusals, Session, SessionCommand, SessionSpec, SignIn,
+    Steering,
 };
 
 use crate::{
@@ -88,6 +89,18 @@ impl AgentBackend for CodexBackend {
     fn past_messages(&self, _cwd: &Path, session_id: &str) -> Pending<Vec<PastMessage>> {
         let (program, session_id) = (self.program.path(), session_id.to_owned());
         Box::pin(async move { history::read(&program, &session_id).await })
+    }
+
+    fn search_sessions(&self, cwd: &Path, words: &str) -> Pending<Vec<FoundSession>> {
+        let (program, cwd, words) = (self.program.path(), cwd.to_path_buf(), words.to_owned());
+        Box::pin(async move { history::search(&program, &cwd, &words).await })
+    }
+
+    fn delete_session(&self, _cwd: &Path, session_id: &str) -> Option<Deletion> {
+        let (program, session_id) = (self.program.path(), session_id.to_owned());
+        Some(Deletion::ForGood(Box::pin(async move {
+            history::delete(&program, &session_id).await
+        })))
     }
 
     fn features(&self) -> Features {

@@ -14,6 +14,7 @@ mod editor_pane;
 mod file_icon;
 mod files_page;
 mod git_page;
+mod harness_mark;
 mod kept_windows;
 mod keys;
 mod menu_label;

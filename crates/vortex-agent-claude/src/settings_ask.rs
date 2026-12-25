@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::Context as _;
 use serde_json::Value;
-use vortex_agent::{FieldKind, HarnessField, HarnessSettings, scalars, set_at, value_at};
+use vortex_agent::{FieldKind, HarnessField, HarnessSettings, Lifespan, scalars, set_at, value_at};
 
 use crate::{outgoing, usage_ask::Asked};
 
@@ -86,6 +86,25 @@ pub fn settings(reply: &Value) -> HarnessSettings {
         })
         .collect();
     HarnessSettings { fields }
+}
+
+/// The setting that says how long the CLI keeps a conversation, and what it
+/// goes by without it.
+const LIFESPAN_KEY: &str = "cleanupPeriodDays";
+const USUAL_LIFESPAN: u64 = 30;
+
+/// How long the CLI keeps a conversation, by its `settings`.
+#[must_use]
+pub fn lifespan(settings: &HarnessSettings) -> Option<Lifespan> {
+    let mut fields = settings.fields.iter();
+    let set = fields.find(|field| field.key == LIFESPAN_KEY);
+    let days = set.map_or(Some(USUAL_LIFESPAN), |set| set.value.as_u64())?;
+    Some(Lifespan {
+        days,
+        setting: set
+            .is_none_or(HarnessField::editable)
+            .then(|| LIFESPAN_KEY.to_owned()),
+    })
 }
 
 /// The file a value comes from when not the user's settings.json: the

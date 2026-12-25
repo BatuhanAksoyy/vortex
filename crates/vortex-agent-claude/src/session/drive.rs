@@ -1,0 +1,158 @@
+//! A session's process at work: what it prints becomes events, and what the
+//! chat asks is written to it.
+
+use std::path::PathBuf;
+
+use async_process::{Child, ChildStdin};
+use futures::{AsyncBufReadExt as _, AsyncWriteExt as _, StreamExt as _, io::BufReader, stream};
+use serde_json::Value;
+use vortex_agent::{AgentEvent, HookEdit, SessionCommand, SkillState};
+
+use crate::{cli_edit::CliEditor, exit, history, outgoing, translate::Translator};
+
+enum Input {
+    Line(String),
+    Command(SessionCommand),
+    /// stdout closed: the process is exiting.
+    OutputClosed,
+    /// The session owner dropped its command sender.
+    OwnerGone,
+}
+
+pub(super) async fn drive(
+    mut child: Child,
+    editor: CliEditor,
+    events: async_channel::Sender<AgentEvent>,
+    commands: async_channel::Receiver<SessionCommand>,
+) {
+    let (Some(mut stdin), Some(stdout), Some(stderr)) =
+        (child.stdin.take(), child.stdout.take(), child.stderr.take())
+    else {
+        return;
+    };
+    let lines = BufReader::new(stdout)
+        .lines()
+        .filter_map(|line| async move { line.ok() })
+        .map(Input::Line)
+        .chain(stream::iter([Input::OutputClosed]));
+    let commands = commands
+        .map(Input::Command)
+        .chain(stream::iter([Input::OwnerGone]));
+    let mut inputs = std::pin::pin!(stream::select(lines, commands));
+    let mut translator = Translator::default();
+    let session = async {
+        let mut written = write(&mut stdin, &outgoing::initialize()).await;
+        while written.is_ok() {
+            match inputs.next().await {
+                Some(Input::Line(line)) => send_all(&events, translator.on_line(&line)).await,
+                Some(Input::Command(command)) => {
+                    let command = edit(&editor, &translator, &events, command).await;
+                    written = forward(&mut stdin, &mut translator, command).await;
+                }
+                Some(Input::OwnerGone) => {
+                    let _ = child.kill();
+                    break;
+                }
+                Some(Input::OutputClosed) | None => break,
+            }
+        }
+        drop(stdin);
+    };
+    let stderr_tail = exit::read_tail(stderr);
+    let ((), stderr_tail) = futures::future::join(session, stderr_tail).await;
+    let error = exit::error(&mut child, &stderr_tail).await;
+    let _ = events.send(AgentEvent::Exited { error }).await;
+}
+
+/// Reports how the resumed conversation's last request was cached, and what
+/// the conversation spent. Read in
+/// the driver, off the UI thread: a long conversation's file is large.
+pub(super) async fn recall_cache(
+    events: &async_channel::Sender<AgentEvent>,
+    dirs: &[PathBuf],
+    id: &str,
+) {
+    if let Some((tokens, at)) = history::last_prompt_tokens(dirs, id) {
+        let _ = events
+            .send(AgentEvent::PastPromptTokens { tokens, at })
+            .await;
+    }
+    if let Some(spent) = history::spent(dirs, id) {
+        let _ = events.send(AgentEvent::SpentTokens(spent)).await;
+    }
+}
+
+/// Runs the edit `command` asks for, if any, and returns what to send the
+/// CLI: a fresh listing after an edit, so the change shows. Awaited inside
+/// the driver loop: the CLI's output waits in the pipe meanwhile, and an
+/// edit takes a moment.
+async fn edit(
+    editor: &CliEditor,
+    translator: &Translator,
+    events: &async_channel::Sender<AgentEvent>,
+    command: SessionCommand,
+) -> SessionCommand {
+    match command {
+        SessionCommand::SetSkillState { name, state } => {
+            edit_skill(editor, translator, events, name, state).await;
+            SessionCommand::RefreshSkills
+        }
+        SessionCommand::EditHook(edit) => {
+            edit_hook(editor, translator, events, &edit).await;
+            SessionCommand::RefreshHooks
+        }
+        command => command,
+    }
+}
+
+async fn edit_skill(
+    editor: &CliEditor,
+    translator: &Translator,
+    events: &async_channel::Sender<AgentEvent>,
+    name: String,
+    state: SkillState,
+) {
+    let edit = translator.skill_edit(&name, state);
+    if let Err(error) = editor.run("edit-skill-overrides", &edit).await {
+        let _ = events
+            .send(AgentEvent::SkillStateFailed { name, error })
+            .await;
+    }
+}
+
+async fn edit_hook(
+    editor: &CliEditor,
+    translator: &Translator,
+    events: &async_channel::Sender<AgentEvent>,
+    edit: &HookEdit,
+) {
+    let error = editor
+        .run("edit-hook", &translator.hook_edit(edit))
+        .await
+        .err();
+    let _ = events.send(AgentEvent::HookEdited { error }).await;
+}
+
+async fn forward(
+    stdin: &mut ChildStdin,
+    translator: &mut Translator,
+    command: SessionCommand,
+) -> std::io::Result<()> {
+    match translator.on_command(command) {
+        Some(message) => write(stdin, &message).await,
+        None => Ok(()),
+    }
+}
+
+async fn send_all(events: &async_channel::Sender<AgentEvent>, batch: Vec<AgentEvent>) {
+    for event in batch {
+        let _ = events.send(event).await;
+    }
+}
+
+pub(crate) async fn write(stdin: &mut ChildStdin, message: &Value) -> std::io::Result<()> {
+    let mut line = message.to_string();
+    line.push('\n');
+    stdin.write_all(line.as_bytes()).await?;
+    stdin.flush().await
+}

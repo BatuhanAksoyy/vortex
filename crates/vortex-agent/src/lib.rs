@@ -32,7 +32,7 @@ pub use hooks::{Hook, HookEdit, HookEvent, HookScope, Hooks, StoredHook};
 pub use install::{Cli, Install, Method, fetch, is_newer, parse_version};
 pub use message::{Message, Picture, aside};
 pub use one_shot::OneShot;
-pub use past::{PastMessage, PastSession};
+pub use past::{Deletion, FoundSession, Lifespan, PastMessage, PastSession, snippet};
 pub use permission::{Decision, PermissionRequest, Question, QuestionOption, Remember, RuleScope};
 pub use program::Program;
 pub use provider::Provider;
@@ -111,6 +111,24 @@ pub trait AgentBackend {
     /// The messages of stored conversation `session_id`, oldest first, as a
     /// reopened chat shows them.
     fn past_messages(&self, cwd: &Path, session_id: &str) -> Pending<Vec<PastMessage>>;
+
+    /// The conversations stored for `cwd` in which `words` were said, by the
+    /// user or the agent; none for a harness that cannot be searched.
+    fn search_sessions(&self, _cwd: &Path, _words: &str) -> Pending<Vec<FoundSession>> {
+        Box::pin(async { Ok(Vec::new()) })
+    }
+
+    /// Deletes stored conversation `session_id`; `None` for a harness that
+    /// keeps every one.
+    fn delete_session(&self, _cwd: &Path, _session_id: &str) -> Option<Deletion> {
+        None
+    }
+
+    /// How long the harness keeps a conversation of `cwd` that is not used;
+    /// `None` when it keeps them all, or does not say.
+    fn session_lifespan(&self, _cwd: &Path) -> Pending<Option<Lifespan>> {
+        Box::pin(async { Ok(None) })
+    }
 
     /// Whether Vortex can add a separate sign-in for this harness.
     fn supports_accounts(&self) -> bool {

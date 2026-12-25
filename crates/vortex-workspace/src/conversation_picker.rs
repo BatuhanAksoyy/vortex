@@ -1,13 +1,17 @@
 //! The conversations page a chat opens from its name, over the chat like
-//! its subagents and processes: the sidebar's conversations, searchable by
-//! name, under the same day headings. A click switches to one.
+//! its subagents and processes: the project's conversations under day
+//! headings, searchable by name and by what was said. A click switches to
+//! one.
 
+mod choosing;
+mod deleting;
+mod lifespan;
+mod menu;
+mod row;
+mod search;
 mod worktrees;
 
-use std::{
-    path::{Path, PathBuf},
-    time::SystemTime,
-};
+use std::path::PathBuf;
 
 use gpui_kit::prelude::*;
 use gpui_kit::{
@@ -23,12 +27,16 @@ use gpui_kit::{
     div, rems,
 };
 use vortex_agent::PastSession;
-use vortex_chat::scale::{ScaledButton as _, ScaledText as _};
+use vortex_chat::{
+    Backends,
+    scale::{ScaledButton as _, ScaledText as _},
+};
 
-use crate::session_list::{Elsewhere, SessionList, SessionListEvent, day_group, heading, stamp};
+use crate::session_list::{SessionList, SessionListEvent, day_group, heading};
 
 const SEARCH_REMS: f32 = 16.0;
 const NONE_MATCH: &str = "No conversations match the search.";
+const LOOKING: &str = "Looking in what was said…";
 
 pub enum ConversationPickerEvent {
     Pick {
@@ -45,8 +53,17 @@ pub struct ConversationPicker {
     current: Option<String>,
     search: Entity<InputState>,
     focus: FocusHandle,
+    /// The folder whose conversations these are, and who holds them.
+    project: PathBuf,
+    backends: Option<Backends>,
     kept: Vec<worktrees::Kept>,
     kept_load: Option<Task<()>>,
+    told: search::Told,
+    lifespans: Vec<lifespan::Of>,
+    /// Those chosen to be deleted together, the last chosen last.
+    chosen: Vec<String>,
+    /// Whether the rows say whose each is: more than one harness has some.
+    several: bool,
     _subscriptions: [Subscription; 2],
 }
 
@@ -56,15 +73,21 @@ impl ConversationPicker {
     pub fn new(
         sessions: Entity<SessionList>,
         current: Option<String>,
+        project: PathBuf,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
         let search = cx.new(|cx| InputState::new(window, cx).placeholder("Search conversations"));
         let subscriptions = [
-            cx.observe(&sessions, |_, _, cx| cx.notify()),
-            cx.subscribe(&search, |_, _, event: &InputEvent, cx| {
+            cx.observe(&sessions, |this, _, cx| {
+                this.name_kept(cx);
+                cx.notify();
+            }),
+            cx.subscribe(&search, |this, _, event: &InputEvent, cx| {
                 if matches!(event, InputEvent::Change) {
-                    cx.notify();
+                    // What no longer shows must not be deleted unseen.
+                    this.choose_none(cx);
+                    this.look(cx);
                 }
             }),
         ];
@@ -73,10 +96,24 @@ impl ConversationPicker {
             current,
             search,
             focus: cx.focus_handle(),
+            project,
+            backends: None,
             kept: Vec::new(),
             kept_load: None,
+            told: search::Told::default(),
+            lifespans: Vec::new(),
+            chosen: Vec::new(),
+            several: false,
             _subscriptions: subscriptions,
         }
+    }
+
+    /// Reads from `backends` what the project's own list does not hold.
+    pub fn reading(mut self, backends: Option<Backends>, cx: &mut Context<Self>) -> Self {
+        self.backends = backends;
+        self.read_worktrees(cx);
+        self.read_lifespans(cx);
+        self
     }
 
     /// The page, not its search, as the processes page does, so Escape
@@ -85,20 +122,29 @@ impl ConversationPicker {
         self.focus.clone()
     }
 
-    fn on_key(event: &KeyDownEvent, cx: &mut Context<Self>) {
-        if event.keystroke.key == "escape" {
+    /// Leaves what is chosen first, then the page.
+    pub fn back(&mut self, cx: &mut Context<Self>) {
+        if self.chosen.is_empty() {
             cx.emit(ConversationPickerEvent::Close);
+        } else {
+            self.choose_none(cx);
+        }
+    }
+
+    fn on_key(&mut self, event: &KeyDownEvent, cx: &mut Context<Self>) {
+        if event.keystroke.key == "escape" {
+            self.back(cx);
             cx.stop_propagation();
         }
     }
 
-    fn pick(&mut self, session: &PastSession, worktree: Option<PathBuf>, cx: &mut Context<Self>) {
-        if self.current.as_deref() == Some(session.id.as_str()) {
+    fn pick(&mut self, held: &menu::Held, cx: &mut Context<Self>) {
+        if self.current.as_deref() == Some(held.session.id.as_str()) {
             cx.emit(ConversationPickerEvent::Close);
         } else {
             cx.emit(ConversationPickerEvent::Pick {
-                session: session.clone(),
-                worktree,
+                session: held.session.clone(),
+                worktree: held.folder.clone(),
             });
         }
     }
@@ -132,71 +178,16 @@ impl ConversationPicker {
             )
     }
 
-    /// One held in a `worktree`, given by its folder and branch, says which.
-    fn row(
-        &self,
-        session: &PastSession,
-        worktree: Option<(&Path, &str)>,
-        window: &Window,
-        cx: &Context<Self>,
-    ) -> AnyElement {
-        let theme = cx.theme();
-        let current = self.current.as_deref() == Some(session.id.as_str());
-        let running = self.sessions.read(cx).is_running(&session.id);
-        let this = window.window_handle();
-        let elsewhere = if crate::windows::showing_elsewhere(&session.id, this, cx).is_some() {
-            Some(Elsewhere::Window)
-        } else {
-            session.open_elsewhere.then_some(Elsewhere::Program)
-        };
-        let hover = theme.secondary.opacity(0.5);
-        let picked = session.clone();
-        let folder = worktree.map(|(folder, _)| folder.to_path_buf());
-        let branch = worktree.map(|(_, branch)| {
-            div()
-                .flex_none()
-                .text_caption()
-                .text_color(theme.muted_foreground)
-                .child(branch.to_owned())
-        });
-        h_flex()
-            .id(SharedString::from(format!("conversation-{}", session.id)))
-            .test_support()
-            .aria_label(SharedString::from(session.title.clone()))
-            .gap_2()
-            .px_2()
-            .py_1p5()
-            .rounded(theme.radius)
-            .cursor_pointer()
-            .hover(move |style| style.bg(hover))
-            .when(current, |this| {
-                this.bg(theme.secondary).font_weight(FontWeight::MEDIUM)
-            })
-            .on_click(cx.listener(move |this, _, _, cx| this.pick(&picked, folder.clone(), cx)))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .truncate()
-                    .child(session.title.clone()),
-            )
-            .children(branch)
-            .child(stamp(session, running, elsewhere, SystemTime::now(), cx))
-            .into_any_element()
-    }
-
     /// The conversations matching the search, under their day headings;
     /// those in worktrees come first.
     fn rows(&self, window: &Window, cx: &Context<Self>) -> Vec<AnyElement> {
-        let query = self.search.read(cx).value().trim().to_lowercase();
-        let matches = |session: &PastSession| {
-            query.is_empty() || session.title.to_lowercase().contains(&query)
-        };
+        let words = self.sought(cx);
         let today = jiff::Zoned::now().date();
-        let mut shown = self.kept_rows(matches, window, cx);
+        let mut shown = self.kept_rows(&words, window, cx);
         let mut last_group = None;
         let sessions = self.sessions.read(cx).sessions();
-        for session in sessions.iter().filter(|session| matches(session)) {
+        let matching = sessions.iter();
+        for session in matching.filter(|session| self.matches(session, None, &words)) {
             let group = day_group(session.updated_at, today);
             if last_group != Some(group) {
                 last_group = Some(group);
@@ -211,8 +202,13 @@ impl ConversationPicker {
     /// search matches none.
     fn note(&self, none_shown: bool, cx: &App) -> Option<String> {
         let list = self.sessions.read(cx);
-        list.note()
-            .or_else(|| (none_shown && !list.sessions().is_empty()).then(|| NONE_MATCH.to_owned()))
+        let none_match = none_shown && !list.sessions().is_empty();
+        let none = if self.told.is_looking() {
+            LOOKING
+        } else {
+            NONE_MATCH
+        };
+        list.note().or_else(|| none_match.then(|| none.to_owned()))
     }
 }
 
@@ -246,6 +242,7 @@ impl ConversationPicker {
 
 impl Render for ConversationPicker {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.several = self.of_several(cx);
         let theme = cx.theme();
         let rows = self.rows(window, cx);
         let note = self.note(rows.is_empty(), cx).map(|note| {
@@ -263,7 +260,7 @@ impl Render for ConversationPicker {
             .id("conversations")
             .test_support()
             .track_focus(&self.focus)
-            .on_key_down(cx.listener(|_, event, _, cx| Self::on_key(event, cx)))
+            .on_key_down(cx.listener(|this, event, _, cx| this.on_key(event, cx)))
             .size_full()
             .rounded(theme.radius_lg)
             .border_1()
@@ -284,5 +281,9 @@ impl Render for ConversationPicker {
                     .children(note)
                     .children(rows),
             )
+            .map(|page| match self.chosen_bar(cx) {
+                Some(bar) => page.child(bar),
+                None => page.children(self.lifespan_notes(cx)),
+            })
     }
 }

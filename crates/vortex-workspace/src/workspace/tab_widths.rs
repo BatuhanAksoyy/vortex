@@ -8,6 +8,7 @@ use gpui_kit::{
 };
 
 use super::Workspace;
+use crate::chat_panel::Among;
 
 /// What the strip's buttons and a tab's own edges take.
 const BUTTONS: f32 = 130.;
@@ -25,13 +26,18 @@ fn name_width(tabs: usize, strip: Pixels) -> Pixels {
 impl Workspace {
     /// Tells each tab how it stands among the others.
     pub(super) fn sync_tabs(&self, cx: &mut Context<Self>) {
-        let only = self.chats.len() == 1;
         let mut projects = self.chats.iter().map(|tab| tab.panel.read(cx).project());
         let first = projects.next();
         let one_project = projects.all(|project| Some(project) == first);
+        let mut agents = self.chats.iter().map(|tab| tab.panel.read(cx).agent(cx));
+        let first = agents.next();
+        let among = Among {
+            alone: self.chats.len() == 1,
+            one_project,
+            several_harnesses: agents.any(|agent| Some(agent) != first),
+        };
         for tab in &self.chats {
-            tab.panel
-                .update(cx, |panel, cx| panel.set_among(only, one_project, cx));
+            tab.panel.update(cx, |panel, cx| panel.set_among(among, cx));
         }
         let mut groups = Vec::new();
         if let Some(tree) = self.dock.read(cx).layout(DockPlacement::Center) {

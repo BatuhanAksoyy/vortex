@@ -14,6 +14,7 @@ mod conversations {
 
     use super::common::{Stored, chats, click, labels, no_accounts, open_in, pick, spawned};
 
+    mod listed;
     mod two_windows;
     mod worktrees;
 

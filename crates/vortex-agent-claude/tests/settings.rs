@@ -7,7 +7,7 @@ mod settings {
 
     use serde_json::{Value, json};
     use vortex_agent::{FieldKind, HarnessField};
-    use vortex_agent_claude::settings_ask::{settings, write_in};
+    use vortex_agent_claude::settings_ask::{lifespan, settings, write_in};
 
     /// The `get_settings` reply the capture recorded.
     fn reply() -> Value {
@@ -52,6 +52,23 @@ mod settings {
                 .any(|field| field.key.starts_with("modelSettings")),
             "deeper objects only the file edits"
         );
+    }
+
+    #[test]
+    fn conversations_are_kept_as_long_as_the_settings_say() {
+        let mut reply = reply();
+        let keeps = |reply: &Value| {
+            let keeps = lifespan(&settings(reply)).unwrap();
+            (keeps.days, keeps.setting.is_some())
+        };
+        assert_eq!(keeps(&reply), (30, true), "unset");
+        reply["effective"]["cleanupPeriodDays"] = json!(90);
+        for source in reply["sources"].as_array_mut().unwrap() {
+            if source["source"] == "projectSettings" {
+                source["settings"]["cleanupPeriodDays"] = json!(90);
+            }
+        }
+        assert_eq!(keeps(&reply), (90, false), "Vortex changes the user's");
     }
 
     #[test]

@@ -4,8 +4,8 @@ use anyhow::{Context as _, bail};
 use async_process::{Child, ChildStdin, Stdio};
 use futures::{AsyncBufReadExt as _, AsyncReadExt as _, StreamExt as _, io::BufReader, stream};
 use vortex_agent::{
-    AgentBackend, AgentEvent, Features, PastMessage, PastSession, Pending, Program, Provider,
-    Refusals, Session, SessionCommand, SessionSpec, SignIn, Steering,
+    AgentBackend, AgentEvent, Deletion, Features, PastMessage, PastSession, Pending, Program,
+    Provider, Refusals, Session, SessionCommand, SessionSpec, SignIn, Steering,
 };
 
 use crate::{
@@ -92,6 +92,16 @@ impl AgentBackend for AcpBackend {
         let (agent, program) = (self.agent, self.program.path());
         let (cwd, id) = (cwd.to_owned(), id.to_owned());
         Box::pin(async move { history::read(agent, &program, &cwd, &id).await })
+    }
+
+    fn delete_session(&self, cwd: &Path, id: &str) -> Option<Deletion> {
+        if self.agent != Agent::OpenCode {
+            return None;
+        }
+        let (program, cwd, id) = (self.program.path(), cwd.to_owned(), id.to_owned());
+        Some(Deletion::ForGood(Box::pin(async move {
+            history::delete(&program, &cwd, &id).await
+        })))
     }
 
     fn supports_accounts(&self) -> bool {

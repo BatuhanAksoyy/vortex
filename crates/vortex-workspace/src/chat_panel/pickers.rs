@@ -69,7 +69,7 @@ impl ChatPanel {
         if let Some((page, _)) = &self.projects {
             page.update(cx, |page, cx| page.back(window, cx));
         } else if let Some((page, _)) = &self.picker {
-            page.update(cx, |_, cx| cx.emit(ConversationPickerEvent::Close));
+            page.update(cx, ConversationPicker::back);
         } else if let Some((review, _)) = &self.review {
             review.update(cx, |review, cx| review.back(window, cx));
         } else {
@@ -91,11 +91,7 @@ impl ChatPanel {
         let project = self.project.read(cx).root().to_path_buf();
         let backends = self.chat.read(cx).backends().cloned();
         let picker = cx.new(|cx| {
-            ConversationPicker::new(sessions, current, window, cx).with_worktrees_of(
-                &project,
-                backends.as_ref(),
-                cx,
-            )
+            ConversationPicker::new(sessions, current, project, window, cx).reading(backends, cx)
         });
         let subscription = cx.subscribe_in(&picker, window, |this, _, event, window, cx| {
             this.close_picker(window, cx);

@@ -37,12 +37,13 @@ mod tab_menu;
 
 pub use event::ChatPanelEvent;
 pub(crate) use mark::Mark;
-pub(crate) use title::tab_title;
+pub(crate) use title::{Among, tab_title};
 pub use turn_commit::others::Uncommitted;
 
 use crate::{
-    commit_review::CommitReview, conversation_picker::ConversationPicker, project::Project,
-    project_picker::ProjectPicker, terminal::TerminalTabs,
+    commit_review::CommitReview, conversation_picker::ConversationPicker,
+    harness_mark::harness_mark, project::Project, project_picker::ProjectPicker,
+    terminal::TerminalTabs,
 };
 
 pub struct ChatPanel {
@@ -225,6 +226,8 @@ impl Panel for ChatPanel {
         let terminals = self.has_terminals(cx);
         let (panel, chat) = (cx.entity().downgrade(), self.chat.clone());
         let name = self.name(cx);
+        let several = self.tab.among.several_harnesses;
+        let harness = several.then(|| harness_mark("chat-tab-harness", self.agent(cx), cx));
         h_flex()
             .id("chat-tab-title")
             .test_support()
@@ -236,6 +239,7 @@ impl Panel for ChatPanel {
             .gap_1p5()
             .when_some(self.tab.width, gpui_kit::Styled::w)
             .children(self.mark(cx))
+            .children(harness)
             .child(name)
             .children(self.worktree_mark())
             .when(terminals, |this| {
@@ -247,7 +251,7 @@ impl Panel for ChatPanel {
                         .tooltip(|window, cx| Tooltip::new("Has terminals").build(window, cx)),
                 )
             })
-            .when(self.tab.alone || running || terminals, |this| {
+            .when(self.tab.among.alone || running || terminals, |this| {
                 this.child(Self::close_button(cx))
             })
             .context_menu(move |menu, window, cx| tab_menu::build(menu, &panel, &chat, window, cx))

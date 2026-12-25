@@ -6,6 +6,7 @@ mod cache;
 mod messages;
 mod notes;
 mod running;
+mod search;
 mod spent;
 mod subagents;
 
@@ -23,6 +24,7 @@ use vortex_agent::{PastMessage, PastSession};
 pub use cache::last_prompt_tokens;
 pub use messages::messages;
 pub use running::open_elsewhere;
+pub use search::search;
 pub use spent::spent;
 
 /// How much of each file's start and end the list reads, as the extension
@@ -110,6 +112,15 @@ pub fn read(dirs: &[PathBuf], id: &str) -> anyhow::Result<Vec<PastMessage>> {
     let (dir, text) = stored(dirs, id)?;
     let agents = subagents::load(&dir.join(id).join("subagents"));
     Ok(subagents::weave(messages(&text), agents))
+}
+
+/// Everything the CLI keeps of conversation `id`: its file, and the folder of
+/// its subagents and long outputs.
+pub fn files(dirs: &[PathBuf], id: &str) -> Vec<PathBuf> {
+    let kept = dirs
+        .iter()
+        .flat_map(|dir| [dir.join(format!("{id}.jsonl")), dir.join(id)]);
+    kept.filter(|path| path.exists()).collect()
 }
 
 /// The file of conversation `id`, from the first of `dirs` that has it, and

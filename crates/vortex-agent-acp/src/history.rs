@@ -1,8 +1,10 @@
 use std::{path::Path, time::SystemTime};
 
+use async_process::{Command, Stdio};
 use jiff::Timestamp;
 use serde_json::{Value, json};
 use vortex_agent::{Message, PastMessage, PastSession};
+use vortex_sys::NoConsole as _;
 
 use crate::{
     Agent,
@@ -35,6 +37,21 @@ pub async fn list(agent: Agent, program: &Path, cwd: &Path) -> anyhow::Result<Ve
     }
     sessions.sort_by_key(|session| std::cmp::Reverse(session.updated_at));
     Ok(sessions)
+}
+
+/// Deletes `OpenCode`'s session `id` and those of its subagents.
+pub async fn delete(program: &Path, cwd: &Path, id: &str) -> anyhow::Result<()> {
+    let mut command = Command::new(program);
+    command
+        .no_console()
+        .args(["session", "delete", id])
+        .current_dir(cwd)
+        .stdin(Stdio::null())
+        .kill_on_drop(true);
+    let answered = command.output().await?;
+    let error = String::from_utf8_lossy(&answered.stderr);
+    anyhow::ensure!(answered.status.success(), "{}", error.trim());
+    Ok(())
 }
 
 /// `None` for a subagent's session, which is a part of the one it is told
