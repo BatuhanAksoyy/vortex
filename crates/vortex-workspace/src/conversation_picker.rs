@@ -79,11 +79,10 @@ impl ConversationPicker {
         }
     }
 
-    /// Focuses the page, not its search, as the processes page does, so
-    /// Escape works at once.
-    pub fn focus(page: &Entity<Self>, window: &mut Window, cx: &mut App) {
-        let focus = page.read(cx).focus.clone();
-        window.focus(&focus, cx);
+    /// The page, not its search, as the processes page does, so Escape
+    /// works at once.
+    pub fn focus_handle(&self) -> FocusHandle {
+        self.focus.clone()
     }
 
     fn on_key(event: &KeyDownEvent, cx: &mut Context<Self>) {

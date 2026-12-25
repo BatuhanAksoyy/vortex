@@ -9,17 +9,47 @@ pub struct Row<'a> {
     pub depth: usize,
 }
 
-/// Each subagent above those it started, in the order it started them; of
-/// the main agent's, the newest first, after those with one running.
-pub fn rows(agents: &Subagents) -> Vec<Row<'_>> {
-    let idle = |agent: &Subagent| {
-        agent.end.is_some() && agents.below(agent.id).iter().all(|it| it.end.is_some())
-    };
+/// How soon one is listed: one that waits for the user first, and one with
+/// nothing running below it last.
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+enum Rank {
+    Waiting,
+    Running,
+    Ended,
+}
+
+fn rank(agent: &Subagent, agents: &Subagents) -> Rank {
+    let mut all = agents.below(agent.id);
+    all.push(agent);
+    if all.iter().any(|it| it.asking.is_some()) {
+        Rank::Waiting
+    } else if all.iter().any(|it| it.end.is_none()) {
+        Rank::Running
+    } else {
+        Rank::Ended
+    }
+}
+
+/// The main agent's in the order they are listed, by rank and the newest
+/// first. Those `held` stay as they were, so nothing moves away from under
+/// the pointer.
+pub fn order(agents: &Subagents, held: &[EntryId]) -> Vec<EntryId> {
     let mut outer: Vec<_> = agents.children(None).collect();
     outer.reverse();
-    outer.sort_by_key(|agent| idle(agent));
+    outer.sort_by_key(|agent| rank(agent, agents));
+    let place = |id| held.iter().position(|it| *it == id).unwrap_or(held.len());
+    outer.sort_by_key(|agent| place(agent.id));
+    outer.iter().map(|agent| agent.id).collect()
+}
+
+/// Each subagent above those it started, in the order it started them; the
+/// main agent's as [`order`] has them.
+pub fn rows<'a>(agents: &'a Subagents, held: &[EntryId]) -> Vec<Row<'a>> {
     let mut rows = Vec::with_capacity(agents.len());
-    for agent in outer {
+    for agent in order(agents, held)
+        .into_iter()
+        .filter_map(|id| agents.get(id))
+    {
         add(agent, 0, agents, &mut rows);
     }
     rows
@@ -48,7 +78,9 @@ pub fn step(rows: &[Row], shown: Option<EntryId>, down: bool) -> Option<EntryId>
 
 #[cfg(test)]
 mod tests {
-    use vortex_agent::{AgentEvent, SubagentChange, SubagentEnd, SubagentEvent, ToolCall};
+    use vortex_agent::{
+        AgentEvent, PermissionRequest, SubagentChange, SubagentEnd, SubagentEvent, ToolCall,
+    };
 
     use super::*;
     use crate::transcript::Transcript;
@@ -82,6 +114,34 @@ mod tests {
     }
 
     #[test]
+    fn one_that_waits_comes_first_unless_the_order_is_held() {
+        let mut transcript = Transcript::default();
+        for id in ["a", "b", "c"] {
+            start(&mut transcript, id, None);
+        }
+        let named = |transcript: &Transcript, held: &[EntryId]| {
+            let rows = rows(transcript.subagents(), held);
+            let names = rows.iter().map(|row| row.agent.description.clone());
+            names.collect::<Vec<_>>()
+        };
+        let held = order(transcript.subagents(), &[]);
+        assert_eq!(named(&transcript, &[]), ["c", "b", "a"]);
+        transcript.apply(AgentEvent::PermissionRequest(PermissionRequest {
+            id: "ask".into(),
+            tool: "Bash".into(),
+            input: serde_json::json!({}),
+            description: None,
+            remember: None,
+            questions: Vec::new(),
+            subagent: Some("a".into()),
+        }));
+        end(&mut transcript, "c");
+        assert_eq!(named(&transcript, &[]), ["a", "b", "c"]);
+        start(&mut transcript, "d", None);
+        assert_eq!(named(&transcript, &held), ["c", "b", "a", "d"]);
+    }
+
+    #[test]
     fn each_is_listed_under_the_one_that_started_it() {
         let mut transcript = Transcript::default();
         start(&mut transcript, "busy", None);
@@ -92,7 +152,7 @@ mod tests {
         for id in ["busy", "busy-a", "busy-b", "done"] {
             end(&mut transcript, id);
         }
-        let rows = rows(transcript.subagents());
+        let rows = rows(transcript.subagents(), &[]);
         let listed: Vec<_> = rows
             .iter()
             .map(|row| (row.agent.description.as_str(), row.depth))

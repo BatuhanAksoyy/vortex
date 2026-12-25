@@ -25,20 +25,36 @@ const MAX_COLUMNS: u16 = 500;
 
 /// The chat's size as last drawn; none before.
 #[derive(Clone, Default)]
-pub struct Fit(Rc<Cell<Size<Pixels>>>);
+pub struct Fit {
+    chat: Rc<Cell<Size<Pixels>>>,
+    /// With what stands beside it.
+    room: Rc<Cell<Size<Pixels>>>,
+}
 
 impl Fit {
     #[must_use]
     pub fn is_compact(&self) -> bool {
-        is_compact(self.0.get())
+        is_compact(self.chat.get())
     }
 
     pub fn is_tight(&self) -> bool {
-        is_tight(self.0.get())
+        is_tight(self.chat.get())
     }
 
     pub fn size(&self) -> Size<Pixels> {
-        self.0.get()
+        self.chat.get()
+    }
+
+    pub fn room(&self) -> Size<Pixels> {
+        self.room.get()
+    }
+
+    /// Measures the chat with what stands beside it.
+    pub fn room_probe(&self) -> impl IntoElement + use<> {
+        let room = self.room.clone();
+        canvas(move |bounds, _, _| room.set(bounds.size), |_, (), _, _| {})
+            .absolute()
+            .size_full()
     }
 
     /// About how many characters a tool's box shows in a row, which ends
@@ -57,7 +73,7 @@ impl Fit {
     /// Measures the element it is the first child of, which is as wide as
     /// the chat whatever the chat holds, and redraws when the answer changes.
     pub fn probe(&self) -> impl IntoElement + use<> {
-        let size = self.0.clone();
+        let size = self.chat.clone();
         canvas(
             move |bounds, window, _| {
                 let before = size.replace(bounds.size);

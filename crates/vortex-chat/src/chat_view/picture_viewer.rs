@@ -37,17 +37,19 @@ impl ChatView {
         cx.notify();
     }
 
-    fn close_picture(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn close_picture(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         if self.viewer.shown.take().is_none() {
-            return;
+            return false;
         }
-        // Back to what was under it: the subagents view, or the box.
-        let focus = match &self.agents {
-            Some(agents) => agents.read(cx).focus_handle(),
-            None => self.composer.read(cx).focus_handle(cx),
-        };
-        window.focus(&focus, cx);
+        // Back to what was under it: another page, or the box.
+        window.focus(&self.focus_handle(cx), cx);
         cx.notify();
+        true
+    }
+
+    pub(super) fn picture_focus(&self) -> Option<FocusHandle> {
+        self.viewer.shown.as_ref()?;
+        Some(self.viewer.focus.clone())
     }
 
     fn on_viewer_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
@@ -71,7 +73,9 @@ impl ChatView {
             .test_support()
             .track_focus(&self.viewer.focus)
             .on_key_down(cx.listener(Self::on_viewer_key))
-            .on_click(cx.listener(|this, _, window, cx| this.close_picture(window, cx)))
+            .on_click(cx.listener(|this, _, window, cx| {
+                this.close_picture(window, cx);
+            }))
             .occlude()
             .w(size.width)
             .h(size.height)

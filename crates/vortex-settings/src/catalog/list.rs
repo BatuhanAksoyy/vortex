@@ -302,6 +302,13 @@ pub const CATALOG: &[Entry] = &[
     ),
     entry(
         Chat,
+        "agents.claude_subagent_model",
+        "Claude Code subagent model",
+        "What every subagent runs on, in chats started from then on.",
+        Choice(super::SUBAGENT_MODELS),
+    ),
+    entry(
+        Chat,
         "agents.claude_path",
         "Claude Code program",
         "The claude program to run, as a path. Empty looks on PATH and where \

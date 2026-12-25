@@ -29,15 +29,14 @@ impl ChatView {
         let closed = cx.subscribe_in(&page, window, |this, _, event, window, cx| match event {
             ProcessesDialogEvent::Close => this.close_processes(window, cx),
         });
-        ProcessesDialog::focus(&page, window, cx);
+        window.focus(&page.read(cx).focus_handle(), cx);
         self.processes_page = Some((page, closed));
         cx.notify();
     }
 
     fn close_processes(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.processes_page.take().is_some() {
-            let composer = self.composer.read(cx).focus_handle(cx);
-            window.focus(&composer, cx);
+            window.focus(&self.focus_handle(cx), cx);
             cx.notify();
         }
     }

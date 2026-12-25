@@ -85,6 +85,26 @@ mod conversations {
         }
         click(cx, window, "chat-title");
         assert!(has(cx, window, "conversations-overlay"));
+
+        // Gone to another tab and back, the page still has the keyboard.
+        let away = cx
+            .update_window(window, |_, window, cx| {
+                window.render_frame(cx);
+                let tabs = window.find_all("chat-tab-title");
+                let mut tabs = tabs.iter().map(|tab| tab.bounds().center());
+                tabs.find(|tab| !front.contains(tab)).expect("tab")
+            })
+            .expect("window");
+        let mut visual = gpui_kit::VisualTestContext::from_window(window, cx);
+        for tab in [away, other] {
+            visual.simulate_click(tab, gpui_kit::Modifiers::default());
+            visual.run_until_parked();
+        }
+        assert!(has(cx, window, "conversations-overlay"));
+        cx.update_window(window, |_, window, cx| window.press("escape", cx))
+            .expect("window");
+        cx.run_until_parked();
+        assert!(!has(cx, window, "conversations-overlay"));
     }
 
     #[gpui_kit::test]

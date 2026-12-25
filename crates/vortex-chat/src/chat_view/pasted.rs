@@ -3,7 +3,8 @@
 
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    ClipboardItem, Context, Entity, FontWeight, SharedString, TestSupportExt, Window, actions,
+    App, ClipboardItem, Context, Entity, FocusHandle, Focusable as _, FontWeight, SharedString,
+    TestSupportExt, Window, actions,
     component::{
         ActiveTheme, IconName,
         button::{Button, ButtonVariants},
@@ -99,9 +100,9 @@ impl ChatView {
     }
 
     /// Puts the open paste away with what was changed in it.
-    fn close_pasted(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn close_pasted(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let Some(Open { index, text }) = self.pasted.open.take() else {
-            return;
+            return false;
         };
         let text = text.read(cx).value().to_string();
         if text.trim().is_empty() {
@@ -112,6 +113,12 @@ impl ChatView {
         self.composer
             .update(cx, |composer, cx| composer.focus(window, cx));
         cx.notify();
+        true
+    }
+
+    pub(super) fn pasted_focus(&self, cx: &App) -> Option<FocusHandle> {
+        let Open { text, .. } = self.pasted.open.as_ref()?;
+        Some(text.read(cx).focus_handle(cx))
     }
 
     fn move_pasted_to_box(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -203,7 +210,9 @@ impl ChatView {
                     .ghost()
                     .control_icon(IconName::Close)
                     .tooltip("Close")
-                    .on_click(cx.listener(|this, _, window, cx| this.close_pasted(window, cx))),
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.close_pasted(window, cx);
+                    })),
             )
     }
 }

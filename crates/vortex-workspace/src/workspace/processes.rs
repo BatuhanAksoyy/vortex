@@ -68,7 +68,7 @@ impl Workspace {
         let closed = cx.subscribe_in(&page, window, |this, _, event, window, cx| match event {
             ProcessesDialogEvent::Close => this.close_processes(window, cx),
         });
-        ProcessesDialog::focus(&page, window, cx);
+        window.focus(&page.read(cx).focus_handle(), cx);
         self.processes_page = Some((page, closed));
         cx.notify();
     }

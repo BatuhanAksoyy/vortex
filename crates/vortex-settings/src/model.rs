@@ -241,6 +241,9 @@ pub struct AgentSettings {
     /// Whether Claude Code sessions may drive the user's own Chrome. Only
     /// the user's own settings count.
     pub claude_in_chrome: bool,
+    /// The model every subagent of Claude Code runs on; empty leaves it to
+    /// the CLI.
+    pub claude_subagent_model: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]

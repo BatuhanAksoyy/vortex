@@ -210,23 +210,15 @@ fn open(opening: Opening, cx: &mut App) -> bool {
         folder, key, notes, ..
     } = opening;
     let opened = gpui_kit::open_window(options, cx, move |window, cx| {
+        let backends = backends(&programs);
+        let backend = backends.get("claude");
         let Programs {
             claude,
             codex,
             opencode,
             antigravity,
-            claude_in_chrome,
+            ..
         } = programs;
-        let backend: Rc<dyn vortex_agent::AgentBackend> =
-            Rc::new(ClaudeBackend::new(claude.clone()).with_chrome(claude_in_chrome));
-        let codex_backend: Rc<dyn vortex_agent::AgentBackend> =
-            Rc::new(CodexBackend::new(codex.clone()));
-        let opencode_backend: Rc<dyn vortex_agent::AgentBackend> =
-            Rc::new(AcpBackend::new(Agent::OpenCode, opencode.clone()));
-        let antigravity_backend: Rc<dyn vortex_agent::AgentBackend> =
-            Rc::new(AcpBackend::new(Agent::Antigravity, antigravity.clone()));
-        let others = vec![codex_backend, opencode_backend, antigravity_backend];
-        let backends = Backends::new(backend.clone(), others);
         let claude_cli = Arc::new(ClaudeCli::new(claude));
         let claude_version = cx.new(|cx| CliVersion::new(claude_cli, cx));
         let codex_cli = Arc::new(CodexCli::new(codex));
@@ -261,6 +253,22 @@ fn open(opening: Opening, cx: &mut App) -> bool {
         log::error!("cannot open a Vortex window: {error:#}");
     }
     opened.is_ok()
+}
+
+/// Every harness Vortex runs, Claude Code first.
+fn backends(programs: &Programs) -> Backends {
+    let claude = ClaudeBackend::new(programs.claude.clone())
+        .with_chrome(programs.claude_in_chrome.clone())
+        .with_subagent_model(programs.claude_subagent_model.clone());
+    let acp = |agent, program: &vortex_agent::Program| -> Rc<dyn vortex_agent::AgentBackend> {
+        Rc::new(AcpBackend::new(agent, program.clone()))
+    };
+    let others = vec![
+        Rc::new(CodexBackend::new(programs.codex.clone())),
+        acp(Agent::OpenCode, &programs.opencode),
+        acp(Agent::Antigravity, &programs.antigravity),
+    ];
+    Backends::new(Rc::new(claude), others)
 }
 
 /// Where `place` says, on its display while that is still there; a window

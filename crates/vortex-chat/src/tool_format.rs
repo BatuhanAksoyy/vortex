@@ -1,10 +1,14 @@
 //! How tool calls read in the chat: a short argument for the row header, a
 //! one-line result summary, and for file edits the removed and added lines.
 
-use std::{fmt::Write as _, path::Path};
+mod lookup;
+
+use std::path::Path;
 
 use serde_json::Value;
 use vortex_agent::ToolCall;
+
+pub use lookup::Lookup;
 
 use crate::{browser_step, decided};
 
@@ -191,8 +195,22 @@ pub fn terminal_screen<'a>(tool: &str, output: &'a str) -> Option<Screen<'a>> {
     })
 }
 
-/// The text after `└` under a finished tool row.
-pub fn summary(tool: &str, output: &str) -> String {
+/// The text after `└` under a finished tool row: what went wrong, or what it
+/// came to.
+pub fn outcome(tool: &str, output: &str, is_error: bool) -> String {
+    if is_error {
+        first_said(output).unwrap_or("Failed").to_owned()
+    } else {
+        summary(tool, output)
+    }
+}
+
+fn first_said(output: &str) -> Option<&str> {
+    let mut lines = output.lines().map(str::trim);
+    lines.find(|line| !line.is_empty())
+}
+
+fn summary(tool: &str, output: &str) -> String {
     let count = output.lines().count();
     if let Some(summary) = browser_step::summary(tool, output) {
         return summary;
@@ -208,61 +226,7 @@ pub fn summary(tool: &str, output: &str) -> String {
         }
         // Codex tells what it looked for, not what it found.
         "WebSearch" if output.trim().is_empty() => "Searched the web".to_owned(),
-        _ => output
-            .lines()
-            .map(str::trim)
-            .find(|line| !line.is_empty())
-            .unwrap_or("No output")
-            .to_owned(),
-    }
-}
-
-/// What a call that only looks something up in the project does.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Lookup {
-    Read,
-    Search,
-    /// A step in the browser.
-    Page,
-}
-
-impl Lookup {
-    pub fn of(tool: &str) -> Option<Self> {
-        match tool {
-            "Read" => Some(Self::Read),
-            "Grep" | "Glob" | "LS" => Some(Self::Search),
-            _ => browser_step::browser_tool(tool).map(|_| Self::Page),
-        }
-    }
-
-    /// `all` in words: `Read 3 files, made 2 searches`.
-    pub fn said(all: &[Self]) -> String {
-        let count = |kind| all.iter().filter(|it| **it == kind).count();
-        let read = match count(Self::Read) {
-            0 => None,
-            files => Some(format!("Read {}", plural(files, "file"))),
-        };
-        let searched = match count(Self::Search) {
-            0 => None,
-            times if read.is_some() => Some(format!("made {}", searches(times))),
-            times => Some(format!("Made {}", searches(times))),
-        };
-        let looked = [read, searched].into_iter().flatten();
-        let mut said = looked.collect::<Vec<_>>().join(", ");
-        let steps = count(Self::Page);
-        if steps > 0 {
-            let used = if said.is_empty() { "Used" } else { ", used" };
-            let _ = write!(said, "{used} the browser, {}", plural(steps, "step"));
-        }
-        said
-    }
-}
-
-fn searches(count: usize) -> String {
-    if count == 1 {
-        "1 search".to_owned()
-    } else {
-        format!("{count} searches")
+        _ => first_said(output).unwrap_or("No output").to_owned(),
     }
 }
 
@@ -359,6 +323,13 @@ mod tests {
         assert_eq!(search("/project"), "retry", "the project goes unsaid");
         assert_eq!(search("/project/src"), "retry in src");
         assert_eq!(search("/elsewhere"), "retry in /elsewhere");
+    }
+
+    #[test]
+    fn a_failed_call_says_what_went_wrong() {
+        let failed = |output| outcome("Read", output, true);
+        assert_eq!(failed("\nFile does not exist."), "File does not exist.");
+        assert_eq!(failed(""), "Failed");
     }
 
     #[test]

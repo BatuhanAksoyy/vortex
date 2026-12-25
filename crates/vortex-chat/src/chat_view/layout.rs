@@ -8,7 +8,8 @@ use std::time::SystemTime;
 
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyElement, Context, ExternalPaths, Hsla, StyleRefinement, TestSupportExt, Window, canvas,
+    AnyElement, AnyView, Context, Div, ExternalPaths, Hsla, StyleRefinement, TestSupportExt,
+    Window, canvas,
     component::{
         ActiveTheme,
         input::Search,
@@ -42,6 +43,9 @@ impl ChatView {
             spinner::Doing::Compacting
         } else if let Some(retry) = self.transcript.retrying() {
             spinner::Doing::Retrying(failure::waiting(retry, SystemTime::now()))
+        } else if let Some(doing) = spinner::Doing::subagents(self.transcript.subagents().running())
+        {
+            doing
         } else {
             spinner::Doing::Turn(self.transcript.turns())
         }
@@ -272,41 +276,16 @@ fn marked(id: EntryId, mark: Hsla, row: AnyElement, cx: &gpui_kit::App) -> AnyEl
         .into_any_element()
 }
 
-impl Render for ChatView {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        self.sync_scrollbar(window, cx);
-        let prompt = self.prompt.as_ref().map(|prompt| prompt.view.clone());
-        let composer = self
-            .prompt
-            .as_ref()
-            .is_none_or(|prompt| prompt.above_draft)
-            .then(|| self.render_composer(window, cx));
+impl ChatView {
+    fn render_chat(
+        &self,
+        prompt: Option<AnyView>,
+        composer: Option<AnyElement>,
+        cx: &mut Context<Self>,
+    ) -> Div {
         v_flex()
-            .id("chat")
-            .test_support()
-            .key_context("Chat")
-            .on_key_down(cx.listener(Self::on_chat_key))
-            .on_action(cx.listener(|this, _: &PageUp, _, cx| this.page_up(cx)))
-            .on_action(cx.listener(|this, _: &PageDown, _, cx| this.page_down(cx)))
-            .on_action(cx.listener(|this, _: &GoToStart, window, cx| {
-                this.on_go_to(false, window, cx);
-            }))
-            .on_action(cx.listener(|this, _: &GoToEnd, window, cx| {
-                this.on_go_to(true, window, cx);
-            }))
-            .on_action(cx.listener(|this, _: &PreviousMessage, _, cx| this.previous_message(cx)))
-            .on_action(cx.listener(|this, _: &NextMessage, _, cx| this.next_message(cx)))
-            .on_action(cx.listener(|this, _: &Search, window, cx| this.open_find(window, cx)))
-            .on_action(cx.listener(|this, _: &PasteAsText, window, cx| {
-                this.paste_as_text(window, cx);
-            }))
-            .drag_over::<ExternalPaths>(|style, _, _, cx| style.bg(cx.theme().drop_target))
-            .on_drop(cx.listener(|this, paths: &ExternalPaths, _, cx| {
-                this.attach_paths(paths.paths().to_vec(), cx);
-            }))
             .relative()
             .size_full()
-            .bg(cx.theme().background)
             .child(self.fit.probe())
             .child(self.render_header(cx))
             .children(self.render_look_bar(cx))
@@ -332,7 +311,49 @@ impl Render for ChatView {
                         ),
                 ),
             )
-            .children(self.render_agents(cx))
+    }
+}
+
+impl Render for ChatView {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.sync_scrollbar(window, cx);
+        let prompt = self.prompt.as_ref().map(|prompt| prompt.view.clone());
+        let composer = self
+            .prompt
+            .as_ref()
+            .is_none_or(|prompt| prompt.above_draft)
+            .then(|| self.render_composer(window, cx));
+        let covered = self.agents.is_some() && !self.agents_beside(cx);
+        let (over, under) = if covered {
+            (prompt, None)
+        } else {
+            (None, prompt)
+        };
+        let chat = Self::under_pages(self.render_chat(under, composer, cx), cx);
+        self.with_agents(chat, over, cx)
+            .id("chat")
+            .test_support()
+            .key_context("Chat")
+            .on_key_down(cx.listener(Self::on_chat_key))
+            .on_action(cx.listener(|this, _: &PageUp, _, cx| this.page_up(cx)))
+            .on_action(cx.listener(|this, _: &PageDown, _, cx| this.page_down(cx)))
+            .on_action(cx.listener(|this, _: &GoToStart, window, cx| {
+                this.on_go_to(false, window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &GoToEnd, window, cx| {
+                this.on_go_to(true, window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &PreviousMessage, _, cx| this.previous_message(cx)))
+            .on_action(cx.listener(|this, _: &NextMessage, _, cx| this.next_message(cx)))
+            .on_action(cx.listener(|this, _: &Search, window, cx| this.open_find(window, cx)))
+            .on_action(cx.listener(|this, _: &PasteAsText, window, cx| {
+                this.paste_as_text(window, cx);
+            }))
+            .drag_over::<ExternalPaths>(|style, _, _, cx| style.bg(cx.theme().drop_target))
+            .on_drop(cx.listener(|this, paths: &ExternalPaths, _, cx| {
+                this.attach_paths(paths.paths().to_vec(), cx);
+            }))
+            .bg(cx.theme().background)
             .children(self.render_processes(cx))
             .children(self.render_open_paste(cx))
             .children(self.render_picture_viewer(window, cx))

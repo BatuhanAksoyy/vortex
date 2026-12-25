@@ -2,6 +2,8 @@
 //! does now, what it was asked and its tool calls, with ways to its
 //! transcript and to stop it; for the conversation, its agents by state.
 
+use std::time::SystemTime;
+
 use gpui_kit::prelude::*;
 use gpui_kit::{
     AnyElement, Context, Div, FontWeight, SharedString, TestSupportExt, WeakEntity,
@@ -17,15 +19,13 @@ use gpui_kit::{
 };
 use vortex_agent::ToolCall;
 
-use super::{
-    AgentsDialog, ChatView, Page,
-    state::{State, main_state},
-};
+use super::{AgentsDialog, ChatView, Page, main_state};
 use crate::{
     entry_view::links,
     literal::literal_markdown,
     scale::{ScaledButton as _, ScaledText as _},
-    subagent_view, tool_format,
+    subagent_view::{self, state::State},
+    tool_format,
     transcript::{EntryId, Step, StopAttempt, Subagent, Transcript},
 };
 
@@ -112,7 +112,7 @@ fn main_card(chat: &ChatView, cx: &Context<AgentsDialog>) -> Div {
     let noun = if agents.len() == 1 { "agent" } else { "agents" };
     let counts = State::ALL.into_iter().filter_map(|state| {
         let count = (agents.iter())
-            .filter(|agent| State::of(agent, transcript) == state)
+            .filter(|agent| State::of(agent) == state)
             .count();
         (count > 0).then(|| muted(format!("{count} {}", state.label().to_lowercase()), cx))
     });
@@ -131,7 +131,7 @@ fn agent_card(
     cx: &Context<AgentsDialog>,
 ) -> Div {
     let transcript = &chat.transcript;
-    let state = State::of(agent, transcript);
+    let state = State::of(agent);
     let running = agent.end.is_none();
     let calls: Vec<_> = calls(agent).collect();
     let call_rows: Vec<_> = (calls.iter())
@@ -225,8 +225,10 @@ fn started_by(agent: &Subagent, transcript: &Transcript) -> String {
 }
 
 fn usage(agent: &Subagent) -> Option<String> {
-    let usage = agent.usage.as_ref()?;
-    Some(subagent_view::usage_parts(usage).join(" · "))
+    let used = agent.usage.iter().flat_map(subagent_view::usage_parts);
+    let took = agent.took(SystemTime::now()).map(crate::clock::took);
+    let parts: Vec<String> = used.chain(took).collect();
+    (!parts.is_empty()).then(|| parts.join(" · "))
 }
 
 /// Its tool calls, each with whether it is still running.
@@ -242,11 +244,8 @@ fn activity(agent: &Subagent, chat: &ChatView, cx: &Context<AgentsDialog>) -> Op
     if agent.end.is_some() {
         return None;
     }
-    if let Some(tool) = chat.transcript.waits_for(agent) {
-        let text = format!(
-            "Waiting for your permission to use {}. Answer it in the chat.",
-            tool_format::title(tool)
-        );
+    if let Some(tool) = &agent.asking {
+        let text = subagent_view::waits_for(tool);
         return Some(div().text_color(cx.theme().warning).child(text));
     }
     let now = calls(agent).filter(|(_, running)| *running).last();

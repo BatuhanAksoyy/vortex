@@ -43,6 +43,10 @@ pub(crate) use vortex_agent::PARENT_SESSION_VARS;
 
 /// Claude Code's switch for loading MCP tools' schemas only when asked for.
 const TOOL_SEARCH: &str = "ENABLE_TOOL_SEARCH";
+const SUBAGENT_MODEL: &str = "CLAUDE_CODE_SUBAGENT_MODEL";
+/// Without it the model is only for subagents that name none, and leaves
+/// out the CLI's own Explore and Plan.
+const SUBAGENT_MODEL_FOR_ALL: &str = "CLAUDE_CODE_SUBAGENT_MODEL_FORCE";
 
 pub struct ClaudeBackend {
     program: vortex_agent::Program,
@@ -55,6 +59,9 @@ pub struct ClaudeBackend {
     /// Whether sessions get Claude in Chrome, the user's own browser; read
     /// as each one starts.
     chrome: Rc<Cell<bool>>,
+    /// The model every subagent runs on; empty leaves it to the CLI. Read
+    /// as each session starts.
+    subagent_model: Rc<RefCell<String>>,
 }
 
 impl ClaudeBackend {
@@ -64,6 +71,7 @@ impl ClaudeBackend {
             config: history::config_dir(),
             children: RefCell::default(),
             chrome: Rc::default(),
+            subagent_model: Rc::default(),
         }
     }
 
@@ -71,6 +79,12 @@ impl ClaudeBackend {
     #[must_use]
     pub fn with_chrome(mut self, chrome: Rc<Cell<bool>>) -> Self {
         self.chrome = chrome;
+        self
+    }
+
+    #[must_use]
+    pub fn with_subagent_model(mut self, model: Rc<RefCell<String>>) -> Self {
+        self.subagent_model = model;
         self
     }
 
@@ -162,6 +176,11 @@ impl AgentBackend for ClaudeBackend {
         // in the environment stands.
         if std::env::var_os(TOOL_SEARCH).is_none() {
             command.env(TOOL_SEARCH, "true");
+        }
+        let subagents = self.subagent_model.borrow();
+        if !subagents.is_empty() {
+            command.env(SUBAGENT_MODEL, subagents.as_str());
+            command.env(SUBAGENT_MODEL_FOR_ALL, "1");
         }
         let child = command
             .spawn()

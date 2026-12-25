@@ -265,7 +265,7 @@ impl Workspace {
                 ProjectPickerEvent::Forget(folder) => this.forget_folder(folder),
                 ProjectPickerEvent::Close => {}
             });
-        ProjectPicker::focus(&page, window, cx);
+        window.focus(&page.read(cx).focus_handle(cx), cx);
         self.start_page = Some((page, subscription));
         self.sync_brand(cx);
         // With no project, only the user's own settings apply.

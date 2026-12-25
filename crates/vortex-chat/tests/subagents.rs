@@ -92,7 +92,7 @@ mod subagents {
         });
         assert_eq!(
             label(&harness, cx, "subagent-status-2"),
-            "Reading note.txt · 1 tool · 14.3k tokens · 1.2s"
+            "1.2s · Reading note.txt · 1 tool · 14.3k tokens"
         );
         assert!(
             harness.with_window(cx, |window, _| window.try_find_by_label("Read").is_none()),
@@ -114,7 +114,7 @@ mod subagents {
                 usage: Some(usage),
             }),
         );
-        assert!(label(&harness, cx, "subagent-status-2").starts_with("Done · 1 tool"));
+        assert!(label(&harness, cx, "subagent-status-2").starts_with("Done · 1.2s · 1 tool"));
         harness.emit(cx, AgentEvent::PromptTokens(PromptTokens::default()));
         assert_eq!(
             harness.status(cx),

@@ -126,7 +126,7 @@ impl ChatView {
         if answering || (in_composer && !has_draft) {
             let focus = match &self.prompt {
                 Some(prompt) => prompt.focus.clone(),
-                None => self.composer.read(cx).focus_handle(cx),
+                None => self.focus_handle(cx),
             };
             window.focus(&focus, cx);
         }

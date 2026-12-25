@@ -3,7 +3,11 @@
 
 use std::path::PathBuf;
 
-use gpui_kit::{AppContext as _, Context, Focusable as _, Window};
+use gpui_kit::prelude::*;
+use gpui_kit::{
+    App, Context, Div, FocusHandle, Focusable as _, KeyDownEvent, Window, component::input::Escape,
+    div,
+};
 
 use super::{ChatPanel, ChatPanelEvent};
 use crate::{
@@ -40,9 +44,38 @@ impl ChatPanel {
                 | ProjectPickerEvent::Close => {}
             }
         });
-        ProjectPicker::focus(&page, window, cx);
+        window.focus(&page.read(cx).focus_handle(cx), cx);
         self.projects = Some((page, subscription));
         cx.notify();
+    }
+
+    /// Where the keyboard goes in the panel: to the page over the chat, if
+    /// one is open.
+    pub(super) fn keyboard(&self, cx: &App) -> FocusHandle {
+        if let Some((page, _)) = &self.projects {
+            page.read(cx).focus_handle(cx)
+        } else if let Some((page, _)) = &self.picker {
+            page.read(cx).focus_handle()
+        } else if let Some((review, _)) = &self.review {
+            review.read(cx).focus_handle()
+        } else {
+            self.chat.read(cx).focus_handle(cx)
+        }
+    }
+
+    /// Escape pressed in the chat under a page is the page's, and stops no
+    /// turn.
+    pub(super) fn leave_page(&self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if let Some((page, _)) = &self.projects {
+            page.update(cx, |page, cx| page.back(window, cx));
+        } else if let Some((page, _)) = &self.picker {
+            page.update(cx, |_, cx| cx.emit(ConversationPickerEvent::Close));
+        } else if let Some((review, _)) = &self.review {
+            review.update(cx, |review, cx| review.back(window, cx));
+        } else {
+            return false;
+        }
+        true
     }
 
     fn close_projects(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -73,7 +106,7 @@ impl ChatPanel {
                 });
             }
         });
-        ConversationPicker::focus(&picker, window, cx);
+        window.focus(&picker.read(cx).focus_handle(), cx);
         self.picker = Some((picker, subscription));
         cx.notify();
     }
@@ -83,5 +116,22 @@ impl ChatPanel {
             self.chat.read(cx).focus_handle(cx).focus(window, cx);
             cx.notify();
         }
+    }
+
+    /// Holds the chat, under what opens over it.
+    pub(super) fn under_pages(cx: &Context<Self>) -> Div {
+        div()
+            .flex_1()
+            .min_h_0()
+            .capture_action(cx.listener(|this, _: &Escape, window, cx| {
+                if this.leave_page(window, cx) {
+                    cx.stop_propagation();
+                }
+            }))
+            .capture_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
+                if event.keystroke.key == "escape" && this.leave_page(window, cx) {
+                    cx.stop_propagation();
+                }
+            }))
     }
 }

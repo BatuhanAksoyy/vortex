@@ -121,18 +121,29 @@ pub enum Doing {
     Compacting,
     /// Waiting to ask its server again, in these words.
     Retrying(String),
+    /// Its subagents work; how many, in words.
+    Subagents(String),
     /// Nothing: the user has something to answer first.
     Waiting,
 }
 
 impl Doing {
+    pub fn subagents(running: usize) -> Option<Self> {
+        let said = match running {
+            0 => return None,
+            1 => "1 subagent running".to_owned(),
+            _ => format!("{running} subagents running"),
+        };
+        Some(Self::Subagents(said))
+    }
+
     /// What the row says, without its ellipsis.
     #[must_use]
     pub fn words(&self) -> &str {
         match self {
             Self::Turn(turn) => VERBS[turn % VERBS.len()],
             Self::Compacting => "Compacting the conversation",
-            Self::Retrying(words) => words,
+            Self::Retrying(words) | Self::Subagents(words) => words,
             Self::Waiting => "Waiting for your answer",
         }
     }
@@ -161,6 +172,14 @@ pub fn render(frame: usize, doing: &Doing, context: &EntryContext, cx: &App) -> 
                 .id("chat-doing")
                 .test_support()
                 .aria_label(SharedString::from(verb.to_owned()))
+                .when(matches!(doing, Doing::Subagents(_)), |this| {
+                    let view = context.view.clone();
+                    this.cursor_pointer()
+                        .hover(Styled::underline)
+                        .on_click(move |_, window, cx| {
+                            let _ = view.update(cx, |chat, cx| chat.open_agents(None, window, cx));
+                        })
+                })
                 .child(format!("{verb}…")),
         )
         .into_any_element()

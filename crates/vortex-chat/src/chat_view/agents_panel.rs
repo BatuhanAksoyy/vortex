@@ -1,6 +1,6 @@
 //! The subagents button in the composer strip. It counts the subagents
-//! running, with a dot lit while any does, and opens, over this chat alone,
-//! the view that lists them all.
+//! running, with a dot lit while any does, and opens the view that lists them
+//! all (`pages` puts it over this chat, or beside it).
 
 use gpui_kit::prelude::*;
 use gpui_kit::{
@@ -9,12 +9,14 @@ use gpui_kit::{
         ActiveTheme, Disableable as _,
         button::{Button, ButtonVariants},
     },
-    div,
 };
 
 use vortex_agent::SessionCommand;
 
-use super::{ChatView, agents_dialog::AgentsDialog};
+use super::{
+    ChatView,
+    agents_dialog::{AgentsDialog, tree},
+};
 use crate::{
     scale::ScaledButton as _,
     transcript::{EntryId, Status},
@@ -50,6 +52,12 @@ impl ChatView {
         cx: &mut Context<Self>,
     ) {
         let chat = cx.entity();
+        let first = || {
+            tree::order(self.transcript.subagents(), &[])
+                .first()
+                .copied()
+        };
+        let shown = shown.or_else(first);
         let dialog = cx.new(|cx| AgentsDialog::new(&chat, shown, cx));
         let focus = dialog.read(cx).focus_handle();
         window.focus(&focus, cx);
@@ -81,27 +89,9 @@ impl ChatView {
 
     pub(super) fn close_agents(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.agents.take().is_some() {
-            let composer = self.composer.read(cx).focus_handle(cx);
-            window.focus(&composer, cx);
+            window.focus(&self.focus_handle(cx), cx);
             cx.notify();
         }
-    }
-
-    /// The subagents view over the transcript and composer of this chat;
-    /// the backdrop keeps clicks from reaching the chat under it, while
-    /// other chats stay usable.
-    pub(super) fn render_agents(&self, cx: &Context<Self>) -> Option<impl IntoElement + use<>> {
-        let dialog = self.agents.clone()?;
-        Some(
-            div()
-                .id("chat-agents-overlay")
-                .absolute()
-                .inset_0()
-                .p_3()
-                .occlude()
-                .bg(cx.theme().overlay)
-                .child(dialog),
-        )
     }
 
     /// Opens the card of subagent `id`, and those around it, and scrolls to
@@ -120,7 +110,6 @@ impl ChatView {
     }
 }
 
-/// `3 agents running`, or `5 agents` once all are done.
 /// How many subagents run, out of all the conversation started.
 fn tooltip(running: usize, total: usize) -> String {
     match total {

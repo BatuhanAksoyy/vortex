@@ -14,7 +14,7 @@ use gpui_kit::{
 };
 use vortex_agent::SubagentEnd;
 
-use super::{AgentsDialog, ChatView};
+use super::{AgentsDialog, CORNER_ROOM, ChatView};
 use crate::{
     agent_state::tokens,
     entry_view::links,
@@ -38,7 +38,7 @@ pub fn render(
         chat: weak_chat,
         inner: &inner,
     };
-    let steps: Vec<_> = (agent.steps.iter().enumerate())
+    let steps: Vec<_> = (agent.steps_before_report().iter().enumerate())
         .map(|(index, step)| {
             let step_id = SharedString::from(format!("chat-agent-step-{id}-{index}"));
             subagent_view::step_row(step, step_id, &place, cx)
@@ -69,8 +69,8 @@ fn title(agent: &Subagent, cx: &Context<AgentsDialog>) -> impl IntoElement + use
     h_flex()
         .items_start()
         .gap_2()
-        .pr_6()
-        .child(small_dot(agent.end, cx))
+        .pr(CORNER_ROOM)
+        .child(small_dot(agent, cx))
         .child(
             div()
                 .flex_1()
@@ -119,7 +119,7 @@ fn above(
         h_flex()
             .flex_wrap()
             .gap_1()
-            .pr_6()
+            .pr(CORNER_ROOM)
             .text_color(cx.theme().muted_foreground)
             .children(above.collect::<Vec<_>>()),
     )
@@ -146,7 +146,7 @@ fn inner_row(id: EntryId, agents: &Subagents, cx: &Context<AgentsDialog>) -> Any
         .cursor_pointer()
         .hover(move |style| style.bg(hover))
         .on_click(cx.listener(move |this, _, _, cx| this.show(id, cx)))
-        .child(small_dot(agent.end, cx))
+        .child(small_dot(agent, cx))
         .child(
             v_flex()
                 .flex_1()

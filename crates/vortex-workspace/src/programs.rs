@@ -1,7 +1,11 @@
 //! The harnesses' CLI programs, which every window's chats and status bar
 //! share, run from where the settings say or else found where they are.
 
-use std::{cell::Cell, path::PathBuf, rc::Rc};
+use std::{
+    cell::{Cell, RefCell},
+    path::PathBuf,
+    rc::Rc,
+};
 
 use gpui_kit::{App, BorrowAppContext as _, Global};
 use vortex_agent::Program;
@@ -39,6 +43,8 @@ pub struct Programs {
     pub antigravity: Program,
     /// Whether Claude Code starts with Claude in Chrome.
     pub claude_in_chrome: Rc<Cell<bool>>,
+    /// The model Claude Code's subagents run on; empty for its own choice.
+    pub claude_subagent_model: Rc<RefCell<String>>,
 }
 
 impl Global for Programs {}
@@ -51,6 +57,7 @@ impl Default for Programs {
             opencode: Program::new("opencode", OPENCODE_KNOWN),
             antigravity: Program::new("agy", ANTIGRAVITY_KNOWN),
             claude_in_chrome: Rc::default(),
+            claude_subagent_model: Rc::default(),
         }
     }
 }
@@ -70,6 +77,9 @@ pub fn apply(agents: &AgentSettings, cx: &mut App) {
         return;
     };
     programs.claude_in_chrome.set(agents.claude_in_chrome);
+    programs
+        .claude_subagent_model
+        .replace(agents.claude_subagent_model.clone());
     let claude = programs.claude.choose(chosen(&agents.claude_path));
     let codex = programs.codex.choose(chosen(&agents.codex_path));
     let opencode = programs.opencode.choose(chosen(&agents.opencode_path));

@@ -1,11 +1,13 @@
 //! A subagent's card on the timeline: what it was asked, how far it got and
 //! what it used, and, expanded, its own steps and report.
 
-use std::{path::Path, time::Duration};
+pub mod state;
+
+use std::{path::Path, time::SystemTime};
 
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyElement, App, FontWeight, Hsla, SharedString, TestSupportExt, WeakEntity,
+    AnyElement, App, FontWeight, SharedString, TestSupportExt, WeakEntity,
     assets::IconName as Lucide,
     component::{
         ActiveTheme, Icon,
@@ -18,17 +20,19 @@ use gpui_kit::{
 };
 use vortex_agent::{SubagentEnd, SubagentUsage};
 
+use state::State;
+
 use crate::{
     ChatView,
     agent_state::tokens,
+    clock,
     entry_view::{EntryContext, links, sub_line, timeline_row, toggle_card},
     pictures,
     scale::{ScaledButton as _, ScaledIcon as _, ScaledText as _},
-    spinner, tool_format,
+    tool_format,
     transcript::{EntryId, Step, Subagent, Subagents},
 };
 
-const DOT_SIZE: f32 = 7.;
 /// Centres a dot on the first line of small text.
 const DOT_TOP: f32 = 6.;
 
@@ -37,7 +41,7 @@ pub fn render(context: &EntryContext, cx: &App) -> AnyElement {
     let Some(agent) = context.agents.get(context.id) else {
         return div().into_any_element();
     };
-    timeline_row(dot(agent.end, cx), context, cx)
+    timeline_row(State::of(agent).color(cx), context, cx)
         .children(card(agent, context, cx))
         .into_any_element()
 }
@@ -50,7 +54,7 @@ fn inner_card(id: EntryId, context: &EntryContext, cx: &App) -> AnyElement {
     h_flex()
         .items_start()
         .gap_2()
-        .child(small_dot(agent.end, cx))
+        .child(small_dot(agent, cx))
         .child(
             v_flex()
                 .flex_1()
@@ -133,24 +137,9 @@ fn header(agent: &Subagent, expanded: bool, context: &EntryContext, cx: &App) ->
         .into_any_element()
 }
 
-pub fn small_dot(end: Option<SubagentEnd>, cx: &App) -> impl IntoElement + use<> {
-    div()
-        .flex_none()
-        .mt(px(DOT_TOP))
-        .size(px(DOT_SIZE))
-        .rounded_full()
-        .bg(dot(end, cx))
-}
-
-/// Orange while it runs, then the colour of how it ended.
-pub fn dot(end: Option<SubagentEnd>, cx: &App) -> Hsla {
-    let theme = cx.theme();
-    match end {
-        None => spinner::accent(cx),
-        Some(SubagentEnd::Completed) => theme.success,
-        Some(SubagentEnd::Failed) => theme.danger,
-        Some(SubagentEnd::Stopped) => theme.muted_foreground,
-    }
+/// How it stands, beside the first line of its row.
+pub fn small_dot(agent: &Subagent, cx: &App) -> impl IntoElement + use<> {
+    State::of(agent).dot(cx).mt(px(DOT_TOP))
 }
 
 /// Its status, and how many subagents are below it.
@@ -173,22 +162,54 @@ pub fn below_label(total: usize, running: usize) -> Option<String> {
     }
 }
 
-/// `Reading note.txt · 1 tool · 14.4k tokens · 1.2s`, or how it ended.
+/// `8 of 12 done · 214k tokens`, of all together.
+pub fn summary(agents: &Subagents) -> String {
+    let done = agents.len() - agents.running();
+    let used: u64 = agents
+        .iter()
+        .filter_map(|agent| agent.usage)
+        .map(|usage| usage.tokens)
+        .sum();
+    let used = (used > 0).then(|| format!("{} tokens", tokens(used)));
+    std::iter::once(format!("{done} of {} done", agents.len()))
+        .chain(used)
+        .collect::<Vec<_>>()
+        .join(" · ")
+}
+
+/// `1m 12s · Reading note.txt · 1 tool · 14.4k tokens` while it runs, the
+/// time first as a narrow row cuts the rest; or how it ended, then what it
+/// took.
 pub fn status(agent: &Subagent) -> String {
-    let state = match agent.end {
-        None if agent.asking => "Waiting for you".into(),
-        None => agent.activity.clone().unwrap_or_else(|| "Starting…".into()),
-        Some(SubagentEnd::Completed) => "Done".into(),
-        Some(SubagentEnd::Failed) => "Failed".into(),
-        Some(SubagentEnd::Stopped) => "Stopped".into(),
+    let state = State::of(agent);
+    let says = match (state, &agent.asking) {
+        (State::Waiting, Some(tool)) => waits_for(tool),
+        (State::Working, _) => agent.activity.clone().unwrap_or_else(|| "Starting…".into()),
+        (State::Finished, _) => "Done".into(),
+        _ => state.label().into(),
     };
-    std::iter::once(state)
+    let took = agent.took(SystemTime::now()).map(clock::took);
+    let first = if agent.end.is_none() && state != State::Waiting {
+        [took, Some(says)]
+    } else {
+        [Some(says), took]
+    };
+    (first.into_iter().flatten())
         .chain(agent.usage.iter().flat_map(usage_parts))
         .collect::<Vec<_>>()
         .join(" · ")
 }
 
-pub fn usage_parts(usage: &SubagentUsage) -> [String; 3] {
+/// What one that asked waits for.
+pub fn waits_for(tool: &str) -> String {
+    match tool {
+        "AskUserQuestion" | "ExitPlanMode" => "Waiting for your answer".to_owned(),
+        _ => format!("Waiting for your permission: {}", tool_format::title(tool)),
+    }
+}
+
+/// What it used, its time aside.
+pub fn usage_parts(usage: &SubagentUsage) -> [String; 2] {
     let calls = if usage.tool_uses == 1 {
         "tool"
     } else {
@@ -197,7 +218,6 @@ pub fn usage_parts(usage: &SubagentUsage) -> [String; 3] {
     [
         format!("{} {calls}", usage.tool_uses),
         format!("{} tokens", tokens(usage.tokens)),
-        duration(usage.duration),
     ]
 }
 
@@ -219,16 +239,12 @@ fn details(agent: &Subagent, context: &EntryContext, cx: &App) -> impl IntoEleme
         chat: context.view,
         inner: &inner,
     };
-    let steps: Vec<_> = (agent.steps.iter().enumerate())
+    let steps: Vec<_> = (agent.steps_before_report().iter().enumerate())
         .map(|(index, step)| {
             let id = SharedString::from(format!("subagent-step-{}-{index}", agent.id));
             step_row(step, id, &place, cx)
         })
         .collect();
-    let report = agent
-        .summary
-        .clone()
-        .filter(|_| agent.end == Some(SubagentEnd::Completed));
     v_flex()
         .id(("subagent-steps", agent.id))
         .test_support()
@@ -246,7 +262,7 @@ fn details(agent: &Subagent, context: &EntryContext, cx: &App) -> impl IntoEleme
             )
         })
         .children(steps)
-        .children(report.map(|report| {
+        .children(agent.summary.clone().map(|report| {
             let report = TextView::markdown(("subagent-report", agent.id), report);
             links::handle(report, context.view).selectable(true)
         }))
@@ -267,17 +283,14 @@ pub fn step_row(step: &Step, id: SharedString, place: &StepPlace, cx: &App) -> A
     match step {
         Step::Text(text) => div()
             .text_color(theme.muted_foreground)
-            .child(text.clone())
+            .child(links::handle(TextView::markdown(id, text.clone()), place.chat).selectable(true))
             .into_any_element(),
         Step::Message(message) => message_step(message, id, cx),
         Step::Subagent(inner) => (place.inner)(*inner),
         Step::Tool { call, result } => {
             let summary = result.as_ref().map(|result| {
-                sub_line(
-                    &tool_format::summary(&call.name, &result.output),
-                    result.is_error,
-                    cx,
-                )
+                let said = tool_format::outcome(&call.name, &result.output, result.is_error);
+                sub_line(&said, result.is_error, cx)
             });
             let output = result.as_ref().filter(|result| !result.is_error);
             let output = output.map(|result| result.output.as_str());
@@ -315,16 +328,6 @@ pub fn step_row(step: &Step, id: SharedString, place: &StepPlace, cx: &App) -> A
     }
 }
 
-/// `1.9s` under a minute, `2m 5s` above.
-fn duration(duration: Duration) -> String {
-    let seconds = duration.as_secs();
-    if seconds < 60 {
-        format!("{:.1}s", duration.as_secs_f32())
-    } else {
-        format!("{}m {}s", seconds / 60, seconds % 60)
-    }
-}
-
 /// A message the subagent was sent after it started.
 fn message_step(message: &str, id: SharedString, cx: &App) -> AnyElement {
     let theme = cx.theme();
@@ -358,11 +361,5 @@ mod tests {
         assert_eq!(below_label(0, 0), None);
         assert_eq!(below_label(1, 0).as_deref(), Some("1 subagent"));
         assert_eq!(below_label(3, 2).as_deref(), Some("3 subagents, 2 running"));
-    }
-
-    #[test]
-    fn durations_read_in_seconds_then_minutes() {
-        assert_eq!(duration(Duration::from_millis(1_894)), "1.9s");
-        assert_eq!(duration(Duration::from_secs(125)), "2m 5s");
     }
 }

@@ -15,14 +15,6 @@ impl Transcript {
         }
     }
 
-    /// The tool `agent` waits for the user's permission to use.
-    pub fn waits_for(&self, agent: &Subagent) -> Option<&str> {
-        let asked =
-            |request: &&PermissionRequest| request.subagent.as_ref() == Some(&agent.call.id);
-        let request = self.pending.iter().find(asked)?;
-        Some(&request.tool)
-    }
-
     /// Drops the requests of subagents that ended, and the main agent's once
     /// its turn did: the CLI no longer waits for an answer.
     pub(in crate::transcript) fn drop_requests(&mut self, turn_ended: bool) {
@@ -38,12 +30,12 @@ impl Transcript {
         self.mark_asking();
     }
 
-    /// Has each subagent's card say whether it waits for an answer.
+    /// Has each subagent's card say what it waits for the user's word on.
     pub(in crate::transcript) fn mark_asking(&mut self) {
         for agent in self.agents.0.values_mut() {
-            let asks =
-                |request: &PermissionRequest| request.subagent.as_ref() == Some(&agent.call.id);
-            agent.asking = self.pending.iter().any(asks);
+            let mut its = (self.pending.iter())
+                .filter(|request| request.subagent.as_ref() == Some(&agent.call.id));
+            agent.asking = its.next().map(|request| request.tool.clone());
         }
     }
 

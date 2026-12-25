@@ -1,4 +1,5 @@
-//! The subagents view, opened over the chat whose button was pressed:
+//! The subagents view, opened over the chat whose button was pressed, or
+//! beside it, where the list stands above the subagent picked instead:
 //! every subagent of the conversation on the left, under the one that
 //! started it, running ones first, and on the right the one picked, as a
 //! chat of its own: what it was asked, its messages and tool calls, then its
@@ -6,43 +7,32 @@
 
 mod card;
 mod detail;
+mod list;
 mod map;
-mod state;
 pub(super) mod tree;
 
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyElement, App, Context, Entity, FocusHandle, Global, KeyDownEvent, Pixels, SharedString,
-    Subscription, TestSupportExt, WeakEntity, Window,
+    AnyElement, Context, Entity, FocusHandle, KeyDownEvent, Pixels, Subscription, TestSupportExt,
+    WeakEntity, Window,
     assets::IconName as Lucide,
     component::{
         ActiveTheme, IconName,
         button::{Button, ButtonVariants},
-        h_flex,
-        resizable::{ResizableState, h_resizable, resizable_panel},
-        v_flex,
+        h_flex, v_flex,
     },
-    div, px,
+    px,
 };
 
 use super::ChatView;
 use crate::{
-    scale::{ScaledButton as _, ScaledText as _},
-    subagent_view::{self, small_dot},
-    transcript::EntryId,
+    scale::ScaledButton as _,
+    subagent_view::{self, state::State},
+    transcript::{EntryId, Status, Subagents},
 };
-use tree::Row;
 
-const LIST_WIDTH: f32 = 260.;
-/// The list's share of a narrow chat, until the user sizes it.
-const LIST_SHARE: f32 = 0.36;
-const LIST_MIN_WIDTH: f32 = 140.;
-const DETAIL_MIN_WIDTH: f32 = 200.;
-
-/// The list's width as the user last sized it, in any chat.
-struct ListWidth(Pixels);
-
-impl Global for ListWidth {}
+/// What the buttons in the view's corner take of the line under them.
+const CORNER_ROOM: Pixels = px(60.);
 
 /// Each is a step back from the one after it.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -59,8 +49,11 @@ enum Page {
 pub struct AgentsDialog {
     chat: WeakEntity<ChatView>,
     focus: FocusHandle,
-    /// The subagent shown; the first in the list until one is picked.
+    /// The subagent shown, the first in the list at first. It stays when
+    /// the list moves on.
     selected: Option<EntryId>,
+    /// The order the list keeps while the pointer is on it.
+    held: Vec<EntryId>,
     page: Page,
     sections: card::Sections,
     _chat_changed: Subscription,
@@ -72,14 +65,33 @@ impl AgentsDialog {
             chat: chat.downgrade(),
             focus: cx.focus_handle(),
             selected: shown,
+            held: Vec::new(),
             page: Page::List,
             sections: card::Sections::default(),
-            _chat_changed: cx.observe(chat, |_, _, cx| cx.notify()),
+            _chat_changed: cx.observe(chat, |this, chat, cx| {
+                this.follow(chat.read(cx).transcript.subagents());
+                cx.notify();
+            }),
         }
     }
 
     pub fn focus_handle(&self) -> FocusHandle {
         self.focus.clone()
+    }
+
+    /// Another conversation has other subagents.
+    fn follow(&mut self, agents: &Subagents) {
+        if self.selected.is_none_or(|id| agents.get(id).is_none()) {
+            self.selected = tree::order(agents, &[]).first().copied();
+        }
+    }
+
+    fn hold(&mut self, hovered: bool, cx: &mut Context<Self>) {
+        let chat = self.chat.upgrade().filter(|_| hovered);
+        self.held = chat.map_or_else(Vec::new, |chat| {
+            tree::order(chat.read(cx).transcript.subagents(), &self.held)
+        });
+        cx.notify();
     }
 
     fn close(&self, window: &mut Window, cx: &mut Context<Self>) {
@@ -89,10 +101,12 @@ impl AgentsDialog {
     }
 
     fn show_in_chat(&self, id: EntryId, window: &mut Window, cx: &mut Context<Self>) {
-        self.close(window, cx);
-        let _ = self
-            .chat
-            .update(cx, |chat, cx| chat.reveal_subagent(id, cx));
+        let _ = self.chat.update(cx, |chat, cx| {
+            if !chat.agents_beside(cx) {
+                chat.close_agents(window, cx);
+            }
+            chat.reveal_subagent(id, cx);
+        });
     }
 
     fn show(&mut self, id: EntryId, cx: &mut Context<Self>) {
@@ -108,12 +122,14 @@ impl AgentsDialog {
             self.sections = card::Sections::default();
         }
         self.page = page;
+        self.held.clear();
         // The button pressed is gone with its page, and Escape must not be.
         window.focus(&self.focus, cx);
         cx.notify();
     }
 
-    fn back(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    /// Escape: a page back, and from the first out of the view.
+    pub(super) fn back(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         match self.page {
             Page::List => self.close(window, cx),
             Page::Map => self.go(Page::List, window, cx),
@@ -139,7 +155,7 @@ impl AgentsDialog {
         let Some(chat) = self.chat.upgrade() else {
             return;
         };
-        let rows = tree::rows(chat.read(cx).transcript.subagents());
+        let rows = tree::rows(chat.read(cx).transcript.subagents(), &self.held);
         let next = tree::step(&rows, self.selected, down);
         if let Some(id) = next {
             self.show(id, cx);
@@ -160,6 +176,11 @@ impl AgentsDialog {
 impl Render for AgentsDialog {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme();
+        let beside = self
+            .chat
+            .upgrade()
+            .map(|chat| chat.read(cx).agents_beside(cx));
+        let beside = beside.unwrap_or_default();
         let body = h_flex()
             .id("chat-agents-dialog")
             .test_support()
@@ -168,18 +189,20 @@ impl Render for AgentsDialog {
             .relative()
             .size_full()
             .items_start()
-            .rounded(theme.radius_lg)
-            .border_1()
-            .border_color(theme.border)
             .bg(theme.popover)
-            .shadow_lg()
+            .when(!beside, |this| {
+                this.rounded(theme.radius_lg)
+                    .border_1()
+                    .border_color(theme.border)
+                    .shadow_lg()
+            })
             .text_sm();
         let Some(chat) = self.chat.upgrade() else {
             return body;
         };
         let chat = chat.read(cx);
         let shown = match self.page {
-            Page::List => self.list_page(chat, cx),
+            Page::List => self.list_page(chat, beside, cx),
             Page::Map | Page::Card(_) => map::render(chat, cx),
             Page::Transcript(id) => self.transcript_page(id, chat, cx),
         };
@@ -188,26 +211,32 @@ impl Render for AgentsDialog {
             _ => None,
         };
         body.child(shown)
-            .when(card.is_none(), |this| this.child(close_button(cx)))
+            .when(card.is_none(), |this| {
+                this.child(corner(beside, chat.fits_beside(), cx))
+            })
             .children(card)
     }
 }
 
 impl AgentsDialog {
-    fn list_page(&self, chat: &ChatView, cx: &Context<Self>) -> AnyElement {
+    fn list_page(&self, chat: &ChatView, beside: bool, cx: &Context<Self>) -> AnyElement {
         let agents = chat.transcript.subagents();
-        let listed = tree::rows(agents);
+        let listed = tree::rows(agents, &self.held);
         let selected = self
             .selected
             .and_then(|id| agents.get(id))
             .or_else(|| listed.first().map(|row| row.agent));
         let rows: Vec<AnyElement> = listed
             .iter()
-            .map(|row| list_row(*row, selected.map(|agent| agent.id), cx))
+            .map(|row| list::list_row(*row, selected.map(|agent| agent.id), cx))
             .collect();
         let detail = selected.map(|agent| detail::render(agent, chat, &self.chat, cx));
-        let list = list(rows, listed.len(), cx);
-        panels(list, detail, chat, cx).into_any_element()
+        let list = list::list(rows, subagent_view::summary(agents), beside, cx);
+        if beside {
+            list::stacked(list, detail).into_any_element()
+        } else {
+            list::panels(list, detail, chat, cx).into_any_element()
+        }
     }
 
     fn transcript_page(&self, id: EntryId, chat: &ChatView, cx: &Context<Self>) -> AnyElement {
@@ -231,126 +260,43 @@ impl AgentsDialog {
     }
 }
 
-fn close_button(cx: &Context<AgentsDialog>) -> impl IntoElement + use<> {
-    div().absolute().top_2().right_2().child(
-        Button::new("chat-agents-close")
-            .ghost()
-            .row_icon(IconName::Close)
-            .tooltip("Close")
-            .on_click(cx.listener(|this, _, window, cx| this.close(window, cx))),
-    )
-}
-
-fn panels(
-    list: AnyElement,
-    detail: Option<AnyElement>,
-    chat: &ChatView,
-    cx: &App,
-) -> impl IntoElement + use<> {
-    let room = chat.transcript_width.get().0;
-    let usual = room.map_or(px(LIST_WIDTH), |room| px(LIST_WIDTH).min(room * LIST_SHARE));
-    let width = cx.try_global::<ListWidth>().map_or(usual, |kept| kept.0);
-    h_resizable("chat-agents-panels")
-        .child(
-            resizable_panel()
-                .size(width.max(px(LIST_MIN_WIDTH)))
-                .fixed()
-                .size_range(px(LIST_MIN_WIDTH)..Pixels::MAX)
-                .child(list),
-        )
-        .child(
-            resizable_panel()
-                .size_range(px(DETAIL_MIN_WIDTH)..Pixels::MAX)
-                .children(detail),
-        )
-        .on_resize(
-            |state: &Entity<ResizableState>, _: &mut Window, cx: &mut App| {
-                if let Some(width) = state.read(cx).sizes().first().copied() {
-                    cx.set_global(ListWidth(width));
-                }
-            },
-        )
-}
-
-fn list(rows: Vec<AnyElement>, total: usize, cx: &Context<AgentsDialog>) -> AnyElement {
-    let theme = cx.theme();
-    v_flex()
-        .id("chat-agents-list")
-        .test_support()
-        .size_full()
-        .overflow_y_scroll()
-        .p_2()
-        .gap_1()
-        .child(
-            h_flex()
-                .gap_1()
-                .pl_1p5()
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .truncate()
-                        .text_caption()
-                        .text_color(theme.muted_foreground)
-                        .child(format!("Subagents · {total}")),
-                )
-                .child(
-                    Button::new("chat-agents-map-show")
-                        .ghost()
-                        .row_icon(Lucide::Network)
-                        .tooltip("Show the Agent Map")
-                        .on_click(
-                            cx.listener(|this, _, window, cx| this.go(Page::Map, window, cx)),
-                        ),
-                ),
-        )
-        .children(rows)
-        .into_any_element()
-}
-
-fn list_row(row: Row, selected: Option<EntryId>, cx: &Context<AgentsDialog>) -> AnyElement {
-    let theme = cx.theme();
-    let Row { agent, depth } = row;
-    let id = agent.id;
-    let indents = (0..depth).map(|_| {
-        // A line down from each one it is below.
-        div()
-            .flex_none()
-            .self_stretch()
-            .w_3()
-            .ml_1()
-            .border_l_1()
-            .border_color(theme.border)
-    });
+/// The buttons over the view's top right corner.
+fn corner(beside: bool, fits: bool, cx: &Context<AgentsDialog>) -> impl IntoElement + use<> {
+    let (icon, tip) = if beside {
+        (Lucide::Maximize, "Show over the Chat")
+    } else {
+        (Lucide::PanelRightOpen, "Open Beside the Chat")
+    };
     h_flex()
-        .id(SharedString::from(format!("chat-agent-{id}")))
-        .test_support()
-        .aria_label(SharedString::from(agent.description.clone()))
-        .items_start()
-        .gap_2()
-        .px_1p5()
-        .py_1()
-        .rounded(theme.radius)
-        .cursor_pointer()
-        .when(selected == Some(id), |this| this.bg(theme.secondary))
-        .hover(|style| style.bg(theme.secondary))
-        .on_click(cx.listener(move |this, _, _, cx| {
-            this.show(id, cx);
-        }))
-        .children(indents)
-        .child(small_dot(agent.end, cx))
+        .absolute()
+        .top_2()
+        .right_2()
+        .when(fits, |this| {
+            this.child(
+                Button::new("chat-agents-beside")
+                    .ghost()
+                    .row_icon(icon)
+                    .tooltip(tip)
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        let _ = this
+                            .chat
+                            .update(cx, |_, cx| ChatView::put_agents_beside(!beside, cx));
+                    })),
+            )
+        })
         .child(
-            v_flex()
-                .min_w_0()
-                .flex_1()
-                .child(div().truncate().child(agent.description.clone()))
-                .child(
-                    div()
-                        .text_caption()
-                        .truncate()
-                        .text_color(theme.muted_foreground)
-                        .child(subagent_view::status(agent)),
-                ),
+            Button::new("chat-agents-close")
+                .ghost()
+                .row_icon(IconName::Close)
+                .tooltip("Close")
+                .on_click(cx.listener(|this, _, window, cx| this.close(window, cx))),
         )
-        .into_any_element()
+}
+
+fn main_state(chat: &ChatView) -> State {
+    if chat.status() == Status::Running {
+        State::Working
+    } else {
+        State::Idle
+    }
 }

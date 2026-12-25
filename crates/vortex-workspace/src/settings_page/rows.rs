@@ -106,7 +106,10 @@ pub(super) fn as_text(value: &Value) -> String {
 /// The harness a setting of the catalog is about, on whose page it is.
 fn harness_of(key: &str) -> Option<&'static str> {
     Some(match key {
-        "agents.claude_path" | "agents.claude_in_chrome" | "chat.colors.claude" => "claude",
+        "agents.claude_path"
+        | "agents.claude_in_chrome"
+        | "agents.claude_subagent_model"
+        | "chat.colors.claude" => "claude",
         "agents.codex_path" | "chat.colors.codex" => "codex",
         "agents.opencode_path" => "opencode",
         "agents.antigravity_path" => "antigravity",

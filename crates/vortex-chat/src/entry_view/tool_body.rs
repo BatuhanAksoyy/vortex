@@ -65,7 +65,7 @@ pub(super) fn render(
         body.extend(printed(&result.output, result.is_error, context, cx));
     } else {
         body.push(sub_line(
-            &tool_format::summary(&call.name, &result.output),
+            &tool_format::outcome(&call.name, &result.output, result.is_error),
             result.is_error,
             cx,
         ));

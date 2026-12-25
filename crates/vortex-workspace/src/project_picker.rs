@@ -5,8 +5,8 @@ use std::path::{Path, PathBuf};
 
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyElement, App, Context, Entity, EventEmitter, FontWeight, SharedString, Subscription,
-    TestSupportExt, WeakEntity, Window,
+    AnyElement, App, Context, Entity, EventEmitter, FocusHandle, Focusable as _, FontWeight,
+    SharedString, Subscription, TestSupportExt, WeakEntity, Window,
     assets::IconName as Lucide,
     component::{
         ActiveTheme, Icon, IconName,
@@ -90,9 +90,8 @@ impl ProjectPicker {
         self
     }
 
-    pub fn focus(page: &Entity<Self>, window: &mut Window, cx: &mut App) {
-        let search = page.read(cx).search.clone();
-        search.update(cx, |search, cx| search.focus(window, cx));
+    pub fn focus_handle(&self, cx: &App) -> FocusHandle {
+        self.search.read(cx).focus_handle(cx)
     }
 
     /// The folders whose name or place has what is searched for.
@@ -123,8 +122,13 @@ impl ProjectPicker {
         cx.stop_propagation();
     }
 
-    /// Clears the search first, then leaves the page.
     fn on_escape(&mut self, _: &Escape, window: &mut Window, cx: &mut Context<Self>) {
+        self.back(window, cx);
+        cx.stop_propagation();
+    }
+
+    /// Clears the search first, then leaves the page.
+    pub fn back(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !self.search.read(cx).value().is_empty() {
             self.search
                 .update(cx, |search, cx| search.set_value("", window, cx));
@@ -133,7 +137,6 @@ impl ProjectPicker {
         } else if self.current.is_some() {
             cx.emit(ProjectPickerEvent::Close);
         }
-        cx.stop_propagation();
     }
 
     fn forget(&mut self, folder: &Path, cx: &mut Context<Self>) {

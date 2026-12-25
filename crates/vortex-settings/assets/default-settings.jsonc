@@ -112,7 +112,11 @@
     // Start Claude Code with Claude in Chrome, which acts in your own Chrome
     // with your sign-ins, through its extension. A project's settings cannot
     // turn this on.
-    "claude_in_chrome": false
+    "claude_in_chrome": false,
+    // The model every subagent of Claude Code runs on, whatever its own file
+    // or Claude asks for: "haiku", "sonnet", "opus" or "fable". Empty leaves
+    // it to them. Applies to chats started from then on.
+    "claude_subagent_model": ""
   },
   "update": {
     // Look for a newer Vortex on GitHub at start and every few hours.

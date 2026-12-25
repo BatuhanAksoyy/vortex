@@ -13,14 +13,11 @@ use gpui_kit::{
     div, px, rems,
 };
 
-use super::{
-    AgentsDialog, ChatView, Page,
-    state::{State, main_state},
-};
+use super::{AgentsDialog, ChatView, Page, main_state};
 use crate::{
     scale::{ScaledButton as _, ScaledText as _},
-    subagent_view::{self, below_label},
-    transcript::{Subagent, Transcript},
+    subagent_view::{self, below_label, state::State},
+    transcript::{Subagent, Subagents},
 };
 
 const NODE_WIDTH: Rems = rems(16.);
@@ -52,14 +49,14 @@ pub fn render(chat: &ChatView, cx: &Context<AgentsDialog>) -> AnyElement {
             div()
                 .text_caption()
                 .text_color(theme.muted_foreground)
-                .children(below_label(agents.len(), agents.running())),
+                .child(subagent_view::summary(agents)),
         );
     let tree = h_flex()
         .flex_none()
         .items_start()
         .p_3()
         .child(main_node(chat, cx))
-        .children(children(None, &chat.transcript, cx));
+        .children(children(None, agents, cx));
     v_flex()
         .size_full()
         .child(header)
@@ -102,14 +99,11 @@ fn border(state: State, cx: &Context<AgentsDialog>) -> Hsla {
     }
 }
 
-fn agent_node(agent: &Subagent, transcript: &Transcript, cx: &Context<AgentsDialog>) -> Button {
+fn agent_node(agent: &Subagent, cx: &Context<AgentsDialog>) -> Button {
     let id = agent.id;
-    let state = State::of(agent, transcript);
+    let state = State::of(agent);
     let name = SharedString::from(agent.description.clone());
-    let status = match state {
-        State::Waiting => "Waiting for your permission".to_owned(),
-        _ => subagent_view::status(agent),
-    };
+    let status = subagent_view::status(agent);
     let body = h_flex()
         .w_full()
         .items_start()
@@ -158,10 +152,10 @@ fn node(id: SharedString, name: SharedString, body: Div, color: Hsla) -> Button 
 /// What `parent` started, each beside its own, with the lines to them.
 fn children(
     parent: Option<u64>,
-    transcript: &Transcript,
+    agents: &Subagents,
     cx: &Context<AgentsDialog>,
 ) -> Option<AnyElement> {
-    let started: Vec<&Subagent> = transcript.subagents().children(parent).collect();
+    let started: Vec<&Subagent> = agents.children(parent).collect();
     let last = started.len().checked_sub(1)?;
     let line = cx.theme().muted_foreground.opacity(0.5);
     let rows = started.iter().enumerate().map(|(index, agent)| {
@@ -172,8 +166,8 @@ fn children(
             .pl(LINE_LENGTH)
             .child(across(line).absolute().left_0().top(LINE_TOP))
             .children(down(index, last, line))
-            .child(agent_node(agent, transcript, cx))
-            .children(children(Some(agent.id), transcript, cx))
+            .child(agent_node(agent, cx))
+            .children(children(Some(agent.id), agents, cx))
     });
     Some(
         h_flex()

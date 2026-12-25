@@ -33,6 +33,7 @@ mod menu_keys;
 mod mode;
 mod model_panel;
 mod native;
+mod pages;
 pub mod pasted;
 mod picture_viewer;
 mod pinned;
@@ -371,9 +372,9 @@ impl ChatView {
 
 impl Focusable for ChatView {
     fn focus_handle(&self, cx: &gpui_kit::App) -> FocusHandle {
-        match &self.prompt {
+        self.page_focus(cx).unwrap_or_else(|| match &self.prompt {
             Some(prompt) if !prompt.above_draft => prompt.focus.clone(),
             _ => self.composer.read(cx).focus_handle(cx),
-        }
+        })
     }
 }

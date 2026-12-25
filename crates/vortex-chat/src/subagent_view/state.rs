@@ -1,14 +1,10 @@
-//! How an agent stands, as the map and its cards show it.
+//! How an agent stands, in a word and a colour.
 
 use gpui_kit::prelude::*;
-use gpui_kit::{App, Hsla, component::ActiveTheme, div, px};
+use gpui_kit::{App, Div, Hsla, component::ActiveTheme, div, px};
 use vortex_agent::SubagentEnd;
 
-use super::ChatView;
-use crate::{
-    spinner,
-    transcript::{Status, Subagent, Transcript},
-};
+use crate::{spinner, transcript::Subagent};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum State {
@@ -32,9 +28,9 @@ impl State {
         Self::Idle,
     ];
 
-    pub fn of(agent: &Subagent, transcript: &Transcript) -> Self {
+    pub fn of(agent: &Subagent) -> Self {
         match agent.end {
-            None if transcript.waits_for(agent).is_some() => Self::Waiting,
+            None if agent.asking.is_some() => Self::Waiting,
             None => Self::Working,
             Some(SubagentEnd::Completed) => Self::Finished,
             Some(SubagentEnd::Failed) => Self::Failed,
@@ -64,19 +60,11 @@ impl State {
         }
     }
 
-    pub fn dot(self, cx: &App) -> impl IntoElement + use<> {
+    pub fn dot(self, cx: &App) -> Div {
         div()
             .flex_none()
             .size(px(7.))
             .rounded_full()
             .bg(self.color(cx))
-    }
-}
-
-pub fn main_state(chat: &ChatView) -> State {
-    if chat.status() == Status::Running {
-        State::Working
-    } else {
-        State::Idle
     }
 }

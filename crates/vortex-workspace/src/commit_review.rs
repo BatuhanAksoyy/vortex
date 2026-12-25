@@ -300,6 +300,14 @@ impl CommitReview {
             return;
         }
         cx.stop_propagation();
+        self.back(window, cx);
+    }
+
+    pub fn focus_handle(&self) -> FocusHandle {
+        self.focus.clone()
+    }
+
+    pub fn back(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         // Pressed out of habit to leave a text, it must not throw it away.
         let writing = !self.focus.is_focused(window) && self.is_edited(cx);
         if writing {

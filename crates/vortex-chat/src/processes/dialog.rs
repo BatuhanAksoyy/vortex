@@ -92,24 +92,27 @@ impl ProcessesDialog {
         }
     }
 
-    /// Focuses the page, not its search, so typing starts only after a
-    /// click in the box, and Escape works at once.
-    pub fn focus(page: &Entity<Self>, window: &mut Window, cx: &mut App) {
-        let focus = page.read(cx).focus.clone();
-        window.focus(&focus, cx);
+    /// The page, not its search, so typing starts only after a click in the
+    /// box, and Escape works at once.
+    #[must_use]
+    pub fn focus_handle(&self) -> FocusHandle {
+        self.focus.clone()
+    }
+
+    fn on_key(&mut self, event: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
+        if event.keystroke.key == "escape" {
+            self.back(cx);
+            cx.stop_propagation();
+        }
     }
 
     /// Escape closes the details first, then the page.
-    fn on_key(&mut self, event: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
-        if event.keystroke.key != "escape" {
-            return;
-        }
+    pub fn back(&mut self, cx: &mut Context<Self>) {
         if self.selected.take().is_some() {
             cx.notify();
         } else {
             cx.emit(ProcessesDialogEvent::Close);
         }
-        cx.stop_propagation();
     }
 
     fn sort_by(&mut self, sort: Sort, cx: &mut Context<Self>) {

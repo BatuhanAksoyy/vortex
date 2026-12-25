@@ -29,6 +29,14 @@ pub enum Kind {
     Theme,
 }
 
+const SUBAGENT_MODELS: &[(&str, &str)] = &[
+    ("", "As Claude picks"),
+    ("haiku", "Haiku"),
+    ("sonnet", "Sonnet"),
+    ("opus", "Opus"),
+    ("fable", "Fable"),
+];
+
 #[derive(Clone, Copy, Debug)]
 pub struct Entry {
     /// Dotted, such as `editor.font_size`.

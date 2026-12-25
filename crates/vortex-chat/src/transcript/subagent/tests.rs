@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use serde_json::json;
 use vortex_agent::{AgentEvent, PermissionRequest, TurnOutcome};
 
@@ -139,7 +141,7 @@ fn an_ended_subagent_takes_its_permission_request_along() {
         questions: Vec::new(),
         subagent: Some("a".into()),
     }));
-    assert_eq!(transcript.waits_for(agent(&transcript, "a")), Some("Bash"));
+    assert_eq!(agent(&transcript, "a").asking.as_deref(), Some("Bash"));
     transcript.apply(AgentEvent::TurnEnded(TurnOutcome::Completed));
     assert!(
         transcript.pending_permission().is_some(),
@@ -152,4 +154,43 @@ fn an_ended_subagent_takes_its_permission_request_along() {
     };
     transcript.apply(change("a", finished));
     assert_eq!(transcript.pending_permission(), None);
+}
+
+#[test]
+fn its_report_is_not_said_again_among_its_steps() {
+    let mut transcript = family();
+    for text in ["Looking.", "**Two** callers.\n"] {
+        transcript.apply(change("a", SubagentChange::Text(text.into())));
+    }
+    let end = SubagentChange::Finished {
+        end: SubagentEnd::Completed,
+        summary: "**Two** callers.".into(),
+        usage: None,
+    };
+    let steps = agent(&transcript, "a").steps.len();
+    assert_eq!(agent(&transcript, "a").steps_before_report().len(), steps);
+    transcript.apply(change("a", end));
+    let a = agent(&transcript, "a");
+    assert_eq!(a.steps_before_report(), &a.steps[..steps - 1]);
+}
+
+#[test]
+fn a_running_ones_time_goes_on_between_its_reports() {
+    let mut transcript = family();
+    let began = agent(&transcript, "deep").began.unwrap();
+    let later = began + Duration::from_secs(72);
+    let took = |transcript: &Transcript, now| agent(transcript, "deep").took(now);
+    assert_eq!(took(&transcript, began), None, "it just began");
+    assert_eq!(took(&transcript, later), Some(Duration::from_secs(72)));
+    let usage = SubagentUsage {
+        duration: Duration::from_secs(9),
+        ..SubagentUsage::default()
+    };
+    let end = SubagentChange::Finished {
+        end: SubagentEnd::Failed,
+        summary: String::new(),
+        usage: Some(usage),
+    };
+    transcript.apply(change("deep", end));
+    assert_eq!(took(&transcript, later), Some(Duration::from_secs(9)));
 }

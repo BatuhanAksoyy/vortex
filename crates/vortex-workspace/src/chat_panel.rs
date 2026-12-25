@@ -97,7 +97,7 @@ impl ChatPanel {
             }),
             // The dock focuses the panel when its tab is chosen.
             cx.on_focus(&focus, window, |this, window, cx| {
-                this.chat.read(cx).focus_handle(cx).focus(window, cx);
+                this.keyboard(cx).focus(window, cx);
             }),
         ];
         let mut this = Self {
@@ -382,7 +382,7 @@ impl Render for ChatPanel {
                     .size_full()
                     .children(self.render_worktree(cx))
                     .children(self.render_work(cx))
-                    .child(div().flex_1().min_h_0().child(self.render_chat(cx))),
+                    .child(Self::under_pages(cx).child(self.render_chat(cx))),
             )
             .children(review)
             .children(picker)

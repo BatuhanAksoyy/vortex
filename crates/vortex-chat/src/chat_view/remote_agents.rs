@@ -30,7 +30,7 @@ impl ChatView {
     /// Every subagent, as the desktop's list has them.
     #[must_use]
     pub fn remote_agents(&self) -> Vec<RemoteAgent> {
-        tree::rows(self.transcript.subagents())
+        tree::rows(self.transcript.subagents(), &[])
             .into_iter()
             .map(|row| RemoteAgent {
                 id: row.agent.id,
@@ -98,15 +98,16 @@ pub(super) fn row(
         lines.push("Report:".to_owned());
         lines.push(report);
     }
-    let skipped = agent.steps.len().saturating_sub(STEPS);
-    let steps: Vec<String> = agent.steps[skipped..]
+    let done = agent.steps_before_report();
+    let skipped = done.len().saturating_sub(STEPS);
+    let steps: Vec<String> = done[skipped..]
         .iter()
         .map(|step| step_line(step, agents, root))
         .collect();
     if !steps.is_empty() {
         lines.push(String::new());
         lines.push(if skipped > 0 {
-            format!("Steps (the last {STEPS} of {}):", agent.steps.len())
+            format!("Steps (the last {STEPS} of {}):", done.len())
         } else {
             "Steps:".to_owned()
         });

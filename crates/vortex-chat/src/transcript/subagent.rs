@@ -2,9 +2,13 @@
 //! card that gathers its progress, report and own steps, which stay out of
 //! the main timeline. One that a subagent started is a step of that one.
 
+mod told;
 mod waiting;
 
-use std::collections::{BTreeMap, HashSet};
+use std::{
+    collections::{BTreeMap, HashSet},
+    time::SystemTime,
+};
 
 use vortex_agent::{
     PromptTokens, SubagentChange, SubagentEnd, SubagentEvent, SubagentUsage, ToolCall,
@@ -37,8 +41,10 @@ pub struct Subagent {
     pub steps: Vec<Step>,
     /// What came of the last attempt to stop it.
     pub stop: Option<StopAttempt>,
-    /// It waits for the user to answer a request.
-    pub asking: bool,
+    /// The tool it waits for the user's permission to use, or that asks.
+    pub asking: Option<String>,
+    /// `None` when a stored conversation does not tell.
+    pub began: Option<SystemTime>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -210,6 +216,7 @@ impl Transcript {
         let (card, parent) = match holder {
             Holder::Step(parent) => {
                 self.next_id += 1;
+                self.date(self.next_id, &Entry::Subagent);
                 (self.next_id, Some(parent))
             }
             _ => (self.entries[row].0, None),
@@ -233,7 +240,8 @@ impl Transcript {
             summary: None,
             steps: Vec::new(),
             stop: None,
-            asking: false,
+            asking: None,
+            began: self.times(card).map(|times| times.began),
         };
         self.agents.0.insert(card, agent);
         true
@@ -318,49 +326,6 @@ impl Transcript {
             agent.summary = Some(result.output.clone());
         }
         agent.result = Some(result);
-        true
-    }
-}
-
-impl Subagent {
-    fn apply(&mut self, change: SubagentChange) -> bool {
-        match change {
-            SubagentChange::Model(model) if self.model.is_none() => self.model = Some(model),
-            SubagentChange::Request(tokens) => self.request = Some(tokens),
-            SubagentChange::Text(text) => self.steps.push(Step::Text(text)),
-            SubagentChange::Resumed { message } => {
-                self.steps.push(Step::Message(message));
-                self.end = None;
-                self.stop = None;
-                self.summary = None;
-                self.activity = None;
-            }
-            SubagentChange::Progress { activity, usage } if self.end.is_none() => {
-                self.activity = Some(activity).filter(|activity| !activity.is_empty());
-                self.usage = Some(usage);
-            }
-            change => return self.settle(change),
-        }
-        true
-    }
-
-    fn settle(&mut self, change: SubagentChange) -> bool {
-        match change {
-            SubagentChange::StopFailed if self.end.is_none() => {
-                self.stop = Some(StopAttempt::Failed);
-            }
-            SubagentChange::Finished {
-                end,
-                summary,
-                usage,
-            } => {
-                self.end = Some(end);
-                self.stop = None;
-                self.summary = Some(summary).filter(|summary| !summary.is_empty());
-                self.usage = usage.or(self.usage);
-            }
-            _ => return false,
-        }
         true
     }
 }
