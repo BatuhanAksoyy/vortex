@@ -9,7 +9,9 @@ use vortex_agent::{AgentBackend, Decision, Effort, PermissionMode, PermissionReq
 
 use super::ChatView;
 use crate::{
+    agent_setup::AgentSetup,
     agent_state::{self, MENU_MODES},
+    backends::Backends,
     transcript::Status,
 };
 
@@ -43,6 +45,10 @@ pub struct RemoteControls {
     pub models: Vec<RemoteModel>,
     pub effort: String,
     pub mode: String,
+    /// The mode's name, also when it is not one of `modes`.
+    pub mode_name: String,
+    /// Whether nothing is asked in the mode.
+    pub unasked: bool,
     pub modes: Vec<RemoteChoice>,
     pub account: String,
     pub accounts: Vec<RemoteChoice>,
@@ -147,12 +153,16 @@ impl ChatView {
             models,
             effort: self.agent.effort().map_or_else(String::new, effort_id),
             mode: mode_id(self.mode()),
+            mode_name: agent_state::mode_words(self.backend.as_ref(), self.mode())
+                .0
+                .to_owned(),
+            unasked: self.mode() == PermissionMode::BypassPermissions,
             modes: (MENU_MODES.into_iter())
                 .filter(|mode| self.backend.supports_mode(*mode))
                 .map(|mode| mode_choice(self.backend.as_ref(), mode))
                 .collect(),
             account: self.account.clone().unwrap_or_default(),
-            accounts: account_choices(accounts, own),
+            accounts: own_choices(accounts, own),
             running: self.status() == Status::Running,
             working: self.working_words(),
             started_at: self.started_at(),
@@ -161,11 +171,7 @@ impl ChatView {
             harnesses: self
                 .offered_agents(cx)
                 .into_iter()
-                .map(|agent| RemoteHarness {
-                    id: agent.to_owned(),
-                    name: crate::agent_title(agent).to_owned(),
-                    accounts: account_choices(accounts, agent),
-                })
+                .map(|agent| harness(accounts, agent))
                 .collect(),
         }
     }
@@ -223,7 +229,7 @@ impl ChatView {
             .read(cx)
             .added_for(agent)
             .any(|account| account.id == id);
-        if !added && (!id.is_empty() || agent == own) {
+        if !added && !id.is_empty() {
             return Err("That account is not one added for that harness.".to_owned());
         }
         if self.status() == Status::Running {
@@ -288,6 +294,45 @@ fn mode_choice(backend: &dyn AgentBackend, mode: PermissionMode) -> RemoteChoice
         name: name.to_owned(),
         description: description.to_owned(),
     }
+}
+
+/// The harnesses a chat may start on where none is open yet.
+#[must_use]
+pub fn harnesses(
+    backends: &Backends,
+    accounts: &vortex_accounts::Accounts,
+    cx: &gpui_kit::App,
+) -> Vec<RemoteHarness> {
+    backends
+        .iter()
+        .map(|backend| backend.name())
+        .filter(|agent| !AgentSetup::is_missing(agent, cx))
+        .map(|agent| harness(accounts, agent))
+        .collect()
+}
+
+fn harness(accounts: &vortex_accounts::Accounts, agent: &str) -> RemoteHarness {
+    RemoteHarness {
+        id: agent.to_owned(),
+        name: crate::agent_title(agent).to_owned(),
+        accounts: account_choices(accounts, agent),
+    }
+}
+
+/// The accounts the chat may move between: the harness's usual sign-in too,
+/// once there is another.
+fn own_choices(accounts: &vortex_accounts::Accounts, agent: &str) -> Vec<RemoteChoice> {
+    let added = account_choices(accounts, agent);
+    if added.is_empty() {
+        return added;
+    }
+    let usual = accounts.usual(agent);
+    let usual = RemoteChoice {
+        id: String::new(),
+        name: usual.map_or_else(|| "Default sign-in".to_owned(), |usual| usual.email.clone()),
+        description: usual.map_or_else(String::new, |_| "Default sign-in".to_owned()),
+    };
+    std::iter::once(usual).chain(added).collect()
 }
 
 fn account_choices(accounts: &vortex_accounts::Accounts, agent: &str) -> Vec<RemoteChoice> {

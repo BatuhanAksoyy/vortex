@@ -41,6 +41,13 @@ pub struct Controls {
     pub effort: String,
     #[serde(default)]
     pub mode: String,
+    /// What the mode is called, also when it is not among `modes`: some are
+    /// only set on the computer.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub mode_name: String,
+    /// Whether the agent asks for nothing in the mode.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub unasked: bool,
     #[serde(default)]
     pub modes: Vec<Choice>,
     #[serde(default)]

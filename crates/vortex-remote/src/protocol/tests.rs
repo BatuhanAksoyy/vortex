@@ -249,3 +249,51 @@ fn what_a_phone_asks_beyond_the_rows_and_what_it_gets_round_trip() {
     assert!(json["processes"][0].get("cwd").is_none(), "none to say");
     assert_eq!(serde_json::from_value::<ToPhone>(json).unwrap(), processes);
 }
+
+#[test]
+fn a_session_and_a_request_from_an_older_vortex_still_read() {
+    let older = r#"{"id":"c1","title":"t","project":"p","status":"idle"}"#;
+    let session: Session = serde_json::from_str(older).unwrap();
+    assert_eq!((session.ended, session.unasked), (None, false));
+    assert_eq!(
+        serde_json::to_string(&session).unwrap(),
+        r#"{"id":"c1","title":"t","project":"p","status":"idle","harness":"","model":"","account":""}"#,
+        "what is not known is not said"
+    );
+    let older = r#"{"type":"permission","session":"c1","request":"r","title":"t","detail":"d"}"#;
+    let ToPhone::Permission { answers, .. } = serde_json::from_str(older).unwrap() else {
+        panic!("not a permission");
+    };
+    assert_eq!(answers, Answers::default());
+    let older = r#"{"type":"answer","session":"c1","request":"r","allow":true}"#;
+    let answer: FromPhone = serde_json::from_str(older).unwrap();
+    let FromPhone::Answer { lasting, note, .. } = &answer else {
+        panic!("not an answer");
+    };
+    assert!(!lasting && note.is_empty());
+    assert_eq!(serde_json::to_string(&answer).unwrap(), older);
+}
+
+#[test]
+fn a_requests_answers_lie_beside_its_title() {
+    let told = ToPhone::Permission {
+        session: "c1".into(),
+        request: "commit:1".into(),
+        title: "Commit 2 files to retry?".into(),
+        detail: String::new(),
+        edit: false,
+        questions: Vec::new(),
+        answers: Answers {
+            yes: "Commit".into(),
+            no: "Reject".into(),
+            note: true,
+            ..Answers::default()
+        },
+    };
+    let json = serde_json::to_string(&told).unwrap();
+    assert!(
+        json.ends_with(r#""yes":"Commit","no":"Reject","note":true}"#),
+        "{json}"
+    );
+    assert_eq!(serde_json::from_str::<ToPhone>(&json).unwrap(), told);
+}

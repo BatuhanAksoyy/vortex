@@ -6,7 +6,7 @@
 mod answer;
 mod target;
 
-pub(crate) use answer::{Answer, Answers};
+pub(crate) use answer::{Answer, Answers, find_file};
 pub use target::{FileLink, LinkTarget, link_target};
 
 use crate::{chat_view::ChatView, scale::ScaledText as _};

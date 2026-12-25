@@ -9,7 +9,8 @@
  *   | { t: 'strong', c: Inline[] }
  *   | { t: 'em', c: Inline[] }
  *   | { t: 'del', c: Inline[] }
- *   | { t: 'link', href: string, c: Inline[] }} Inline
+ *   | { t: 'link', href: string, c: Inline[] }
+ *   | { t: 'named', name: string, c: Inline[] }} Inline  `named` is a link that leads nowhere a browser may go: only its target's name
  * @typedef {{ type: 'paragraph', inline: Inline[] }
  *   | { type: 'heading', level: number, inline: Inline[] }
  *   | { type: 'list', ordered: boolean, items: { inline: Inline[], depth: number, number?: number }[] }
@@ -182,11 +183,11 @@ export function parseInline(text) {
     } else if ((match = /^(?:\*([^*\s][^*\n]*)\*|_([^_\s][^_\n]*)_)/.exec(rest)) && emphasisStart(text, at)) {
       flush();
       out.push({ t: 'em', c: parseInline(match[1] ?? match[2]) });
-    } else if ((match = /^\[([^\]\n]+)\]\(([^)\s]+)\)/.exec(rest))) {
+    } else if ((match = /^\[([^\]\n]+)\]\((<[^>\n]+>|[^)\s]+)\)/.exec(rest))) {
       flush();
       const label = parseInline(match[1]);
       if (SAFE_LINK.test(match[2])) out.push({ t: 'link', href: match[2], c: label });
-      else out.push(...label);
+      else out.push({ t: 'named', name: match[2], c: label });
     } else {
       plain += text[at];
       at += 1;
@@ -201,4 +202,38 @@ export function parseInline(text) {
 /** `_` inside a word (snake_case) is not emphasis. */
 function emphasisStart(/** @type {string} */ text, /** @type {number} */ at) {
   return at === 0 || !/[\p{L}\p{N}]/u.test(text[at - 1]);
+}
+
+/** @param {Inline[]} inline @returns {string} */
+function inlineText(inline) {
+  return inline.map((part) => ('v' in part ? part.v : inlineText(part.c))).join('');
+}
+
+/**
+ * The words of a message without its Markdown marks, as one reads them.
+ * @param {string} text
+ * @returns {string}
+ */
+export function plainText(text) {
+  return parseMarkdown(text).map(blockText).filter((block) => block !== '').join('\n\n');
+}
+
+/** @param {Block} block @returns {string} */
+function blockText(block) {
+  switch (block.type) {
+    case 'code':
+      return block.text;
+    case 'quote':
+      return block.blocks.map(blockText).join('\n\n');
+    case 'rule':
+      return '';
+    case 'table':
+      return [block.header, ...block.rows].map((row) => row.map(inlineText).join('\t')).join('\n');
+    case 'list':
+      return block.items
+        .map((item) => `${'  '.repeat(item.depth)}${item.number === undefined ? '-' : `${item.number}.`} ${inlineText(item.inline)}`)
+        .join('\n');
+    default:
+      return inlineText(block.inline);
+  }
 }

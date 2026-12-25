@@ -1,11 +1,12 @@
 //! A subagent's card as a phone shows it: one row, with how it is doing as
-//! its first line and, opened, what it is, its report and its steps.
+//! its first line and, opened, what it is, its report and its steps; and the
+//! list of them all.
 
 use std::path::Path;
 
 use vortex_agent::SubagentEnd;
 
-use super::remote::RowStatus;
+use super::{ChatView, agents_dialog::tree, remote_rows::RowStatus};
 use crate::{
     subagent_view, tool_format,
     transcript::{Step, Subagent, Subagents},
@@ -13,6 +14,65 @@ use crate::{
 
 /// Steps after this many are left out, the latest kept.
 const STEPS: usize = 30;
+
+/// A subagent in the list of them, below the one that started it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RemoteAgent {
+    pub id: u64,
+    pub depth: usize,
+    pub name: String,
+    pub status: RowStatus,
+    pub says: String,
+    pub stops: bool,
+}
+
+impl ChatView {
+    /// Every subagent, as the desktop's list has them.
+    #[must_use]
+    pub fn remote_agents(&self) -> Vec<RemoteAgent> {
+        tree::rows(self.transcript.subagents())
+            .into_iter()
+            .map(|row| RemoteAgent {
+                id: row.agent.id,
+                depth: row.depth,
+                name: name(row.agent).to_owned(),
+                status: state(row.agent),
+                says: subagent_view::status(row.agent),
+                stops: row.agent.end.is_none() && row.agent.stop.is_none(),
+            })
+            .collect()
+    }
+
+    /// Stops subagent `id` and not the turn.
+    pub fn remote_stop_agent(
+        &mut self,
+        id: u64,
+        cx: &mut gpui_kit::Context<Self>,
+    ) -> Result<(), String> {
+        let agent = self.transcript.subagents().get(id);
+        if agent.is_none_or(|agent| agent.end.is_some()) {
+            return Err("That agent has ended.".to_owned());
+        }
+        self.stop_subagent(id, cx);
+        Ok(())
+    }
+}
+
+fn name(agent: &Subagent) -> &str {
+    if agent.description.is_empty() {
+        "Agent"
+    } else {
+        &agent.description
+    }
+}
+
+fn state(agent: &Subagent) -> RowStatus {
+    match agent.end {
+        None => RowStatus::Pending,
+        Some(SubagentEnd::Completed) => RowStatus::Ok,
+        Some(SubagentEnd::Failed | SubagentEnd::Stopped) => RowStatus::Error,
+    }
+}
 
 /// Its title, detail and status.
 pub(super) fn row(
@@ -52,12 +112,7 @@ pub(super) fn row(
         });
         lines.extend(steps);
     }
-    let status = match agent.end {
-        None => RowStatus::Pending,
-        Some(SubagentEnd::Completed) => RowStatus::Ok,
-        Some(SubagentEnd::Failed | SubagentEnd::Stopped) => RowStatus::Error,
-    };
-    (title, lines.join("\n"), status)
+    (title, lines.join("\n"), state(agent))
 }
 
 fn step_line(step: &Step, agents: &Subagents, root: &Path) -> String {

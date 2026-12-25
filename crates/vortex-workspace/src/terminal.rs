@@ -12,6 +12,7 @@ mod keeping;
 mod linking;
 mod moving;
 mod own_font;
+mod phone;
 mod screen_menu;
 mod scrolling;
 mod split;

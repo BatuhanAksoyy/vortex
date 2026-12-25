@@ -1,6 +1,9 @@
 //! Following remote control from a window.
 
-use gpui_kit::{Context, Subscription, Window};
+use std::path::PathBuf;
+
+use gpui_kit::{App, Context, Subscription, Window};
+use vortex_chat::RemoteHarness;
 
 use super::Workspace;
 use crate::remote;
@@ -10,9 +13,11 @@ impl Workspace {
     /// session the phone asked for, and the relay being deployed.
     pub(super) fn follow_remote(window: &mut Window, cx: &mut Context<Self>) -> Vec<Subscription> {
         let mut subscriptions = Vec::new();
+        let (handle, workspace) = (window.window_handle(), cx.entity().downgrade());
+        remote::hub(cx).update(cx, |hub, _| hub.add_window(handle, workspace));
         // The status bar and the bar's phone button show remote control's state.
         subscriptions.push(cx.observe(&remote::hub(cx), |_, _, cx| cx.notify()));
-        // A session the phone asked for, in this window's project.
+        // A session the phone asked for, in this window.
         subscriptions.push(cx.subscribe_in(
             &remote::hub(cx),
             window,
@@ -33,5 +38,18 @@ impl Workspace {
             },
         ));
         subscriptions
+    }
+
+    /// The projects a phone may start a session in: the ones opened last
+    /// that are there.
+    pub(crate) fn recent_folders(&self) -> Vec<PathBuf> {
+        let mut folders = self.folders_to_pick();
+        folders.retain(|folder| folder.is_dir());
+        folders
+    }
+
+    /// The harnesses a session may start on, with the accounts of each.
+    pub(crate) fn harnesses(&self, cx: &App) -> Vec<RemoteHarness> {
+        vortex_chat::harnesses(&self.backends, self.accounts.read(cx), cx)
     }
 }

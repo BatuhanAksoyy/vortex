@@ -8,7 +8,7 @@ mod card;
 mod detail;
 mod map;
 mod state;
-mod tree;
+pub(super) mod tree;
 
 use gpui_kit::prelude::*;
 use gpui_kit::{

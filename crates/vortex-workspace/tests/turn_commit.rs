@@ -21,6 +21,7 @@ mod turn_commit {
     };
     use vortex_workspace::Workspace;
 
+    mod phone;
     mod pushing;
 
     const WAIT: Duration = Duration::from_secs(5);

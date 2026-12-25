@@ -86,8 +86,16 @@ impl CommitReview {
         push.is_some_and(|(push, branch)| !crate::pushing::is_protected(branch, push))
     }
 
+    pub(super) fn commit_word(&self) -> &'static str {
+        if self.pushes() {
+            "Commit and Push"
+        } else {
+            "Commit"
+        }
+    }
+
     /// What committing does: `Commit 2 files to work and push?`.
-    fn title(&self) -> String {
+    pub(super) fn title(&self) -> String {
         let files = match self.taken() {
             1 => "1 file".to_owned(),
             count => format!("{count} files"),
@@ -98,7 +106,7 @@ impl CommitReview {
     }
 
     /// Says so when the settings ask for a push that is not made.
-    fn stays(&self) -> Option<SharedString> {
+    pub(super) fn stays(&self) -> Option<SharedString> {
         let branch = self.branch.as_ref()?;
         let held = self.push.is_some() && !self.pushes();
         held.then(|| {
@@ -215,11 +223,7 @@ impl CommitReview {
                 Button::new("commit-review-commit")
                     .primary()
                     .control()
-                    .label(if self.pushes() {
-                        "Commit and Push"
-                    } else {
-                        "Commit"
-                    })
+                    .label(self.commit_word())
                     .disabled(self.taken() == 0)
                     .loading(self.committing.is_some())
                     .on_click(cx.listener(|this, _, window, cx| this.commit(window, cx))),

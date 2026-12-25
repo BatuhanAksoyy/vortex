@@ -16,6 +16,7 @@ import {
   prependEarlier,
   wantsEarlier,
   homeState,
+  homeWords,
   pulled,
   REFRESH_FOR,
   linkFacts,
@@ -40,6 +41,12 @@ import {
   usageMeters,
   NOTIFY_NOTES,
   newSessionIn,
+  otherProjects,
+  modeWarning,
+  quoteInto,
+  fileKind,
+  baseName,
+  withUsual,
   notifyStatus,
   INVITE_WAIT,
   parseFragment,
@@ -49,6 +56,7 @@ import {
   readDraft,
   readKinds,
   shown,
+  stampWords,
   turnClock,
   workingWords,
   writeDraft,
@@ -59,15 +67,17 @@ import { dragToClose, resetDetent } from './sheet-drag.js';
 import { applyVars, CHOICE_KEY, keepVars, readChoice, readScheme, setScheme, SCHEME_KEY, themeVars, wornVars } from './theme.js';
 import { Pictures, MAX_PICTURE, keyOf } from './pictures.js';
 import { piecesOf, prepare, refusal, uploadId } from './uploads.js';
-import { commitList, processList, subagentList } from './pages.js';
-import { Log, button, choiceGroup, diffLines, fillMeta, icon, make, meterView, sessionCard } from './views.js';
+import { GitPage } from './git.js';
+import { plainText } from './md.js';
+import { TerminalList, agentList, commitList, processList, subagentList } from './pages.js';
+import { Log, button, choiceGroup, copyButton, diffLines, fillMeta, icon, make, markdown, meterView, projectCard, sessionCard } from './views.js';
 
 /** @typedef {import('./state.js').Session} Session */
 /** @typedef {import('./state.js').Entry} Entry */
 /** @typedef {import('./state.js').Permission} Permission */
 /** @typedef {import('./state.js').Controls} Controls */
 /** @typedef {import('./state.js').Choice} Choice */
-/** The detail meters the details sheet shows, one at a time. @typedef {'Subagents' | 'Resources' | 'Git'} DetailTopic */
+/** The detail meters the details sheet shows, one at a time. @typedef {'Subagents' | 'Resources' | 'Terminals' | 'Git'} DetailTopic */
 /** The chat's settings, each with a chip and a sheet of its own. @typedef {'model' | 'effort' | 'mode' | 'account'} ControlKind */
 
 const STORAGE = 'vortex-remote-pairing';
@@ -80,6 +90,10 @@ const PHONE_SILENCE_LIMIT = 45000;
 const NEAR_END = 24;
 /** After the reader's last scroll, the app does not move the log for this long (ms): setting it ends a phone's momentum. */
 const SETTLE = 200;
+/** How often a running terminal's lines are asked for while its sheet is open (ms): each answer costs the relay a message. */
+const TERMINALS_EVERY = 3000;
+/** From here the sessions stand beside the chat, and a sheet at its side; style.css has the same width. */
+const WIDE = window.matchMedia('(min-width: 56.25rem)');
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 
@@ -107,6 +121,11 @@ const ui = {
   accountsList: find('accounts-list', HTMLElement),
   accountsEmpty: find('accounts-empty', HTMLElement),
   limit: find('limit', HTMLElement),
+  limitText: find('limit-text', HTMLElement),
+  limitSwitch: find('limit-switch', HTMLButtonElement),
+  side: find('side', HTMLElement),
+  nothing: find('nothing', HTMLElement),
+  projects: find('projects', HTMLElement),
   waiting: find('waiting', HTMLElement),
   tabAccounts: find('tab-accounts', HTMLButtonElement),
   tabHome: find('tab-home', HTMLButtonElement),
@@ -132,6 +151,7 @@ const ui = {
   chipRow: find('chip-row', HTMLElement),
   agentsChip: find('agents-chip', HTMLButtonElement),
   processesChip: find('processes-chip', HTMLButtonElement),
+  terminalsChip: find('terminals-chip', HTMLButtonElement),
   gitChip: find('git-chip', HTMLButtonElement),
   contextChip: find('context-chip', HTMLButtonElement),
   empty: find('empty', HTMLElement),
@@ -169,12 +189,21 @@ const ui = {
   detailTitle: find('detail-title', HTMLElement),
   detailStatus: find('detail-status', HTMLElement),
   detailBody: find('detail-body', HTMLElement),
+  detailActions: find('detail-actions', HTMLElement),
+  detailNote: find('detail-note', HTMLElement),
+  messageSheet: find('message-sheet', HTMLDialogElement),
+  messageActions: find('message-actions', HTMLElement),
   permissionSheet: find('permission-sheet', HTMLDialogElement),
   permissionTitle: find('permission-title', HTMLElement),
   permissionSession: find('permission-session', HTMLElement),
   permissionDetail: find('permission-detail', HTMLElement),
   permissionConfirm: find('permission-confirm', HTMLElement),
   permissionUnsent: find('permission-unsent', HTMLElement),
+  permissionBlind: find('permission-blind', HTMLElement),
+  permissionNote: find('permission-note', HTMLElement),
+  permissionNoteText: find('permission-note-text', HTMLInputElement),
+  permissionAllows: find('permission-allows', HTMLElement),
+  allowSession: find('allow-session', HTMLButtonElement),
   allow: find('allow', HTMLButtonElement),
   deny: find('deny', HTMLButtonElement),
   questionsSheet: find('questions-sheet', HTMLDialogElement),
@@ -191,6 +220,7 @@ const ui = {
   detailsTitle: find('details-sheet-title', HTMLElement),
   detailsBody: find('details-body', HTMLElement),
   newSheet: find('new-sheet', HTMLDialogElement),
+  newWhere: find('new-where', HTMLElement),
   newBody: find('new-body', HTMLElement),
   startSession: find('start-session', HTMLButtonElement),
   themeNote: find('theme-note', HTMLElement),
@@ -225,12 +255,16 @@ const state = {
   refreshing: false,
   /** Whether a frame of Vortex's has come over this connection. */
   heard: false,
+  /** Whether a connection ended, or could not be made, and Vortex has not been heard since. */
+  lost: false,
   /** When this connection to the relay opened. */
   openedAt: 0,
   /** What a new session may be started on, from Vortex's `sessions`. */
   /** @type {import('./state.js').Harness[]} */ harnesses: [],
-  /** The session a new one is started next to, in its project. */
-  /** @type {string | null} */ newFrom: null,
+  /** Where a new session starts: beside a session, in its project and as it is set, or in a recent project. */
+  /** @type {{ from: string, project: string, mode: string } | null} */ newIn: null,
+  /** The projects Vortex lets a phone start a session in, the latest first. */
+  /** @type {import('./state.js').ProjectChoice[]} */ projects: [],
   /** @type {Map<string, Entry[]>} */ entries: new Map(),
   /** The parts of a whole transcript still arriving, by session. */
   /** @type {Map<string, Entry[]>} */ incoming: new Map(),
@@ -248,7 +282,9 @@ const state = {
   /** The newest commits of each session's repository, once asked for. @type {Map<string, { id: string, subject: string, author: string, date: string, refs?: string[] }[]>} */ history: new Map(),
   /** What the detail sheet waits for a page of, by key. @type {string | null} */ detailKey: null,
   /** The processes of each session's agent, once asked for. @type {Map<string, { processes: import('./state.js').ProcessRow[], more: number }>} */ processes: new Map(),
+  /** The subagents of each session, once asked for; an older Vortex sends none. @type {Map<string, import('./state.js').AgentRow[]>} */ agents: new Map(),
   /** The detail meter the details sheet shows. @type {DetailTopic} */ detailsTopic: 'Subagents',
+  /** The row the detail sheet shows, whose whole text is asked for. @type {Entry | null} */ detailEntry: null,
   /** The watched session's meters, from Vortex's `meters`. */
   /** @type {import('./state.js').Meter[]} */ meters: [],
   /** The `/` commands each session's agent offers, from Vortex's `commands`. */
@@ -283,12 +319,18 @@ const state = {
   retry: RETRY_FIRST,
 };
 
-const log = new Log(ui.log, showDetail, watchTile);
+const log = new Log(ui.log, { showDetail, onTile: watchTile, showRest, showMenu });
+const gitPage = new GitPage({
+  open: showChange,
+  commit: (files, message) => ofWatched({ type: 'make_commit', files, message }, () => gitPage.settle(true)),
+  push: (sure) => ofWatched({ type: 'push', sure }, () => gitPage.settle(true)),
+});
+const terminals = new TerminalList((terminal) => ofWatched({ type: 'stop_terminal', number: terminal.number }));
 const pictures = new Pictures((message) => send(message), pictureChanged);
 
-/** The connection phase last drawn, and since when: the strip speaks only of what has lasted. */
-let linkPhase = '';
-let linkSince = 0;
+/** Whether the way to Vortex was good when last drawn, and since when it is not: the strip speaks only of what has lasted. */
+let linkGood = true;
+let linkBadSince = 0;
 
 /** What the strip, the settings and the screen reader say about the way to Vortex. */
 function drawLink() {
@@ -297,14 +339,16 @@ function drawLink() {
     readyState: state.socket?.readyState,
     heard: state.heard,
     waited: state.openedAt > 0 && Date.now() - state.openedAt >= SILENT_AFTER,
+    lost: state.lost,
   });
-  if (note.phase !== linkPhase) {
-    linkPhase = note.phase;
-    linkSince = Date.now();
+  const good = note.phase === 'online' || note.phase === 'unpaired';
+  if (linkGood && !good) {
+    linkBadSince = Date.now();
     setTimeout(drawLink, LINK_QUIET + 20);
   }
-  const stable = Date.now() - linkSince >= LINK_QUIET;
-  const good = note.phase === 'online' || note.phase === 'unpaired';
+  linkGood = good;
+  // Once it shows it stays until the way is good again: a try that changes only its words must not move the page.
+  const stable = good || Date.now() - linkBadSince >= LINK_QUIET;
   ui.factConnection.textContent = note.text;
   drawLinkFacts();
   ui.link.hidden = good || !stable;
@@ -328,6 +372,7 @@ function sessionOf(id) {
 
 const SHEETS = [
   ui.detailSheet,
+  ui.messageSheet,
   ui.pictureSheet,
   ui.permissionSheet,
   ui.questionsSheet,
@@ -359,6 +404,8 @@ let cameFrom = null;
 
 /** Opens `sheet` over the lists of the details sheet, which it gives way back to. */
 function openFrom(/** @type {HTMLDialogElement} */ sheet) {
+  // One page after another in the sheet still goes back to the list.
+  if (sheet.open) return;
   const from = ui.detailsSheet.open ? ui.detailsSheet : null;
   cameFrom = from ? { sheet: from, top: from.scrollTop } : null;
   openSheet(sheet);
@@ -382,15 +429,18 @@ function show() {
   const inviting = state.invite !== null;
   const session = sessionOf(state.watching);
   const chatting = paired && !inviting && state.view === 'chat' && session !== undefined;
-  const home = paired && !inviting && !chatting && state.view !== 'settings' && state.view !== 'accounts';
+  const beside = WIDE.matches && paired && !inviting;
+  const home = beside || (paired && !inviting && !chatting && state.view !== 'settings' && state.view !== 'accounts');
+  placeHome(beside);
   ui.pair.hidden = paired || inviting;
   ui.invite.hidden = !inviting;
   ui.home.hidden = !home;
+  ui.nothing.hidden = !(beside && state.view === 'home');
   ui.accounts.hidden = !(paired && !inviting && !chatting && state.view === 'accounts');
   ui.settings.hidden = !(paired && !inviting && !chatting && state.view === 'settings');
   ui.chat.hidden = !chatting;
   ui.dock.hidden = !chatting;
-  ui.tabs.hidden = !paired || inviting || chatting;
+  ui.tabs.hidden = !paired || inviting || (chatting && !beside);
   ui.bar.hidden = !chatting;
   ui.top.classList.toggle('no-bar', !chatting);
   for (const [view, tab] of /** @type {const} */ ([['home', ui.tabHome], ['accounts', ui.tabAccounts], ['settings', ui.tabSettings]])) {
@@ -408,13 +458,14 @@ function show() {
   const home_ = homeState({
     known: state.sessionsKnown,
     count: state.sessions.length,
-    unreachable: state.socket !== null && mayReconnect(state.socket.readyState),
+    unreachable: state.socket !== null && (mayReconnect(state.socket.readyState) || (state.lost && state.socket.readyState === WebSocket.CONNECTING)),
     heard: state.heard,
     waited: state.openedAt > 0 && Date.now() - state.openedAt >= SILENT_AFTER,
   });
-  // Waiting shows rows to come; unreachable and silent say so in the strip, not here.
+  // Waiting shows rows to come; the others say in a line why there are none.
   ui.loading.hidden = home_ !== 'loading';
-  ui.empty.hidden = home_ !== 'empty';
+  ui.empty.textContent = homeWords(home_, state.projects.length > 0);
+  ui.empty.hidden = ui.empty.textContent === '';
   drawLink();
   const waiting = state.asking !== null && !askSheet().open;
   ui.banner.hidden = !(chatting && waiting);
@@ -441,8 +492,33 @@ function lightDismiss(/** @type {HTMLDialogElement} */ dialog) {
   });
 }
 
-/** The home screen: the sessions of each project, with a way to start another in it. */
+/** Puts the sessions beside the chat, or back among the screens. */
+function placeHome(/** @type {boolean} */ beside) {
+  ui.side.hidden = !beside;
+  document.body.classList.toggle('wide', beside);
+  if (beside === ui.side.contains(ui.home)) return;
+  if (beside) ui.side.append(ui.home, ui.tabs);
+  else {
+    ui.scroll.insertBefore(ui.home, ui.nothing);
+    document.body.append(ui.tabs);
+  }
+  settlePull(0);
+}
+WIDE.addEventListener('change', () => {
+  floorAt = 0;
+  show();
+});
+
+/** Opens the sheet that starts a session. */
+function askNew(/** @type {{ from: string, project: string, mode: string }} */ where) {
+  state.newIn = where;
+  drawNew();
+  openSheet(ui.newSheet);
+}
+
+/** The home screen: the sessions of each project, with a way to start another in it, then the recent projects with none. */
 function drawHome() {
+  const open = state.view === 'chat' ? state.watching : null;
   ui.groups.replaceChildren(
     ...groupByProject(state.sessions).map((group) => {
       const section = make('section', 'group-of-cards');
@@ -453,19 +529,20 @@ function drawHome() {
         const add = button('icon-button', '');
         add.setAttribute('aria-label', `New session in ${group.project}`);
         add.append(icon('plus'));
-        add.addEventListener('click', () => {
-          state.newFrom = first.id;
-          drawNew();
-          openSheet(ui.newSheet);
-        });
+        add.addEventListener('click', () => askNew({ from: first.id, project: group.project, mode: first.starts_in ?? '' }));
         head.append(add);
       }
       const list = make('ul', 'cards');
-      list.append(...group.sessions.map((session) => sessionCard(session, false, openChat)));
+      list.append(...group.sessions.map((session) => sessionCard(session, session.id === open, openChat)));
       section.append(head, list);
       return section;
     }),
   );
+  const others = state.harnesses.length > 0 ? otherProjects(state.projects, state.sessions) : [];
+  ui.projects.hidden = others.length === 0;
+  const list = make('ul', 'cards');
+  list.append(...others.map((project) => projectCard(project, (picked) => askNew({ from: picked.id, project: picked.name, mode: '' }))));
+  ui.projects.replaceChildren(make('h2', 'section-title', 'Recent projects'), list);
 }
 
 /** Whether the reader follows the end of the log. Only the reader's own scrolling changes it. */
@@ -809,13 +886,22 @@ function drawTile(/** @type {HTMLElement} */ tile) {
 
 /** @param {string} key */
 function pictureChanged(key) {
-  for (const tile of Array.from(ui.log.querySelectorAll('.picture'))) {
+  for (const tile of Array.from(document.querySelectorAll('.picture'))) {
     if (tile instanceof HTMLElement && tileKey(tile) === key) drawTile(tile);
   }
 }
 
-ui.log.addEventListener('click', (event) => {
-  const tile = event.target instanceof Element ? event.target.closest('.picture') : null;
+for (const box of [ui.log, ui.detailBody]) box.addEventListener('click', openTapped);
+
+/** Opens what was tapped in a message or a file: a file it names, or a picture. */
+function openTapped(/** @type {Event} */ event) {
+  const at = event.target instanceof Element ? event.target : null;
+  const file = at?.closest('[data-file]');
+  if (file instanceof HTMLElement && file.dataset.file) {
+    showFile(file.dataset.file);
+    return;
+  }
+  const tile = at?.closest('.picture');
   if (!(tile instanceof HTMLElement)) return;
   const held = pictures.get(tileKey(tile));
   if (held?.state === 'ready' && held.url) {
@@ -827,34 +913,193 @@ ui.log.addEventListener('click', (event) => {
   } else if (!held) {
     askPicture(tile);
   }
-});
+}
+for (const box of [ui.log, ui.detailSheet]) box.addEventListener('copy-failed', () => toast('This browser does not let the page copy.'));
+
+/**
+ * Opens the detail sheet under `title`, to be filled now or by the page
+ * `key` asks for.
+ * @param {string} title
+ * @param {string} status
+ * @param {string | null} key
+ */
+function openDetail(title, status, key) {
+  ui.detailTitle.textContent = title;
+  ui.detailStatus.textContent = status;
+  ui.detailStatus.hidden = status === '';
+  ui.detailNote.hidden = true;
+  ui.detailActions.hidden = true;
+  ui.detailActions.replaceChildren();
+  state.detailKey = key;
+  state.detailEntry = null;
+  openFrom(ui.detailSheet);
+}
+
+/** What the detail sheet shows. @param {string} text @param {'text' | 'diff' | 'markdown'} [as] */
+function fillDetail(text, as = 'text') {
+  ui.detailBody.classList.toggle('prose', as === 'markdown');
+  if (as === 'diff') ui.detailBody.replaceChildren(...diffLines(text));
+  else if (as === 'markdown') ui.detailBody.replaceChildren(markdown(text));
+  else ui.detailBody.textContent = text;
+}
+
+/** Controls over what the detail sheet shows; `make` them each time, as they belong to it. @param {...HTMLElement} controls */
+function offerInDetail(...controls) {
+  ui.detailActions.replaceChildren(...controls);
+  ui.detailActions.hidden = controls.length === 0;
+}
 
 /** @param {Entry} entry */
 function showDetail(entry) {
-  ui.detailTitle.textContent = entry.text;
   const how = { pending: 'Running', ok: 'Done', error: 'Failed' }[entry.status ?? 'ok'];
-  // A thought has no outcome to report.
-  ui.detailStatus.textContent = entry.kind === 'thought' ? '' : (how ?? '');
-  ui.detailBody.textContent = entry.detail || 'Nothing more to show.';
-  state.detailKey = null;
   // A subagent's row holds the latest steps in a line each; its page holds all it did.
-  if (entry.kind === 'subagent' && state.watching) {
-    state.detailKey = `subagent:${entry.id}`;
-    send({ type: 'subagent', session: state.watching, entry: entry.id });
-  }
-  openFrom(ui.detailSheet);
+  const key = entry.kind === 'subagent' ? `subagent:${entry.id}` : entry.cut ? `row:${entry.id}` : null;
+  // A thought has no outcome to report.
+  openDetail(entry.text, entry.kind === 'thought' ? '' : (how ?? ''), key);
+  state.detailEntry = entry;
+  fillDetail(entry.detail || 'Nothing more to show.', entry.edit ? 'diff' : 'text');
+  const file = entry.edit ? entry.files?.[0] : undefined;
+  if (file) offerInDetail(actionButton('file', 'Open the file', () => showFile(file)));
+  if (key && state.watching) send({ type: entry.kind === 'subagent' ? 'subagent' : 'row', session: state.watching, entry: entry.id });
+}
+
+/** A button with its icon before its words. */
+function actionButton(/** @type {string} */ mark, /** @type {string} */ words, /** @type {() => void} */ act) {
+  const element = button('with-icon', '');
+  element.append(icon(mark), words);
+  element.addEventListener('click', act);
+  return element;
+}
+
+/** The whole of a message the log shows the start of. */
+function showRest(/** @type {Entry} */ entry) {
+  ofWatched({ type: 'row', entry: entry.id }, drawLogAgain);
+}
+
+/** Draws the rows from nothing, as one shows something that did not come. */
+function drawLogAgain() {
+  log.clear();
+  drawLog();
+}
+
+/** The whole of a message, in the place of its start; what is more than a page stays in Vortex. */
+function takeWhole(/** @type {Extract<import('./state.js').ToPhone, { type: 'page' }>} */ message) {
+  const id = Number(message.key.slice('row:'.length));
+  const entries = state.entries.get(message.session) ?? [];
+  const whole = entries.map((entry) => (entry.id === id && entry.cut ? { ...entry, text: message.text, cut: false, short: message.cut } : entry));
+  state.entries.set(message.session, whole);
+  if (message.session === state.watching) drawLog();
 }
 
 /** A page Vortex was asked for: it replaces what the detail sheet shows while it waits. */
 function takePage(/** @type {Extract<import('./state.js').ToPhone, { type: 'page' }>} */ message) {
-  if (state.detailKey !== message.key) return;
-  // A commit keeps its subject for a title, and its changes read as the desktop's diff does.
-  if (message.key.startsWith('commit:')) {
-    ui.detailBody.replaceChildren(...diffLines(message.text));
+  if (state.detailKey !== message.key || !ui.detailSheet.open) {
+    if (message.key.startsWith('row:')) takeWhole(message);
     return;
   }
-  ui.detailTitle.textContent = message.title;
-  ui.detailBody.textContent = message.text;
+  ui.detailNote.hidden = !message.cut;
+  const [kind] = message.key.split(':', 1);
+  // A commit keeps its subject for a title, and its changes read as the desktop's diff does.
+  if (kind === 'commit' || kind === 'change') fillDetail(message.text || 'Nothing to show.', 'diff');
+  else if (kind === 'file') drawFile(message);
+  else fillDetail(message.text, state.detailEntry?.edit ? 'diff' : 'text');
+  if (message.title && kind === 'subagent') ui.detailTitle.textContent = message.title;
+}
+
+/** Opens a file of the project, as the agent named it. */
+function showFile(/** @type {string} */ name) {
+  if (!state.watching) return;
+  openDetail(baseName(name), name === baseName(name) ? '' : name, `file:${name}`);
+  fillDetail('Reading the file');
+  send({ type: 'file', session: state.watching, path: name });
+}
+
+/** @param {Extract<import('./state.js').ToPhone, { type: 'page' }>} message */
+function drawFile(message) {
+  const name = baseName(message.title);
+  if (message.picture) {
+    const tile = button('picture whole', '');
+    tile.dataset.entry = String(message.picture.entry);
+    tile.dataset.index = '0';
+    tile.dataset.bytes = String(message.picture.bytes);
+    drawTile(tile);
+    ui.detailBody.classList.add('prose');
+    ui.detailBody.replaceChildren(tile);
+    askPicture(tile);
+    offerInDetail(actionButton('share', 'Share', () => {
+      const held = pictures.get(tileKey(tile));
+      if (held?.blob) shareFile(new File([held.blob], name, { type: held.blob.type }));
+    }));
+    return;
+  }
+  fillDetail(message.text || 'The file is empty.', fileKind(message.title) === 'markdown' ? 'markdown' : 'text');
+  // The start of a file is not the file.
+  if (message.cut || !message.text) return;
+  offerInDetail(
+    actionButton('share', 'Share', () => shareFile(new File([message.text], name, { type: 'text/plain' }))),
+    copyButton('Copy the file', () => message.text),
+  );
+}
+
+/** Hands `file` to the phone's own sheet for sharing and saving, or saves it where there is none. */
+async function shareFile(/** @type {File} */ file) {
+  if (navigator.canShare?.({ files: [file] })) {
+    // Closing the phone's sheet is no failure.
+    await navigator.share({ files: [file] }).catch(() => undefined);
+    return;
+  }
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(file);
+  link.download = file.name;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 10000);
+}
+
+/** What the reader selected in `row`, if they did: a quotation is then of that alone. */
+function selectedIn(/** @type {HTMLElement} */ row) {
+  const selection = document.getSelection();
+  return selection && !selection.isCollapsed && row.contains(selection.anchorNode) && row.contains(selection.focusNode) ? selection.toString().trim() : '';
+}
+
+/** What can be done with a message: copying it, quoting it, and writing one's own again. */
+function showMenu(/** @type {Entry} */ entry, /** @type {HTMLElement} */ row) {
+  const own = entry.kind === 'user';
+  const selected = selectedIn(row);
+  const words = own ? entry.text : plainText(entry.text);
+  /** @param {string} mark @param {string} name @param {() => void} act */
+  const item = (mark, name, act) =>
+    actionButton(mark, name, () => {
+      ui.messageSheet.close();
+      act();
+    });
+  /** @type {HTMLElement[]} */
+  const items = [item('copy', selected ? 'Copy the selection' : 'Copy', () => copy(selected || words))];
+  if (!own) items.push(item('file', 'Copy as Markdown', () => copy(entry.text)));
+  items.push(item('message-square', selected ? 'Quote the selection' : 'Quote in message', () => write(quoteInto(ui.message.value, selected || words))));
+  if (own) items.push(item('pencil', 'Edit and send again', () => write([entry.text, ui.message.value.trim()].filter(Boolean).join('\n\n'))));
+  if (entry.cut) items.push(make('p', 'caption', 'Only the start of this message is here. Show the rest first to copy all of it.'));
+  ui.messageActions.replaceChildren(...items);
+  openSheet(ui.messageSheet);
+}
+
+async function copy(/** @type {string} */ text) {
+  try {
+    await navigator.clipboard.writeText(text);
+    toast('Copied.', true);
+  } catch {
+    toast('This browser does not let the page copy.');
+  }
+}
+
+/** Puts `text` in the message box, with the cursor after it. */
+function write(/** @type {string} */ text) {
+  ui.message.value = text;
+  saveDraft();
+  drawSend();
+  growComposer();
+  drawCommands();
+  ui.message.focus();
+  ui.message.setSelectionRange(text.length, text.length);
 }
 
 /** The commits of the session's repository. */
@@ -872,12 +1117,25 @@ function takeProcesses(/** @type {Extract<import('./state.js').ToPhone, { type: 
 /** @param {{ id: string, subject: string, author: string, date: string }} commit */
 function showCommit(commit) {
   if (!state.watching) return;
-  ui.detailTitle.textContent = commit.subject;
-  ui.detailStatus.textContent = `${commit.id.slice(0, 7)}, ${commit.author}, ${commit.date}`;
-  ui.detailBody.textContent = 'Reading the changes';
-  state.detailKey = `commit:${commit.id}`;
+  openDetail(commit.subject, `${commit.id.slice(0, 7)}, ${commit.author}, ${commit.date}`, `commit:${commit.id}`);
+  fillDetail('Reading the changes');
   send({ type: 'commit', session: state.watching, id: commit.id });
-  openFrom(ui.detailSheet);
+}
+
+/** What changed in a file that is not committed. */
+function showChange(/** @type {string} */ path) {
+  if (!state.watching) return;
+  openDetail(baseName(path), path === baseName(path) ? '' : path, `change:${path}`);
+  fillDetail('Reading the changes');
+  send({ type: 'change', session: state.watching, path });
+}
+
+/** Everything a subagent did, whoever started it. */
+function showAgent(/** @type {import('./state.js').AgentRow} */ agent) {
+  if (!state.watching) return;
+  openDetail(agent.name, agent.says, `subagent:${agent.entry}`);
+  fillDetail('Reading what it did');
+  send({ type: 'subagent', session: state.watching, entry: agent.entry });
 }
 
 /** Starts following `id` and shows its chat. */
@@ -900,6 +1158,7 @@ function enter(/** @type {string} */ id) {
   drawSend();
   drawCommands();
   send({ type: 'watch', session: id });
+  if (WIDE.matches) drawHome();
   show();
   drawChips();
   drawLog();
@@ -909,15 +1168,21 @@ function enter(/** @type {string} */ id) {
 /** Where the sessions were scrolled to, for coming back to them. */
 let homeScroll = 0;
 
-/** Opens a chat over the sessions: the back gesture of the phone comes back. */
+/** Opens a chat over the sessions: the back gesture of the phone comes back. Beside them, one takes another's place. */
 function openChat(/** @type {string} */ id) {
+  if (state.view === 'chat') {
+    if (id === state.watching) return;
+    putAway();
+    enter(id);
+    return;
+  }
   homeScroll = ui.scroll.scrollTop;
   history.pushState({ chat: id }, '');
   enter(id);
 }
 
-/** Leaves the chat, and stops Vortex streaming what nobody reads. */
-function leave() {
+/** Lets go of what belongs to the chat that was open. */
+function putAway() {
   ui.pictureSheet.close();
   state.awaitingControls = false;
   // What was attached here is not sent in another session.
@@ -927,14 +1192,22 @@ function leave() {
   drawAttachments();
   pictures.clear();
   stopAskingEarlier();
+  gitPage.clear();
+  terminals.update([]);
   log.clear();
   state.drawn = null;
+}
+
+/** Leaves the chat, and stops Vortex streaming what nobody reads. */
+function leave() {
+  putAway();
   if (state.watching) send({ type: 'watch', session: '' });
   state.view = 'home';
   state.watching = null;
   state.controls = null;
   state.meters = [];
   state.chosen = {};
+  if (WIDE.matches) drawHome();
   show();
   drawChips();
   ui.scroll.scrollTop = homeScroll;
@@ -948,11 +1221,31 @@ function closeChat() {
 
 /** @param {'home' | 'accounts' | 'settings'} view */
 function goTo(view) {
+  // Beside the sessions the tabs are there while a chat is open too.
+  if (state.view === 'chat') {
+    if (view === 'home') return;
+    history.replaceState(null, '');
+    leave();
+  }
   state.view = view;
   if (view === 'accounts') drawAccounts();
   show();
   ui.scroll.scrollTop = 0;
   if (view === 'settings') drawNotify();
+}
+
+/**
+ * Sends what is asked of the session that is open, or says that it cannot.
+ * @param {object} message
+ * @param {() => void} [unsent]
+ */
+function ofWatched(message, unsent) {
+  if (!state.watching || state.socket?.readyState !== WebSocket.OPEN) {
+    toast('Not connected to Vortex. Try again once connected.');
+    unsent?.();
+    return;
+  }
+  send({ ...message, session: state.watching });
 }
 
 /** @param {object} message */
@@ -983,6 +1276,7 @@ function receive(message) {
       state.sessionsKnown = true;
       state.sessionsSeq += 1;
       state.harnesses = message.harnesses ?? [];
+      state.projects = message.projects ?? [];
       closeStaleAsk();
       follow();
       break;
@@ -1014,6 +1308,22 @@ function receive(message) {
       break;
     case 'processes':
       takeProcesses(message);
+      break;
+    case 'changes':
+      if (message.session !== state.watching) break;
+      gitPage.update(message);
+      if (ui.detailsSheet.open) drawDetails();
+      break;
+    case 'agents':
+      state.agents.set(message.session, message.agents);
+      if (ui.detailsSheet.open) drawDetails();
+      break;
+    case 'terminals':
+      if (message.session === state.watching) terminals.update(message.terminals);
+      break;
+    case 'done':
+      gitPage.settle(false);
+      toast(message.text, true);
       break;
     case 'permission':
       ask(message);
@@ -1049,6 +1359,7 @@ function receive(message) {
     case 'refused':
       state.chosen = {};
       state.before = null;
+      gitPage.settle(true);
       toast(message.text);
       settled();
       break;
@@ -1105,12 +1416,15 @@ function accountView(account) {
   return box;
 }
 
-/** What stops the watched session's messages, said above the composer. */
+/** What stops the watched session's messages, said above the composer, with the way to an account that is not stopped. */
 function drawLimit() {
-  const text = state.controls?.limit ?? '';
+  const { controls } = state;
+  const text = controls?.limit ?? '';
   ui.limit.hidden = text === '';
-  ui.limit.textContent = text;
+  ui.limitText.textContent = text;
+  ui.limitSwitch.hidden = !controls || !(controls.accounts?.length || otherHarnesses(controls).length);
 }
+ui.limitSwitch.addEventListener('click', () => openControls('account'));
 
 /** The messages that wait for the running turn to end, the next one first, as the desktop shows them over its composer. */
 function drawWaiting() {
@@ -1143,9 +1457,10 @@ function settled() {
 }
 
 let toastTimer = 0;
-/** @param {string} text */
-function toast(text) {
+/** @param {string} text @param {boolean} [good]  something was done, and not refused */
+function toast(text, good = false) {
   ui.toast.textContent = text;
+  ui.toast.classList.toggle('good', good);
   ui.toast.hidden = false;
   clearTimeout(toastTimer);
   toastTimer = window.setTimeout(() => {
@@ -1260,10 +1575,29 @@ function drawAsk(permission) {
     return;
   }
   ui.permissionTitle.textContent = permission.title;
+  const detail = permission.detail.trim();
   if (permission.edit) ui.permissionDetail.replaceChildren(...diffLines(permission.detail));
-  else ui.permissionDetail.textContent = permission.detail || 'No more detail.';
-  ui.permissionConfirm.hidden = true;
-  ui.allow.textContent = 'Allow…';
+  else ui.permissionDetail.textContent = permission.detail;
+  // What cannot be read here is not what the thumb should find first.
+  ui.permissionDetail.hidden = detail === '';
+  ui.permissionBlind.hidden = detail !== '';
+  ui.allow.classList.toggle('primary', detail !== '');
+  ui.deny.classList.toggle('primary', detail === '');
+  ui.deny.textContent = permission.no || 'Deny';
+  ui.permissionNote.hidden = !permission.note;
+  ui.permissionNoteText.value = '';
+  ui.allowSession.textContent = permission.lasting ?? '';
+  ui.permissionAllows.textContent = permission.allows ?? '';
+  confirmAllow(false);
+}
+
+/** Asks once more before the answer that lets the agent go on, with the ones that also hold for later. */
+function confirmAllow(/** @type {boolean} */ asked) {
+  const yes = state.asking?.yes || 'Allow';
+  ui.permissionConfirm.hidden = !asked;
+  ui.allow.textContent = asked ? `Yes, ${yes.charAt(0).toLowerCase()}${yes.slice(1)}` : `${yes}…`;
+  ui.allowSession.hidden = !asked || ui.allowSession.textContent === '';
+  ui.permissionAllows.hidden = ui.allowSession.hidden || ui.permissionAllows.textContent === '';
 }
 
 /** Whose request is shown, and how many more wait behind it. */
@@ -1447,11 +1781,11 @@ function settingChips(controls) {
   const nameOf = (list, id) => list?.find((one) => one.id === id)?.name ?? id;
   const model = controls.models?.find((one) => one.id === now.model);
   const chips = [];
-  if (controls.modes?.length) chips.push(settingChip('mode', nameOf(controls.modes, now.mode)));
+  if (controls.modes?.length) chips.push(modeChip(controls, now.mode, nameOf(controls.modes, now.mode)));
   if (controls.models?.length) chips.push(settingChip('model', model?.name ?? now.model));
   if (model?.efforts?.length) chips.push(settingChip('effort', nameOf(model.efforts, now.effort)));
   // A chat on the harness's own sign-in has no account named, and is the one that most needs the way to another.
-  if (controls.accounts?.length || otherHarnesses(controls).length) chips.push(settingChip('account', now.account ? nameOf(controls.accounts, now.account) : 'Default account'));
+  if (controls.accounts?.length || otherHarnesses(controls).length) chips.push(settingChip('account', nameOf(withUsual(controls.accounts), now.account)));
   return chips;
 }
 
@@ -1472,6 +1806,23 @@ function settingChip(kind, value) {
   return element;
 }
 
+/**
+ * The mode's chip: one that runs everything without asking has a mark and an
+ * ink of its own, as whoever writes from here would else expect to be asked.
+ * @param {Controls} controls
+ * @param {string} mode
+ * @param {string} name
+ */
+function modeChip(controls, mode, name) {
+  const own = mode === controls.mode;
+  const chip = settingChip('mode', (own && controls.mode_name) || name);
+  if (own && controls.unasked) {
+    chip.classList.add('unasked');
+    chip.replaceChildren(icon('shield-alert'));
+  }
+  return chip;
+}
+
 /** The row shows while it holds a chip, at its start or its end. */
 function showChipRow() {
   ui.chipRow.hidden = ui.chipRow.querySelector('.chip:not([hidden])') === null;
@@ -1482,7 +1833,7 @@ function stopTurn() {
 }
 
 /** The chips at the end of the row, by the detail meter each opens. */
-const DETAIL_CHIPS = /** @type {const} */ ([['Subagents', 'agentsChip'], ['Resources', 'processesChip'], ['Git', 'gitChip']]);
+const DETAIL_CHIPS = /** @type {const} */ ([['Subagents', 'agentsChip'], ['Resources', 'processesChip'], ['Terminals', 'terminalsChip'], ['Git', 'gitChip']]);
 
 /** The usage beside the title, as the desktop shows it beside the session's name; it changes with every request. */
 function drawUsageChip() {
@@ -1497,7 +1848,7 @@ function drawUsageChip() {
     fillMeta(short, meterParts(usage, true));
     ui.usageChip.replaceChildren(long, short);
   }
-  // The subagents, processes and repository each have a chip of their own at the end of the row, as on the desktop.
+  // The subagents, processes, terminals and repository each have a chip of their own at the end of the row, as on the desktop.
   for (const [name, key] of DETAIL_CHIPS) {
     const meter = chatting ? detailMeters(state.meters).find((one) => one.name === name) : undefined;
     setChip(ui[key], meter && chipWord(meter), meter && `${name}: ${meter.value}`);
@@ -1525,8 +1876,39 @@ function setChip(chip, word, label) {
 function drawMeters() {
   drawUsageChip();
   if (ui.usageSheet.open) drawUsage();
-  if (ui.detailsSheet.open) drawDetails();
+  if (!ui.detailsSheet.open) return;
+  // What the open list is of has changed, so the list may have too.
+  const now = topicMeter();
+  if (now !== askedAt) askTopic();
+  drawDetails();
 }
+
+/** The meter of the open list, as last asked by. */
+let askedAt = '';
+const topicMeter = () => JSON.stringify(detailMeters(state.meters).find((one) => one.name === state.detailsTopic));
+
+/** Asks for what the details sheet lists. @param {boolean} [opening]  the sheet opens: the commits are asked for too */
+function askTopic(opening = false) {
+  const session = state.watching;
+  askedAt = topicMeter();
+  if (!session) return;
+  switch (state.detailsTopic) {
+    case 'Subagents': send({ type: 'agents', session }); break;
+    case 'Resources': send({ type: 'processes', session }); break;
+    case 'Terminals': send({ type: 'terminals', session }); break;
+    case 'Git':
+      send({ type: 'changes', session });
+      if (opening) send({ type: 'history', session });
+      break;
+  }
+}
+
+// What a terminal writes changes no meter, so its lines are asked for while they are looked at.
+setInterval(() => {
+  if (ui.detailsSheet.open && state.detailsTopic === 'Terminals' && state.watching && document.visibilityState === 'visible') {
+    send({ type: 'terminals', session: state.watching });
+  }
+}, TERMINALS_EVERY);
 
 function openUsage() {
   drawUsage();
@@ -1535,13 +1917,12 @@ function openUsage() {
 
 /**
  * Opens the details sheet on one of the session's detail meters, and asks
- * for what its page lists: the processes, or the history.
+ * for what its page lists.
  * @param {DetailTopic} topic
  */
 function openDetails(topic) {
   state.detailsTopic = topic;
-  if (state.watching && topic === 'Resources') send({ type: 'processes', session: state.watching });
-  if (state.watching && topic === 'Git') send({ type: 'history', session: state.watching });
+  askTopic(true);
   drawDetails();
   openSheet(ui.detailsSheet);
 }
@@ -1552,27 +1933,53 @@ function drawUsage() {
 }
 
 /** The details sheet's title and the icon of each detail meter. */
-const DETAIL_HEADS = /** @type {Record<DetailTopic, [string, string]>} */ ({ Subagents: ['Subagents', 'bot'], Resources: ['Processes', 'cpu'], Git: ['Git', 'git-branch'] });
+const DETAIL_HEADS = /** @type {Record<DetailTopic, [string, string]>} */ ({ Subagents: ['Subagents', 'bot'], Resources: ['Processes', 'cpu'], Terminals: ['Terminals', 'square-terminal'], Git: ['Git', 'git-branch'] });
 
-/** What the desktop's subagent, process or Git page says of the session: its figures, then its list. */
+/** Makes `box` hold `nodes`, and leaves it alone when it does: a field put in again loses the focus. */
+function hold(/** @type {HTMLElement} */ box, /** @type {HTMLElement[]} */ nodes) {
+  const now = Array.from(box.children);
+  if (now.length !== nodes.length || nodes.some((node, at) => node !== now[at])) box.replaceChildren(...nodes);
+}
+
+/** The parts of the details sheet that stay while what is in them changes. */
+const detailParts = { meter: make('div'), list: make('div') };
+
+/** What the desktop's subagent, process, terminal or Git page says of the session: its figures, then its list. */
 function drawDetails() {
   const topic = state.detailsTopic;
   const [title, mark] = DETAIL_HEADS[topic];
   ui.detailsTitle.textContent = title;
   const meter = detailMeters(state.meters).find((one) => one.name === topic);
   const session = state.watching ?? '';
-  const parts = meter ? [meterView(meter, mark)] : [];
-  if (topic === 'Subagents') parts.push(subagentList(state.entries.get(session), showDetail));
+  const agents = state.agents.get(session);
+  // A list says of each one what the meter's notes say of all, but for how far the branch is from its remote.
+  const told = (topic === 'Subagents' && agents) || (topic === 'Git' && gitPage.changes) || topic === 'Terminals';
+  const distance = (/** @type {string} */ note) => note.startsWith('\u2191');
+  const figures = meter && told ? { ...meter, notes: (meter.notes ?? []).filter(distance) } : meter;
+  detailParts.meter.replaceChildren(...(figures ? [meterView(figures, mark)] : []));
+  /** @type {HTMLElement[]} */
+  let lists = [detailParts.list];
+  if (topic === 'Subagents') {
+    detailParts.list.replaceChildren(
+      agents
+        ? agentList(agents, { open: showAgent, stop: (agent) => ofWatched({ type: 'stop_agent', entry: agent.entry }) })
+        : subagentList(state.entries.get(session), showDetail),
+    );
+  }
+  if (topic === 'Terminals') lists = [terminals.element];
   if (topic === 'Resources') {
     const known = state.processes.get(session);
-    parts.push(known ? processList(known.processes, known.more) : make('p', 'caption', 'Reading the processes'));
+    detailParts.list.replaceChildren(known ? processList(known.processes, known.more) : make('p', 'caption', 'Reading the processes'));
   }
   if (topic === 'Git') {
     const commits = state.history.get(session);
-    parts.push(make('h3', 'list-head', 'Commits'));
-    parts.push(!commits ? make('p', 'caption', 'Reading the history') : commits.length === 0 ? make('p', 'caption', 'No commits yet.') : commitList(commits, showCommit));
+    detailParts.list.replaceChildren(
+      make('h3', 'list-head', 'Commits'),
+      !commits ? make('p', 'caption', 'Reading the history') : commits.length === 0 ? make('p', 'caption', 'No commits yet.') : commitList(commits, showCommit),
+    );
+    lists = [gitPage.element, detailParts.list];
   }
-  ui.detailsBody.replaceChildren(...parts);
+  hold(ui.detailsBody, [detailParts.meter, ...lists]);
 }
 
 /**
@@ -1603,13 +2010,14 @@ function drawControls() {
     const groups = group(CONTROL_HEADS[kind][0], choices);
     // The sheet's title names the list already.
     for (const one of groups) one.querySelector('legend')?.classList.add('visually-hidden');
-    ui.controlsBody.replaceChildren(...groups);
+    const warning = kind === 'mode' && !state.chosen.mode ? modeWarning(controls) : '';
+    ui.controlsBody.replaceChildren(...(warning ? [make('p', controls.unasked ? 'warning' : 'caption', warning)] : []), ...groups);
     return;
   }
   ui.controlsBody.replaceChildren(
     ...group(controls.harnesses?.find((one) => one.id === controls.harness)?.name ?? 'This harness', controls.accounts),
     ...otherHarnesses(controls).map((harness) =>
-      choiceGroup(`Continue in ${harness.name}`, [{ id: '', name: 'Default sign-in' }, ...(harness.accounts ?? [])], {
+      choiceGroup(`Continue in ${harness.name}`, withUsual(harness.accounts), {
         name: `harness-${harness.id}`,
         selected: new Set(),
         pick: (id, on) => on && continueIn(harness, id),
@@ -1634,8 +2042,10 @@ function choose(kind, id) {
   drawChips();
 }
 
-/** The harness, then its accounts, for a session started from the one watched. */
+/** Where a new session starts and in which mode, then the harness and its accounts. */
 function drawNew() {
+  const where = state.newIn;
+  fillMeta(ui.newWhere, where ? [where.project, where.mode ? `Starts in ${where.mode}` : ''].filter(Boolean) : []);
   const harnesses = state.harnesses.length > 0 ? state.harnesses : (state.controls?.harnesses ?? []);
   if (!harnesses.some((one) => one.id === state.pick.harness)) {
     state.pick = { harness: harnesses[0]?.id || '', account: '' };
@@ -1652,7 +2062,7 @@ function drawNew() {
         redraw();
       },
     }),
-    choiceGroup('Account', [{ id: '', name: 'Default account' }, ...accounts], {
+    choiceGroup('Account', withUsual(accounts), {
       name: 'new-account',
       selected: new Set([state.pick.account]),
       pick: (id, on) => {
@@ -1688,7 +2098,7 @@ async function drawNotify() {
   const room = state.pairing?.room;
   const sent = status === 'on' && room ? await notify.lastPush(room).catch(() => null) : null;
   ui.factPush.textContent = sent
-    ? `${sent.kind}, ${sent.status === 201 ? 'accepted' : `refused (${sent.status})`}, ${new Date(sent.at).toLocaleTimeString()}`
+    ? `${sent.kind}, ${sent.status === 201 ? 'accepted' : `refused (${sent.status})`}, ${stampWords(sent.at)}`
     : 'None yet';
 }
 
@@ -1756,6 +2166,7 @@ function connect() {
       const plain = await state.channel.open(new Uint8Array(event.data));
       const first = !state.heard;
       state.heard = true;
+      state.lost = false;
       state.frames.read += 1;
       if (first) show();
       receive(JSON.parse(decoder.decode(plain)));
@@ -1767,6 +2178,9 @@ function connect() {
   socket.addEventListener('close', () => {
     if (state.socket !== socket || !state.pairing) return;
     clearTimeout(state.heartbeatTimer);
+    state.lost = true;
+    // What was asked for last may or may not have been done; Vortex says which once it is there again.
+    gitPage.settle(true);
     drawReconnect();
     state.retryTimer = setTimeout(connect, state.retry);
     state.retry = Math.min(state.retry * 2, RETRY_LAST);
@@ -1818,6 +2232,7 @@ ui.reconnect.addEventListener('click', reconnect);
 ui.usageChip.addEventListener('click', openUsage);
 ui.agentsChip.addEventListener('click', () => openDetails('Subagents'));
 ui.processesChip.addEventListener('click', () => openDetails('Resources'));
+ui.terminalsChip.addEventListener('click', () => openDetails('Terminals'));
 ui.gitChip.addEventListener('click', () => openDetails('Git'));
 ui.contextChip.addEventListener('click', openUsage);
 window.addEventListener('online', () => reconnectIfStale(true));
@@ -2058,7 +2473,7 @@ window.addEventListener('popstate', () => {
 });
 ui.banner.addEventListener('click', () => openSheet(askSheet()));
 ui.startSession.addEventListener('click', () => {
-  const from = state.newFrom;
+  const from = state.newIn?.from;
   if (!from || !state.pick.harness) return;
   state.before = new Set(state.sessions.map((session) => session.id));
   send({ type: 'new_session', from, harness: state.pick.harness, account: state.pick.account });
@@ -2249,15 +2664,15 @@ ui.composer.addEventListener('submit', async (event) => {
   toEnd(true);
 });
 
-ui.deny.addEventListener('click', () => sendAnswer({ type: 'answer', allow: false }));
-ui.allow.addEventListener('click', () => {
-  if (ui.permissionConfirm.hidden) {
-    ui.permissionConfirm.hidden = false;
-    ui.allow.textContent = 'Yes, allow';
-  } else {
-    sendAnswer({ type: 'answer', allow: true });
-  }
+ui.deny.addEventListener('click', () => {
+  const note = ui.permissionNoteText.value.trim();
+  sendAnswer({ type: 'answer', allow: false, ...(note && !ui.permissionNote.hidden ? { note } : {}) });
 });
+ui.allow.addEventListener('click', () => {
+  if (ui.permissionConfirm.hidden) confirmAllow(true);
+  else sendAnswer({ type: 'answer', allow: true });
+});
+ui.allowSession.addEventListener('click', () => sendAnswer({ type: 'answer', allow: true, lasting: true }));
 
 for (const sheet of SHEETS) {
   lightDismiss(sheet);
@@ -2308,8 +2723,12 @@ function forgetSessions() {
   state.socket?.close();
   state.socket = null;
   state.heard = false;
+  state.lost = false;
   drawReconnect();
   state.sessions = [];
+  state.projects = [];
+  state.agents.clear();
+  gitPage.clear();
   state.sessionsKnown = false;
   state.entries.clear();
   state.knownControls.clear();
@@ -2389,7 +2808,7 @@ function pullToRefresh() {
   /** @type {number | null} */
   let from = null;
   let armed = false;
-  const onHome = () => !ui.home.hidden && !openSheetId() && ui.scroll.scrollTop <= 0;
+  const onHome = () => !ui.home.hidden && !WIDE.matches && !openSheetId() && ui.scroll.scrollTop <= 0;
   ui.home.addEventListener('touchstart', (event) => {
     from = event.touches.length === 1 && onHome() && !state.refreshing ? (event.touches[0]?.clientY ?? null) : null;
     armed = false;

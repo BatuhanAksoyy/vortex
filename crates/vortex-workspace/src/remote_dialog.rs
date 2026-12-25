@@ -150,6 +150,14 @@ impl SetupView {
         cx.notify();
     }
 
+    fn start_in_projects(&mut self, on: bool, cx: &mut Context<Self>) {
+        let result = self
+            .hub
+            .update(cx, |hub, cx| hub.set_starts_in_projects(on, cx));
+        self.error = result.err().map(|error| format!("{error:#}").into());
+        cx.notify();
+    }
+
     /// Makes an invitation, and shows its code as it is made.
     fn pair(&mut self, cx: &mut Context<Self>) {
         let result = self.hub.update(cx, Hub::create_invite);

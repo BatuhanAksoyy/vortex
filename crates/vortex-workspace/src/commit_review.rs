@@ -3,6 +3,7 @@
 //! message can be edited first; it is held to the settings' rules again on
 //! the way out.
 
+mod phone;
 mod view;
 
 use std::path::{Path, PathBuf};
@@ -14,6 +15,7 @@ use gpui_kit::{
     Task, Window,
     component::input::{InputEvent, InputState, TextareaState},
 };
+pub(crate) use phone::COMMIT_REQUEST;
 use vortex_bridge::Reply;
 use vortex_git::{MessageRules, Status};
 use vortex_settings::{CommitSettings, PushSettings};
@@ -134,6 +136,8 @@ pub struct CommitReview {
     note: Entity<InputState>,
     reply: Sender<Reply>,
     error: Option<SharedString>,
+    /// How many times it was refused, by the rules or by git.
+    tries: u32,
     committing: Option<Task<()>>,
     focus: FocusHandle,
     _typed: Subscription,
@@ -202,6 +206,7 @@ impl CommitReview {
             note,
             reply: asked.reply,
             error: None,
+            tries: 0,
             committing: None,
             focus: cx.focus_handle(),
             _typed: typed,
@@ -218,11 +223,7 @@ impl CommitReview {
         }
         let message = match checked(&self.message.read(cx).value(), &self.rules) {
             Ok(message) => message,
-            Err(problems) => {
-                self.error = Some(problems.into());
-                cx.notify();
-                return;
-            }
+            Err(problems) => return self.refused(problems, cx),
         };
         let project = self.project.clone();
         let (paths, files) = (self.paths.clone(), self.files.clone());
@@ -257,8 +258,14 @@ impl CommitReview {
                 cx.emit(CommitReviewEvent::Closed { committed: true });
             }
             // A hook refused, say: the user may fix it and try again.
-            Err(error) => self.error = Some(error.into()),
+            Err(error) => self.refused(error, cx),
         }
+        cx.notify();
+    }
+
+    fn refused(&mut self, why: String, cx: &mut Context<Self>) {
+        self.error = Some(why.into());
+        self.tries += 1;
         cx.notify();
     }
 

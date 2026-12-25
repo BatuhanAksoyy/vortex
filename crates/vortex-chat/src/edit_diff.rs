@@ -170,6 +170,13 @@ pub fn marked_patch(patch: &[Hunk], limit: usize) -> Option<String> {
     fitting(lines, limit)
 }
 
+const LEFT_OUT: &str = ", not shown here";
+
+/// Whether `marked` lines end before the edit does.
+pub fn is_cut(marked: &str) -> bool {
+    marked.ends_with(LEFT_OUT)
+}
+
 fn fitting(mut lines: impl Iterator<Item = String>, limit: usize) -> Option<String> {
     let mut size = 0;
     let mut shown = Vec::new();
@@ -177,7 +184,7 @@ fn fitting(mut lines: impl Iterator<Item = String>, limit: usize) -> Option<Stri
         size += line.len();
         if size > limit {
             let left = plural(lines.count() + 1, "more line");
-            shown.push(format!("… {left}, not shown here"));
+            shown.push(format!("… {left}{LEFT_OUT}"));
             break;
         }
         shown.push(line);

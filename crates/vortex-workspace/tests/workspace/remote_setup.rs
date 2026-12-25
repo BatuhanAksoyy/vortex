@@ -79,12 +79,8 @@ fn a_projects_settings_cannot_point_the_pairing_elsewhere(cx: &mut TestAppContex
     );
 }
 
-#[gpui_kit::test]
-fn an_invitation_is_made_shown_on_request_and_ended(cx: &mut TestAppContext) {
-    let dir = project();
-    let data = tempfile::tempdir().expect("data");
-    let (window, _) = open_workspace_keeping(cx, dir.path().to_path_buf(), Some(data.path()));
-    let window = window.into();
+/// Turns remote control on in its dialog, with a relay that is not there.
+fn turn_on(cx: &mut TestAppContext, window: gpui_kit::AnyWindowHandle) {
     click(cx, window, "activity-remote");
     click(cx, window, "remote-manual");
     click(cx, window, "remote-relay-field");
@@ -93,6 +89,28 @@ fn an_invitation_is_made_shown_on_request_and_ended(cx: &mut TestAppContext) {
     assert!(!has(cx, window, "remote-error"));
     assert_eq!(labelled(cx, window, "Remote control is off."), 1);
     click(cx, window, "remote-enabled");
+}
+
+#[gpui_kit::test]
+fn a_phone_starts_in_recent_projects_unless_the_user_says_not_to(cx: &mut TestAppContext) {
+    let dir = project();
+    let data = tempfile::tempdir().expect("data");
+    let (window, _) = open_workspace_keeping(cx, dir.path().to_path_buf(), Some(data.path()));
+    turn_on(cx, window.into());
+    let hub = cx.update(|cx| vortex_workspace::remote_hub(cx));
+    let starts = |cx: &TestAppContext| hub.read_with(cx, |hub, _| hub.starts_in_projects());
+    assert!(starts(cx), "a phone may start in recent projects");
+    click(cx, window.into(), "remote-projects");
+    assert!(!starts(cx), "until the user keeps that to the computer");
+}
+
+#[gpui_kit::test]
+fn an_invitation_is_made_shown_on_request_and_ended(cx: &mut TestAppContext) {
+    let dir = project();
+    let data = tempfile::tempdir().expect("data");
+    let (window, _) = open_workspace_keeping(cx, dir.path().to_path_buf(), Some(data.path()));
+    let window = window.into();
+    turn_on(cx, window);
     assert_eq!(labelled(cx, window, "Remote: no phone paired"), 1);
     click(cx, window, "pairing-create");
     assert!(has(cx, window, "pairing-code"), "shown as it is made");

@@ -23,7 +23,7 @@ use vortex_agent::{Decision, PermissionRequest, Remember, RuleScope};
 
 use crate::{chat_view::ChatView, scale::ScaledText as _, spinner};
 use detail::Detail;
-pub(crate) use wording::{change_lines, describe};
+pub(crate) use wording::{allowed, change_lines, describe};
 
 /// The part of the chat's height that what a card asks about may take, and
 /// the most and least it is given.

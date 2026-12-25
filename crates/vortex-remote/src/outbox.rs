@@ -5,8 +5,8 @@ use std::collections::HashMap;
 
 use crate::{Entry, ToPhone};
 
-/// An entry's text is cut here; the phone is for following along, and the
-/// whole text is in Vortex.
+/// An entry's text is cut here; the phone is for following along, and asks
+/// for the whole of the one it wants to read.
 pub const MAX_TEXT: usize = 8 * 1024;
 /// A tool call's detail is cut shorter: it is for a look, in a sheet.
 pub const MAX_DETAIL: usize = 4 * 1024;
@@ -63,21 +63,26 @@ impl Sent {
 
 fn cut(entry: &Entry) -> Entry {
     let mut entry = entry.clone();
-    shorten(&mut entry.text, MAX_TEXT);
-    shorten(&mut entry.detail, MAX_DETAIL);
+    let text = shorten(&mut entry.text, MAX_TEXT);
+    let detail = shorten(&mut entry.detail, MAX_DETAIL);
+    entry.cut |= text || detail;
     entry
 }
 
-/// Cuts `text` to at most `most` bytes, on a character, and marks the cut.
-fn shorten(text: &mut String, most: usize) {
-    if text.len() > most {
-        let mut end = most;
-        while !text.is_char_boundary(end) {
-            end -= 1;
-        }
-        text.truncate(end);
-        text.push_str(CUT);
+/// Cuts `text` to at most `most` bytes, after a line where one ends near
+/// there, marks the cut and says whether there was one.
+fn shorten(text: &mut String, most: usize) -> bool {
+    if text.len() <= most {
+        return false;
     }
+    let mut end = most;
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    let line = text[..end].rfind('\n').filter(|line| *line > end / 2);
+    text.truncate(line.map_or(end, |line| line + 1));
+    text.push_str(CUT);
+    true
 }
 
 /// What an entry takes in a message: its JSON, which escaping can make
@@ -216,6 +221,9 @@ mod tests {
             status: None,
             pictures: Vec::new(),
             at: None,
+            cut: false,
+            edit: false,
+            files: Vec::new(),
         }
     }
 

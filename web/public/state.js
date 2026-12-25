@@ -1,14 +1,15 @@
 // What the phone knows of Vortex, and how a message from it changes that.
 
 /**
- * @typedef {{ id: string, title: string, project: string, status: 'idle' | 'running' | 'asking', harness?: string, model?: string, account?: string }} Session
- * @typedef {{ id: number, kind: 'user' | 'agent' | 'tool' | 'subagent' | 'thought' | 'notice', text: string, detail?: string, status?: 'pending' | 'ok' | 'error', pictures?: { media_type: string, bytes: number }[], at?: number }} Entry
+ * @typedef {{ id: string, title: string, project: string, status: 'idle' | 'running' | 'asking', harness?: string, model?: string, account?: string, ended?: 'done' | 'failed' | 'limited' | 'signed_out', said?: string, at?: number, unasked?: boolean, starts_in?: string }} Session
+ * @typedef {{ id: string, name: string, place: string }} ProjectChoice
+ * @typedef {{ id: number, kind: 'user' | 'agent' | 'tool' | 'subagent' | 'thought' | 'notice', text: string, detail?: string, status?: 'pending' | 'ok' | 'error', pictures?: { media_type: string, bytes: number }[], at?: number, cut?: boolean, edit?: boolean, files?: string[], short?: boolean }} Entry  `short` is the phone's own: Vortex sends no more of it
  * @typedef {{ id: string, name: string, description?: string }} Choice
  * @typedef {{ id: string, name: string, description?: string, efforts?: Choice[] }} ModelChoice
  * @typedef {{ id: string, name: string, accounts?: Choice[] }} Harness
  * @typedef {{
  *   session: string, harness?: string, model?: string, models?: ModelChoice[], effort?: string,
- *   mode?: string, modes?: Choice[], account?: string, accounts?: Choice[], running?: boolean, working?: string, started_at?: number,
+ *   mode?: string, mode_name?: string, unasked?: boolean, modes?: Choice[], account?: string, accounts?: Choice[], running?: boolean, working?: string, started_at?: number,
  *   harnesses?: Harness[], limit?: string,
  *   waiting?: Choice[],
  * }} Controls
@@ -17,11 +18,15 @@
  * @typedef {{ id: string, name: string, detail?: string, usual?: boolean, meters?: Meter[], limit?: string }} AccountUsage
  * @typedef {{ id: string, name: string, accounts?: AccountUsage[] }} HarnessAccounts
  * @typedef {{ header: string, text: string, multi_select?: boolean, options?: Choice[] }} Question
- * @typedef {{ session: string, request: string, title: string, detail: string, edit?: boolean, questions?: Question[] }} Permission
+ * @typedef {{ session: string, request: string, title: string, detail: string, edit?: boolean, questions?: Question[], yes?: string, no?: string, lasting?: string, allows?: string, note?: boolean }} Permission
+ * @typedef {{ path: string, letter: string, added: number, removed: number, conflicted?: boolean }} ChangedFile
+ * @typedef {{ session: string, branch: string, files: ChangedFile[], ahead?: number, pushes?: boolean, protected?: boolean }} Changes
+ * @typedef {{ entry: number, depth: number, name: string, status: 'pending' | 'ok' | 'error', says: string, stops?: boolean }} AgentRow
+ * @typedef {{ number: number, name: string, status?: 'pending' | 'ok' | 'error', says: string, lines: string }} TerminalRow
  * @typedef {
  *   | { type: 'hello', protocol: number, vortex: string }
  *   | { type: 'theme', name: string, light: Record<string, unknown>, dark: Record<string, unknown> }
- *   | { type: 'sessions', sessions: Session[], harnesses?: Harness[] }
+ *   | { type: 'sessions', sessions: Session[], harnesses?: Harness[], projects?: ProjectChoice[] }
  *   | { type: 'entries', session: string, replace: boolean, entries: Entry[], more?: boolean }
  *   | ({ type: 'permission' } & Permission)
  *   | ({ type: 'controls' } & Controls)
@@ -30,7 +35,11 @@
  *   | { type: 'accounts', harnesses: HarnessAccounts[] }
  *   | { type: 'themes', themes: { name: string, look: 'light' | 'dark', palette: Record<string, string> }[] }
  *   | { type: 'earlier', session: string, entries: Entry[], done: boolean }
- *   | { type: 'page', session: string, key: string, title: string, text: string }
+ *   | { type: 'page', session: string, key: string, title: string, text: string, cut?: boolean, picture?: { entry: number, media_type: string, bytes: number } }
+ *   | ({ type: 'changes' } & Changes)
+ *   | { type: 'agents', session: string, agents: AgentRow[] }
+ *   | { type: 'terminals', session: string, terminals: TerminalRow[] }
+ *   | { type: 'done', text: string }
  *   | { type: 'history', session: string, commits: { id: string, subject: string, author: string, date: string, refs?: string[] }[] }
  *   | { type: 'processes', session: string, processes: ProcessRow[], more: number }
  *   | { type: 'refused', text: string }
@@ -211,6 +220,46 @@ export function groupByProject(sessions) {
   return [...groups].map(([project, list]) => ({ project, sessions: list.toSorted((a, b) => waiting(a) - waiting(b)) }));
 }
 
+/**
+ * The projects a session may be started in that have none open: of those
+ * with the name of an open one the first is that one, as Vortex lists the
+ * latest first.
+ * @param {ProjectChoice[]} projects
+ * @param {Session[]} sessions
+ */
+export function otherProjects(projects, sessions) {
+  const open = new Set(sessions.map((session) => session.project));
+  return projects.filter((project) => !open.delete(project.name));
+}
+
+/**
+ * The mark at the end of a session's row: what it is doing, or how what it
+ * did last ended while nobody has looked; its name is for a screen reader.
+ * @param {Session} session
+ * @returns {{ name: string, icon: string, kind: string } | null}
+ */
+export function markOf(session) {
+  if (session.status === 'asking') return { name: 'Waiting for you', icon: 'circle-alert', kind: 'asking' };
+  if (session.status === 'running') return { name: 'Working', icon: 'loader-circle', kind: 'running' };
+  switch (session.ended) {
+    case 'done': return { name: 'Finished, not opened since', icon: 'circle-check', kind: 'done' };
+    case 'failed': return { name: 'Stopped by an error', icon: 'circle-x', kind: 'failed' };
+    case 'limited': return { name: 'Stopped at a usage limit', icon: 'hourglass', kind: 'limited' };
+    case 'signed_out': return { name: 'Signed out', icon: 'log-in', kind: 'signed_out' };
+    default: return null;
+  }
+}
+
+/**
+ * A harness's accounts to choose from, its usual sign-in first: Vortex names
+ * it once there is another, and before that it is only called the default.
+ * @param {Choice[] | undefined} accounts
+ * @returns {Choice[]}
+ */
+export function withUsual(accounts = []) {
+  return accounts.some((account) => account.id === '') ? accounts : [{ id: '', name: 'Default sign-in' }, ...accounts];
+}
+
 /** @typedef {{ model?: string, effort?: string, mode?: string, account?: string }} Chosen */
 
 /**
@@ -352,26 +401,26 @@ const WINDOW_MARKS = /** @type {Record<string, string>} */ ({ Session: '5h', Wee
  * The meters that are not the plan's: Vortex sends them in the same list,
  * and an older phone, which knows no better, shows them with the usage.
  */
-const DETAIL_METERS = ['Subagents', 'Resources', 'Git'];
+const DETAIL_METERS = ['Subagents', 'Resources', 'Git', 'Terminals'];
 
 /** The meters of the usage sheet: what the plan, the context and the cache say. */
 export function usageMeters(/** @type {Meter[] | undefined} */ meters) {
   return (meters ?? []).filter((meter) => !DETAIL_METERS.includes(meter.name));
 }
 
-/** The meters of the details sheet: the subagents, the processes and the repository. */
+/** The meters of the details sheet: the subagents, the processes, the terminals and the repository. */
 export function detailMeters(/** @type {Meter[] | undefined} */ meters) {
   return (meters ?? []).filter((meter) => DETAIL_METERS.includes(meter.name));
 }
 
 /**
  * The few words a chip at the end of the chips row says of a detail meter,
- * as the desktop's buttons do: the subagents running of all, the
- * processes, the branch.
+ * as the desktop's buttons do: the subagents or the terminals running of
+ * all, the processes, the branch.
  * @param {Meter} meter
  */
 export function chipWord(meter) {
-  if (meter.name === 'Subagents') {
+  if (meter.name === 'Subagents' || meter.name === 'Terminals') {
     const [running, total] = meter.value.match(/\d+/g) ?? [];
     return running !== undefined && total !== undefined ? `${running}/${total}` : meter.value;
   }
@@ -552,17 +601,35 @@ export function homeState({ known, count, unreachable, heard, waited }) {
   return 'loading';
 }
 
-/** The connection has to stay as it is this long before the strip says so: a reconnect that takes a moment is not news. */
+/**
+ * What home says in the place of rows, when it has none to show.
+ * @param {ReturnType<typeof homeState>} state
+ * @param {boolean} startable  whether a session may be started from here
+ */
+export function homeWords(state, startable) {
+  switch (state) {
+    case 'empty':
+      return startable ? 'No session is open in Vortex. Start one in a recent project.' : 'No session is open in Vortex. Open one there and it appears here.';
+    case 'unreachable':
+      return 'Not connected. Your sessions appear here once the connection is back.';
+    case 'silent':
+      return 'Your sessions appear here once Vortex answers.';
+    default:
+      return '';
+  }
+}
+
+/** The way to Vortex has to be bad this long before the strip says so: a reconnect that takes a moment is not news. */
 export const LINK_QUIET = 1000;
 
 /**
  * What the phone knows of the way to Vortex, and the one line to say about it.
- * @param {{ paired: boolean, readyState: number | undefined, heard: boolean, waited: boolean }} facts
+ * @param {{ paired: boolean, readyState: number | undefined, heard: boolean, waited: boolean, lost?: boolean }} facts  `lost`: a connection ended or failed, and Vortex was not heard since
  * @returns {{ phase: 'unpaired' | 'connecting' | 'offline' | 'silent' | 'waiting' | 'online', text: string, retry: boolean }}
  */
-export function linkNote({ paired, readyState, heard, waited }) {
+export function linkNote({ paired, readyState, heard, waited, lost = false }) {
   if (!paired) return { phase: 'unpaired', text: 'Not paired', retry: false };
-  if (readyState === undefined || readyState === 0) return { phase: 'connecting', text: 'Connecting', retry: false };
+  if (readyState === undefined || readyState === 0) return { phase: 'connecting', text: lost ? 'Reconnecting' : 'Connecting', retry: false };
   if (readyState >= 2) return { phase: 'offline', text: 'Offline, retrying', retry: true };
   if (heard) return { phase: 'online', text: 'Connected', retry: false };
   if (waited) {
@@ -691,8 +758,8 @@ function readDraftAt(/** @type {KeyStore} */ store, /** @type {string} */ key) {
 }
 
 /**
- * When a message was sent, in the reader's words: the time, and the day too
- * when it is not today.
+ * When a message was sent: the time as Vortex writes every time, in 24 hours,
+ * and the day in the reader's words when it is not today.
  * @param {number} at  milliseconds since the epoch
  * @param {number} [now]
  * @param {{ locale?: string, timeZone?: string }} [where]
@@ -700,8 +767,45 @@ function readDraftAt(/** @type {KeyStore} */ store, /** @type {string} */ key) {
 export function stampWords(at, now = Date.now(), where = {}) {
   const { locale, timeZone } = where;
   const day = (/** @type {number} */ ms) => new Date(ms).toLocaleDateString(locale, { timeZone });
-  const time = new Date(at).toLocaleTimeString(locale, { timeZone, hour: '2-digit', minute: '2-digit' });
+  const time = new Date(at).toLocaleTimeString(locale, { timeZone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
   if (day(at) === day(now)) return time;
   const date = new Date(at).toLocaleDateString(locale, { timeZone, day: 'numeric', month: 'short' });
   return `${date} ${time}`;
+}
+
+/**
+ * What is copied into the message box as a quotation: each line marked, and
+ * a blank line after it to write under.
+ * @param {string} draft  what the box holds
+ * @param {string} words
+ */
+export function quoteInto(draft, words) {
+  const quoted = words.trim().split('\n').map((line) => (line.trim() === '' ? '>' : `> ${line}`)).join('\n');
+  return `${draft.trim() === '' ? '' : `${draft.trimEnd()}\n\n`}${quoted}\n\n`;
+}
+
+/** What a file is read as on the phone, by its name. */
+export function fileKind(/** @type {string} */ name) {
+  return /\.(md|markdown|mdx)$/i.test(name) ? 'markdown' : 'text';
+}
+
+/** The last part of a path, as a file is called. */
+export function baseName(/** @type {string} */ path) {
+  return path.split('/').filter(Boolean).pop() ?? path;
+}
+
+/**
+ * What the button that pushes says: how many commits go, when they can be
+ * counted.
+ * @param {Pick<Changes, 'ahead'>} changes
+ */
+export function pushWords(changes) {
+  return changes.ahead ? `Push (${changes.ahead})` : 'Push';
+}
+
+/** What a mode the phone cannot choose is, for the top of the mode sheet; nothing for one it can. */
+export function modeWarning(/** @type {Controls} */ controls) {
+  const offered = controls.modes?.some((mode) => mode.id === controls.mode);
+  if (offered || !controls.mode_name) return '';
+  return controls.unasked ? `${controls.mode_name}, set in Vortex. Runs everything without asking.` : `${controls.mode_name}, set in Vortex.`;
 }

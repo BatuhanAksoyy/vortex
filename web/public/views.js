@@ -4,7 +4,7 @@
 // reader read the whole log again.
 
 import { parseMarkdown } from './md.js';
-import { describeParts, stampWords } from './state.js';
+import { describeParts, markOf, stampWords } from './state.js';
 
 /** @typedef {import('./state.js').Session} Session */
 /** @typedef {import('./state.js').Entry} Entry */
@@ -12,8 +12,8 @@ import { describeParts, stampWords } from './state.js';
 /** @typedef {import('./md.js').Block} Block */
 
 const SVG = 'http://www.w3.org/2000/svg';
-/** What a session is doing, said to a screen reader, and the mark that shows it. */
-const STATES = { running: ['Working', 'loader-circle'], asking: ['Waiting for you', 'circle-alert'] };
+/** How long a copy control shows that it copied (ms). */
+const COPIED_FOR = 1500;
 /** A code block longer than this is cut, with a control to show it all. */
 const CODE_LINES = 12;
 
@@ -42,7 +42,7 @@ export function fillMeta(element, parts) {
 
 /** A button that does not submit anything; every one is made here or has a `type`. */
 export function button(/** @type {string} */ className, /** @type {string} */ label) {
-  const element = make('button', className, label);
+  const element = /** @type {HTMLButtonElement} */ (make('button', className, label));
   element.setAttribute('type', 'button');
   return element;
 }
@@ -59,8 +59,45 @@ export function icon(name) {
 }
 
 /**
- * A row for a session, which opens it: its name and what it runs on, then
- * a mark for what it is doing when that is something.
+ * A control that copies what `text` gives, and shows for a moment that it
+ * did. Where the browser refuses it says so with a `copy-failed` event.
+ * @param {string} label
+ * @param {() => string} text
+ */
+export function copyButton(label, text) {
+  const copy = button('icon-button copy', '');
+  copy.setAttribute('aria-label', label);
+  copy.append(icon('copy'));
+  copy.addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(text());
+    } catch {
+      copy.dispatchEvent(new CustomEvent('copy-failed', { bubbles: true }));
+      return;
+    }
+    copy.replaceChildren(icon('check'));
+    copy.setAttribute('aria-label', 'Copied');
+    setTimeout(() => {
+      copy.replaceChildren(icon('copy'));
+      copy.setAttribute('aria-label', label);
+    }, COPIED_FOR);
+  });
+  return copy;
+}
+
+/** A mark that stands for words, which a screen reader hears. */
+function mark(/** @type {string} */ className, /** @type {string} */ name, /** @type {string} */ iconName) {
+  const element = make('span', className);
+  element.setAttribute('role', 'img');
+  element.setAttribute('aria-label', name);
+  element.append(icon(iconName));
+  return element;
+}
+
+/**
+ * A row for a session, which opens it: its name and when it last did
+ * something, the last words its agent said, what it runs on, then a mark
+ * for how it stands when that is something.
  * @param {Session} session
  * @param {boolean} current
  * @param {(id: string) => void} open
@@ -69,7 +106,11 @@ export function sessionCard(session, current, open) {
   const card = button('card', '');
   if (current) card.setAttribute('aria-current', 'true');
   const text = make('span', 'text');
-  text.append(make('span', 'name', session.title || 'New session'));
+  const head = make('span', 'head');
+  head.append(make('span', 'name', session.title || 'New session'));
+  if (session.at) head.append(make('span', 'when', stampWords(session.at)));
+  text.append(head);
+  if (session.said) text.append(make('span', 'said', session.said));
   const parts = describeParts(session, false);
   if (parts.length) {
     const meta = make('span', 'meta');
@@ -77,16 +118,28 @@ export function sessionCard(session, current, open) {
     text.append(meta);
   }
   card.append(text);
-  const doing = STATES[/** @type {'running' | 'asking'} */ (session.status)];
-  if (doing) {
-    const state = make('span', `state ${session.status}`);
-    state.setAttribute('role', 'img');
-    state.setAttribute('aria-label', doing[0]);
-    state.append(icon(doing[1]));
-    card.append(state);
-  }
+  if (session.unasked) card.append(mark('state unasked', 'Runs everything without asking', 'shield-alert'));
+  const stands = markOf(session);
+  if (stands) card.append(mark(`state ${stands.kind}`, stands.name, stands.icon));
   card.append(icon('chevron-right'));
   card.addEventListener('click', () => open(session.id));
+  const item = make('li');
+  item.append(card);
+  return item;
+}
+
+/**
+ * A project no session is open in, which opens the sheet that starts one.
+ * @param {import('./state.js').ProjectChoice} project
+ * @param {(project: import('./state.js').ProjectChoice) => void} start
+ */
+export function projectCard(project, start) {
+  const card = button('card', '');
+  card.setAttribute('aria-label', `New session in ${project.name}, ${project.place}`);
+  const text = make('span', 'text');
+  text.append(make('span', 'name', project.name), make('span', 'meta', project.place));
+  card.append(icon('folder'), text, icon('plus'));
+  card.addEventListener('click', () => start(project));
   const item = make('li');
   item.append(card);
   return item;
@@ -132,27 +185,60 @@ export function choiceGroup(legend, choices, how) {
 }
 
 /**
+ * What a message's parts are drawn with: which of its code blocks the user
+ * showed in full, kept as the message grows, how many were met so far, and
+ * the names in it that open a file of the project.
+ * @typedef {{ opened: Set<number>, codes: number, files: readonly string[] }} Drawing
+ */
+
+/**
+ * The file a link or a piece of code names, as Vortex listed it, if any.
+ * @param {Inline} part
+ * @param {Drawing} how
+ */
+function fileOf(part, how) {
+  if (part.t === 'code') return how.files.includes(part.v) ? part.v : undefined;
+  if (part.t !== 'named') return undefined;
+  if (how.files.includes(part.name)) return part.name;
+  const code = part.c.length === 1 && part.c[0].t === 'code' ? part.c[0].v : undefined;
+  return code !== undefined && how.files.includes(code) ? code : undefined;
+}
+
+/**
  * @param {Inline[]} inline
+ * @param {Drawing} how
  * @returns {Node[]}
  */
-function inlineNodes(inline) {
+function inlineNodes(inline, how) {
   return inline.map((part) => {
+    const file = fileOf(part, how);
+    if (file !== undefined) {
+      const opens = button('file-link', '');
+      opens.dataset.file = file;
+      opens.append(...(part.t === 'named' ? inlineNodes(part.c, { ...how, files: [] }) : [make('code', undefined, file)]));
+      return opens;
+    }
     switch (part.t) {
       case 'code':
         return make('code', undefined, part.v);
+      case 'named': {
+        const words = document.createDocumentFragment();
+        words.append(...inlineNodes(part.c, how));
+        return words;
+      }
       case 'strong': {
         const element = make('strong');
-        element.append(...inlineNodes(part.c));
+        element.append(...inlineNodes(part.c, how));
         return element;
       }
       case 'em': {
         const element = make('em');
-        element.append(...inlineNodes(part.c));
+        element.append(...inlineNodes(part.c, how));
         return element;
       }
       case 'del': {
         const element = make('del');
-        element.append(...inlineNodes(part.c));
+        element.append(...inlineNodes(part.c, how));
         return element;
       }
       case 'link': {
@@ -160,7 +246,7 @@ function inlineNodes(inline) {
         element.setAttribute('href', part.href);
         element.setAttribute('rel', 'noopener noreferrer');
         element.setAttribute('target', '_blank');
-        element.append(...inlineNodes(part.c));
+        element.append(...inlineNodes(part.c, how));
         return element;
       }
       default:
@@ -170,21 +256,22 @@ function inlineNodes(inline) {
 }
 
 /**
+ * A block of code, cut to its first lines until asked for more, with a
+ * control that copies it whole: dragging a selection through a box that
+ * scrolls sideways is hard with a finger.
  * @param {string} text
- * @param {number} index  which code block of its message this is
- * @param {Set<number>} opened  the ones the user showed in full, kept as the
- *   message grows
+ * @param {Drawing} how
  */
-function codeBlock(text, index, opened) {
+function codeBlock(text, how) {
+  const index = how.codes++;
   const lines = text.split('\n');
   const block = make('div', 'code');
-  const pre = make('pre', undefined, text);
-  block.append(pre);
-  if (lines.length > CODE_LINES && !opened.has(index)) {
+  block.append(make('pre', undefined, text), copyButton('Copy the code', () => text));
+  if (lines.length > CODE_LINES && !how.opened.has(index)) {
     block.classList.add('cut');
     const more = button('more', `Show all ${lines.length} lines`);
     more.addEventListener('click', () => {
-      opened.add(index);
+      how.opened.add(index);
       block.classList.remove('cut');
       more.remove();
     });
@@ -195,52 +282,55 @@ function codeBlock(text, index, opened) {
 
 /**
  * @param {string} text
- * @param {Set<number>} [opened]
+ * @param {{ opened?: Set<number>, files?: readonly string[] }} [how]
  */
-export function markdown(text, opened = new Set()) {
+export function markdown(text, { opened = new Set(), files = [] } = {}) {
   const body = make('div', 'md');
-  body.append(...blockNodes(parseMarkdown(text), opened, { codes: 0 }));
+  body.append(...blockNodes(parseMarkdown(text), { opened, files, codes: 0 }));
   return body;
 }
 
 /**
  * @param {Block[]} blocks
- * @param {Set<number>} opened
- * @param {{ codes: number }} count  code blocks seen so far in the message, so each keeps its own "show all"
+ * @param {Drawing} how
+ * @returns {Node[]}
  */
-function blockNodes(blocks, opened, count) {
+function blockNodes(blocks, how) {
   return blocks.map((block) => {
     switch (block.type) {
       case 'code':
-        return codeBlock(block.text, count.codes++, opened);
+        return codeBlock(block.text, how);
       case 'list':
-        return listBlock(block);
+        return listBlock(block, how);
       case 'table':
-        return tableBlock(block);
+        return tableBlock(block, how);
       case 'rule':
         return make('hr');
       case 'quote': {
         const quote = make('blockquote');
-        quote.append(...blockNodes(block.blocks, opened, count));
+        quote.append(...blockNodes(block.blocks, how));
         return quote;
       }
       default: {
         const element = make(block.type === 'heading' ? `h${Math.min(block.level + 2, 6)}` : 'p');
-        element.append(...inlineNodes(block.inline));
+        element.append(...inlineNodes(block.inline, how));
         return element;
       }
     }
   });
 }
 
-/** @param {Extract<Block, { type: 'list' }>} block */
-function listBlock(block) {
+/**
+ * @param {Extract<Block, { type: 'list' }>} block
+ * @param {Drawing} how
+ */
+function listBlock(block, how) {
   const list = make(block.ordered ? 'ol' : 'ul');
   for (const item of block.items) {
     const entry = make('li');
     entry.dataset.depth = String(item.depth);
     if (item.number !== undefined) entry.setAttribute('value', String(item.number));
-    entry.append(...inlineNodes(item.inline));
+    entry.append(...inlineNodes(item.inline, how));
     list.append(entry);
   }
   return list;
@@ -250,13 +340,14 @@ function listBlock(block) {
  * A table scrolls sideways inside its own box, so a wide one never widens the
  * message or the page.
  * @param {Extract<Block, { type: 'table' }>} block
+ * @param {Drawing} how
  */
-function tableBlock(block) {
+function tableBlock(block, how) {
   const cell = (/** @type {'th' | 'td'} */ tag, /** @type {Inline[]} */ inline, /** @type {number} */ column) => {
     const element = make(tag);
     const align = block.align[column];
     if (align) element.style.textAlign = align;
-    element.append(...inlineNodes(inline));
+    element.append(...inlineNodes(inline, how));
     return element;
   };
   const table = make('table');
@@ -282,45 +373,83 @@ function firstLine(text) {
 }
 
 /**
+ * What the rows ask of the app.
+ * @typedef {{
+ *   showDetail: (entry: Entry) => void,
+ *   onTile: (tile: HTMLElement) => void,
+ *   showRest: (entry: Entry) => void,
+ *   showMenu: (entry: Entry, row: HTMLElement) => void,
+ * }} RowActions  `onTile` is told of each picture's tile, to be drawn and watched
+ */
+
+/**
  * Makes `item` show `entry`, keeping the element itself, which a screen
  * reader and an animation would otherwise take for a new row.
  * @param {HTMLElement} item
  * @param {Entry} entry
- * @param {(entry: Entry) => void} showDetail
+ * @param {RowActions} actions
  * @param {Set<number>} opened
- * @param {(tile: HTMLElement) => void} onTile  told of each picture's tile, to be drawn and watched
  */
-function fill(item, entry, showDetail, opened, onTile) {
+function fill(item, entry, actions, opened) {
   item.className = `row ${entry.kind}`;
   if (entry.status) item.dataset.status = entry.status;
   else delete item.dataset.status;
   if (entry.kind === 'user') {
-    item.replaceChildren(make('div', 'box', entry.text), ...tilesOf(entry, onTile), ...stampOf(entry));
+    item.replaceChildren(make('div', 'box', entry.text), ...restOf(entry, actions), ...tilesOf(entry, actions.onTile), footOf(entry, item, actions));
   } else if (entry.kind === 'agent') {
-    item.replaceChildren(markdown(entry.text, opened), ...stampOf(entry));
+    item.replaceChildren(markdown(entry.text, { opened, files: entry.files }), ...restOf(entry, actions), ...tilesOf(entry, actions.onTile), footOf(entry, item, actions));
   } else if (entry.kind === 'tool' || entry.kind === 'subagent') {
     const line = button('tool-line', '');
     line.setAttribute('aria-label', `${entry.text}, ${entry.status ?? 'done'}: show details`);
     line.append(make('span', 'name', entry.text), make('span', 'summary', firstLine(entry.detail ?? '')), icon('chevron-right'));
-    line.addEventListener('click', () => showDetail(entry));
-    item.replaceChildren(line, ...tilesOf(entry, onTile));
+    line.addEventListener('click', () => actions.showDetail(entry));
+    item.replaceChildren(line, ...tilesOf(entry, actions.onTile));
   } else if (entry.kind === 'thought') {
-    item.replaceChildren(thoughtLine(entry, showDetail));
+    item.replaceChildren(thoughtLine(entry, actions.showDetail));
   } else {
-    item.textContent = entry.text;
+    item.replaceChildren(entry.text, ...restOf(entry, actions));
   }
 }
 
 /**
- * When a message was sent or written, small under it; nothing for one with no time.
+ * Says that a message goes on past what is shown, with a way to the rest
+ * when Vortex has it for the phone.
  * @param {Entry} entry
+ * @param {RowActions} actions
  */
-function stampOf(entry) {
-  if (entry.at === undefined) return [];
-  const stamp = make('time', 'stamp', stampWords(entry.at));
-  stamp.setAttribute('datetime', new Date(entry.at).toISOString());
-  stamp.title = new Date(entry.at).toLocaleString();
-  return [stamp];
+function restOf(entry, actions) {
+  if (entry.short) return [make('p', 'caption', 'It goes on in Vortex, on your computer.')];
+  if (!entry.cut) return [];
+  const rest = button('rest', 'Show the rest');
+  rest.addEventListener('click', () => {
+    rest.textContent = 'Reading the rest';
+    rest.setAttribute('aria-busy', 'true');
+    actions.showRest(entry);
+  });
+  return [rest];
+}
+
+/**
+ * Under a message: when it was sent or written, if it is known, and what
+ * can be done with it.
+ * @param {Entry} entry
+ * @param {HTMLElement} item
+ * @param {RowActions} actions
+ */
+function footOf(entry, item, actions) {
+  const foot = make('div', 'foot');
+  if (entry.at !== undefined) {
+    const stamp = make('time', 'stamp', stampWords(entry.at));
+    stamp.setAttribute('datetime', new Date(entry.at).toISOString());
+    stamp.title = new Date(entry.at).toLocaleString();
+    foot.append(stamp);
+  }
+  const more = button('icon-button more-of', '');
+  more.setAttribute('aria-label', 'Copy, quote and more');
+  more.append(icon('ellipsis'));
+  more.addEventListener('click', () => actions.showMenu(entry, item));
+  foot.append(more);
+  return foot;
 }
 
 /**
@@ -363,13 +492,11 @@ const STEPS = new Set(['agent', 'tool', 'subagent', 'thought']);
 export class Log {
   /**
    * @param {HTMLElement} list
-   * @param {(entry: Entry) => void} showDetail
-   * @param {(tile: HTMLElement) => void} onTile
+   * @param {RowActions} actions
    */
-  constructor(list, showDetail, onTile) {
+  constructor(list, actions) {
     this.list = list;
-    this.showDetail = showDetail;
-    this.onTile = onTile;
+    this.actions = actions;
     /** @type {Map<number, { element: HTMLElement, signature: string, opened: Set<number> }>} */
     this.rows = new Map();
   }
@@ -397,18 +524,18 @@ export class Log {
     /** @type {HTMLElement | null} */
     let after = null;
     entries.forEach((entry, index) => {
-      const signature = JSON.stringify([entry.kind, entry.text, entry.detail, entry.status, entry.pictures]);
+      const signature = JSON.stringify([entry.kind, entry.text, entry.detail, entry.status, entry.pictures, entry.files, entry.cut]);
       let kept = this.rows.get(entry.id);
       if (!kept) {
         const element = make('li');
         kept = { element, signature: '', opened: new Set() };
         this.rows.set(entry.id, kept);
         // Only a row that arrives fades in, not one that grows.
-        fill(element, entry, this.showDetail, kept.opened, this.onTile);
+        fill(element, entry, this.actions, kept.opened);
         if (arriving) element.classList.add('enter');
         kept.signature = signature;
       } else if (kept.signature !== signature) {
-        fill(kept.element, entry, this.showDetail, kept.opened, this.onTile);
+        fill(kept.element, entry, this.actions, kept.opened);
         kept.signature = signature;
       }
       const { element } = kept;

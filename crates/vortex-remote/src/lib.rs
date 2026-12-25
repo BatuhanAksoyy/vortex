@@ -18,9 +18,10 @@ pub use channel::{Channel, Side};
 pub use outbox::{MAX_TEXT, Sent, earlier};
 pub use pairing::{Invite, Pairing, relay_address};
 pub use protocol::{
-    AccountUsage, Choice, Command, CommitInfo, Controls, Entry, EntryKind, EntryStatus, FromPhone,
-    Harness, HarnessAccounts, Look, Meter, ModelChoice, PROTOCOL, Palette, PictureInfo, ProcessRow,
-    Question, Session, SessionStatus, ThemeChoice, ToPhone,
+    AccountUsage, AgentRow, Answers, ChangedFile, Changes, Choice, Command, CommitInfo, Controls,
+    Ended, Entry, EntryKind, EntryStatus, FromPhone, Harness, HarnessAccounts, Look, Meter,
+    ModelChoice, PROTOCOL, PagePicture, Palette, PictureInfo, ProcessRow, ProjectChoice, Question,
+    Session, SessionStatus, TerminalRow, ThemeChoice, ToPhone,
 };
 pub use store::{DEFAULT_RELAY, Saved};
 pub use transport::{Event, Remote, Wake};

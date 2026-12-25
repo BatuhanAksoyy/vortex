@@ -299,6 +299,8 @@ mod conversations {
             session,
             request: "not-asked".to_owned(),
             allow: true,
+            lasting: false,
+            note: String::new(),
         };
         hub.update(cx, |hub, cx| hub.handle(answer, cx));
         cx.run_until_parked();

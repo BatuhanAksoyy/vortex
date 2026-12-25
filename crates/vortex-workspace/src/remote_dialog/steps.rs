@@ -221,13 +221,24 @@ impl SetupView {
             .on_click(move |on, _, cx| {
                 let _ = view.update(cx, |this, cx| this.turn(*on, cx));
             });
+        let view = cx.entity().downgrade();
+        let projects = Switch::new("remote-projects")
+            .checked(self.hub.read(cx).starts_in_projects())
+            .label("Let a phone start sessions in recent projects")
+            .on_click(move |on, _, cx| {
+                let _ = view.update(cx, |this, cx| this.start_in_projects(*on, cx));
+            });
         step(
             2,
             "Turn it on",
             enabled,
-            v_flex().gap_2().child(switch).children(
-                note.map(|note| div().text_color(cx.theme().muted_foreground).child(note)),
-            ),
+            v_flex()
+                .gap_2()
+                .child(switch)
+                .children(
+                    note.map(|note| div().text_color(cx.theme().muted_foreground).child(note)),
+                )
+                .when(enabled, |body| body.child(projects)),
             cx,
         )
     }

@@ -3,9 +3,11 @@
 //! questions and starting another. The chat checks each against its own
 //! lists; whatever it refuses comes back to the phone as a note saying why.
 
+use std::path::PathBuf;
+
 use gpui_kit::{AnyWindowHandle, Context, EntityId};
 use vortex_chat::{
-    RemoteChoice, RemoteControls, RemoteHarnessAccounts, RemoteMeter, RemoteQuestion,
+    RemoteChoice, RemoteControls, RemoteHarness, RemoteHarnessAccounts, RemoteMeter, RemoteQuestion,
 };
 use vortex_remote::{
     AccountUsage, Choice, Command, Controls, FromPhone, Harness, HarnessAccounts, Meter,
@@ -14,10 +16,17 @@ use vortex_remote::{
 
 use super::Hub;
 
-/// The phone asked for a session in the project of one it watches.
+/// Where a session the phone asked for starts.
+pub enum Origin {
+    /// In the project of this chat, and as it is set.
+    Chat(EntityId),
+    Folder(PathBuf),
+}
+
+/// The phone asked for a session.
 pub struct StartSession {
     pub window: AnyWindowHandle,
-    pub from: EntityId,
+    pub from: Origin,
     pub harness: String,
     pub account: Option<String>,
 }
@@ -59,6 +68,8 @@ pub(super) fn controls(session: String, own: RemoteControls) -> Controls {
             .collect(),
         effort: own.effort,
         mode: own.mode,
+        mode_name: own.mode_name,
+        unasked: own.unasked,
         modes: own.modes.into_iter().map(choice).collect(),
         account: own.account,
         accounts: own.accounts.into_iter().map(choice).collect(),
@@ -67,15 +78,15 @@ pub(super) fn controls(session: String, own: RemoteControls) -> Controls {
         started_at: (own.started_at != 0).then_some(own.started_at),
         limit: own.limit,
         waiting: own.waiting.into_iter().map(choice).collect(),
-        harnesses: own
-            .harnesses
-            .into_iter()
-            .map(|harness| Harness {
-                id: harness.id,
-                name: harness.name,
-                accounts: harness.accounts.into_iter().map(choice).collect(),
-            })
-            .collect(),
+        harnesses: own.harnesses.into_iter().map(harness).collect(),
+    }
+}
+
+pub(super) fn harness(harness: RemoteHarness) -> Harness {
+    Harness {
+        id: harness.id,
+        name: harness.name,
+        accounts: harness.accounts.into_iter().map(choice).collect(),
     }
 }
 
@@ -130,14 +141,21 @@ pub(super) fn questions(questions: Vec<RemoteQuestion>) -> Vec<Question> {
 impl Hub {
     /// Tells the phone what it asked for was refused.
     pub(super) fn refuse(&self, text: String) {
-        if let Some(connection) = &self.remote {
-            connection.remote.send(ToPhone::Refused { text });
-        }
+        self.tell(ToPhone::Refused { text });
     }
 
     /// Does what `message` asks of a session, if the chat allows it.
     pub(super) fn on_control(&mut self, message: FromPhone, cx: &mut Context<Self>) {
-        let refused = match message {
+        if let Err(text) = self.control(message, cx) {
+            self.refuse(text);
+        }
+        // The chat's settings changed, or the phone should see them as they were.
+        self.forget_watched_settings();
+        self.changed(cx);
+    }
+
+    fn control(&mut self, message: FromPhone, cx: &mut Context<Self>) -> Result<(), String> {
+        match message {
             FromPhone::SetModel { session, model } => {
                 self.with_chat(&session, cx, |chat, _, cx| {
                     chat.remote_set_model(&model, cx)
@@ -158,9 +176,6 @@ impl Hub {
             } => self.with_chat(&session, cx, |chat, window, cx| {
                 chat.remote_set_account(&harness, &account, window, cx)
             }),
-            FromPhone::Stop { session } => self.with_chat(&session, cx, |chat, window, cx| {
-                chat.remote_stop(window, cx)
-            }),
             FromPhone::Unqueue { session, message } => {
                 self.with_chat(&session, cx, |chat, _, cx| {
                     chat.remote_unqueue(&message, cx)
@@ -173,29 +188,29 @@ impl Hub {
             } => self.with_chat(&session, cx, |chat, window, cx| {
                 chat.remote_answer_questions(&request, answers, window, cx)
             }),
+            other => self.start_or_stop(other, cx),
+        }
+    }
+
+    fn start_or_stop(&mut self, message: FromPhone, cx: &mut Context<Self>) -> Result<(), String> {
+        match message {
+            FromPhone::Stop { session } => self.with_chat(&session, cx, |chat, window, cx| {
+                chat.remote_stop(window, cx)
+            }),
+            FromPhone::StopAgent { session, entry } => {
+                self.with_chat(&session, cx, |chat, _, cx| {
+                    chat.remote_stop_agent(entry, cx)
+                })
+            }
+            FromPhone::StopTerminal { session, number } => self.stop_terminal(&session, number, cx),
             FromPhone::NewSession {
                 from,
                 harness,
                 account,
             } => self.start_session(&from, harness, account, cx),
-            // Watching, writing and allowing are the hub's own.
-            FromPhone::Watch { .. }
-            | FromPhone::Send { .. }
-            | FromPhone::Answer { .. }
-            | FromPhone::Attach { .. }
-            | FromPhone::Picture { .. }
-            | FromPhone::Earlier { .. }
-            | FromPhone::Subagent { .. }
-            | FromPhone::History { .. }
-            | FromPhone::Processes { .. }
-            | FromPhone::Commit { .. } => Ok(()),
-        };
-        if let Err(text) = refused {
-            self.refuse(text);
+            // Watching, writing, allowing and reading are the hub's own.
+            _ => Ok(()),
         }
-        // The chat's settings changed, or the phone should see them as they were.
-        self.forget_watched_settings();
-        self.changed(cx);
     }
 
     /// Has the watched chat's settings and meters told to the phone again.
@@ -230,8 +245,22 @@ impl Hub {
             .map_err(|_| "Vortex's window is gone.".to_owned())?
     }
 
-    /// Asks the workspace of the window to start a session in the project of
-    /// `from`: only on a harness and an account that session offers.
+    /// Interrupts what runs in a terminal the session's agent opened.
+    fn stop_terminal(
+        &self,
+        session: &str,
+        number: u32,
+        cx: &mut Context<Self>,
+    ) -> Result<(), String> {
+        let panel = self.find(session).and_then(|chat| chat.panel.upgrade());
+        let tabs = panel.and_then(|panel| panel.read(cx).terminals().cloned());
+        let tabs = tabs.ok_or("That terminal is closed.")?;
+        tabs.update(cx, |tabs, cx| tabs.stop_from_phone(number, cx))
+    }
+
+    /// Asks the workspace of a window to start a session where `from` says,
+    /// a session or a project it offered: only on a harness and an account
+    /// that is offered there.
     fn start_session(
         &mut self,
         from: &str,
@@ -239,10 +268,17 @@ impl Hub {
         account: String,
         cx: &mut Context<Self>,
     ) -> Result<(), String> {
-        let (chat, window) = self
-            .chat_of(from, cx)
-            .ok_or_else(|| "That session is gone.".to_owned())?;
-        let offered = chat.read(cx).remote_controls(cx).harnesses;
+        let id = self.find(from).map(|chat| chat.panel.entity_id());
+        let beside = id.zip(self.chat_of(from, cx));
+        let (window, from, offered) = if let Some((id, (chat, window))) = beside {
+            let own = controls(String::new(), chat.read(cx).remote_controls(cx));
+            (window, Origin::Chat(id), own.harnesses)
+        } else {
+            let (window, folder) = self
+                .offered_project(from, cx)
+                .ok_or("Vortex no longer has that session or project.")?;
+            (window, Origin::Folder(folder), self.offered(cx).harnesses)
+        };
         let found = offered
             .iter()
             .find(|offered| offered.id == harness)
@@ -253,12 +289,9 @@ impl Hub {
         {
             return Err("That account is not one added for that harness.".to_owned());
         }
-        let Some(tracked) = self.find(from) else {
-            return Err("That session is gone.".to_owned());
-        };
         cx.emit(StartSession {
             window,
-            from: tracked.panel.entity_id(),
+            from,
             harness,
             account,
         });

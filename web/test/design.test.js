@@ -44,10 +44,16 @@ test('the type of a text field is at least 16 px, or iOS zooms on focus', () => 
   assert.match(rule, /font-size:\s*1rem/);
 });
 
+test('no text is smaller than 12 px, and what failed is written in the ink that reads', () => {
+  const css = read('style.css');
+  for (const [, size] of css.matchAll(/font(?:-size)?:[^;{}]*?(\d*\.?\d+)rem/g)) assert.ok(Number(size) >= 0.75, `${size}rem`);
+  assert.ok(!/[^-]color: var\(--(danger|success|accent)\)/.test(css.replace(/background-color:[^;]*;/g, '').replace(/\.(icon|glyph)[^{}]*\{[^}]*\}/g, '')), 'a word in a colour made for fills');
+});
+
 test('the icons in use are in the sprite', () => {
   const sprite = read('icons.svg');
   const used = new Set();
-  for (const name of ['index.html', 'views.js']) {
+  for (const name of ['index.html', 'views.js', 'pages.js', 'git.js', 'app.js']) {
     for (const [, id] of read(name).matchAll(/icons\.svg#([a-z-]+)/g)) used.add(id);
     for (const [, id] of read(name).matchAll(/icon\('([a-z-]+)'\)/g)) used.add(id);
   }

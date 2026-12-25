@@ -4,6 +4,7 @@
 mod commit;
 mod event;
 mod mark;
+mod phone;
 mod pickers;
 mod settings;
 mod tab_actions;

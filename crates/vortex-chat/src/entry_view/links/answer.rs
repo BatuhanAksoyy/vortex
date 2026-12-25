@@ -25,6 +25,8 @@ use crate::{
 pub(crate) struct Answer {
     pub(crate) text: SharedString,
     pub(crate) pictures: Vec<Picture>,
+    /// The files it names that are there, as it names them.
+    pub(crate) files: Vec<String>,
 }
 
 /// The texts read so far. The files they name are looked for once, until a
@@ -49,9 +51,13 @@ impl Answers {
         let linked = with_links(text, &|link| self.file(link, root), &mut |path| {
             pictures.extend(self.picture(path));
         });
+        let files = files_in(&linked, &|link| {
+            self.file(link, root).filter(|file| file.starts_with(root))
+        });
         let answer = Rc::new(Answer {
             text: linked.into(),
             pictures,
+            files,
         });
         let kept = (text.len(), answer.clone());
         self.read.borrow_mut().insert(id, kept);
@@ -173,6 +179,45 @@ fn span(
         words
     };
     (format!("[{name}]({target})"), len + 1)
+}
+
+/// The files the links of `linked`, as [`with_links`] leaves it, lead to: by
+/// the code that names one, else by the link's target.
+fn files_in(linked: &str, find: &impl Fn(&FileLink) -> Option<PathBuf>) -> Vec<String> {
+    let mut files = Vec::new();
+    let mut rest = linked;
+    while let Some(at) = rest.find('[') {
+        rest = &rest[at..];
+        let Some((words, target, len)) = link(rest) else {
+            rest = &rest[1..];
+            continue;
+        };
+        let code = words.strip_prefix('`').and_then(|it| it.strip_suffix('`'));
+        let code = code.filter(|_| target.starts_with('<'));
+        let named = code.unwrap_or(target);
+        if !files.iter().any(|file| file == named) && file_called(named, find).is_some() {
+            files.push(named.to_owned());
+        }
+        rest = &rest[len..];
+    }
+    files
+}
+
+/// The file that code or a link's target calls `name`, where `find` says
+/// that one is.
+fn file_called(name: &str, find: &impl Fn(&FileLink) -> Option<PathBuf>) -> Option<PathBuf> {
+    let file = |target: &str| match link_target(target) {
+        LinkTarget::File(link) => find(&link),
+        LinkTarget::Web | LinkTarget::Nothing => None,
+    };
+    file(name).or_else(|| file(&escaped(name)))
+}
+
+/// The file under `root` that a text calls `name`, if it is there.
+pub(crate) fn find_file(name: &str, root: &Path) -> Option<PathBuf> {
+    file_called(name, &|link| {
+        Some(link.under(root).0).filter(|path| path.is_file())
+    })
 }
 
 /// `words` with the names of the pictures in them in their place.

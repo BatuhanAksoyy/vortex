@@ -3,10 +3,10 @@
 
 use gpui_kit::{App, Context};
 use vortex_agent::{Message, Picture};
+use vortex_chat::RemoteAnswer;
 use vortex_remote::{FromPhone, ToPhone, uploads::Piece};
 
 use super::{Hub, sessions, theme};
-use crate::chat_panel::ChatPanelEvent;
 
 impl Hub {
     /// What the phone asked for, as the transport hands it over.
@@ -25,23 +25,7 @@ impl Hub {
 
     pub(super) fn on_message(&mut self, message: FromPhone, cx: &mut Context<Self>) {
         match message {
-            FromPhone::Watch { session } => {
-                self.watching = self.find(&session).map(|chat| chat.panel.entity_id());
-                if let Some(chat) = self
-                    .chats
-                    .iter_mut()
-                    .find(|c| Some(c.panel.entity_id()) == self.watching)
-                {
-                    chat.sent.reset();
-                    chat.asked = None;
-                    chat.controls = None;
-                }
-                // The desktop reads the repository only while it shows it.
-                self.read_repo(&session, cx);
-                // At once, not after the pause that gathers streamed text: the
-                // phone waits on this to show the chat's settings.
-                self.flush(cx);
-            }
+            FromPhone::Watch { session } => self.watch(&session, cx),
             FromPhone::Send {
                 session,
                 text,
@@ -73,19 +57,39 @@ impl Hub {
                 session,
                 request,
                 allow,
-            } => self.answer(&session, &request, allow, cx),
+                lasting,
+                note,
+            } => {
+                let answer = match (allow, lasting) {
+                    (true, true) => RemoteAnswer::Session,
+                    (true, false) => RemoteAnswer::Once,
+                    (false, _) => RemoteAnswer::No(Some(note).filter(|it| !it.trim().is_empty())),
+                };
+                self.answer(&session, &request, answer, cx);
+            }
             FromPhone::Picture {
                 session,
                 entry,
                 index,
             } => self.send_picture(&session, entry, index, cx),
             FromPhone::Earlier { session, before } => self.send_earlier(&session, before, cx),
-            page @ (FromPhone::Subagent { .. }
-            | FromPhone::History { .. }
-            | FromPhone::Processes { .. }
-            | FromPhone::Commit { .. }) => self.on_page_request(page, cx),
-            other => self.on_control(other, cx),
+            other => self.on_page_request(other, cx),
         }
+    }
+
+    fn watch(&mut self, session: &str, cx: &mut Context<Self>) {
+        let watched = self.find(session).map(|chat| chat.panel.entity_id());
+        self.watching = watched;
+        let mut chats = self.chats.iter_mut();
+        if let Some(chat) = chats.find(|chat| Some(chat.panel.entity_id()) == watched) {
+            chat.forget_told();
+            chat.unseen = false;
+        }
+        // The desktop reads the repository only while it shows it.
+        self.read_repo(session, cx);
+        // At once, not after the pause that gathers streamed text: the phone
+        // waits on this to show the chat's settings.
+        self.flush(cx);
     }
 
     /// The rows before `before`, for a phone that scrolled to the top of the
@@ -95,40 +99,36 @@ impl Hub {
             return;
         };
         let rows = super::sessions::entries_of(chat.read(cx));
-        if let Some(connection) = &self.remote {
-            for message in vortex_remote::earlier(session, &rows, before) {
-                connection.remote.send(message);
-            }
+        for message in vortex_remote::earlier(session, &rows, before) {
+            self.tell(message);
         }
     }
 
     /// Tells a phone that came which protocol Vortex speaks and how it looks.
     pub(super) fn greet(&self, cx: &App) {
-        let Some(connection) = &self.remote else {
-            return;
-        };
-        connection.remote.send(ToPhone::Hello {
+        self.tell(ToPhone::Hello {
             protocol: vortex_remote::PROTOCOL,
             vortex: vortex_remote::deploy::VERSION.to_owned(),
         });
-        connection.remote.send(theme::current(cx));
-        connection.remote.send(theme::all(cx));
+        self.tell(theme::current(cx));
+        self.tell(theme::all(cx));
     }
 
     /// Tells the phone the theme again, as the user changed it.
     pub fn theme_changed(&self, cx: &App) {
-        let connection = self.remote.as_ref().filter(|_| self.online);
-        if let Some(connection) = connection {
-            connection.remote.send(theme::current(cx));
+        if self.online {
+            self.tell(theme::current(cx));
         }
     }
 
     /// Sends one picture of a row, in pieces; asked for by the phone when the
     /// row is on screen.
     fn send_picture(&self, session: &str, entry: u64, index: u32, cx: &mut Context<Self>) {
-        let picture = self.chat_of(session, cx).and_then(|(chat, _)| {
-            chat.read(cx)
-                .remote_picture(entry, usize::try_from(index).unwrap_or(usize::MAX))
+        let of_file = self.file_pictures.get(entry);
+        let picture = of_file.or_else(|| {
+            let (chat, _) = self.chat_of(session, cx)?;
+            let index = usize::try_from(index).unwrap_or(usize::MAX);
+            chat.read(cx).remote_picture(entry, index)
         });
         let messages = match picture {
             Some((media_type, data)) => {
@@ -136,10 +136,8 @@ impl Hub {
             }
             None => vortex_remote::pictures::pieces(session, entry, index, "", &[]),
         };
-        if let Some(connection) = &self.remote {
-            for message in messages {
-                connection.remote.send(message);
-            }
+        for message in messages {
+            self.tell(message);
         }
     }
 
@@ -196,24 +194,22 @@ impl Hub {
         Ok(message)
     }
 
-    fn answer(&mut self, session: &str, request: &str, allow: bool, cx: &mut Context<Self>) {
-        let Some((chat, window)) = self.chat_of(session, cx) else {
+    fn answer(
+        &mut self,
+        session: &str,
+        request: &str,
+        answer: RemoteAnswer,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(tracked) = self.find(session) else {
             return;
         };
-        // The browser asks about a site, not the agent: its panel answers.
-        if chat.read(cx).remote_asks_site(request) {
-            let panel = self
-                .find(session)
-                .and_then(|tracked| tracked.panel.upgrade());
-            if let Some(panel) = panel {
-                panel.update(cx, |_, cx| cx.emit(ChatPanelEvent::SiteAnswer(allow)));
-            }
+        let Some(panel) = tracked.panel.upgrade() else {
             return;
-        }
-        let request = request.to_owned();
-        let _ = window.update(cx, |_, window, cx| {
-            chat.update(cx, |chat, cx| {
-                chat.remote_answer(&request, allow, window, cx);
+        };
+        let _ = tracked.window.update(cx, |_, window, cx| {
+            panel.update(cx, |panel, cx| {
+                panel.answer_phone(request, answer, window, cx);
             });
         });
     }

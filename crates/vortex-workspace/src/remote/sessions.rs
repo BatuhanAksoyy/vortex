@@ -3,20 +3,50 @@
 use gpui_kit::{AnyWindowHandle, Context, Entity, EntityId};
 use vortex_chat::{ChatView, RowKind, RowStatus};
 use vortex_remote::{
-    Entry, EntryKind, EntryStatus, Harness, HarnessAccounts, Meter, PictureInfo, Session,
-    SessionStatus, ToPhone,
+    Entry, EntryKind, EntryStatus, Harness, HarnessAccounts, Meter, PictureInfo, ProjectChoice,
+    Session, SessionStatus, ToPhone,
 };
 
 use super::{Hub, Tracked};
 
+/// The phone's first screen: the sessions, and where another may start.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(super) struct Listed {
+    pub sessions: Vec<Session>,
+    pub harnesses: Vec<Harness>,
+    pub projects: Vec<ProjectChoice>,
+}
+
 /// What the phone was last told of the watched session beyond its rows.
 pub(super) struct SessionTold {
-    controls: vortex_remote::Controls,
-    meters: Vec<Meter>,
-    commands: Vec<vortex_remote::Command>,
+    pub controls: vortex_remote::Controls,
+    pub meters: Vec<Meter>,
+    pub commands: Vec<vortex_remote::Command>,
 }
 
 impl SessionTold {
+    /// What a phone that was told `before` has to be told.
+    pub(super) fn since(&self, before: Option<&Self>) -> Vec<ToPhone> {
+        let session = &self.controls.session;
+        let mut messages = Vec::new();
+        if before.map(|told| &told.controls) != Some(&self.controls) {
+            messages.push(ToPhone::Controls(Box::new(self.controls.clone())));
+        }
+        if before.map(|told| &told.meters) != Some(&self.meters) {
+            messages.push(ToPhone::Meters {
+                session: session.clone(),
+                meters: self.meters.clone(),
+            });
+        }
+        if before.map(|told| &told.commands) != Some(&self.commands) {
+            messages.push(ToPhone::Commands {
+                session: session.clone(),
+                commands: self.commands.clone(),
+            });
+        }
+        messages
+    }
+
     /// Has the settings and meters told again, as the phone may show a
     /// choice Vortex did not take; the commands did not change.
     pub(super) fn forget_settings(&mut self) {
@@ -41,7 +71,7 @@ fn entry_kind(kind: RowKind) -> EntryKind {
     }
 }
 
-fn entry_status(status: RowStatus) -> EntryStatus {
+pub(super) fn entry_status(status: RowStatus) -> EntryStatus {
     match status {
         RowStatus::Pending => EntryStatus::Pending,
         RowStatus::Ok => EntryStatus::Ok,
@@ -65,80 +95,11 @@ pub(super) fn entries_of(chat: &ChatView) -> Vec<Entry> {
                 .map(|(media_type, bytes)| PictureInfo { media_type, bytes })
                 .collect(),
             at: row.at,
+            cut: row.cut,
+            edit: row.edit,
+            files: row.files,
         })
         .collect()
-}
-
-impl Tracked {
-    /// The repository of the chat's project, as the last reading has it: it
-    /// is read where it is kept up, not here, as this runs on every flush.
-    fn git_meter(&self, cx: &gpui_kit::App) -> Option<Meter> {
-        let panel = self.panel.upgrade()?;
-        let repo = panel.read(cx).project().read(cx).repo().clone();
-        let repo = repo.read(cx);
-        repo.status().map(super::git_meter::meter)
-    }
-
-    /// What the phone has not been told yet of this chat: a question the
-    /// agent asks, and, while it is the one watched, its settings and rows.
-    fn changes(
-        &mut self,
-        chat: &Entity<ChatView>,
-        watched: bool,
-        cx: &gpui_kit::App,
-    ) -> Vec<ToPhone> {
-        let chat_id = chat.entity_id();
-        let chat = chat.read(cx);
-        let id = key(self.panel.entity_id());
-        let mut messages = Vec::new();
-        let ask = chat.remote_ask();
-        if ask.as_ref().map(|ask| &ask.request) != self.asked.as_ref() {
-            self.asked = ask.as_ref().map(|ask| ask.request.clone());
-            messages.extend(ask.map(|ask| ToPhone::Permission {
-                session: id.clone(),
-                request: ask.request,
-                title: ask.title,
-                detail: ask.detail,
-                edit: ask.edit,
-                questions: super::control::questions(ask.questions),
-            }));
-        }
-        if !watched {
-            return messages;
-        }
-        let controls = super::control::controls(id.clone(), chat.remote_controls(cx));
-        let mut meters: Vec<Meter> = chat
-            .remote_meters(chat_id, cx)
-            .into_iter()
-            .map(super::control::meter)
-            .collect();
-        meters.extend(self.git_meter(cx));
-        let commands = super::control::commands(chat.remote_commands());
-        let told = self.controls.take();
-        if told.as_ref().map(|told| &told.controls) != Some(&controls) {
-            messages.push(ToPhone::Controls(Box::new(controls.clone())));
-        }
-        if told.as_ref().map(|told| &told.meters) != Some(&meters) {
-            messages.push(ToPhone::Meters {
-                session: id.clone(),
-                meters: meters.clone(),
-            });
-        }
-        if told.as_ref().map(|told| &told.commands) != Some(&commands) {
-            messages.push(ToPhone::Commands {
-                session: id.clone(),
-                commands: commands.clone(),
-            });
-        }
-        self.controls = Some(SessionTold {
-            controls,
-            meters,
-            commands,
-        });
-        let entries = entries_of(chat);
-        messages.extend(self.sent.changes(&id, &entries));
-        messages
-    }
 }
 
 impl Hub {
@@ -163,64 +124,56 @@ impl Hub {
         if !self.online || !self.phone {
             return;
         }
-        let told = (self.sessions(cx), self.harnesses(cx), self.accounts(cx));
-        let mut messages = Vec::new();
-        let (told_sessions, told_accounts) = self
-            .told
-            .take()
-            .map_or((None, None), |(s, h, a)| (Some((s, h)), Some(a)));
-        let (sessions, harnesses, accounts) = told;
-        if told_sessions.as_ref() != Some(&(sessions.clone(), harnesses.clone())) {
-            messages.push(ToPhone::Sessions {
-                sessions: sessions.clone(),
-                harnesses: harnesses.clone(),
+        let (listed, accounts) = (self.listed(cx), self.accounts(cx));
+        let told = self.told.take();
+        if told.as_ref().map(|(told, _)| told) != Some(&listed) {
+            self.tell(ToPhone::Sessions {
+                sessions: listed.sessions.clone(),
+                harnesses: listed.harnesses.clone(),
+                projects: listed.projects.clone(),
             });
         }
-        if told_accounts.as_ref() != Some(&accounts) {
-            messages.push(ToPhone::Accounts {
+        if told.as_ref().map(|(_, told)| told) != Some(&accounts) {
+            self.tell(ToPhone::Accounts {
                 harnesses: accounts.clone(),
             });
         }
-        self.told = Some((sessions, harnesses, accounts));
+        self.told = Some((listed, accounts));
         let watching = self.watching;
+        let mut messages = Vec::new();
         for tracked in &mut self.chats {
-            let Some(panel) = tracked.panel.upgrade() else {
-                continue;
-            };
-            let chat = panel.read(cx).chat().clone();
             let watched = Some(tracked.panel.entity_id()) == watching;
-            messages.extend(tracked.changes(&chat, watched, cx));
+            messages.extend(tracked.changes(watched, cx));
         }
-        if let Some(connection) = &self.remote {
-            for message in messages {
-                connection.remote.send(message);
-            }
+        for message in messages {
+            self.tell(message);
         }
     }
 
-    /// What a session may be started on: the same for every chat, so the
-    /// first one says it.
-    fn harnesses(&self, cx: &Context<Self>) -> Vec<Harness> {
-        let chat = self
-            .chats
-            .iter()
-            .find_map(|tracked| tracked.panel.upgrade())
-            .map(|panel| panel.read(cx).chat().clone());
-        let Some(chat) = chat else {
-            return Vec::new();
-        };
-        super::control::controls(String::new(), chat.read(cx).remote_controls(cx)).harnesses
+    fn listed(&mut self, cx: &Context<Self>) -> Listed {
+        let sessions = self.sessions(cx);
+        let offered = self.offered(cx);
+        let own = self.any_chat(cx).map(|chat| {
+            let controls = chat.read(cx).remote_controls(cx);
+            super::control::controls(String::new(), controls).harnesses
+        });
+        Listed {
+            sessions,
+            harnesses: own.unwrap_or(offered.harnesses),
+            projects: offered.projects,
+        }
+    }
+
+    fn any_chat(&self, cx: &Context<Self>) -> Option<Entity<ChatView>> {
+        let mut panels = self.chats.iter().filter_map(|chat| chat.panel.upgrade());
+        panels.next().map(|panel| panel.read(cx).chat().clone())
     }
 
     /// Every harness's accounts and their usage, the same for every chat.
     fn accounts(&self, cx: &Context<Self>) -> Vec<HarnessAccounts> {
-        let chat = self
-            .chats
-            .iter()
-            .find_map(|tracked| tracked.panel.upgrade())
-            .map(|panel| panel.read(cx).chat().clone());
-        chat.map_or_else(Vec::new, |chat| {
-            super::control::accounts(chat.read(cx).remote_accounts(cx))
+        self.any_chat(cx).map_or_default(|chat| {
+            let accounts = chat.read(cx).remote_accounts(cx);
+            super::control::accounts(accounts)
         })
     }
 
@@ -233,7 +186,7 @@ impl Hub {
                 let panel = tracked.panel.upgrade()?;
                 let panel = panel.read(cx);
                 let chat = panel.chat().read(cx);
-                let status = if chat.remote_asking() {
+                let status = if panel.is_waiting(cx) {
                     SessionStatus::Asking
                 } else if chat.remote_running() {
                     SessionStatus::Running
@@ -241,6 +194,7 @@ impl Hub {
                     SessionStatus::Idle
                 };
                 let facts = chat.remote_facts(cx);
+                let idle = status == SessionStatus::Idle;
                 Some(Session {
                     id: key(tracked.panel.entity_id()),
                     harness: facts.harness,
@@ -249,6 +203,13 @@ impl Hub {
                     title: chat.title().unwrap_or("New session").to_owned(),
                     project: panel.project().read(cx).name(),
                     status,
+                    ended: tracked.ended(facts.standing).filter(|_| idle),
+                    // What a turn under way writes would have the list told
+                    // again with every word.
+                    said: if idle { facts.said } else { String::new() },
+                    at: facts.at.filter(|_| idle),
+                    unasked: facts.unasked,
+                    starts_in: facts.starts_in,
                 })
             })
             .collect()

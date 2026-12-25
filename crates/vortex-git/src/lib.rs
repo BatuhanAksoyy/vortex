@@ -43,7 +43,7 @@ pub use message::MessageRules;
 pub use ongoing::{Ongoing, abort, go_on, prepared_message};
 pub use parts::{FilePatch, Part, PartAct, Spot, Version, apply_part, discard};
 pub use remote::{Asked, fetch, has_remote, last_fetch, pull, push};
-pub use starting::{best_ignored, holds_secrets, ignore, init};
+pub use starting::{best_ignored, holds_secrets, ignore, init, is_ignored};
 pub use status::{Area, Change, Kind, Status};
 pub use trouble::{Trouble, repositories_below, trust};
 pub use worktree::{

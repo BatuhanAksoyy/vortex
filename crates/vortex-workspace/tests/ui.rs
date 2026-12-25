@@ -20,6 +20,7 @@ mod workspace {
     mod menus;
     mod middle_click;
     mod narrow_tabs;
+    mod phone_pages;
     mod phone_session;
     mod picking;
     mod remote_setup;

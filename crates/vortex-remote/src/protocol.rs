@@ -3,6 +3,12 @@
 
 use serde::{Deserialize, Serialize};
 
+mod asked;
+mod pages;
+
+pub use asked::FromPhone;
+pub use pages::{AgentRow, ChangedFile, Changes, CommitInfo, ProcessRow, TerminalRow};
+
 pub use crate::controls::{
     AccountUsage, Choice, Command, Controls, Harness, HarnessAccounts, Meter, ModelChoice, Question,
 };
@@ -21,12 +27,42 @@ pub enum SessionStatus {
 /// later are optional and messages of a kind not known are ignored, by both.
 pub const PROTOCOL: u32 = 1;
 
+/// How a session that does nothing now stands: what a person looking at a
+/// list of them wants to be told without opening each.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Ended {
+    /// Its last turn ended, and the phone has not shown it since.
+    Done,
+    /// Its last turn failed.
+    Failed,
+    /// A usage limit stops it.
+    Limited,
+    /// Its account has to sign in again.
+    SignedOut,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Session {
     pub id: String,
     pub title: String,
     pub project: String,
     pub status: SessionStatus,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ended: Option<Ended>,
+    /// The start of what the agent said last, and when, in milliseconds
+    /// since the epoch.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub said: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub at: Option<u64>,
+    /// Whether its agent asks for nothing before it acts.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub unasked: bool,
+    /// The permission mode a session started from it begins in, by its name;
+    /// empty when the agent's own settings decide it.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub starts_in: String,
     /// The harness, such as `Claude Code`.
     #[serde(default)]
     pub harness: String,
@@ -34,6 +70,16 @@ pub struct Session {
     pub model: String,
     #[serde(default)]
     pub account: String,
+}
+
+/// A project a phone may start a session in with none open there.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProjectChoice {
+    /// What `FromPhone::NewSession` calls it in `from`.
+    pub id: String,
+    pub name: String,
+    /// The folder it is in, to tell two of one name apart.
+    pub place: String,
 }
 
 /// Which look a theme is made for.
@@ -128,6 +174,38 @@ pub struct Entry {
     /// absent for rows with no time, and from a Vortex that does not say.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub at: Option<u64>,
+    /// Whether the row holds more than was sent; the whole of it comes with
+    /// `FromPhone::Row`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub cut: bool,
+    /// Whether `detail` is a file's path and the lines an edit changes in
+    /// it, marked `-` and `+`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub edit: bool,
+    /// The project's files `text` names, or an edit changes, which open with
+    /// `FromPhone::File`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub files: Vec<String>,
+}
+
+/// What a phone is told of a request beside its title and detail.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Answers {
+    /// The words of the two answers; empty is "Allow" and "Deny".
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub yes: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub no: String,
+    /// The answer that also holds for what the session asks later, in the
+    /// desktop's words; empty when there is none.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub lasting: String,
+    /// What that one lets through beside what is asked.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub allows: String,
+    /// Whether the agent is told why, when the answer is no.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub note: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -153,6 +231,10 @@ pub enum ToPhone {
         /// a session: the phone starts one from its list.
         #[serde(default)]
         harnesses: Vec<Harness>,
+        /// Where one may be started with no session there; none when the
+        /// user keeps that to the computer.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        projects: Vec<ProjectChoice>,
     },
     /// The whole transcript of `session` when `replace`, else entries to
     /// add or change.
@@ -178,6 +260,8 @@ pub enum ToPhone {
         /// phone answers them with `answer_questions`.
         #[serde(default)]
         questions: Vec<Question>,
+        #[serde(default, flatten)]
+        answers: Answers,
     },
     /// What the watched session is set to and may be set to. A phone shows a
     /// control only for what this carries, so an older Vortex shows none.
@@ -222,12 +306,35 @@ pub enum ToPhone {
         index: u32,
     },
     /// A page of plain text the phone asked for: a subagent's whole
-    /// account, or a commit's changes. `key` is what it asked, as it asked.
+    /// account, a commit's changes, a row that was cut, a file. `key` is what
+    /// it asked, as it asked.
     Page {
         session: String,
         key: String,
         title: String,
         text: String,
+        /// Whether the text ends before what it is of does.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        cut: bool,
+        /// For a file that is a picture: what it is, and the row to ask for
+        /// it by with `FromPhone::Picture`, at index 0.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        picture: Option<PagePicture>,
+    },
+    /// What is not committed in the session's repository, which the phone
+    /// asked for with `FromPhone::Changes`.
+    Changes(Box<Changes>),
+    /// The session's subagents, which the phone asked for with
+    /// `FromPhone::Agents`: each under the one that started it.
+    Agents {
+        session: String,
+        agents: Vec<AgentRow>,
+    },
+    /// The session's terminals, which the phone asked for with
+    /// `FromPhone::Terminals`.
+    Terminals {
+        session: String,
+        terminals: Vec<TerminalRow>,
     },
     /// The newest commits of the session's repository, which the phone
     /// asked for with `FromPhone::History`.
@@ -244,146 +351,16 @@ pub enum ToPhone {
     },
     /// Something the phone asked for was refused, and why.
     Refused { text: String },
+    /// Something the phone asked for is done, in words.
+    Done { text: String },
 }
 
-/// A commit as a list shows it.
+/// A picture a page shows in place of text.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct CommitInfo {
-    pub id: String,
-    pub subject: String,
-    pub author: String,
-    /// When it was made, ready to show.
-    pub date: String,
-    /// The branches and tags pointing at it.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub refs: Vec<String>,
-}
-
-/// A process as the desktop's processes page shows it, its figures ready to
-/// show; `depth` is how far below the agent it was started.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ProcessRow {
-    pub pid: u32,
-    pub depth: usize,
-    /// The program, without its directory.
-    pub name: String,
-    pub command: String,
-    pub cpu: String,
-    pub memory: String,
-    /// How long it has run.
-    pub up: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub cwd: Option<String>,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "type", rename_all = "snake_case")]
-pub enum FromPhone {
-    /// Which session's transcript to stream.
-    Watch {
-        session: String,
-    },
-    Send {
-        session: String,
-        text: String,
-        /// The uploads that go with it, by the ids `Attach` gave them.
-        #[serde(default, skip_serializing_if = "Vec::is_empty")]
-        attachments: Vec<String>,
-    },
-    /// One piece of a file to send with a message: `parts` pieces make it,
-    /// each `data` the base64 of a piece, in order of `part`.
-    Attach {
-        session: String,
-        upload: String,
-        name: String,
-        media_type: String,
-        part: u32,
-        parts: u32,
-        data: String,
-    },
-    Answer {
-        session: String,
-        request: String,
-        allow: bool,
-    },
-    /// The answers to the questions of `request`, one string for each in
-    /// order; several choices are joined with ", ".
-    AnswerQuestions {
-        session: String,
-        request: String,
-        answers: Vec<String>,
-    },
-    SetModel {
-        session: String,
-        model: String,
-    },
-    SetEffort {
-        session: String,
-        effort: String,
-    },
-    SetMode {
-        session: String,
-        mode: String,
-    },
-    SetAccount {
-        session: String,
-        /// An empty one is the harness's usual sign-in.
-        account: String,
-        /// The harness the account belongs to; empty or the session's own
-        /// switches the account, another continues the chat there.
-        #[serde(default, skip_serializing_if = "String::is_empty")]
-        harness: String,
-    },
-    /// Drops the message `message` of the controls' `waiting`.
-    Unqueue {
-        session: String,
-        message: String,
-    },
-    /// Stops the turn that is running.
-    Stop {
-        session: String,
-    },
-    /// Asks for a picture of a row, which comes back in pieces.
-    Picture {
-        session: String,
-        entry: u64,
-        index: u32,
-    },
-    /// Asks for the rows before the one with id `before`, the oldest the
-    /// phone has, as `ToPhone::Earlier`. The phone keeps only the latest
-    /// rows of a long chat until it asks.
-    Earlier {
-        session: String,
-        before: u64,
-    },
-    /// Asks for everything a subagent did, as `ToPhone::Page` under the key
-    /// `subagent:<entry>`.
-    Subagent {
-        session: String,
-        entry: u64,
-    },
-    /// Asks for every process of the session's agent, as `ToPhone::Page`
-    /// under the key `processes`.
-    Processes {
-        session: String,
-    },
-    /// Asks for the newest commits of the session's repository.
-    History {
-        session: String,
-    },
-    /// Asks for what commit `id` changed, as `ToPhone::Page` under the key
-    /// `commit:<id>`.
-    Commit {
-        session: String,
-        id: String,
-    },
-    /// Starts a session in the project of `from`, on `harness` and `account`.
-    NewSession {
-        from: String,
-        harness: String,
-        #[serde(default)]
-        account: String,
-    },
+pub struct PagePicture {
+    pub entry: u64,
+    #[serde(flatten)]
+    pub info: PictureInfo,
 }
 
 #[cfg(test)]

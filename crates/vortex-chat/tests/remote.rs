@@ -10,6 +10,8 @@ mod remote {
     use serde_json::json;
     use vortex_agent::{AgentEvent, Decision, PermissionRequest, Remember, SessionCommand};
 
+    use vortex_chat::RemoteAnswer;
+
     use super::common::Harness;
 
     fn permission() -> AgentEvent {
@@ -60,6 +62,14 @@ mod remote {
         }
     }
 
+    fn answer(harness: &Harness, cx: &mut TestAppContext, request: &str, answer: RemoteAnswer) {
+        harness.with_window(cx, |window, cx| {
+            harness.view.update(cx, |chat, cx| {
+                chat.remote_answer(request, answer, window, cx);
+            });
+        });
+    }
+
     /// What a phone may do: see the question and answer it once, only the
     /// one asked, only by allowing or denying.
     #[gpui_kit::test]
@@ -80,16 +90,13 @@ mod remote {
         assert!(asked.title.contains("run this command"), "{}", asked.title);
         assert_eq!(asked.detail, "touch a.txt");
 
-        let answer = |cx: &mut TestAppContext, request: &'static str, allow: bool| {
-            harness.with_window(cx, |window, cx| {
-                harness.view.update(cx, |chat, cx| {
-                    chat.remote_answer(request, allow, window, cx);
-                });
-            });
-        };
-        answer(cx, "req-0", true);
+        let (label, allows) = asked.lasting.expect("the card's own for this session");
+        assert_eq!(label, "Allow for this session");
+        assert!(allows.contains("starts with `touch`"), "{allows}");
+
+        answer(&harness, cx, "req-0", RemoteAnswer::Once);
         assert_eq!(harness.commands(), [], "a request not asked is ignored");
-        answer(cx, "req-1", true);
+        answer(&harness, cx, "req-1", RemoteAnswer::Once);
         assert_eq!(
             harness.commands(),
             [SessionCommand::Permission {
@@ -98,9 +105,36 @@ mod remote {
             }],
             "once, never as a rule that lasts"
         );
-        answer(cx, "req-1", true);
+        answer(&harness, cx, "req-1", RemoteAnswer::Once);
         assert_eq!(harness.commands(), [], "answered once");
         assert_eq!(ask(cx), None);
+    }
+
+    #[gpui_kit::test]
+    fn a_phone_allows_edits_for_the_session_where_the_card_does(cx: &mut TestAppContext) {
+        let harness = Harness::new(cx);
+        harness.type_and_send(cx, "go");
+        for (remember, decision) in [
+            (
+                Some(Remember::AcceptEdits),
+                Decision::AllowAlways(vortex_agent::RuleScope::Session),
+            ),
+            (Some(Remember::ProjectRule), Decision::Allow),
+        ] {
+            harness.commands();
+            let mut asked = permission();
+            if let AgentEvent::PermissionRequest(request) = &mut asked {
+                request.remember = remember;
+            }
+            harness.emit(cx, asked);
+            answer(&harness, cx, "req-1", RemoteAnswer::Session);
+            let request_id = "req-1".to_owned();
+            let sent = SessionCommand::Permission {
+                request_id,
+                decision,
+            };
+            assert_eq!(harness.commands(), [sent], "a rule that lasts is not made");
+        }
     }
 
     #[gpui_kit::test]
@@ -109,12 +143,9 @@ mod remote {
         harness.type_and_send(cx, "go");
         harness.commands();
         harness.emit(cx, permission());
-        harness.with_window(cx, |window, cx| {
-            harness.view.update(cx, |chat, cx| {
-                chat.remote_answer("req-1", false, window, cx);
-            });
-        });
-        assert_eq!(harness.commands(), [deny(None)]);
+        let why = RemoteAnswer::No(Some("use b.txt".into()));
+        answer(&harness, cx, "req-1", why);
+        assert_eq!(harness.commands(), [deny(Some("use b.txt"))]);
 
         let mut question = permission();
         if let AgentEvent::PermissionRequest(request) = &mut question {
@@ -137,11 +168,7 @@ mod remote {
             .expect("a question");
         assert_eq!(ask.questions.len(), 1);
         assert_eq!(ask.questions[0].options[0].name, "Red");
-        harness.with_window(cx, |window, cx| {
-            harness
-                .view
-                .update(cx, |chat, cx| chat.remote_answer("req-2", true, window, cx));
-        });
+        answer(&harness, cx, "req-2", RemoteAnswer::Once);
         assert_eq!(
             harness.commands(),
             [],

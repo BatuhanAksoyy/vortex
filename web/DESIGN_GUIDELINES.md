@@ -63,10 +63,15 @@ Derived colors are always `color-mix()` of tokens, never new literals:
 - **Tint** (the user's box): `accent` 10% over `bg`, with a border of `accent` 35% over `border`. This is the
   desktop's `accent.opacity(0.1)` fill and `accent.opacity(0.35)` border (`entry_view.rs`, `user()`).
 - **Hover or pressed** on a quiet control: `fill`.
+- **Ink** (`--accent-ink`, `--danger-ink`): the color 65% over `text`, for words. The colors themselves are for fills,
+  borders and icons: as small text on a light page they stay under 4.5:1.
+- **Added and removed lines**: `success` and `danger` 20% over `fill`, behind words in `text`.
 
 ### Rules
 
 - A hex color appears in `style.css` only in the token block at the top. A test fails otherwise.
+- Words are never written in `accent`, `danger` or `success` but in their inks, and none is smaller than 12 px. A test
+  fails otherwise.
 - Text on `bg` or `surface` meets 4.5:1; large text and borders of controls meet 3:1. Vortex's own themes do;
   a custom theme is the user's business, and `prefers-contrast: more` swaps `border` for a stronger value.
 - Color never carries meaning alone: a failed tool also says "failed" (a mark and text), a running one also
@@ -129,7 +134,23 @@ the dot is simply hollow.
 ### Code
 
 A code block is `fill` background, radius ×1.5, 13 px mono, scrolls sideways (never wraps), 8 px padding, no
-syntax color. A block longer than 12 lines is cut with a "Show all" control.
+syntax color. A block longer than 12 lines is cut with a "Show all" control. At its top end is a copy control, whose mark
+turns to a check for a moment.
+
+### What can be done with a message
+
+Under a message stand its time (24 hours, as Vortex writes every time) and a small "…" control. It opens a sheet:
+**Copy** (the words without the Markdown marks), **Copy as Markdown**, **Quote in message** (in the composer, under
+what is there), and for one's own message **Edit and send again**. With words selected in the message, copying and
+quoting are of those. A long press is left to the phone, which selects text with it.
+
+Vortex sends the start of a long message, and says so: **Show the rest** brings the whole of it in place. A tool's
+sheet asks for the whole by itself when it opens. What is longer than a page (64 KB) says that it goes on in Vortex.
+
+A file of the project that a message names, as a link or in code, is underlined in `accent-ink` and opens the file in
+the detail sheet: Markdown as a message reads, a picture as a picture, anything else in mono, with **Share** (the
+phone's own sheet, or a download) and a copy control. Vortex says which names are files; it sends none outside the
+project, none git ignores and none that may hold secrets.
 
 ### Following the end
 
@@ -162,16 +183,20 @@ The app behaves like a phone app, not like a web page: it has screens, and movin
 - **Home** (the first screen): the sessions, grouped by project, as rows a hairline apart and not as cards (a
   list is for scanning). A project is a heading with a folder icon, its name as written in `text` and semibold, and a control to
   start a session in it; it stays at the top of the list while its sessions scroll. Its sessions follow it at the page's own edge, a hairline apart; projects are told apart by space, not by lines. The add control's mark and the rows' chevrons share one vertical line. A row
-  is the title, what the session runs on under it (the harness, model and account as separate words with room
-  between them), a mark for what it is doing at the end (a turning arc in `muted` while it works, an alert circle
-  in `accent` while it waits for the person; reduced motion keeps the arc still) and a chevron. The words
-  "Working" and "Waiting for you" are not written: they are the mark's `aria-label`. A session that waits for the person is the first of its group. Pulling the list down from its top refreshes it, as a browser's page does (the shell never scrolls the
+  is the title with the time of its last message at the end, the last words its agent said, what the session runs on
+  under them (the harness, model and account as separate words with room between them), a mark for how it stands at the
+  end and a chevron. The mark is a turning arc in `muted` while it works, an alert circle in `accent-ink` while it waits
+  for the person (reduced motion keeps the arc still), and once it stopped: a circled check for one that finished and was
+  not opened since, a circled cross for an error, an hourglass for a usage limit, a door for a sign-in that ended. A
+  shield before it says that the session runs everything without asking. The words are not written: they are the mark's
+  `aria-label`. Under the sessions stand the recent projects that have none, each a row that starts one (Vortex sends
+  them unless its remote control dialog says not to). A session that waits for the person is the first of its group. Pulling the list down from its top refreshes it, as a browser's page does (the shell never scrolls the
   page, so the browser's own gesture is not there): the page follows the finger at half speed over "Pull to refresh" and
   then "Release to refresh", and the connection is made anew, which makes Vortex tell the sessions again. A
-  Refresh control beside the heading does the same with one tap, and spins while it works. Home has four states:
-  waiting for Vortex (rows in the shape of the ones to come), unreachable (what is wrong, and Retry), empty (said only
-  once Vortex has said so: "No session is open in Vortex") and full.
-- **Settings**: appearance, notifications, the connection (its status, whether the relay answers and how many frames of Vortex's were read or could not be, which tells a network that stops them from a Vortex that sends none), unpairing, in groups a hairline apart; unpairing is the
+  Refresh control beside the heading does the same with one tap, and spins while it works. Home has five states:
+  waiting for Vortex (rows in the shape of the ones to come), unreachable and silent (one line that says when the
+  sessions come), empty (said only once Vortex has said so: "No session is open in Vortex") and full.
+- **Settings**: appearance, notifications, the connection (its status and Vortex's version, and folded under "Connection details" whether the relay answers and how many frames of Vortex's were read or could not be, which tells a network that stops them from a Vortex that sends none), unpairing, in groups a hairline apart; unpairing is the
   last, full width, with a line saying how to pair again. A screen of its own, not a sheet. The
   notifications switch says why it cannot be turned on (blocked, an iPhone that has not added the app to the Home
   Screen, a browser without push) and, when on, offers the two kinds: an agent waits, a turn ends.
@@ -200,6 +225,13 @@ the chips and the composer take its place.
 Sheets are for what belongs to one screen and is quick: a tool's or subagent's detail, a permission, questions,
 a session's settings, its usage, a new session. They never navigate.
 
+### Wide screens
+
+From 900 px (56.25 rem) the sessions stand in a column of 300 px at the start, with the tabs under them, and the chat,
+the accounts or the settings beside them; the chat's rows and its composer are at most 720 px wide. The session that is
+open has `fill` behind its row, the bar has no back control, and with none open the page says to choose one. A sheet is
+then a column of 28 rem at the end, as high as the page, without a grip or a middle height.
+
 ### App bar and the connection
 
 The bar is for a chat: top, `surface`, 44 px, a bottom hairline, with the back control (32 px wide near the
@@ -211,16 +243,17 @@ there is the content.
 The way to Vortex is not drawn while it is good. When it is not, a strip (`fill`, one line of 13 px `muted`) sits at
 the very top: under a chat's bar, and over a tab's page: "Connecting", "Waiting for Vortex", "Vortex is not answering.
 Open it on your computer and check that remote control is on." or "Offline, retrying" with **Retry** (the phone also
-retries by itself when the network returns or the app is shown again). The strip speaks only of a state that has
-lasted a second, so a reconnect that takes a moment does not flash it; a hidden live region says the same, so a
+retries by itself when the network returns or the app is shown again). The strip speaks only once the way
+has been bad for a second, so a reconnect that takes a moment does not flash it, and then stays, one height, until it is
+good again: while the phone tries by itself only its words change ("Reconnecting"); a hidden live region says the same, so a
 screen reader hears a change; Settings always lists the state.
 
 ### Chips
 
 Above the composer, one row, never two: at its start the permission mode, the model, the effort and the account,
 each a chip of its icon alone (pencil, sparkles, brain, person; 32 px wide and 4 px apart, `fill`, radius ×1.5,
-a 36 × 48 px hit area (as wide as the icon and its gap, so neighbours never overlap) through an invisible `::before`) whose name for a screen reader is the setting and its value ("Model: Opus 5.5"); then, in the same line and with the same
-4 px gap, what the session does, each chip its icon and its few words. There is no left and right group: when
+a 36 × 48 px hit area (as wide as the icon and its gap, so neighbours never overlap) through an invisible `::before`) whose name for a screen reader is the setting and its value ("Model: Opus 5.5"). A mode that runs everything without asking has a shield in `danger-ink` in the pencil's place, and its sheet says so over the modes that can be chosen; then, in the same line and with the same
+4 px gap, what the session does, each chip its icon and its few words (subagents and terminals as running of all, processes, the branch, the context). There is no left and right group: when
 the chips do not fit, the whole line scrolls sideways from its start, so no chip is out of reach. A chip shows only what Vortex offered for this session in `controls`, so a
 Vortex that sends none shows no row. Each settings chip opens a sheet of its own, titled with the setting, that
 lists only its choices: the model chip the models, the effort chip the efforts. The account sheet lists the
@@ -245,8 +278,8 @@ as captions. The phone words nothing itself. In a narrow bar the chip keeps only
 Bottom, `surface`, a top hairline. An attach control (a paperclip, `muted`), a text field (16 px, radius ×1.5,
 `field` border, `bg` fill) that grows to six lines, and a send control. The send control is `accent` and disabled
 (visibly) when there is neither text nor a file, while a message and its files are on their way, and while Vortex
-says a usage limit stops the session's messages. A line above the chips says it in `danger` and semibold ("Usage
-limit reached, resets 15:00"); the field stays writable, so a draft is kept until the limit ends or the account is
+says a usage limit stops the session's messages. A line above the chips says it in `danger-ink` and semibold ("Usage
+limit reached, resets 15:00") with **Switch account**, which opens the account sheet; the field stays writable, so a draft is kept until the limit ends or the account is
 changed from the chips.
 
 **Attachments.** Files and pictures chosen with the attach control show as cards in a row above the field (an
@@ -322,22 +355,32 @@ Escape, the Android back gesture and focus return to what opened it.
 - Opening slides up in 200 ms (`ease-out`); closing is the same reversed. With `prefers-reduced-motion` it just
   appears.
 - A permission sheet shows what will happen in full, never cut: the command or the edit, in mono, scrollable.
-  Its actions are **Deny** and **Allow**; Allow asks once more ("Anyone holding this pairing can allow this.
-  Allow it?") before it sends. Deny never asks.
+  Its actions are **Deny** and **Allow**, or the words Vortex gives them (**Reject** and **Commit**); Allow asks once
+  more ("Anyone holding this pairing can allow this. Allow it?") before it sends. With that question comes the desktop's
+  answer for the rest of the session, when it has one, and what that lets through. Deny never asks, and takes a note for
+  the agent where the desktop does. When Vortex could not read what is asked, the sheet says so and Deny is the primary.
+- The **subagents** sheet lists each under the one that started it: its task, how it is doing in words, a stop control
+  while it runs; a tap opens all it did. The **terminals** sheet shows those the agent opened, each with its last lines
+  and a stop control (Ctrl+C); nothing can be typed from the phone. Its lines are asked for every three seconds while it
+  is open.
+- The **Git** sheet lists what is not committed, each file with a box to leave it out and its lines on a tap, then a
+  message and **Commit**, then **Push** with how many commits go. Both ask once more, by name, before they are sent, and
+  a push to a protected branch says that it is one.
 - A questions sheet shows each question with its options: a radio list, or checkboxes when several may be
   chosen, and a field for the person's own words, which wins when filled. **Send answers** is disabled until
   every question has one.
 - A settings sheet (one for each of Model, Effort, Permission mode and Account that Vortex offered) is a radio
   list with the description of each choice under its name. Choosing sends at once and the choice shows as chosen
   while Vortex has not confirmed it; Vortex's next `controls`, or a refusal, settles it.
-- The new session sheet is opened from a project's heading on Home: the harness, then the accounts of that
-  harness, then **Start**. The phone then opens the first session that appears.
+- The new session sheet is opened from a project's heading or row on Home: the project and the mode it starts in, the
+  harness, then the accounts of that harness, then **Start**. The phone then opens the first session that appears.
 
 **One sheet at a time.** Opening a sheet closes the one that is open. A permission or a question that arrives
 while a sheet is open does not replace it: the banner above the chat says it waits, and tapping that opens it.
 
 **Refusals.** When Vortex refuses what the phone asked it says why, in a toast above the chips: `surface`, 1 px
-`danger` border, three seconds a line, `role="status"`. The choice that was shown pending goes back.
+`danger` border, three seconds a line, `role="status"`. The choice that was shown pending goes back. What was done
+("Committed 1a2b3c4.") is said the same way with a `border` border.
 
 ## 7. Controls
 
@@ -383,7 +426,7 @@ The desktop rules above bend in these places, and only these:
 | 4 px radius on sheets and panels | 12 px top corners on sheets | Scale |
 | 13–14 px text fields | 16 px text fields | iOS zoom on focus |
 | Hover | Pressed state; nothing hides behind hover | No hover |
-| Panels beside the chat | One screen at a time, sheets over it | Width |
+| Panels beside the chat | One screen at a time, sheets over it, below 900 px | Width |
 | Keyboard shortcuts | Enter in the field inserts a line | On-screen keyboard |
 
 ## 10. Accessibility

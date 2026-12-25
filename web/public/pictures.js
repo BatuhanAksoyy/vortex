@@ -9,7 +9,7 @@ export const MAX_PICTURE = 3 * 1024 * 1024;
 const AT_ONCE = 2;
 
 /**
- * @typedef {{ state: 'idle' | 'loading' | 'ready' | 'missing', url?: string, parts: (Uint8Array | undefined)[] }} Held
+ * @typedef {{ state: 'idle' | 'loading' | 'ready' | 'missing', url?: string, blob?: Blob, parts: (Uint8Array | undefined)[] }} Held
  * @typedef {{ type: 'picture', session: string, entry: number, index: number, media_type: string, part: number, parts: number, data: string }} Piece
  */
 
@@ -106,6 +106,7 @@ export class Pictures {
     if (!blob) return;
     have.state = 'ready';
     have.url = URL.createObjectURL(blob);
+    have.blob = blob;
     have.parts = [];
     this.loading = Math.max(0, this.loading - 1);
     this.changed(key);

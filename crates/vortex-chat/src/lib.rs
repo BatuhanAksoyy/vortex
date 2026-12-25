@@ -44,10 +44,15 @@ pub use chat_view::{
     ChatEvent, ChatView, Reading, Stored,
     asking::Question,
     pasted::PasteAsText,
-    remote::{Ask, Facts, Row, RowKind, RowStatus},
+    remote::{Facts, Standing},
     remote_accounts::{RemoteAccount, RemoteHarnessAccounts},
-    remote_controls::{RemoteChoice, RemoteControls, RemoteHarness, RemoteModel, RemoteQuestion},
+    remote_agents::RemoteAgent,
+    remote_ask::{Ask, RemoteAnswer},
+    remote_controls::{
+        RemoteChoice, RemoteControls, RemoteHarness, RemoteModel, RemoteQuestion, harnesses,
+    },
     remote_meters::RemoteMeter,
+    remote_rows::{Row, RowKind, RowStatus},
     scroll::{GoToEnd, GoToStart, NextMessage, PageDown, PageUp, PreviousMessage},
 };
 pub use drafts::Drafts;

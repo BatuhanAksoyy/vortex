@@ -26,6 +26,9 @@ pub struct Saved {
     /// The version of the relay Vortex deployed to the user's account, or
     /// empty for an address typed in.
     pub deployed: String,
+    /// The user keeps starting sessions in projects with none open to the
+    /// computer.
+    pub no_projects: bool,
 }
 
 #[derive(Default, Serialize, Deserialize)]
@@ -36,6 +39,7 @@ struct File {
     deployed: String,
     room: String,
     key: String,
+    no_projects: bool,
 }
 
 impl Saved {
@@ -55,6 +59,7 @@ impl Saved {
             relay: relay_address(&file.relay).unwrap_or_default(),
             pairing,
             deployed: file.deployed,
+            no_projects: file.no_projects,
         }
     }
 
@@ -70,6 +75,7 @@ impl Saved {
             deployed: self.deployed.clone(),
             room,
             key,
+            no_projects: self.no_projects,
         };
         if let Some(folder) = path.parent() {
             std::fs::create_dir_all(folder)?;

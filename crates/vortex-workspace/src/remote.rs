@@ -4,61 +4,41 @@
 
 mod control;
 mod deploy;
+mod files;
 mod git_meter;
 mod invitation;
 mod messages;
 mod pages;
+mod projects;
+mod repo_pages;
 mod sessions;
 mod status;
 mod theme;
+mod tracked;
 mod wake;
 
+pub use control::{Origin, StartSession};
 pub use invitation::{End, InviteView, Phase};
 use status::Link;
 pub use status::Status;
+use tracked::Tracked;
 
 use std::{path::PathBuf, time::Duration};
 
 use gpui_kit::{
-    AnyWindowHandle, App, AppContext as _, Context, Entity, EntityId, EventEmitter, Global,
-    Subscription, Task, WeakEntity, Window,
+    AnyWindowHandle, App, AppContext as _, Context, Entity, EntityId, EventEmitter, Global, Task,
+    WeakEntity,
 };
-use vortex_remote::{Event, Harness, HarnessAccounts, Pairing, Remote, Saved, Sent, Session};
-
-use vortex_chat::ChatView;
-
-use crate::chat_panel::ChatPanel;
+use vortex_remote::{Event, HarnessAccounts, Pairing, Remote, Saved, ToPhone};
 
 /// Changes reach the phone at most this often, so streaming text does not
 /// outrun the relay's limits.
 const FLUSH: Duration = Duration::from_millis(250);
 const STATE_FILE: &str = "remote.json";
 
-/// What the phone was last told that does not belong to one session.
-type Told = (Vec<Session>, Vec<Harness>, Vec<HarnessAccounts>);
-
-struct Tracked {
-    panel: WeakEntity<ChatPanel>,
-    window: AnyWindowHandle,
-    /// What the phone has of this chat's transcript.
-    sent: Sent,
-    /// The permission request the phone was last told of.
-    asked: Option<String>,
-    /// What the phone was last told of the session; `None` tells it again.
-    controls: Option<sessions::SessionTold>,
-    /// What was last seen of the chat, for waking a phone that is not there.
-    seen: wake::Seen,
-    /// When the chat last did something a person would call activity, as a
-    /// tick of the hub's clock: a row, a request, a turn starting or ending.
-    /// The phone lists the most recently active first, as the desktop does.
-    active: u64,
-    /// What `active` was last judged from.
-    shape: (usize, bool, bool),
-    _watch: Subscription,
-    /// New readings of the project's repository and of the chat's processes
-    /// change what the phone is told.
-    _reading_watch: Vec<Subscription>,
-}
+/// What the phone was last told that does not belong to one session: the
+/// sessions with where another may be started, and the accounts.
+type Told = (sessions::Listed, Vec<HarnessAccounts>);
 
 /// The relay connection, and the task that hears from it.
 struct Connection {
@@ -81,12 +61,19 @@ pub struct Hub {
     retrying: bool,
     chats: Vec<Tracked>,
     watching: Option<EntityId>,
+    /// The windows of the application, where a session may be started.
+    windows: Vec<projects::Window>,
+    /// What they offer, read again once it may have changed.
+    offer: Option<projects::Offer>,
+    /// Hears what the phone is told too, where a test follows it.
+    overheard: Option<async_channel::Sender<ToPhone>>,
     /// The sessions, harnesses and accounts the phone was last told of.
     told: Option<Told>,
     /// Counts the moments of activity, so chats can be put in order of it.
     clock: u64,
     /// Files the phone is sending with its next message.
     uploads: vortex_remote::uploads::Uploads,
+    file_pictures: files::FilePictures,
     flushing: Option<Task<()>>,
     /// The invitation being used to pair a phone, and the pairing made for one allowed.
     invitations: invitation::Invitations,
@@ -96,8 +83,6 @@ pub struct Hub {
 }
 
 /// The deploy the user started finished and its relay was taken.
-pub use control::StartSession;
-
 pub struct Deployed {
     pub window: AnyWindowHandle,
 }
@@ -129,72 +114,23 @@ impl Hub {
         self.sync(cx);
     }
 
-    /// A chat of a window, to be listed to the phone.
-    pub fn register(&mut self, panel: &Entity<ChatPanel>, window: &Window, cx: &mut Context<Self>) {
-        let chat = panel.read(cx).chat().clone();
-        let id = panel.entity_id();
-        let watch = cx.observe(&chat, move |this, chat, cx| {
-            this.wake_for(id, chat.read(cx));
-            this.changed(cx);
-        });
-        let repo = panel.read(cx).project().read(cx).repo().clone();
-        let mut readings = vec![cx.observe(&repo, |this, _, cx| this.changed(cx))];
-        readings.extend(
-            (chat.read(cx).process_meter().cloned())
-                .map(|meter| cx.observe(&meter, |this, _, cx| this.changed(cx))),
-        );
-        let seen = wake::Seen::of(
-            chat.read(cx).remote_ask().map(|ask| ask.request),
-            chat.read(cx).remote_running(),
-        );
-        self.clock += 1;
-        let active = self.clock;
-        let shape = (
-            chat.read(cx).remote_len(),
-            chat.read(cx).remote_asking(),
-            chat.read(cx).remote_running(),
-        );
-        self.chats.push(Tracked {
-            panel: panel.downgrade(),
-            window: window.window_handle(),
-            sent: Sent::default(),
-            asked: None,
-            controls: None,
-            seen,
-            active,
-            shape,
-            _watch: watch,
-            _reading_watch: readings,
-        });
-        self.changed(cx);
+    /// All a phone is told from now on, as if one were there.
+    pub fn overhear(&mut self) -> async_channel::Receiver<ToPhone> {
+        let (told, heard) = async_channel::unbounded();
+        self.overheard = Some(told);
+        self.online = true;
+        self.phone = true;
+        heard
     }
 
-    /// Tells the relay when `chat` has something a sleeping phone should hear
-    /// of. This does not wait for a phone to be there: that is the point.
-    fn wake_for(&mut self, id: EntityId, chat: &ChatView) {
-        let Some(tracked) = self.chats.iter_mut().find(|t| t.panel.entity_id() == id) else {
-            return;
-        };
-        let shape = (
-            chat.remote_len(),
-            chat.remote_asking(),
-            chat.remote_running(),
-        );
-        if shape != tracked.shape {
-            tracked.shape = shape;
-            self.clock += 1;
-            tracked.active = self.clock;
+    /// Sends the phone `message`, if one is reached.
+    fn tell(&self, message: ToPhone) {
+        if let Some(overheard) = &self.overheard {
+            let _ = overheard.try_send(message.clone());
         }
-        let ask = chat.remote_ask().map(|ask| ask.request);
-        let wake = tracked.seen.change(ask, chat.remote_running());
-        if let (Some(wake), Some(connection), true) = (wake, &self.remote, self.online) {
-            connection.remote.wake(wake);
+        if let Some(connection) = &self.remote {
+            connection.remote.send(message);
         }
-    }
-
-    pub fn forget_chat(&mut self, id: EntityId, cx: &mut Context<Self>) {
-        self.chats.retain(|chat| chat.panel.entity_id() != id);
-        self.changed(cx);
     }
 
     #[must_use]
@@ -256,6 +192,15 @@ impl Hub {
         edit: impl FnOnce(&mut Saved) -> anyhow::Result<()>,
         cx: &mut Context<Self>,
     ) -> anyhow::Result<()> {
+        self.keep(edit)?;
+        self.remote = None;
+        self.settle_invitations();
+        self.sync(cx);
+        Ok(())
+    }
+
+    /// Applies `edit` to what is kept and writes it.
+    fn keep(&mut self, edit: impl FnOnce(&mut Saved) -> anyhow::Result<()>) -> anyhow::Result<()> {
         let dir = self
             .data_dir
             .clone()
@@ -264,9 +209,6 @@ impl Hub {
         edit(&mut saved)?;
         saved.save(&dir.join(STATE_FILE))?;
         self.saved = saved;
-        self.remote = None;
-        self.settle_invitations();
-        self.sync(cx);
         Ok(())
     }
 
@@ -274,6 +216,27 @@ impl Hub {
     /// unpaired.
     pub fn set_relay(&mut self, text: &str, cx: &mut Context<Self>) -> anyhow::Result<()> {
         self.change(|saved| saved.set_relay(text), cx)
+    }
+
+    /// Whether a phone may start sessions in the recent projects.
+    #[must_use]
+    pub fn starts_in_projects(&self) -> bool {
+        !self.saved.no_projects
+    }
+
+    pub fn set_starts_in_projects(
+        &mut self,
+        on: bool,
+        cx: &mut Context<Self>,
+    ) -> anyhow::Result<()> {
+        self.keep(|saved| {
+            saved.no_projects = !on;
+            Ok(())
+        })?;
+        self.offer = None;
+        self.changed(cx);
+        cx.notify();
+        Ok(())
     }
 
     pub fn set_enabled(&mut self, on: bool, cx: &mut Context<Self>) -> anyhow::Result<()> {
@@ -367,11 +330,9 @@ impl Hub {
                 log::info!("remote: the relay says a phone joined; greeting it");
                 self.phone = true;
                 self.greet(cx);
-                self.told = None;
+                (self.told, self.offer) = (None, None);
                 for chat in &mut self.chats {
-                    chat.sent.reset();
-                    chat.asked = None;
-                    chat.controls = None;
+                    chat.forget_told();
                 }
                 self.changed(cx);
             }
@@ -382,7 +343,8 @@ impl Hub {
 
     /// Something a phone may show changed; tells it soon.
     fn changed(&mut self, cx: &mut Context<Self>) {
-        if self.remote.is_none() || !self.phone || self.flushing.is_some() {
+        let reached = self.remote.is_some() || self.overheard.is_some();
+        if !reached || !self.phone || self.flushing.is_some() {
             return;
         }
         self.flushing = Some(cx.spawn(async move |this, cx| {

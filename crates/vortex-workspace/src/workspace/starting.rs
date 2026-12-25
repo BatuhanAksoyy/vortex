@@ -150,29 +150,33 @@ impl Workspace {
         panels.iter().rposition(of_project).map(|last| last + 1)
     }
 
-    /// Starts the session the phone asked for, in the project of the one it
-    /// named, on the harness and account that session offers.
+    /// Starts the session the phone asked for: in the project of a chat, as
+    /// that one is set, or in a folder.
     pub(super) fn start_phone_chat(
         &mut self,
         event: &remote::StartSession,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(panel) = self
-            .chats
-            .iter()
-            .find(|tab| tab.panel.entity_id() == event.from)
-            .map(|tab| tab.panel.clone())
-        else {
-            return;
+        let (project, choices) = match &event.from {
+            remote::Origin::Folder(folder) => {
+                (self.project_at(folder, window, cx), Choices::default())
+            }
+            remote::Origin::Chat(id) => {
+                let mut tabs = self.chats.iter();
+                let Some(tab) = tabs.find(|tab| tab.panel.entity_id() == *id) else {
+                    return;
+                };
+                let panel = tab.panel.read(cx);
+                let from = panel.chat().read(cx);
+                let mut choices = Choices::of(from);
+                if from.agent_name() != event.harness {
+                    // Each harness has efforts of its own.
+                    choices.effort = None;
+                }
+                (panel.project().clone(), choices)
+            }
         };
-        let project = panel.read(cx).project().clone();
-        let from = panel.read(cx).chat().read(cx);
-        let mut choices = Choices::of(from);
-        if from.agent_name() != event.harness {
-            // Each harness has efforts of its own.
-            choices.effort = None;
-        }
         let start = Start {
             place: Place::Tab,
             agent: &event.harness,

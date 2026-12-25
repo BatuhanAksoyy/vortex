@@ -121,7 +121,7 @@ impl TerminalPanel {
     }
 
     /// Types `text`, then presses `keys`; nothing when a key is unknown.
-    fn send(&self, text: Option<&str>, keys: &[String]) -> Result<(), String> {
+    pub(super) fn send(&self, text: Option<&str>, keys: &[String]) -> Result<(), String> {
         let shell = self.shell()?;
         let pressed: Vec<Option<Vec<u8>>> = keys.iter().map(|key| shell.key_named(key)).collect();
         let unknown: Vec<&str> = keys

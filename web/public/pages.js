@@ -1,4 +1,5 @@
-// The lists of the details sheet: the session's subagents, its processes, and the repository's commits.
+// The lists of the details sheet: the session's subagents, its processes and
+// terminals, and the repository's commits.
 
 import { button, fillMeta, icon, make } from './views.js';
 
@@ -7,8 +8,8 @@ import { button, fillMeta, icon, make } from './views.js';
 /** @typedef {import('./state.js').ProcessRow} ProcessRow */
 
 /**
- * The subagents the session has, newest first, each a button: a dot in what it is doing
- * (orange running, grey done, red failed) and its task.
+ * The subagents a Vortex that sends no list of them has in its rows, newest first,
+ * each a button: a dot in what it is doing (orange running, grey done, red failed) and its task.
  * @param {Entry[] | undefined} entries
  * @param {(entry: Entry) => void} open
  */
@@ -24,6 +25,98 @@ export function subagentList(entries, open) {
     list.append(row);
   }
   return list;
+}
+
+/** How far in a row stands under the one it belongs to, and no further, so a deep tree keeps its words. */
+const DEEPEST = 4;
+
+/**
+ * Every subagent, each under the one that started it: its task, how it is
+ * doing in words, and a way to stop it while it runs.
+ * @param {import('./state.js').AgentRow[]} agents
+ * @param {{ open: (agent: import('./state.js').AgentRow) => void, stop: (agent: import('./state.js').AgentRow) => void }} actions
+ */
+export function agentList(agents, actions) {
+  const list = make('ul', 'pick-list agents');
+  for (const agent of agents) {
+    const item = make('li', 'pick-row');
+    item.style.setProperty('--depth', String(Math.min(agent.depth, DEEPEST)));
+    const row = button('pick', '');
+    row.dataset.status = agent.status;
+    const text = make('span', 'what');
+    text.append(make('span', 'subject', agent.name), make('span', 'meta', agent.says));
+    row.append(make('span', 'dot'), text, icon('chevron-right'));
+    row.addEventListener('click', () => actions.open(agent));
+    item.append(row);
+    if (agent.stops) item.append(stopButton(agent.name, () => actions.stop(agent)));
+    list.append(item);
+  }
+  return list;
+}
+
+/** @param {string} what @param {() => void} stop */
+function stopButton(what, stop) {
+  const element = button('icon-button stop-one', '');
+  element.setAttribute('aria-label', `Stop ${what}`);
+  element.append(icon('square'));
+  element.addEventListener('click', stop);
+  return element;
+}
+
+/**
+ * The agent's terminals, each with how it is doing and its last lines. The
+ * elements stay while the lines change, so what is read is not scrolled away.
+ */
+export class TerminalList {
+  /** @param {(terminal: import('./state.js').TerminalRow) => void} stop */
+  constructor(stop) {
+    this.stop = stop;
+    this.element = make('div', 'terminals');
+    /** @type {Map<number, { box: HTMLElement, name: HTMLElement, says: HTMLElement, lines: HTMLElement, stop: HTMLElement, terminal: import('./state.js').TerminalRow }>} */
+    this.boxes = new Map();
+  }
+
+  /** @param {import('./state.js').TerminalRow[]} terminals */
+  update(terminals) {
+    const there = new Set(terminals.map((terminal) => terminal.number));
+    for (const [number, kept] of this.boxes) {
+      if (there.has(number)) continue;
+      kept.box.remove();
+      this.boxes.delete(number);
+    }
+    for (const terminal of terminals) {
+      const kept = this.boxes.get(terminal.number) ?? this.add(terminal);
+      kept.terminal = terminal;
+      kept.box.dataset.status = terminal.status ?? 'idle';
+      kept.name.textContent = terminal.name;
+      kept.says.textContent = terminal.says;
+      kept.stop.hidden = terminal.status !== 'pending';
+      if (kept.lines.textContent === terminal.lines) continue;
+      const { scrollHeight, scrollTop, clientHeight } = kept.lines;
+      const atEnd = scrollHeight - scrollTop - clientHeight < 24;
+      kept.lines.textContent = terminal.lines;
+      kept.lines.hidden = terminal.lines.trim() === '';
+      if (atEnd) kept.lines.scrollTop = kept.lines.scrollHeight;
+    }
+  }
+
+  /** @param {import('./state.js').TerminalRow} terminal */
+  add(terminal) {
+    const box = make('section', 'terminal');
+    const head = make('div', 'terminal-head');
+    const text = make('span', 'what');
+    const name = make('span', 'name');
+    const says = make('span', 'meta');
+    text.append(name, says);
+    const lines = make('pre', 'detail');
+    lines.tabIndex = 0;
+    const kept = { box, name, says, lines, terminal, stop: stopButton(terminal.name, () => this.stop(kept.terminal)) };
+    head.append(make('span', 'dot'), text, kept.stop);
+    box.append(head, lines);
+    this.element.append(box);
+    this.boxes.set(terminal.number, kept);
+    return kept;
+  }
 }
 
 /**
@@ -49,9 +142,6 @@ export function commitList(commits, open) {
   }
   return list;
 }
-
-/** Children are set in under their parent this far, and no further, so a deep tree keeps its words. */
-const DEEPEST = 4;
 
 /** The last folders of `path`, which say where it is; the whole path is shown when the row is opened. */
 export function pathTail(/** @type {string} */ path) {

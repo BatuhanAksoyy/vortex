@@ -77,6 +77,23 @@ pub fn ignore(root: &Path, names: &[String]) -> std::io::Result<()> {
     std::fs::write(path, text)
 }
 
+/// Whether git is told to leave `file` alone in the repository `folder` lies
+/// in; never where there is none, and never of a file that is committed.
+#[must_use]
+pub fn is_ignored(folder: &Path, file: &Path) -> bool {
+    let file = file.to_string_lossy();
+    // `check-ignore` does not take a name literally.
+    let listed = [
+        "ls-files",
+        "--others",
+        "--ignored",
+        "--exclude-standard",
+        "--",
+        &file,
+    ];
+    crate::git(folder, &listed, &[0]).is_ok_and(|found| !found.stdout.is_empty())
+}
+
 /// Whether the file at `path` is by its name one that holds secrets.
 #[must_use]
 pub fn holds_secrets(path: &Path) -> bool {
@@ -106,6 +123,25 @@ mod tests {
     use std::fs;
 
     use super::*;
+
+    #[test]
+    fn a_file_git_leaves_alone_is_told_from_one_it_would_take() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        fs::write(root.join("notes[1].txt"), "").unwrap();
+        assert!(!is_ignored(root, &root.join("notes[1].txt")), "no git here");
+        init(root).unwrap();
+        fs::write(root.join(".gitignore"), "notes*\nout/\n").unwrap();
+        fs::create_dir(root.join("out")).unwrap();
+        fs::write(root.join("out/page.html"), "").unwrap();
+        for (file, ignored) in [
+            ("notes[1].txt", true),
+            ("out/page.html", true),
+            (".gitignore", false),
+        ] {
+            assert_eq!(is_ignored(root, &root.join(file)), ignored, "{file}");
+        }
+    }
 
     #[test]
     fn a_new_repository_starts_on_main_without_what_tools_left() {

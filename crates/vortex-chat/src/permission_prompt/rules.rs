@@ -24,7 +24,10 @@ impl PermissionPrompt {
                 if !rules.is_empty() =>
             {
                 let command = self.request.input["command"].as_str();
-                Some(wording::allowed(rules, command))
+                {
+                    let allowed = wording::allowed(rules, command);
+                    Some(format!("Don't ask again allows {allowed}."))
+                }
             }
             _ => None,
         }

@@ -20,6 +20,8 @@
   <script type="module" src="/app.js"></script>
 </head>
 <body>
+  <!-- On a wide screen the sessions stand here, beside the chat; on a phone they are a screen of their own in #scroll. -->
+  <aside id="side" class="side" aria-label="Sessions" hidden></aside>
   <div id="top" class="top no-bar">
     <header id="bar" class="bar" hidden>
       <button id="back" type="button" class="icon-button" aria-label="Back to sessions">
@@ -84,8 +86,15 @@
         <div class="sk"><span></span><span></span></div>
         <div class="sk"><span></span><span></span></div>
       </div>
-      <p id="empty" class="empty" hidden>No session is open in Vortex. Open one there and it appears here.</p>
+      <p id="empty" class="empty" hidden></p>
       <div id="groups"></div>
+      <div id="projects"></div>
+    </section>
+
+    <!-- Beside the sessions on a wide screen, while none is open. -->
+    <section id="nothing" class="empty" hidden>
+      <svg class="icon large" aria-hidden="true"><use href="/icons.svg#message-square"/></svg>
+      <p>Choose a session to follow it here.</p>
     </section>
 
     <section id="accounts" aria-labelledby="accounts-title" hidden>
@@ -130,12 +139,18 @@
         <h3>Connection</h3>
         <dl class="facts">
           <dt>Status</dt><dd id="fact-connection"></dd>
-          <dt>Relay</dt><dd id="fact-relay"></dd>
           <dt>Vortex</dt><dd id="fact-vortex">Not connected yet</dd>
-          <dt>From Vortex</dt><dd id="fact-frames"></dd>
-          <dt>Phone app</dt><dd id="fact-app"></dd>
-          <dt>Last push</dt><dd id="fact-push">None yet</dd>
         </dl>
+        <!-- For finding out why the way to Vortex is bad; nobody needs it while it is good. -->
+        <details class="more-facts">
+          <summary>Connection details</summary>
+          <dl class="facts">
+            <dt>Relay</dt><dd id="fact-relay"></dd>
+            <dt>From Vortex</dt><dd id="fact-frames"></dd>
+            <dt>Phone app</dt><dd id="fact-app"></dd>
+            <dt>Last push</dt><dd id="fact-push">None yet</dd>
+          </dl>
+        </details>
         <button id="update" type="button" class="wide" hidden>Update available. Reload</button>
       </div>
       <div class="setting">
@@ -170,7 +185,10 @@
     <!-- As the desktop's menu over its composer: the agent's commands matching the "/name" being typed. -->
     <div id="commands" class="commands" role="group" aria-label="Commands" hidden></div>
     <!-- Said when Vortex says a usage limit stops this session's messages. -->
-    <p id="limit" class="limit" role="status" hidden></p>
+    <div id="limit" class="limit" hidden>
+      <span id="limit-text" role="status"></span>
+      <button id="limit-switch" type="button" class="quiet" hidden>Switch account</button>
+    </div>
     <ul id="waiting" class="waiting" aria-label="Messages waiting for the turn to end" hidden></ul>
     <!-- One line with one gap: the settings, then what the session is doing; it scrolls sideways as a whole. -->
     <div id="chip-row" class="chip-row" hidden>
@@ -181,6 +199,9 @@
         </button>
         <button id="processes-chip" type="button" class="chip" aria-label="Processes" hidden>
           <svg class="icon" aria-hidden="true"><use href="/icons.svg#cpu"/></svg><span></span>
+        </button>
+        <button id="terminals-chip" type="button" class="chip" aria-label="Terminals" hidden>
+          <svg class="icon" aria-hidden="true"><use href="/icons.svg#square-terminal"/></svg><span></span>
         </button>
         <button id="git-chip" type="button" class="chip" aria-label="Git" hidden>
           <svg class="icon" aria-hidden="true"><use href="/icons.svg#git-branch"/></svg><span></span>
@@ -231,7 +252,20 @@
       </button>
     </header>
     <p id="detail-status" class="caption"></p>
-    <pre id="detail-body" class="detail"></pre>
+    <div id="detail-actions" class="actions start" hidden></div>
+    <div id="detail-body" class="detail"></div>
+    <p id="detail-note" class="caption" hidden>Only the start is shown. The rest is in Vortex, on your computer.</p>
+  </dialog>
+
+  <dialog id="message-sheet" class="sheet" closedby="any" autofocus tabindex="-1" aria-labelledby="message-sheet-title">
+    <div class="grip" aria-hidden="true"></div>
+    <header class="sheet-head">
+      <h2 id="message-sheet-title">Message</h2>
+      <button type="button" class="icon-button" data-close="message-sheet" aria-label="Close">
+        <svg class="icon" aria-hidden="true"><use href="/icons.svg#x"/></svg>
+      </button>
+    </header>
+    <div id="message-actions" class="menu"></div>
   </dialog>
 
   <dialog id="permission-sheet" class="sheet" closedby="any" autofocus tabindex="-1" aria-labelledby="permission-title">
@@ -243,13 +277,20 @@
       </button>
     </header>
     <p id="permission-session" class="caption"></p>
-    <pre id="permission-detail" class="detail"></pre>
+    <div id="permission-detail" class="detail"></div>
+    <p id="permission-blind" class="warning" hidden>Vortex could not read what this would do. Look at it on your computer before you allow it.</p>
+    <label id="permission-note" class="note" hidden>
+      <span class="caption">If you say no, what should the agent do instead?</span>
+      <input id="permission-note-text" type="text" class="own" autocomplete="off" placeholder="Optional">
+    </label>
     <p id="permission-confirm" class="warning" hidden>Anyone holding this pairing can allow this. Allow it?</p>
     <p id="permission-unsent" class="warning" role="status" hidden>Not connected to Vortex. Your answer was not sent; send it again once connected.</p>
     <div class="actions">
       <button id="deny" type="button">Deny</button>
+      <button id="allow-session" type="button" hidden>Allow for this session</button>
       <button id="allow" type="button" class="primary">Allow…</button>
     </div>
+    <p id="permission-allows" class="caption" hidden></p>
   </dialog>
 
   <dialog id="picture-sheet" class="sheet viewer" closedby="any" autofocus tabindex="-1" aria-labelledby="picture-sheet-title">
@@ -331,6 +372,7 @@
         <svg class="icon" aria-hidden="true"><use href="/icons.svg#x"/></svg>
       </button>
     </header>
+    <p id="new-where" class="caption"></p>
     <div id="new-body" class="groups"></div>
     <div class="actions">
       <button id="start-session" type="button" class="primary">Start</button>
