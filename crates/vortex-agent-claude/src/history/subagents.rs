@@ -19,7 +19,7 @@ use vortex_agent::{
     AgentEvent, PastMessage, SubagentChange, SubagentEnd, SubagentEvent, SubagentUsage, ToolCall,
 };
 
-use super::messages::tagged;
+use super::typed::tagged;
 use crate::{subagent, tool_events, wire};
 
 pub struct StoredAgent {

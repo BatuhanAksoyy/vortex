@@ -9,6 +9,7 @@ mod running;
 mod search;
 mod spent;
 mod subagents;
+mod typed;
 
 use std::{
     fs::File,

@@ -7,7 +7,7 @@ use serde::Deserialize;
 use serde_json::Value;
 use vortex_agent::{AgentEvent, PastMessage};
 
-use super::messages::tagged;
+use super::typed::tagged;
 
 /// The command that writes a recap.
 pub const RECAP: &str = "/recap";
