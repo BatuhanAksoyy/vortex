@@ -93,6 +93,12 @@ mod hooks {
     const GUARD_REMOVE: &str = "hook-remove-PreToolUse-Bash-Project settings-guard.sh";
     const GUARD_EDIT: &str = "hook-edit-PreToolUse-Bash-Project settings-guard.sh";
 
+    /// Takes out the guard, which the project shares, and says yes to it.
+    fn remove_guard(harness: &Harness, cx: &mut TestAppContext) {
+        click(harness, cx, GUARD_REMOVE);
+        click(harness, cx, "hook-remove-shared");
+    }
+
     #[gpui_kit::test]
     fn the_button_lists_the_hooks_by_event(cx: &mut TestAppContext) {
         let harness = opened(cx);
@@ -190,6 +196,10 @@ mod hooks {
     fn a_removed_hook_leaves_the_panel(cx: &mut TestAppContext) {
         let harness = opened(cx);
         click(&harness, cx, GUARD_REMOVE);
+        assert!(harness.commands().is_empty(), "the project shares it");
+        click(&harness, cx, "hook-keep");
+        assert!(!shown(&harness, cx, "hook-question"));
+        remove_guard(&harness, cx);
         let removed = HookEdit::Remove {
             event: "PreToolUse".into(),
             stored: guard().stored.expect("stored"),
@@ -207,9 +217,25 @@ mod hooks {
     }
 
     #[gpui_kit::test]
+    fn a_removed_hook_can_be_put_back(cx: &mut TestAppContext) {
+        let harness = opened(cx);
+        remove_guard(&harness, cx);
+        harness.emit(cx, AgentEvent::HookEdited { error: None });
+        harness.emit(cx, listing(vec![plugin()]));
+        harness.commands();
+        click(&harness, cx, "hook-undo");
+        let back = HookEdit::Restore {
+            event: "PreToolUse".into(),
+            stored: guard().stored.expect("stored"),
+        };
+        assert_eq!(harness.commands(), [SessionCommand::EditHook(back)]);
+        assert!(!shown(&harness, cx, "hook-undo"));
+    }
+
+    #[gpui_kit::test]
     fn a_failed_edit_says_why_and_keeps_the_hook(cx: &mut TestAppContext) {
         let harness = opened(cx);
-        click(&harness, cx, GUARD_REMOVE);
+        remove_guard(&harness, cx);
         harness.commands();
         harness.emit(
             cx,

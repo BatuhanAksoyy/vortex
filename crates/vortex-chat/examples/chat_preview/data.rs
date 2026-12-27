@@ -145,6 +145,10 @@ fn edit_hooks(hooks: &mut Vec<Hook>, edit: HookEdit) {
         HookEdit::Remove { event, stored } => {
             hooks.retain(|hook| hook.event != event || hook.stored.as_ref() != Some(&stored));
         }
+        HookEdit::Restore { event, stored } => {
+            let command = stored.config["command"].as_str().unwrap_or_default();
+            hooks.push(hook(&event, &stored.matcher, command, stored.scope));
+        }
     }
 }
 

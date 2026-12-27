@@ -86,4 +86,9 @@ pub enum HookEdit {
         event: String,
         stored: StoredHook,
     },
+    /// Puts a hook taken out back as its settings file held it.
+    Restore {
+        event: String,
+        stored: StoredHook,
+    },
 }

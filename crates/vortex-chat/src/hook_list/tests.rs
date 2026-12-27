@@ -184,3 +184,27 @@ fn a_changed_hook_shows_its_new_form_until_the_agent_lists_it() {
     )])));
     assert!(!list.is_busy());
 }
+
+#[test]
+fn a_hook_taken_out_can_be_put_back_until_something_else_changes() {
+    let guard = hook("PreToolUse", "guard", Some(HookScope::SharedProject));
+    let mut list = loaded(vec![guard.clone()]);
+    let taken = list.remove(&guard).unwrap();
+    assert!(matches!(taken, HookEdit::Remove { .. }));
+    assert_eq!(list.removed(), None, "it is still being taken out");
+    list.saved(None);
+    assert!(!list.apply(hooks(vec![])));
+    assert_eq!(list.removed(), Some(&guard));
+
+    let back = list.back().unwrap();
+    assert!(list.begin(back));
+    assert_eq!(list.removed(), None);
+    list.saved(None);
+    assert!(list.apply(hooks(vec![])), "not listed again yet");
+    assert!(!list.apply(hooks(vec![guard.clone()])));
+    assert!(!list.is_busy());
+
+    list.remove(&guard);
+    list.saved(Some("no"));
+    assert_eq!(list.removed(), None, "it was never taken out");
+}

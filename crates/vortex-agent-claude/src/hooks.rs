@@ -154,6 +154,13 @@ pub fn edit(edit: &HookEdit) -> Value {
             "matcher": stored.matcher,
             "target": { "event": event, "matcher": stored.matcher, "hook": stored.config },
         }),
+        HookEdit::Restore { event, stored } => json!({
+            "op": "add",
+            "source": source_name(stored.scope),
+            "event": event,
+            "matcher": stored.matcher,
+            "hook": stored.config,
+        }),
     }
 }
 
@@ -167,6 +174,24 @@ mod tests {
             assert_eq!(scope_of(source_name(scope)), Some(scope));
         }
         assert_eq!(scope_of("pluginHook"), None);
+    }
+
+    #[test]
+    fn a_hook_put_back_keeps_what_the_form_does_not_show() {
+        let config = json!({ "type": "command", "command": "./a.sh", "timeout": 7 });
+        let restore = HookEdit::Restore {
+            event: "PreToolUse".to_owned(),
+            stored: StoredHook {
+                scope: HookScope::SharedProject,
+                matcher: "Bash".to_owned(),
+                config: config.clone(),
+            },
+        };
+        let expected = json!({
+            "op": "add", "source": "projectSettings", "event": "PreToolUse",
+            "matcher": "Bash", "hook": config,
+        });
+        assert_eq!(edit(&restore), expected);
     }
 
     #[test]

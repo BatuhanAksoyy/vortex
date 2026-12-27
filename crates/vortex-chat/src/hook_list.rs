@@ -19,6 +19,8 @@ pub struct HookList {
     pending: Option<Pending>,
     error: Option<String>,
     notice: Option<String>,
+    /// The hook taken out last, while it can be put back.
+    removed: Option<Hook>,
 }
 
 struct Pending {
@@ -87,7 +89,15 @@ impl Pending {
                 matcher,
                 command,
             }),
-            HookEdit::Remove { .. } => None,
+            HookEdit::Remove { .. } | HookEdit::Restore { .. } => None,
+        }
+    }
+
+    /// The hook the edit puts back as it was.
+    const fn back(&self) -> Option<(&str, &StoredHook)> {
+        match &self.edit {
+            HookEdit::Restore { event, stored } => Some((event.as_str(), stored)),
+            _ => None,
         }
     }
 
@@ -100,7 +110,7 @@ impl Pending {
                 ..
             } => Some((target_event, target)),
             HookEdit::Remove { event, stored } => Some((event, stored)),
-            HookEdit::Add { .. } => None,
+            HookEdit::Add { .. } | HookEdit::Restore { .. } => None,
         }
     }
 
@@ -110,7 +120,10 @@ impl Pending {
         match (self.made(), self.gone()) {
             (Some(made), _) => hooks.iter().any(|hook| made.is(hook)),
             (None, Some(gone)) => !hooks.iter().any(|hook| is_stored(hook, gone)),
-            (None, None) => true,
+            (None, None) => {
+                let back = self.back();
+                back.is_none_or(|back| hooks.iter().any(|hook| is_stored(hook, back)))
+            }
         }
     }
 }
@@ -191,9 +204,36 @@ impl HookList {
             checks: 0,
             saved: false,
         });
-        self.error = None;
-        self.notice = None;
+        self.clear_messages();
         true
+    }
+
+    /// Takes `hook` out of its settings file, to be put back with
+    /// [`Self::back`]; `None` as [`Self::begin`] refuses.
+    pub fn remove(&mut self, hook: &Hook) -> Option<HookEdit> {
+        let edit = HookEdit::Remove {
+            event: hook.event.clone(),
+            stored: hook.stored.clone()?,
+        };
+        let begun = self.begin(edit.clone());
+        begun.then(|| {
+            self.removed = Some(hook.clone());
+            edit
+        })
+    }
+
+    /// The hook taken out last, once it is out and while it can be put back.
+    pub fn removed(&self) -> Option<&Hook> {
+        self.removed.as_ref().filter(|_| !self.is_busy())
+    }
+
+    /// The edit that puts the hook taken out last back.
+    pub fn back(&self) -> Option<HookEdit> {
+        let hook = self.removed()?;
+        Some(HookEdit::Restore {
+            event: hook.event.clone(),
+            stored: hook.stored.clone()?,
+        })
     }
 
     /// The settings writer finished; on failure the hooks show as they are.
@@ -201,6 +241,7 @@ impl HookList {
         match error {
             Some(error) => {
                 self.pending = None;
+                self.removed = None;
                 self.error = Some(format!("The hook was not saved: {error}"));
             }
             None => {
@@ -240,6 +281,7 @@ impl HookList {
     pub fn clear_messages(&mut self) {
         self.error = None;
         self.notice = None;
+        self.removed = None;
     }
 
     fn pending_shown(&self, hooks: &[Hook]) -> bool {

@@ -3,6 +3,8 @@
 //! in a settings file. Drawn like the skills panel; adding a hook swaps the
 //! list for a form.
 
+mod rows;
+
 use gpui_kit::prelude::*;
 use gpui_kit::{
     Anchor, App, Context, Hsla, SharedString, TestSupportExt, WeakEntity,
@@ -22,10 +24,7 @@ use super::{
     ChatView, StripPanel,
     hook_form::{self, FormShown},
 };
-use crate::{
-    hook_list::scope_label,
-    scale::{ScaledButton as _, ScaledText as _},
-};
+use crate::scale::{ScaledButton as _, ScaledText as _};
 
 const PANEL_WIDTH: f32 = 320.;
 const LIST_MAX_HEIGHT: f32 = 360.;
@@ -41,6 +40,10 @@ struct Shown {
     error: Option<String>,
     notice: Option<String>,
     locked: Option<String>,
+    /// The hook taken out last, which can be put back.
+    removed: Option<Hook>,
+    /// The hook whose removal waits for a yes.
+    asking: Option<Hook>,
     loaded: bool,
     form: Option<FormShown>,
 }
@@ -56,6 +59,8 @@ impl ChatView {
             error: list.error().map(str::to_owned),
             notice: list.notice().map(str::to_owned),
             locked: list.locked().map(str::to_owned),
+            removed: list.removed().cloned(),
+            asking: self.hooks.asking.clone(),
             loaded: list.is_loaded(),
             form: self.hook_form_shown(),
         };
@@ -129,6 +134,7 @@ fn panel(shown: &Shown, view: &WeakEntity<ChatView>, cx: &App) -> impl IntoEleme
                 .flatten()
                 .map(|(id, text, color)| message(id, text, color)),
         )
+        .children((shown.removed.as_ref()).map(|hook| rows::removed(hook, view, muted)))
         .child(body)
 }
 
@@ -237,115 +243,9 @@ fn group(
                     this.tooltip(move |window, cx| Tooltip::new(summary.clone()).build(window, cx))
                 }),
         )
-        .children(hooks.iter().map(|hook| hook_row(hook, shown, view, cx)))
-}
-
-/// What runs, over what it matches and where it is kept.
-fn hook_row(
-    hook: &Hook,
-    shown: &Shown,
-    view: &WeakEntity<ChatView>,
-    cx: &App,
-) -> impl IntoElement + use<> {
-    let theme = cx.theme();
-    let key = hook_key(hook);
-    let detail = detail(hook);
-    h_flex()
-        .id(SharedString::from(format!("hook-{key}")))
-        .test_support()
-        .aria_label(SharedString::from(hook.text.clone()))
-        .gap_2()
-        .py_1()
-        .child(
-            v_flex()
-                .flex_1()
-                .min_w_0()
-                .child(
-                    div()
-                        .truncate()
-                        .text_caption()
-                        .font_family(theme.mono_font_family.clone())
-                        .when(hook.disabled, |this| {
-                            this.text_color(theme.muted_foreground)
-                        })
-                        .child(hook.text.clone()),
-                )
-                .child(
-                    div()
-                        .id(SharedString::from(format!("hook-detail-{key}")))
-                        .test_support()
-                        .aria_label(SharedString::from(detail.clone()))
-                        .truncate()
-                        .text_caption()
-                        .text_color(theme.muted_foreground)
-                        .child(detail),
-                ),
+        .children(
+            hooks
+                .iter()
+                .map(|hook| rows::hook_row(hook, shown, view, cx)),
         )
-        .when(hook.stored.is_some() && shown.locked.is_none(), |this| {
-            this.child(row_actions(hook, &key, shown.busy, view))
-        })
-}
-
-/// What the hook matches, where it is kept, and why it may not run. A hook
-/// in a settings file is named by scope; others by the agent's own words.
-fn detail(hook: &Hook) -> String {
-    let source = hook.stored.as_ref().map_or_else(
-        || hook.source.clone(),
-        |stored| scope_label(stored.scope).to_owned(),
-    );
-    [
-        (!hook.matcher.is_empty()).then(|| hook.matcher.clone()),
-        Some(source),
-        (hook.kind != "command").then(|| hook.kind.clone()),
-        hook.disabled.then(|| "Not running".to_owned()),
-    ]
-    .into_iter()
-    .flatten()
-    .collect::<Vec<_>>()
-    .join(" · ")
-}
-
-/// Edit, for a command hook (the only kind the form writes), and remove.
-fn row_actions(
-    hook: &Hook,
-    key: &str,
-    busy: bool,
-    view: &WeakEntity<ChatView>,
-) -> impl IntoElement + use<> {
-    let (edited, removed) = (hook.clone(), hook.clone());
-    let (edit_view, remove_view) = (view.clone(), view.clone());
-    h_flex()
-        .flex_none()
-        .when(hook.kind == "command", |this| {
-            this.child(
-                Button::new(SharedString::from(format!("hook-edit-{key}")))
-                    .ghost()
-                    .row_icon(Icon::new(gpui_kit::assets::IconName::Pencil))
-                    .tooltip("Edit hook")
-                    .disabled(busy)
-                    .on_click(move |_, window, cx| {
-                        let _ =
-                            edit_view.update(cx, |view, cx| view.edit_hook(&edited, window, cx));
-                    }),
-            )
-        })
-        .child(
-            Button::new(SharedString::from(format!("hook-remove-{key}")))
-                .ghost()
-                .row_icon(Icon::new(gpui_kit::assets::IconName::Trash))
-                .tooltip("Remove hook")
-                .disabled(busy)
-                .on_click(move |_, _, cx| {
-                    let _ = remove_view.update(cx, |view, cx| view.remove_hook(&removed, cx));
-                }),
-        )
-}
-
-/// Names a row by what makes the hook unique: the same command may run on
-/// several events, matchers or settings files.
-fn hook_key(hook: &Hook) -> String {
-    format!(
-        "{}-{}-{}-{}",
-        hook.event, hook.matcher, hook.source, hook.text
-    )
 }

@@ -29,6 +29,8 @@ pub(super) struct HooksPanel {
     pub(super) list: HookList,
     /// Set while the form is open.
     pub(super) form: Option<HookForm>,
+    /// A hook shared with the project's others, whose removal waits for a yes.
+    pub(super) asking: Option<Hook>,
     pub(super) event: Entity<EventSelect>,
     pub(super) scope: Entity<ScopeSelect>,
     pub(super) matcher: Entity<InputState>,
@@ -81,6 +83,7 @@ impl HooksPanel {
         Self {
             list: HookList::default(),
             form: None,
+            asking: None,
             event,
             scope,
             matcher,
@@ -103,6 +106,7 @@ impl ChatView {
     ) {
         if self.show_panel(StripPanel::Hooks, open) {
             self.hooks.list.clear_messages();
+            self.hooks.asking = None;
             if let Some(commands) = self.ensure_session(window, cx) {
                 let _ = commands.try_send(SessionCommand::RefreshHooks);
             }
@@ -172,6 +176,7 @@ impl ChatView {
             select.set_selected_value(&form.scope, window, cx);
         });
         self.hooks.form = Some(form);
+        self.hooks.asking = None;
         self.hooks.list.clear_messages();
         self.hooks
             .command
@@ -256,14 +261,29 @@ impl ChatView {
         cx.notify();
     }
 
+    /// Takes `hook` out of its settings file; one the project shares only
+    /// once the user said so.
     pub(super) fn remove_hook(&mut self, hook: &Hook, cx: &mut Context<Self>) {
-        let Some(stored) = hook.stored.clone() else {
-            return;
-        };
-        self.start_hook_edit(HookEdit::Remove {
-            event: hook.event.clone(),
-            stored,
-        });
+        let asked = self.hooks.asking.take();
+        let scope = hook.stored.as_ref().map(|stored| stored.scope);
+        if scope == Some(HookScope::SharedProject) && asked.as_ref() != Some(hook) {
+            self.hooks.asking = Some(hook.clone());
+        } else if let Some(edit) = self.hooks.list.remove(hook) {
+            self.send_hook_edit(edit);
+        }
+        cx.notify();
+    }
+
+    pub(super) fn keep_hook(&mut self, cx: &mut Context<Self>) {
+        self.hooks.asking = None;
+        cx.notify();
+    }
+
+    /// Puts the hook taken out last back.
+    pub(super) fn undo_hook_removal(&mut self, cx: &mut Context<Self>) {
+        if let Some(edit) = self.hooks.list.back() {
+            self.start_hook_edit(edit);
+        }
         cx.notify();
     }
 
@@ -286,11 +306,15 @@ impl ChatView {
         if !self.hooks.list.begin(edit.clone()) {
             return false;
         }
+        self.send_hook_edit(edit);
+        true
+    }
+
+    fn send_hook_edit(&mut self, edit: HookEdit) {
         if !self.send_command(SessionCommand::EditHook(edit)) {
             let error = format!("{} is not running.", self.agent_short_name());
             self.hooks.list.fail(&error);
         }
-        true
     }
 
     fn clear_hook_inputs(&self, window: &mut Window, cx: &mut Context<Self>) {
