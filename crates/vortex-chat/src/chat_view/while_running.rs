@@ -5,6 +5,8 @@
 //! or handed to a subagent that works in the background while the turn
 //! goes on.
 
+mod order;
+
 use std::{collections::VecDeque, time::SystemTime};
 
 use gpui_kit::prelude::*;
@@ -31,6 +33,8 @@ use crate::{
 pub(super) struct Busy {
     waiting: VecDeque<Waiting>,
     next_id: u64,
+    /// Where the message taken back into the box last stood.
+    edited_at: Option<usize>,
 }
 
 struct Waiting {
@@ -52,7 +56,7 @@ impl ChatView {
         }
         let id = self.busy.next_id;
         self.busy.next_id += 1;
-        self.busy.waiting.push_back(Waiting { id, message });
+        self.busy.add(Waiting { id, message });
         cx.notify();
         true
     }
@@ -105,7 +109,7 @@ impl ChatView {
         let Some(index) = self.busy.waiting.iter().position(|item| item.id == id) else {
             return;
         };
-        if let Some(waiting) = self.busy.waiting.remove(index) {
+        if let Some(waiting) = self.busy.take_to_edit(index) {
             self.put_back([waiting.message], window, cx);
         }
     }
@@ -154,6 +158,7 @@ impl ChatView {
             return;
         };
         if !exited && self.submit(first.message.clone(), window, cx) {
+            self.busy.first_went();
             // Taken by `submit` too should the next turn already run.
             self.busy.waiting.extend(waiting);
             return;
@@ -258,7 +263,8 @@ impl ChatView {
             .on_click(cx.listener(move |this, _, window, cx| {
                 this.withdraw(index, window, cx);
             }));
-        h_flex()
+        let words = preview(message);
+        let row = h_flex()
             .id(id("row"))
             .test_support()
             .px_2()
@@ -270,12 +276,17 @@ impl ChatView {
             .bg(cx.theme().secondary)
             .child(
                 div()
+                    .id(id("words"))
+                    .test_support()
                     .flex_1()
                     .min_w_0()
                     .truncate()
                     .text_sm()
                     .text_color(cx.theme().muted_foreground)
-                    .child(SharedString::from(preview(message))),
+                    .child(SharedString::from(words.clone()))
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.withdraw(index, window, cx);
+                    })),
             )
             .when(steers, |row| self.with_steering(row, index, cx))
             .children(self.waits_until().map(|text| {
@@ -288,8 +299,8 @@ impl ChatView {
                     .text_color(cx.theme().muted_foreground)
                     .child(text)
             }))
-            .child(withdraw)
-            .into_any_element()
+            .child(withdraw);
+        self.in_order(row, index, &words, cx)
     }
 }
 

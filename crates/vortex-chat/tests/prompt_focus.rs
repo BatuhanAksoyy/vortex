@@ -8,10 +8,11 @@ mod common;
 #[cfg(test)]
 mod prompt_focus {
     use gpui_kit::TestAppContext;
-    use gpui_kit::test::TestWindowExt;
+    use gpui_kit::test::{TestQueryExt, TestWindowExt};
     use serde_json::json;
     use vortex_agent::{
-        AgentEvent, Decision, PermissionRequest, Question, QuestionOption, Remember, SessionCommand,
+        AgentEvent, Decision, PermissionMode, PermissionRequest, Question, QuestionOption,
+        Remember, RuleScope, SessionCommand,
     };
     use vortex_chat::Status;
 
@@ -194,6 +195,47 @@ mod prompt_focus {
         click(&harness, cx, "copy-code");
         let copied = cx.read_from_clipboard().and_then(|item| item.text());
         assert_eq!(copied.as_deref(), Some("npm test"));
+    }
+
+    #[gpui_kit::test]
+    fn dont_ask_again_can_be_for_the_one_command(cx: &mut TestAppContext) {
+        let harness = asked_while_typing(cx, "", request("req-1"));
+        let says = |cx: &mut TestAppContext, words: &str| {
+            harness.with_window(cx, |window, _| window.try_find_by_label(words).is_some())
+        };
+        let wide = "Don't ask again allows every command that starts with `touch`.";
+        assert!(says(cx, wide));
+        click(&harness, cx, "permission-rule-exact");
+        assert!(says(cx, "Don't ask again allows exactly this command."));
+        click(&harness, cx, "permission-always");
+        let answer = SessionCommand::Permission {
+            request_id: "req-1".into(),
+            decision: Decision::AllowExactly(RuleScope::Project),
+        };
+        assert_eq!(harness.commands(), [answer]);
+    }
+
+    #[gpui_kit::test]
+    fn an_agreed_plan_goes_on_in_the_mode_picked_with_it(cx: &mut TestAppContext) {
+        let plan = PermissionRequest {
+            tool: "ExitPlanMode".into(),
+            input: json!({ "plan": "# Add retries" }),
+            remember: None,
+            ..request("p1")
+        };
+        for (option, mode) in [
+            ("permission-plan-unasked", PermissionMode::EditAutomatically),
+            ("permission-yes", PermissionMode::AskBeforeEdits),
+        ] {
+            let harness = asked_while_typing(cx, "", plan.clone());
+            harness.emit(cx, AgentEvent::ModeChanged(PermissionMode::Plan));
+            harness.commands();
+            click(&harness, cx, option);
+            assert_eq!(harness.commands(), [allowed("p1")]);
+            // The agent leaves plan mode for the one it was in before.
+            harness.emit(cx, AgentEvent::ModeChanged(PermissionMode::Auto));
+            assert_eq!(harness.commands(), [SessionCommand::SetMode(mode)]);
+        }
     }
 
     #[gpui_kit::test]

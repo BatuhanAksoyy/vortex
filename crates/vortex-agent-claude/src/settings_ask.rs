@@ -11,7 +11,10 @@ use std::path::{Path, PathBuf};
 
 use anyhow::Context as _;
 use serde_json::Value;
-use vortex_agent::{FieldKind, HarnessField, HarnessSettings, Lifespan, scalars, set_at, value_at};
+use vortex_agent::{
+    FieldKind, HarnessField, HarnessSettings, HookScope, Lifespan, StandingRule, scalars, set_at,
+    value_at,
+};
 
 use crate::{outgoing, usage_ask::Asked};
 
@@ -85,7 +88,44 @@ pub fn settings(reply: &Value) -> HarnessSettings {
             })
         })
         .collect();
-    HarnessSettings { fields }
+    let allowed = sources.iter().flat_map(allowed_in).collect();
+    HarnessSettings { fields, allowed }
+}
+
+/// The rules by which the settings file `source` lets calls through.
+fn allowed_in(source: &Value) -> Vec<StandingRule> {
+    let kept_in = match source["source"].as_str().unwrap_or_default() {
+        USER_SOURCE => Some(HookScope::User),
+        "projectSettings" => Some(HookScope::SharedProject),
+        "localSettings" => Some(HookScope::Project),
+        _ => None,
+    };
+    let rules = source["settings"]["permissions"]["allow"].as_array();
+    let rules = rules.into_iter().flatten().filter_map(Value::as_str);
+    rules
+        .map(|rule| StandingRule {
+            rule: rule.to_owned(),
+            kept_in,
+        })
+        .collect()
+}
+
+/// Takes `rule` out of the settings file that holds it for `cwd`.
+pub fn forget_rule(cwd: &Path, rule: &StandingRule) -> anyhow::Result<()> {
+    let folder = cwd.join(".claude");
+    let file = match rule.kept_in {
+        Some(HookScope::User) => user_file()?,
+        Some(HookScope::SharedProject) => folder.join("settings.json"),
+        Some(HookScope::Project) => folder.join("settings.local.json"),
+        None => anyhow::bail!("only an administrator changes this rule"),
+    };
+    let mut settings = read_json(&file)?;
+    let rules = settings.pointer_mut("/permissions/allow");
+    let Some(rules) = rules.and_then(Value::as_array_mut) else {
+        return Ok(());
+    };
+    rules.retain(|kept| kept.as_str() != Some(&rule.rule));
+    write_json(&file, &settings)
 }
 
 /// The setting that says how long the CLI keeps a conversation, and what it
@@ -131,22 +171,35 @@ fn source_label(source: &str) -> &str {
 /// Sets dotted `key` in the user's settings.json, or with `None` takes it
 /// out. A file that is not JSON is left alone.
 pub fn write(key: &str, value: Option<Value>) -> anyhow::Result<()> {
+    write_in(&user_file()?, key, value)
+}
+
+fn user_file() -> anyhow::Result<PathBuf> {
     let dir = crate::history::config_dir().context("no home folder for Claude's settings")?;
-    write_in(&dir.join("settings.json"), key, value)
+    Ok(dir.join("settings.json"))
 }
 
 /// Writes in place, so a settings.json kept as a link elsewhere stays one.
 pub fn write_in(file: &Path, key: &str, value: Option<Value>) -> anyhow::Result<()> {
-    let mut settings = match std::fs::read_to_string(file) {
-        Ok(text) => serde_json::from_str(&text)
-            .with_context(|| format!("{} is not JSON; edit it by hand", file.display()))?,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Value::Null,
-        Err(error) => return Err(error).with_context(|| format!("cannot read {}", file.display())),
-    };
+    let mut settings = read_json(file)?;
     set_at(&mut settings, key, value);
     if let Some(dir) = file.parent() {
         std::fs::create_dir_all(dir)?;
     }
-    let text = serde_json::to_string_pretty(&settings)? + "\n";
+    write_json(file, &settings)
+}
+
+/// What `file` holds; `Null` where there is none.
+fn read_json(file: &Path) -> anyhow::Result<Value> {
+    match std::fs::read_to_string(file) {
+        Ok(text) => serde_json::from_str(&text)
+            .with_context(|| format!("{} is not JSON; edit it by hand", file.display())),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Value::Null),
+        Err(error) => Err(error).with_context(|| format!("cannot read {}", file.display())),
+    }
+}
+
+fn write_json(file: &Path, settings: &Value) -> anyhow::Result<()> {
+    let text = serde_json::to_string_pretty(settings)? + "\n";
     std::fs::write(file, text).with_context(|| format!("cannot write {}", file.display()))
 }

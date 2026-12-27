@@ -192,7 +192,7 @@ fn granted(decision: &Decision, wanted: Value) -> Value {
     let (permissions, scope) = match decision {
         Decision::Deny { .. } => (json!({}), "turn"),
         Decision::AllowAlways(_) => (wanted, "session"),
-        Decision::Allow | Decision::Answer(_) => (wanted, "turn"),
+        _ => (wanted, "turn"),
     };
     json!({ "permissions": permissions, "scope": scope })
 }

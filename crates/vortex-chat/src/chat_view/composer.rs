@@ -36,7 +36,8 @@ impl ChatView {
         let paste_view = view.clone();
         let menu = self
             .render_model_picker(cx)
-            .or_else(|| self.render_slash_menu(cx));
+            .or_else(|| self.render_slash_menu(cx))
+            .or_else(|| self.render_mentions(cx));
         let theme = cx.theme();
         v_flex()
             .relative()

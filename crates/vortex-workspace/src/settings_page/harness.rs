@@ -11,7 +11,7 @@ use gpui_kit::{
     div,
 };
 use serde_json::Value;
-use vortex_agent::{AgentBackend, FieldKind, HarnessField, HarnessSettings};
+use vortex_agent::{AgentBackend, FieldKind, HarnessField, HarnessSettings, StandingRule};
 use vortex_chat::scale::{ScaledButton as _, ScaledText as _};
 
 use super::{
@@ -45,6 +45,13 @@ impl HarnessPage {
 
     fn title(&self) -> &'static str {
         vortex_chat::agent_title(self.backend.name())
+    }
+
+    fn allowed(&self) -> &[StandingRule] {
+        match &self.state {
+            State::Read(settings) => &settings.allowed,
+            _ => &[],
+        }
     }
 
     #[cfg(test)]
@@ -81,10 +88,10 @@ impl SettingsPage {
         let Some(page) = self.harnesses.get_mut(index) else {
             return;
         };
-        page.state = match read {
-            Ok(settings) => State::Read(settings),
-            Err(error) => State::Failed(format!("{error:#}").into()),
-        };
+        match read {
+            Ok(settings) => page.state = State::Read(settings),
+            Err(error) => self.harness_failed(index, &error),
+        }
         cx.notify();
     }
 
@@ -128,6 +135,16 @@ impl SettingsPage {
         self.harnesses.get(index).map_or("", HarnessPage::title)
     }
 
+    pub(super) fn harness_backend(&self, index: usize) -> Option<Rc<dyn AgentBackend>> {
+        Some(self.harnesses.get(index)?.backend.clone())
+    }
+
+    pub(super) fn harness_failed(&mut self, index: usize, error: &anyhow::Error) {
+        if let Some(page) = self.harnesses.get_mut(index) {
+            page.state = State::Failed(format!("{error:#}").into());
+        }
+    }
+
     /// Harness `index`'s own settings, once read.
     pub(super) fn harness_rows(&self, index: usize) -> Vec<Row> {
         match self.harnesses.get(index).map(|page| (page, &page.state)) {
@@ -153,7 +170,8 @@ impl SettingsPage {
                 .text_color(cx.theme().muted_foreground)
                 .child(text)
         };
-        let below = v_flex().items_start().gap_2();
+        let allowed = Self::render_allowed(index, page.allowed(), cx);
+        let below = v_flex().items_start().gap_2().children(allowed);
         Some(
             match &page.state {
                 State::Reading => below.child(note(format!("Reading {title}'s settings…"))),

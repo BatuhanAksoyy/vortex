@@ -267,4 +267,9 @@ impl AgentBackend for ClaudeBackend {
     ) -> Pending<()> {
         Box::pin(async move { crate::settings_ask::write(&key, value) })
     }
+
+    fn forget_rule(&self, cwd: &Path, rule: vortex_agent::StandingRule) -> Pending<()> {
+        let cwd = cwd.to_path_buf();
+        Box::pin(async move { crate::settings_ask::forget_rule(&cwd, &rule) })
+    }
 }

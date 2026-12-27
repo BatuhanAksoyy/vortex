@@ -174,4 +174,54 @@ mod slash {
         harness.emit(cx, AgentEvent::ConversationReset);
         assert!(empty(cx));
     }
+
+    /// A chat whose project holds `src/main.rs` and `src/lib.rs`.
+    fn with_files(cx: &mut TestAppContext) -> Harness {
+        let harness = ready(cx);
+        let find = |typed: &str, _: &gpui_kit::App| {
+            let places = ["src/", "src/lib.rs", "src/main.rs"].into_iter();
+            let found = places.filter(|place| place.contains(typed));
+            found.map(str::to_owned).collect()
+        };
+        harness
+            .view
+            .update(cx, |chat, _| chat.find_files_with(std::rc::Rc::new(find)));
+        harness
+    }
+
+    fn mentions(harness: &Harness, cx: &mut TestAppContext) -> bool {
+        harness.with_window(cx, |window, _| window.try_find("chat-mentions").is_some())
+    }
+
+    #[gpui_kit::test]
+    fn an_at_sign_names_a_file_of_the_project(cx: &mut TestAppContext) {
+        let harness = with_files(cx);
+        type_text(&harness, cx, "fix @");
+        assert!(mentions(&harness, cx));
+        press(&harness, cx, "enter");
+        assert!(mentions(&harness, cx), "a folder goes on to what is in it");
+        press(&harness, cx, "down");
+        press(&harness, cx, "tab");
+        assert!(!mentions(&harness, cx));
+        type_more(&harness, cx, "and send");
+        press(&harness, cx, "enter");
+        let sent = harness.commands();
+        let [SessionCommand::Send(message)] = sent.as_slice() else {
+            panic!("{sent:?}");
+        };
+        assert_eq!(message.text, "fix @src/lib.rs and send");
+    }
+
+    #[gpui_kit::test]
+    fn escape_closes_the_files_and_enter_then_sends(cx: &mut TestAppContext) {
+        let harness = with_files(cx);
+        type_text(&harness, cx, "ask @main");
+        assert!(mentions(&harness, cx));
+        press(&harness, cx, "escape");
+        assert!(!mentions(&harness, cx));
+        press(&harness, cx, "enter");
+        assert_eq!(harness.commands().len(), 1);
+        type_text(&harness, cx, "me@main.com");
+        assert!(!mentions(&harness, cx), "an address names no file");
+    }
 }

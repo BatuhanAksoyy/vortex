@@ -4,6 +4,7 @@
 //! project's `.vortex/settings.json`, keeping their comments; a text or a
 //! number once the user is done with it.
 
+mod allowed;
 mod controls;
 mod extras;
 mod harness;

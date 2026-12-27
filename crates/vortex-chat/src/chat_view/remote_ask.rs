@@ -2,7 +2,7 @@
 //! answer.
 
 use gpui_kit::{Context, Window};
-use vortex_agent::{Decision, PermissionRequest, Remember, RuleScope};
+use vortex_agent::{Decision, PermissionMode, PermissionRequest, Remember, RuleScope};
 
 use super::ChatView;
 use crate::{permission_prompt, tool_format};
@@ -46,6 +46,9 @@ pub enum RemoteAnswer {
 /// that outlives it is kept to the computer.
 fn lasting(request: &PermissionRequest) -> Option<(String, String)> {
     let words = |label: &str, allows: String| Some((label.to_owned(), allows));
+    if request.is_plan() {
+        return words("Allow, and don't ask about edits", String::new());
+    }
     match request.remember.as_ref()? {
         Remember::Rules(rules) => {
             let command = request.input.get("command");
@@ -155,6 +158,15 @@ impl ChatView {
         let Some(asked) = asked.filter(|_| !self.remote_asks_site(request)) else {
             return;
         };
+        let plan = self.transcript.pending_permission();
+        if plan.is_some_and(PermissionRequest::is_plan) && !matches!(answer, RemoteAnswer::No(_)) {
+            let mode = match answer {
+                RemoteAnswer::Session => self.agent.unasked_after_plan(),
+                _ => PermissionMode::AskBeforeEdits,
+            };
+            self.agree_to_plan(request, mode, window, cx);
+            return;
+        }
         let decision = match answer {
             RemoteAnswer::Session if asked.lasting.is_some() => {
                 Decision::AllowAlways(RuleScope::Session)

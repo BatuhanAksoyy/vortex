@@ -116,14 +116,16 @@ impl ChatPanel {
             terminal_under: None,
             _subscriptions: subscriptions,
         };
-        this.watch_unsaved(cx);
+        this.watch_files(cx);
         this.read_worktree(cx);
         this.settings_changed(cx);
         this.follow_repo(cx);
         this
     }
 
-    fn watch_unsaved(&self, cx: &mut Context<Self>) {
+    /// Gives the chat its project's files: the unsaved ones to ask about
+    /// before it sends, and all of them to name in a message.
+    fn watch_files(&self, cx: &mut Context<Self>) {
         let panel = cx.entity().downgrade();
         let unsaved = move |cx: &App| {
             let Some(panel) = panel.upgrade() else {
@@ -134,8 +136,17 @@ impl ChatPanel {
                 .map(|document| document.read(cx).title().clone())
                 .collect()
         };
-        self.chat
-            .update(cx, |chat, _| chat.watch_unsaved(Rc::new(unsaved)));
+        let panel = cx.entity().downgrade();
+        let find = move |typed: &str, cx: &App| {
+            let panel = panel.upgrade();
+            panel.map_or_else(Vec::new, |panel| {
+                panel.read(cx).project.read(cx).find(typed)
+            })
+        };
+        self.chat.update(cx, |chat, _| {
+            chat.watch_unsaved(Rc::new(unsaved));
+            chat.find_files_with(Rc::new(find));
+        });
     }
 
     /// Marks the tab while `tabs` hold a terminal.

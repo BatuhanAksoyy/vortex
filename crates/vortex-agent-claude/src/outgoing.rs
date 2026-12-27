@@ -159,7 +159,12 @@ pub fn permission_response(
             "updatedInput": input,
             "updatedPermissions": scoped(updates, *scope),
         }),
-        (Decision::Allow | Decision::AllowAlways(_), _) => {
+        (Decision::AllowExactly(scope), Some(updates)) => json!({
+            "behavior": "allow",
+            "updatedInput": input,
+            "updatedPermissions": scoped(&exactly(updates, input), *scope),
+        }),
+        (Decision::Allow | Decision::AllowAlways(_) | Decision::AllowExactly(_), _) => {
             json!({ "behavior": "allow", "updatedInput": input })
         }
         (Decision::Deny { feedback }, _) => {
@@ -197,6 +202,13 @@ fn scoped(updates: &Value, scope: RuleScope) -> Value {
     updates
 }
 
+/// The first of `updates`, with a rule for the command in `input` alone.
+fn exactly(updates: &Value, input: &Value) -> Value {
+    let mut update = updates[0].clone();
+    update["rules"] = json!([{ "toolName": "Bash", "ruleContent": input["command"] }]);
+    json!([update])
+}
+
 fn deny_message(feedback: Option<&str>) -> String {
     match feedback.map(str::trim).filter(|text| !text.is_empty()) {
         Some(text) => format!("The user denied this tool call and said: {text}"),
@@ -206,4 +218,26 @@ fn deny_message(feedback: Option<&str>) -> String {
 
 fn control_request(request_id: &str, request: &Value) -> Value {
     json!({ "type": "control_request", "request_id": request_id, "request": request })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_narrowed_rule_is_for_the_command_alone() {
+        let suggested = json!([{
+            "type": "addRules", "behavior": "allow", "destination": "session",
+            "rules": [{ "toolName": "Bash", "ruleContent": "npm test:*" }],
+        }]);
+        let input = json!({ "command": "npm test -- --watch" });
+        let exactly = Decision::AllowExactly(RuleScope::Project);
+        let response = permission_response("1", &exactly, &input, Some(&suggested));
+        let expected = json!([{
+            "type": "addRules", "behavior": "allow", "destination": "localSettings",
+            "rules": [{ "toolName": "Bash", "ruleContent": "npm test -- --watch" }],
+        }]);
+        let answer = &response["response"]["response"];
+        assert_eq!(answer["updatedPermissions"], expected);
+    }
 }

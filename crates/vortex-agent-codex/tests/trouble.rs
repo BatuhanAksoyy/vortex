@@ -194,6 +194,17 @@ mod trouble {
     }
 
     #[test]
+    fn a_plan_goes_on_in_a_mode_picked_as_it_is_agreed_to() {
+        let mut translator = start(PermissionMode::EditAutomatically);
+        translator.on_command(SessionCommand::SetMode(PermissionMode::Plan));
+        let card = asked(&mut translator, "plan", 0);
+        translator.on_command(SessionCommand::SetMode(PermissionMode::AskBeforeEdits));
+        let step = answer(&mut translator, &card, Decision::Allow);
+        let mode = AgentEvent::ModeChanged(PermissionMode::AskBeforeEdits);
+        assert!(step.events.contains(&mode), "{:?}", step.events);
+    }
+
+    #[test]
     fn a_stricter_mode_mid_turn_says_when_it_applies() {
         let mut translator = start(PermissionMode::BypassPermissions);
         for (dir, msg) in records("turn") {

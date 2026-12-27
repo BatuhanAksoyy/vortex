@@ -13,8 +13,8 @@ mod trouble {
     use gpui_kit::test::{TestQueryExt, TestWindowExt};
     use serde_json::json;
     use vortex_agent::{
-        Account, AgentEvent, Decision, Message, PermissionRequest, Refusals, Remember, Retry,
-        RetryCause, SessionCommand, SessionInfo, ToolCall, TurnOutcome,
+        Account, AgentEvent, Decision, Message, PermissionMode, PermissionRequest, Refusals,
+        Remember, Retry, RetryCause, SessionCommand, SessionInfo, ToolCall, TurnOutcome,
     };
     use vortex_chat::Status;
 
@@ -325,7 +325,14 @@ mod trouble {
         harness.emit(cx, AgentEvent::TurnEnded(TurnOutcome::Completed));
         let plan = request("p1", "ExitPlanMode", json!({ "plan": "# Plan" }));
         harness.emit(cx, AgentEvent::PermissionRequest(plan));
+        harness.commands();
         click(&harness, cx, "permission-yes");
         assert_eq!(harness.status(cx), Status::Running);
+        let agreed = SessionCommand::Permission {
+            request_id: "p1".into(),
+            decision: Decision::Allow,
+        };
+        let mode = SessionCommand::SetMode(PermissionMode::AskBeforeEdits);
+        assert_eq!(harness.commands(), [mode, agreed], "the turn starts in it");
     }
 }

@@ -124,7 +124,8 @@ impl Translator {
         }))
     }
 
-    /// Agreed to, the plan is carried out in the mode from before it. Turned
+    /// Agreed to, the plan is carried out in the mode picked since, or else
+    /// in the one from before it. Turned
     /// down, it stays a plan to talk about.
     pub(crate) fn plan_decided(&mut self, id: String, decision: &Decision) -> Step {
         let agreed = !matches!(decision, Decision::Deny { .. });
@@ -147,7 +148,9 @@ impl Translator {
                 ..Step::default()
             };
         }
-        self.start.mode = self.planning.before;
+        if self.start.mode == PermissionMode::Plan {
+            self.start.mode = self.planning.before;
+        }
         let mut step =
             self.on_command(vortex_agent::SessionCommand::Send(Message::from(CARRY_OUT)));
         step.events = vec![result, AgentEvent::ModeChanged(self.start.mode)];

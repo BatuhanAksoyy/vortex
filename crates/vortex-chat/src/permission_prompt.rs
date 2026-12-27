@@ -3,6 +3,7 @@
 //! field to tell the agent what to do instead.
 
 mod detail;
+mod options;
 mod rules;
 mod wording;
 
@@ -19,10 +20,12 @@ use gpui_kit::{
     },
     div, px,
 };
-use vortex_agent::{Decision, PermissionRequest, Remember, RuleScope};
+use vortex_agent::{Decision, PermissionMode, PermissionRequest};
 
 use crate::{chat_view::ChatView, scale::ScaledText as _, spinner};
 use detail::Detail;
+use options::{PromptOption, refused};
+pub use wording::allows;
 pub(crate) use wording::{allowed, change_lines, describe};
 
 /// The part of the chat's height that what a card asks about may take, and
@@ -33,8 +36,11 @@ const LEAST_BODY: Pixels = px(48.);
 const SHORT: Pixels = px(480.);
 
 /// What the user does at a card that asks.
+#[derive(Clone)]
 pub enum CardEvent {
     Answered(Decision),
+    /// The plan is agreed to, to be carried out in this mode.
+    Planned(PermissionMode),
     /// The start of a message, typed while the card has the keyboard.
     Typed(String),
 }
@@ -43,10 +49,10 @@ pub enum CardEvent {
 pub struct Asker<'a> {
     pub root: &'a Path,
     pub agent: &'a str,
+    /// The mode a plan can go on in without a question at each edit.
+    pub unasked: PermissionMode,
     pub chat: WeakEntity<ChatView>,
 }
-
-type PromptOption = (&'static str, &'static str, Decision);
 
 pub struct PermissionPrompt {
     request: PermissionRequest,
@@ -54,9 +60,12 @@ pub struct PermissionPrompt {
     detail: Detail,
     /// The chat it asks in, which opens the files a plan links to.
     chat: WeakEntity<ChatView>,
+    unasked: PermissionMode,
     selected: usize,
     feedback: gpui_kit::Entity<InputState>,
     rule_open: bool,
+    /// "Don't ask again" is for the command asked about alone.
+    exact: bool,
     focus: FocusHandle,
     _subscription: Subscription,
 }
@@ -70,14 +79,18 @@ impl PermissionPrompt {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let Asker { root, agent, chat } = asker;
+        let Asker {
+            root,
+            agent,
+            unasked,
+            chat,
+        } = asker;
         let instead = format!("Tell {agent} what to do instead");
         let feedback = cx.new(|cx| InputState::new(window, cx).placeholder(instead));
         let subscription = cx.subscribe_in(&feedback, window, |_, input, event, _, cx| {
             if let InputEvent::PressEnter { .. } = event {
                 let text = input.read(cx).value().trim().to_owned();
-                let feedback = (!text.is_empty()).then_some(text);
-                Self::answer(Decision::Deny { feedback }, cx);
+                cx.emit(refused((!text.is_empty()).then_some(text)));
             }
         });
         let (title, detail) = describe(&request, root, agent);
@@ -87,75 +100,26 @@ impl PermissionPrompt {
             title,
             detail,
             chat,
+            unasked,
             selected: 0,
             feedback,
             rule_open: false,
+            exact: false,
             focus: cx.focus_handle(),
             _subscription: subscription,
         }
     }
 
-    fn options(&self) -> Vec<PromptOption> {
-        let always = |scope| Decision::AllowAlways(scope);
-        let mut options = vec![("permission-yes", "Yes", Decision::Allow)];
-        match self.request.remember {
-            Some(Remember::Rules(_)) => options.extend([
-                (
-                    "permission-session",
-                    "Yes, for this session",
-                    always(RuleScope::Session),
-                ),
-                (
-                    "permission-always",
-                    "Yes, and don't ask again in this project",
-                    always(RuleScope::Project),
-                ),
-                (
-                    "permission-everywhere",
-                    "Yes, and don't ask again in any project",
-                    always(RuleScope::User),
-                ),
-            ]),
-            Some(Remember::RulesEverywhere(_)) => options.push((
-                "permission-everywhere",
-                "Yes, and don't ask again in any project",
-                always(RuleScope::User),
-            )),
-            Some(Remember::Session) => options.push((
-                "permission-session",
-                "Yes, for this session",
-                always(RuleScope::Session),
-            )),
-            Some(Remember::ProjectRule) => options.push((
-                "permission-always",
-                "Yes, and don't ask again in this project",
-                always(RuleScope::Project),
-            )),
-            Some(Remember::AcceptEdits) => options.push((
-                "permission-always",
-                "Yes, and accept all edits in this session",
-                always(RuleScope::Session),
-            )),
-            None => {}
-        }
-        options.push(("permission-no", "No", Decision::Deny { feedback: None }));
-        options
-    }
-
-    fn answer(decision: Decision, cx: &mut Context<Self>) {
-        cx.emit(CardEvent::Answered(decision));
-    }
-
     /// What `key` answers: the marked option, "No" or one by its number.
-    fn chosen_by(&self, key: &str) -> Option<Decision> {
+    fn chosen_by(&self, key: &str) -> Option<CardEvent> {
         let options = self.options();
         let ix = match key {
             "enter" => self.selected,
             "escape" => options.len().checked_sub(1)?,
             _ => key.parse::<usize>().ok()?.checked_sub(1)?,
         };
-        let (_, _, decision) = options.into_iter().nth(ix)?;
-        Some(decision)
+        let (_, _, answer) = options.into_iter().nth(ix)?;
+        Some(answer)
     }
 
     fn on_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
@@ -169,8 +133,8 @@ impl PermissionPrompt {
         }
         let options = self.options();
         let key = event.keystroke.key.as_str();
-        if let Some(decision) = self.chosen_by(key) {
-            Self::answer(decision, cx);
+        if let Some(answer) = self.chosen_by(key) {
+            cx.emit(answer);
         } else if key == "up" {
             self.selected = self.selected.saturating_sub(1);
         } else if key == "down" && self.selected + 1 < options.len() {
@@ -201,7 +165,7 @@ impl PermissionPrompt {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let short = is_short(&self.chat, cx);
-        let (id, label, decision) = option;
+        let (id, label, answer) = option;
         let theme = cx.theme();
         // Marked only while Enter would pick it, not while a draft has the keys.
         let selected = index == self.selected && self.focus.is_focused(window);
@@ -233,7 +197,7 @@ impl PermissionPrompt {
                     .font_weight(FontWeight::MEDIUM)
                     .child(SharedString::from(label)),
             )
-            .on_click(cx.listener(move |_, _, _, cx| Self::answer(decision.clone(), cx)))
+            .on_click(cx.listener(move |_, _, _, cx| cx.emit(answer.clone())))
             .into_any_element()
     }
 }

@@ -3,10 +3,14 @@
 
 use serde_json::{Map, Value};
 
+use crate::StandingRule;
+
 /// The settings a harness has, with the values it goes by.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct HarnessSettings {
     pub fields: Vec<HarnessField>,
+    /// What the agent does unasked, by the rules the user gave it.
+    pub allowed: Vec<StandingRule>,
 }
 
 /// One setting, by its dotted path in the harness's settings file.

@@ -35,7 +35,7 @@ pub(super) enum Detail {
 impl Detail {
     /// For `request`, whose argument [`super::describe`] words as `text`.
     pub(super) fn new(request: &PermissionRequest, text: String, root: &Path) -> Self {
-        if request.tool == "ExitPlanMode" {
+        if request.is_plan() {
             return Self::Plan(text);
         }
         if let Some(changes) = super::wording::changes(&request.input) {

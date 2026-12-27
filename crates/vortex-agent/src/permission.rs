@@ -2,6 +2,8 @@
 
 use serde_json::Value;
 
+use crate::HookScope;
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct PermissionRequest {
     pub id: String,
@@ -16,6 +18,24 @@ pub struct PermissionRequest {
     pub questions: Vec<Question>,
     /// The call that started the subagent asking; `None` for the main agent.
     pub subagent: Option<String>,
+}
+
+impl PermissionRequest {
+    /// Whether [`Decision::AllowExactly`] can answer it: the command could
+    /// be read as a rule for others where it holds a `*`.
+    #[must_use]
+    pub fn takes_exact_rule(&self) -> bool {
+        matches!(self.remember, Some(Remember::Rules(_)))
+            && self.tool == "Bash"
+            && (self.input["command"].as_str()).is_some_and(|command| !command.contains('*'))
+    }
+
+    /// Whether it asks the user to agree to a plan, which every agent does
+    /// by the name of Claude's tool.
+    #[must_use]
+    pub fn is_plan(&self) -> bool {
+        self.tool == "ExitPlanMode"
+    }
 }
 
 /// A question the agent asks, with options to choose from. The user may
@@ -42,6 +62,9 @@ pub enum Decision {
     /// Allow, and stop asking for calls like this one (see [`Remember`])
     /// for as long and as widely as `RuleScope` says.
     AllowAlways(RuleScope),
+    /// Allow, and stop asking for this very command alone, where
+    /// `AllowAlways` would let through more than it. For [`Remember::Rules`].
+    AllowExactly(RuleScope),
     /// Deny; `feedback` tells the agent what to do instead.
     Deny {
         feedback: Option<String>,
@@ -65,6 +88,17 @@ pub enum Remember {
     ProjectRule,
     /// Accept file edits without asking for the rest of the session.
     AcceptEdits,
+}
+
+/// A rule that lets calls through unasked from then on, as a settings file
+/// of the agent holds it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StandingRule {
+    /// As the agent writes it, e.g. `Bash(npm test:*)`.
+    pub rule: String,
+    /// Which of the user's files holds it; `None` for one that only an
+    /// administrator changes.
+    pub kept_in: Option<HookScope>,
 }
 
 /// How long and how widely an "allow always" answer applies.

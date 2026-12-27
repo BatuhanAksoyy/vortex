@@ -6,8 +6,8 @@ use gpui_kit::{
 };
 use serde_json::{Value, json};
 use vortex_agent::{
-    AgentBackend, FieldKind, HarnessField, HarnessSettings, PastMessage, PastSession, Pending,
-    Session, SessionSpec, SignIn,
+    AgentBackend, FieldKind, HarnessField, HarnessSettings, HookScope, PastMessage, PastSession,
+    Pending, Session, SessionSpec, SignIn, StandingRule,
 };
 
 use super::SettingsPage;
@@ -16,6 +16,7 @@ use super::SettingsPage;
 #[derive(Clone, Default)]
 struct Harness {
     values: Arc<Mutex<Vec<(String, Value)>>>,
+    allowed: Arc<Mutex<Vec<StandingRule>>>,
     reads: Rc<RefCell<usize>>,
 }
 
@@ -63,7 +64,8 @@ impl AgentBackend for Harness {
                 set_elsewhere: Some(".codex/config.toml".into()),
             },
         ];
-        Box::pin(async move { Ok(HarnessSettings { fields }) })
+        let allowed = self.allowed.lock().expect("allowed").clone();
+        Box::pin(async move { Ok(HarnessSettings { fields, allowed }) })
     }
 
     fn set_harness_setting(&self, _: &Path, key: String, value: Option<Value>) -> Pending<()> {
@@ -73,6 +75,15 @@ impl AgentBackend for Harness {
                 .lock()
                 .expect("values")
                 .push((key, value.unwrap_or(Value::Null)));
+            Ok(())
+        })
+    }
+
+    fn forget_rule(&self, _: &Path, rule: StandingRule) -> Pending<()> {
+        let allowed = self.allowed.clone();
+        Box::pin(async move {
+            let mut allowed = allowed.lock().expect("allowed");
+            allowed.retain(|kept| *kept != rule);
             Ok(())
         })
     }
@@ -159,4 +170,40 @@ fn a_harness_has_a_page_of_its_own_settings_and_a_change_is_written(cx: &mut Tes
         "taken out"
     );
     assert_eq!(written.len(), 2, "taken out once: {written:?}");
+}
+
+#[gpui_kit::test]
+fn a_rule_given_to_a_harness_is_listed_and_can_be_taken_back(cx: &mut TestAppContext) {
+    let harness = Harness::default();
+    let rule = |rule: &str, kept_in| StandingRule {
+        rule: rule.into(),
+        kept_in,
+    };
+    let set = vec![
+        rule("Bash(npm test:*)", Some(HookScope::Project)),
+        rule("WebFetch(domain:docs.rs)", None),
+    ];
+    harness.allowed.lock().expect("allowed").clone_from(&set);
+    let window = page(cx, &harness);
+    cx.update_window(window.into(), |_, window, cx| {
+        window.render_frame(cx);
+        window.click("settings-nav-codex", cx);
+    })
+    .expect("window");
+    let tests = "Every command that starts with `npm test`";
+    assert!(shown(cx, window, tests));
+    cx.update_window(window.into(), |_, window, cx| {
+        assert!(
+            window
+                .try_find(("harness-allowed-remove", 1_usize))
+                .is_none(),
+            "an administrator's"
+        );
+        window.click(("harness-allowed-remove", 0_usize), cx);
+    })
+    .expect("window");
+    cx.run_until_parked();
+    assert_eq!(*harness.allowed.lock().expect("allowed"), set[1..]);
+    assert!(!shown(cx, window, tests));
+    assert!(shown(cx, window, "Reading pages on docs.rs"));
 }

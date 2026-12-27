@@ -108,7 +108,10 @@ pub fn settings(read: &Value, schema: &Map<String, Value>) -> HarnessSettings {
         field.set_elsewhere = elsewhere(&read["origins"][&field.key]);
     }
     fields.sort_by(|a, b| a.key.cmp(&b.key));
-    HarnessSettings { fields }
+    HarnessSettings {
+        fields,
+        allowed: Vec::new(),
+    }
 }
 
 /// The fields `property` makes: itself, or the scalars of the object it is.

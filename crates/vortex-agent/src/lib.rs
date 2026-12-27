@@ -34,7 +34,9 @@ pub use install::{Cli, Install, Method, is_newer, parse_version};
 pub use message::{Message, Picture, aside};
 pub use one_shot::OneShot;
 pub use past::{Deletion, FoundSession, Lifespan, PastMessage, PastSession, snippet};
-pub use permission::{Decision, PermissionRequest, Question, QuestionOption, Remember, RuleScope};
+pub use permission::{
+    Decision, PermissionRequest, Question, QuestionOption, Remember, RuleScope, StandingRule,
+};
 pub use program::Program;
 pub use provider::Provider;
 pub use retry::{Retry, RetryCause};
@@ -219,6 +221,13 @@ pub trait AgentBackend {
     fn set_harness_setting(&self, _cwd: &Path, key: String, value: Option<Value>) -> Pending<()> {
         drop((key, value));
         Box::pin(async { anyhow::bail!("this agent has no settings Vortex can change") })
+    }
+
+    /// Takes a rule of [`HarnessSettings::allowed`] out of the file that
+    /// holds it, so the agent asks again about what it let through.
+    fn forget_rule(&self, _cwd: &Path, rule: StandingRule) -> Pending<()> {
+        drop(rule);
+        Box::pin(async { anyhow::bail!("this agent keeps no rules Vortex can change") })
     }
 }
 

@@ -61,6 +61,22 @@ impl AgentState {
         self.choices.after_plan()
     }
 
+    /// The user agreed to a plan, to have it carried out in `mode`.
+    pub fn agree_to_plan(&mut self, mode: PermissionMode) {
+        self.before_edits_allowed = None;
+        self.choices.agree_to_plan(mode);
+    }
+
+    /// The mode a plan can go on in without a question at each edit: auto
+    /// where it was made in the middle of it.
+    pub fn unasked_after_plan(&self) -> PermissionMode {
+        let before = self.choices.after_plan().or(self.choices.mode());
+        match before {
+            Some(PermissionMode::Auto) => PermissionMode::Auto,
+            _ => PermissionMode::EditAutomatically,
+        }
+    }
+
     /// The mode the user chose while the agent asks before edits instead.
     pub fn lost_mode(&self) -> Option<PermissionMode> {
         (self.choices.held_mode()).filter(|_| self.mode() == PermissionMode::AskBeforeEdits)

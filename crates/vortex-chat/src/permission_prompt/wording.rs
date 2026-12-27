@@ -212,6 +212,9 @@ fn terminal(request: &PermissionRequest) -> Option<(String, String)> {
     }
 }
 
+/// What a rule for the command asked about alone lets through.
+pub(super) const EXACT: &str = "exactly this command";
+
 /// What `rules`, as the agents write them, let through unasked:
 /// `Bash(npm test:*)` is every command that starts with `npm test`.
 /// `command` is the one asked about, which is on the card already.
@@ -222,13 +225,15 @@ pub(crate) fn allowed(rules: &[String], command: Option<&str>) -> String {
             .and_then(|rule| rule.strip_suffix(')'))
             == Some(command)
     {
-        return "exactly this command".to_owned();
+        return EXACT.to_owned();
     }
     let allowed: Vec<String> = rules.iter().map(|rule| allows(rule)).collect();
     allowed.join(", and ")
 }
 
-fn allows(rule: &str) -> String {
+/// What one of an agent's rules lets through unasked, in words.
+#[must_use]
+pub fn allows(rule: &str) -> String {
     let parts = rule.strip_suffix(')').and_then(|rule| rule.split_once('('));
     let Some((tool, what)) = parts else {
         return format!("every use of {}", tool_format::title(rule));

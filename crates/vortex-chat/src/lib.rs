@@ -21,6 +21,7 @@ mod kept_notes;
 mod last_models;
 mod literal;
 mod look;
+mod mention;
 mod permission_prompt;
 mod pictures;
 mod plan_limits;
@@ -62,6 +63,7 @@ pub use drafts::Drafts;
 pub use entry_view::links::{FileLink, LinkTarget, link_target};
 pub use last_models::LastModels;
 pub use look::{ChatLook, HARNESS_COLORS, Item as ChatItem, Spot as ChatSpot, UsageShown};
+pub use permission_prompt::allows as rule_allows;
 pub use processes::{
     AgentProcesses, ProcessMeter, ProcessMeterEvent, Processes, ProcessesDialog,
     ProcessesDialogEvent, RemoteProcess, format_cpu, format_memory,

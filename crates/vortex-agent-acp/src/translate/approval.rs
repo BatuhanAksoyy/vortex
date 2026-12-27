@@ -111,8 +111,8 @@ impl Translator {
 fn outcome(options: &[Value], decision: &Decision) -> Value {
     let kind = match decision {
         Decision::AllowAlways(RuleScope::Project) => "allow_always",
-        Decision::Allow | Decision::Answer(_) | Decision::AllowAlways(_) => "allow_once",
         Decision::Deny { .. } => "reject_once",
+        _ => "allow_once",
     };
     let option = options.iter().find(|option| option["kind"] == kind);
     match option.and_then(|option| option["optionId"].as_str()) {

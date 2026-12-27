@@ -74,7 +74,7 @@ impl Asked {
             Decision::Deny { feedback } => {
                 vec![feedback.clone().unwrap_or_default(); self.questions.len()]
             }
-            Decision::Allow | Decision::AllowAlways(_) => Vec::new(),
+            _ => Vec::new(),
         };
         let given = self.questions.iter().zip(answers);
         let (keyed, said): (BTreeMap<_, _>, Vec<_>) = given

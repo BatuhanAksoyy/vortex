@@ -2,6 +2,7 @@
 //! status. Sessions in one folder share it, so a file is open, and edited,
 //! once.
 
+mod finding;
 mod open_files;
 
 use std::{
@@ -32,9 +33,9 @@ use crate::{
 
 pub(crate) const MAX_ENTRIES: usize = 100_000;
 
-/// The files, as a list and as a tree, and whether the listing hit the
+/// The files, then with the folders, and as a tree, and whether the listing hit the
 /// entry limit.
-type Scan = (Arc<[PathBuf]>, Vec<vortex_project::TreeNode>, bool);
+type Scan = ([Arc<[PathBuf]>; 2], Vec<vortex_project::TreeNode>, bool);
 
 pub enum ProjectEvent {
     /// Its conversations were listed, or could not be.
@@ -62,6 +63,8 @@ pub struct Project {
     git_page: Entity<GitPage>,
     search_page: Entity<SearchPage>,
     files: Arc<[PathBuf]>,
+    /// The files and folders a message can name.
+    places: Arc<[PathBuf]>,
     /// What the settings hid as the files were listed last.
     excluded: Vec<String>,
     /// Lists the files; replaced by the next scan, so a slow one cannot
@@ -131,6 +134,7 @@ impl Project {
             git_page,
             search_page,
             files: Arc::from([]),
+            places: Arc::from([]),
             excluded: Vec::new(),
             scan: None,
             keeping: None,
@@ -275,7 +279,12 @@ impl Project {
             anyhow::ensure!(root.is_dir(), "the folder is gone");
             vortex_project::list_files(&root, &options).map(|list| {
                 let files = list.files().map(Path::to_path_buf).collect();
-                (files, vortex_project::build_tree(&list), list.truncated)
+                let places = finding::places(&list).into();
+                (
+                    [files, places],
+                    vortex_project::build_tree(&list),
+                    list.truncated,
+                )
             })
         });
         self.scan = Some(cx.spawn_in(window, async move |this, cx| {
@@ -291,7 +300,8 @@ impl Project {
         cx: &mut Context<Self>,
     ) {
         match result {
-            Ok((files, tree, truncated)) => {
+            Ok(([files, places], tree, truncated)) => {
+                self.places = places;
                 let first = self.files.is_empty();
                 self.files = files.clone();
                 self.search_page.update(cx, |page, _| page.set_files(files));

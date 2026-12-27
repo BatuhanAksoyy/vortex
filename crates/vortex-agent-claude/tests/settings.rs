@@ -6,8 +6,8 @@ mod settings {
     use std::path::Path;
 
     use serde_json::{Value, json};
-    use vortex_agent::{FieldKind, HarnessField};
-    use vortex_agent_claude::settings_ask::{lifespan, settings, write_in};
+    use vortex_agent::{FieldKind, HarnessField, HookScope};
+    use vortex_agent_claude::settings_ask::{forget_rule, lifespan, settings, write_in};
 
     /// The `get_settings` reply the capture recorded.
     fn reply() -> Value {
@@ -77,6 +77,33 @@ mod settings {
         assert_eq!(reply["effective"]["disableAllHooks"], json!(true));
         let fields = settings(&reply).fields;
         assert!(!fields.iter().any(|field| field.key == "disableAllHooks"));
+    }
+
+    #[test]
+    fn a_rule_is_taken_out_of_the_file_that_holds_it() {
+        let mut reply = reply();
+        for source in reply["sources"].as_array_mut().unwrap() {
+            if source["source"] == "localSettings" {
+                source["settings"]["permissions"]["allow"] = json!(["Bash(ls:*)", "WebSearch"]);
+            }
+        }
+        let allowed = settings(&reply).allowed;
+        let rule = allowed.iter().find(|kept| kept.rule == "WebSearch");
+        let rule = rule.unwrap();
+        assert_eq!(rule.kept_in, Some(HookScope::Project));
+
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join(".claude/settings.local.json");
+        std::fs::create_dir(dir.path().join(".claude")).unwrap();
+        let kept =
+            json!({ "permissions": { "allow": ["Bash(ls:*)", "WebSearch"], "deny": ["Read"] } });
+        std::fs::write(&file, kept.to_string()).unwrap();
+        forget_rule(dir.path(), rule).unwrap();
+        let left: Value = serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+        assert_eq!(
+            left,
+            json!({ "permissions": { "allow": ["Bash(ls:*)"], "deny": ["Read"] } })
+        );
     }
 
     #[test]

@@ -29,6 +29,7 @@ mod layout;
 mod limit_notice;
 mod limit_wait;
 mod lookups;
+mod mention_menu;
 mod menu_keys;
 mod mode;
 mod model_panel;

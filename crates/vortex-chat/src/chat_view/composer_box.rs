@@ -54,6 +54,7 @@ pub(super) struct Typing {
     breaks_lines: bool,
     /// The placeholder is the one for a narrow chat.
     short: bool,
+    pub(super) mentions: super::mention_menu::MentionMenu,
 }
 
 impl ChatView {
@@ -90,10 +91,13 @@ impl ChatView {
             InputEvent::Change => {
                 // Typing a message puts the picker away; the text box
                 // emptying as a command runs leaves it open.
-                if !this.composer.read(cx).value().is_empty() {
+                if this.composer.read(cx).value().is_empty() {
+                    this.drop_edited_place();
+                } else {
                     this.close_model_picker(cx);
                 }
                 this.sync_slash_menu(cx);
+                this.sync_mentions(cx);
                 this.keep_draft_soon(cx);
             }
             _ => {}

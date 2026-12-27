@@ -158,6 +158,41 @@ mod while_running {
     }
 
     #[gpui_kit::test]
+    fn an_edited_message_goes_back_to_its_place(cx: &mut TestAppContext) {
+        let harness = working(cx);
+        for message in ["one", "two", "three"] {
+            harness.type_and_send(cx, message);
+        }
+        click(&harness, cx, "waiting-words-1");
+        assert_eq!(waiting(&harness, cx), ["one", "three"]);
+        harness.type_and_send(cx, "!");
+        assert_eq!(waiting(&harness, cx), ["one", "two!", "three"]);
+        harness.type_and_send(cx, "four");
+        assert_eq!(waiting(&harness, cx), ["one", "two!", "three", "four"]);
+
+        click(&harness, cx, "waiting-words-2");
+        end_turn(&harness, cx, TurnOutcome::Completed);
+        harness.type_and_send(cx, "!");
+        assert_eq!(waiting(&harness, cx), ["two!", "three!", "four"]);
+    }
+
+    #[gpui_kit::test]
+    fn waiting_messages_change_places(cx: &mut TestAppContext) {
+        let harness = working(cx);
+        for message in ["one", "two", "three"] {
+            harness.type_and_send(cx, message);
+        }
+        harness.with_window(cx, |window, cx| {
+            window.drag_to("waiting-words-0", "waiting-words-2", cx);
+        });
+        assert_eq!(waiting(&harness, cx), ["two", "three", "one"]);
+        harness
+            .view
+            .update(cx, |chat, cx| chat.move_waiting(2, 0, cx));
+        assert_eq!(waiting(&harness, cx), ["three", "two", "one"]);
+    }
+
+    #[gpui_kit::test]
     fn a_stopped_turn_sends_what_waited(cx: &mut TestAppContext) {
         let harness = working(cx);
         harness.type_and_send(cx, "second");

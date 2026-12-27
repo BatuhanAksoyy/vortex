@@ -6,7 +6,9 @@ use gpui_kit::{
     Context, Entity, EventEmitter, Focusable, Window,
     component::message_scroller::MessageScrollerState,
 };
-use vortex_agent::{Decision, PermissionRequest, Refusals, Remember, SessionCommand};
+use vortex_agent::{
+    Decision, PermissionMode, PermissionRequest, Refusals, Remember, SessionCommand,
+};
 
 use super::{ChatEvent, ChatView, ShownPrompt};
 use crate::{
@@ -34,7 +36,7 @@ impl ChatView {
         }
         // A plan is asked about once its turn has ended; agreed to, it is
         // the next one.
-        let starts = decision == Decision::Allow && request.tool == "ExitPlanMode";
+        let starts = decision == Decision::Allow && request.is_plan();
         self.send_command(SessionCommand::Permission {
             request_id: request.id,
             decision,
@@ -50,6 +52,24 @@ impl ChatView {
         }
         self.sync_prompt(window, cx);
         cx.notify();
+    }
+
+    /// Agrees to the plan asked about, which goes on in `mode`.
+    pub(super) fn agree_to_plan(
+        &mut self,
+        request_id: &str,
+        mode: PermissionMode,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.agent.agree_to_plan(mode);
+        // Its turn ended with the plan, so this answer starts the next one,
+        // which takes the mode it starts in. A turn that waits for the
+        // answer leaves plan mode by itself, and is then asked for this one.
+        if self.status() != Status::Running {
+            self.send_command(SessionCommand::SetMode(mode));
+        }
+        self.answer(request_id, Decision::Allow, window, cx);
     }
 
     /// What the user said as they turned a request down, when the agent
@@ -114,6 +134,7 @@ impl ChatView {
                 let asker = Asker {
                     root: &self.cwd,
                     agent: self.agent_short_name(),
+                    unasked: self.agent.unasked_after_plan(),
                     chat: cx.weak_entity(),
                 };
                 let prompt = cx.new(|cx| PermissionPrompt::new(request, asker, window, cx));
@@ -148,6 +169,7 @@ impl ChatView {
                 CardEvent::Answered(decision) => {
                     this.answer(&asked, decision.clone(), window, cx);
                 }
+                CardEvent::Planned(mode) => this.agree_to_plan(&asked, *mode, window, cx),
                 CardEvent::Typed(text) => this.write_from_card(text, window, cx),
             },
         );

@@ -12,6 +12,8 @@ pub(super) struct Choices {
     /// What the user was in when they picked Plan, to go on in once the
     /// plan is approved. The CLI only remembers it within one process.
     after_plan: Option<PermissionMode>,
+    /// `after_plan` was picked as the plan was agreed to.
+    agreed: bool,
     /// The user picked a mode here, so the settings no longer decide it.
     picked: bool,
     effort: Option<Effort>,
@@ -23,6 +25,7 @@ pub(super) struct Choices {
 impl Choices {
     pub fn pick_mode(&mut self, mode: PermissionMode) {
         self.picked = true;
+        self.agreed = false;
         let before = self.mode.replace(mode);
         self.after_plan = match (mode, before) {
             (PermissionMode::Plan, Some(PermissionMode::Plan)) => self.after_plan,
@@ -32,6 +35,14 @@ impl Choices {
         if mode == PermissionMode::BypassPermissions {
             self.mode = None;
         }
+    }
+
+    /// Has the plan the agent is in go on in `mode`, whoever began it.
+    pub fn agree_to_plan(&mut self, mode: PermissionMode) {
+        self.picked = true;
+        self.mode = Some(PermissionMode::Plan);
+        self.after_plan = Some(mode);
+        self.agreed = true;
     }
 
     /// Has the user's own settings decide the mode again.
@@ -83,6 +94,9 @@ impl Choices {
         let left_plan = before == PermissionMode::Plan && reported != PermissionMode::Plan;
         if left_plan && self.mode == Some(PermissionMode::Plan) {
             self.mode = self.after_plan.take();
+            if std::mem::take(&mut self.agreed) {
+                return self.mode.filter(|mode| *mode != reported);
+            }
         }
         // Allowing all edits from a permission prompt is the user's choice.
         if self.mode == Some(PermissionMode::AskBeforeEdits)
@@ -183,6 +197,25 @@ mod tests {
         assert_eq!(choices.on_started_in(Plan), None, "a restarted process");
         assert_eq!(choices.on_mode(Plan, AskBeforeEdits), Some(Auto));
         assert_eq!(choices.mode(), Some(Auto));
+    }
+
+    #[test]
+    fn a_plan_goes_on_in_the_mode_it_was_agreed_to_in() {
+        for (before, agreed) in [
+            (vec![Auto], AskBeforeEdits),
+            (vec![AskBeforeEdits, Plan], EditAutomatically),
+            (vec![], EditAutomatically),
+        ] {
+            let mut choices = picked(&before);
+            choices.agree_to_plan(agreed);
+            assert_eq!(choices.on_mode(Plan, Auto), Some(agreed), "{before:?}");
+            assert_eq!(choices.on_mode(Auto, agreed), None);
+            assert_eq!(choices.mode(), Some(agreed));
+
+            let mut choices = picked(&before);
+            choices.agree_to_plan(agreed);
+            assert_eq!(choices.on_mode(Plan, agreed), None, "it is there already");
+        }
     }
 
     #[test]
