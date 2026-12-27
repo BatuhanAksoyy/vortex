@@ -3,7 +3,8 @@
 bad day or when it likes to. `serve(plan)` answers each request for a response
 with the next step of `plan`: a string is the reply's text, a list the items
 the model puts out, a dict {"status", "message"} an error and None a
-connection that breaks off."""
+connection that breaks off. Each request for a drawing is answered with the
+next of `drawings`: a picture in base64, or such an error."""
 
 import http.server
 import json
@@ -25,8 +26,8 @@ def patch(text, call_id="call_patch"):
             "name": "apply_patch", "input": text}
 
 
-def serve(plan, seen=None):
-    steps = list(plan)
+def serve(plan, seen=None, drawings=()):
+    steps, drawings = list(plan), list(drawings)
 
     class Handler(http.server.BaseHTTPRequestHandler):
         def log_message(self, *_):
@@ -37,6 +38,13 @@ def serve(plan, seen=None):
 
         def do_POST(self):
             raw = self.rfile.read(int(self.headers.get("content-length", 0)))
+            if self.path.endswith("/images/generations"):
+                drawn = drawings.pop(0)
+                if isinstance(drawn, dict):
+                    self.answer(drawn["status"], {"error": {"message": drawn["message"]}})
+                else:
+                    self.answer(200, {"created": 1, "data": [{"b64_json": drawn}]})
+                return
             if not self.path.endswith("/responses"):
                 self.answer(404, {"error": {"message": "none"}})
                 return

@@ -7,6 +7,7 @@ usage: capture.py <case> <out.jsonl>
         | picture | view | fast | thinking | subagent | mcp | mcp_approval | mcp_auto_review
         | question | steer | aside | login | slash | config
         | trouble | changes | plan | todo | grant | search | signed_out | stored
+        | drawing
 
 "controls" sends no prompt, so it spends no usage: it lists the models and
 reads the account and its rate limits, then starts a thread.
@@ -58,7 +59,7 @@ config as Vortex's settings page does, sets a key, a key in a table and
 takes the model out, then reads it again. Codex refuses a CODEX_HOME under
 /tmp, so run it in a directory under the home folder.
 
-The last seven talk to `stand_in.py`, a stand-in for the model, in a CODEX_HOME
+The last eight talk to `stand_in.py`, a stand-in for the model, in a CODEX_HOME
 of their own, so they spend no usage and need no account; what the app-server
 says is Codex's own. Run them in a directory under the home folder too.
 "trouble" starts with an MCP server that cannot start and sends two messages:
@@ -74,18 +75,21 @@ behind the feature the case turns on.
 "search" has the model search the web.
 "stored" runs a turn in each of two threads, searches what was said in them,
 deletes one and lists what is left.
+"drawing" has the model draw a picture, and another that cannot be made. Codex
+offers its drawing tool only to a ChatGPT account, so the folder holds a
+made-up sign-in, which only the stand-in is shown.
 
 Run it in an empty directory outside the repository, from a plain terminal,
 then turn the result into a fixture with scrub.py.
 """
-import json, os, struct, subprocess, sys, zlib
+import base64, datetime, json, os, struct, subprocess, sys, time, zlib
 
 STRIP = {"CLAUDECODE", "CLAUDE_CODE_SESSION_ID", "CLAUDE_CODE_ENTRYPOINT"}
 MODEL = "gpt-6-luna"
 
 case, out_path = sys.argv[1], sys.argv[2]
 env = {k: v for k, v in os.environ.items() if k not in STRIP}
-STAND_IN = ("trouble", "changes", "plan", "todo", "grant", "search", "stored")
+STAND_IN = ("trouble", "changes", "plan", "todo", "grant", "search", "stored", "drawing")
 if case in ("login", "config", "signed_out") + STAND_IN:
     env["CODEX_HOME"] = os.path.abspath("codex-home")
     os.makedirs(env["CODEX_HOME"], exist_ok=True)
@@ -114,6 +118,10 @@ if case in STAND_IN:
         plan = [{"step": "Add queue.js", "status": first},
                 {"step": "Flush it when online", "status": second}]
         return dict(stand_in.call("update_plan", plan=plan), call_id=call_id)
+    def draw(prompt, call_id):
+        code = f"image(await tools.image_gen__imagegen({json.dumps({'prompt': prompt})}));"
+        return {"type": "custom_tool_call", "id": f"ctc_{call_id}", "call_id": call_id,
+                "namespace": "functions", "name": "exec", "input": code}
     plans = {
         "trouble": [{"status": 503, "message": "overloaded"}, None, "ok"] + [refused] * 9,
         "changes": [[stand_in.patch(PATCH.format(""))], "done",
@@ -131,6 +139,8 @@ if case in STAND_IN:
                      "action": {"type": "search", "query": "gpui tab index",
                                 "queries": ["gpui tab index"]}},
                     stand_in.message("Found it.")]],
+        "drawing": [[draw("A red square on a white wall", "first")], [draw("The same at night", "second")],
+                    "The first is done."],
         "stored": ["A lantern hangs over the door.", "Nothing yet."],
     }
     extra = {"trouble": '[mcp_servers.linear]\ncommand = "/nonexistent/linear"\n',
@@ -138,13 +148,29 @@ if case in STAND_IN:
              "grant": "[features]\nrequest_permissions_tool = true\n"}.get(case, "")
     env = {k: v for k, v in env.items()
            if not k.startswith(("CLAUDE", "OPENAI")) and "proxy" not in k.lower()}
+    square = ("iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEUlEQVR4nGP4z8DA8B+MgBgAHfAD/dPQfSYAAAAASUVORK5CYII=")
+    url = stand_in.serve(plans[case], drawings=[square, {"status": 400, "message": "It cannot be drawn."}])
+    if case == "drawing":
+        def part(claims):
+            return base64.urlsafe_b64encode(json.dumps(claims).encode()).decode().rstrip("=")
+        account = {"chatgpt_plan_type": "plus", "chatgpt_account_id": "stand-in", "chatgpt_user_id": "stand-in"}
+        token = ".".join([part({"alg": "none", "typ": "JWT"}),
+                          part({"exp": int(time.time()) + 86400, "email": "stand-in@example.com",
+                                "https://api.openai.com/auth": account}), part({})])
+        now = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        with open(os.path.join(env["CODEX_HOME"], "auth.json"), "w") as sign_in:
+            json.dump({"auth_mode": "chatgpt", "last_refresh": now, "tokens": {
+                "id_token": token, "access_token": token, "refresh_token": "none",
+                "account_id": "stand-in"}}, sign_in)
+        extra = f'chatgpt_base_url = "{url}/backend-api"\n[features]\nenable_request_compression = false\n'
     with open(os.path.join(env["CODEX_HOME"], "config.toml"), "w") as config:
         config.write(f"""model = "{MODEL}"
 model_provider = "stand_in"
 {extra}
 [model_providers.stand_in]
-name = "Stand-in"
-base_url = "{stand_in.serve(plans[case])}"
+name = "{'OpenAI' if case == 'drawing' else 'Stand-in'}"
+requires_openai_auth = {str(case == 'drawing').lower()}
+base_url = "{url}"
 wire_api = "responses"
 stream_max_retries = 2
 request_max_retries = 0
@@ -423,6 +449,8 @@ def run():
              lambda request: {"permissions": request["params"]["permissions"], "scope": "turn"})
     elif case == "search":
         turn(server, thread(server), text("Look up how tab indexes work in gpui."))
+    elif case == "drawing":
+        turn(server, thread(server), text("Draw a red square, by day and at night."))
     elif case == "stored":
         first = thread(server)
         turn(server, first, text("What hangs over the door?"))

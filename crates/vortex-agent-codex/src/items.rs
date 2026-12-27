@@ -4,6 +4,8 @@
 //! the names the chat already draws cards for, with the input those cards
 //! read (`command`, `file_path`).
 
+mod drawing;
+
 use std::{io::Read as _, path::Path};
 
 use serde_json::{Value, json};
@@ -52,6 +54,9 @@ pub fn started(item: &ThreadItem) -> Vec<AgentEvent> {
         ThreadItem::ImageView(view) => {
             vec![call(&view.id, "Read", json!({ "file_path": view.path }))]
         }
+        ThreadItem::ImageGeneration(drawing) => {
+            vec![call(&drawing.id, drawing::TOOL, json!({}))]
+        }
         _ => Vec::new(),
     }
 }
@@ -69,6 +74,13 @@ pub fn completed(item: &ThreadItem) -> Vec<AgentEvent> {
                 input: searched_for(search),
             },
             result(&search.id, String::new(), false),
+        ],
+        ThreadItem::ImageGeneration(drawing) => vec![
+            AgentEvent::ToolInput {
+                id: drawing.id.clone(),
+                input: drawing::input(drawing),
+            },
+            drawing::result(drawing),
         ],
         ThreadItem::ImageView(view) => vec![view_result(&view.id, Path::new(&view.path))],
         _ => Vec::new(),

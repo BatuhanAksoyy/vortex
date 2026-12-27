@@ -49,12 +49,9 @@ pub fn events(
             of: max_retries,
             at: Some(SystemTime::now() + Duration::from_millis(retry_delay_ms)),
         })),
-        wire::System::Informational { content, level } => said(content, &level),
-        wire::System::ModelRefusalFallback {
-            content,
-            fallback_model,
-            scope,
-        } => return another_answers(&content, fallback_model, &scope),
+        told @ (wire::System::Informational { .. } | wire::System::ModelRefusalFallback { .. }) => {
+            return for_the_user(told);
+        }
         wire::System::ThinkingTokens {
             estimated_tokens_delta,
         } => (estimated_tokens_delta > 0)
@@ -81,6 +78,21 @@ fn started(init: wire::Init, missing: &mut Option<String>) -> Vec<AgentEvent> {
     let told = told.map(AgentEvent::Warning);
     let servers = mcp::at_start(&init.mcp_servers);
     [started, servers].into_iter().chain(told).collect()
+}
+
+/// What the CLI has to say to the user.
+fn for_the_user(system: wire::System) -> Vec<AgentEvent> {
+    match system {
+        wire::System::Informational { content, level } => {
+            said(content, &level).into_iter().collect()
+        }
+        wire::System::ModelRefusalFallback {
+            content,
+            fallback_model,
+            scope,
+        } => another_answers(&content, fallback_model, &scope),
+        _ => Vec::new(),
+    }
 }
 
 fn said(content: String, level: &str) -> Option<AgentEvent> {

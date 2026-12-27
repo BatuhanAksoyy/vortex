@@ -37,6 +37,7 @@ mod replay {
         "steer",
         "aside",
         "slash",
+        "drawing",
     ];
 
     fn permission(events: &[AgentEvent]) -> &PermissionRequest {
