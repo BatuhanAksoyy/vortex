@@ -50,6 +50,11 @@ fn a_session_the_phone_asks_for_opens_in_the_same_project(cx: &mut TestAppContex
     cx.run_until_parked();
     assert_eq!(tabs(cx, window), 2, "an offered one starts a session");
     assert_eq!(hub.read_with(cx, |hub, _| hub.session_ids().len()), 2);
+    let close = FromPhone::CloseSession { session: from };
+    hub.update(cx, |hub, cx| hub.handle(close, cx));
+    cx.run_until_parked();
+    assert_eq!(tabs(cx, window), 1);
+    assert_eq!(hub.read_with(cx, |hub, _| hub.session_ids().len()), 1);
 }
 
 #[gpui_kit::test]

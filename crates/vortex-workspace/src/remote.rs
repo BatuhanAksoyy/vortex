@@ -17,7 +17,7 @@ mod theme;
 mod tracked;
 mod wake;
 
-pub use control::{Origin, StartSession};
+pub use control::{CloseSession, Origin, StartSession};
 pub use invitation::{End, InviteView, Phase};
 use status::Link;
 pub use status::Status;

@@ -131,6 +131,7 @@ impl Hub {
                 sessions: listed.sessions.clone(),
                 harnesses: listed.harnesses.clone(),
                 projects: listed.projects.clone(),
+                closes: true,
             });
         }
         if told.as_ref().map(|(_, told)| told) != Some(&accounts) {

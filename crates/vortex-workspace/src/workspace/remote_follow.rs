@@ -28,6 +28,19 @@ impl Workspace {
                 }
             },
         ));
+        // The phone asked before it sent this, so nothing asks here, where
+        // nobody may be.
+        subscriptions.push(cx.subscribe_in(
+            &remote::hub(cx),
+            window,
+            |this, _, event: &remote::CloseSession, window, cx| {
+                let mut panels = this.chats.iter().map(|tab| &tab.panel);
+                let panel = panels.find(|panel| panel.entity_id() == event.chat);
+                if let Some(panel) = panel.cloned() {
+                    this.close_chat(&panel, window, cx);
+                }
+            },
+        ));
         // Back to the setup once the relay is deployed, where the user left it.
         subscriptions.push(cx.subscribe_in(
             &remote::hub(cx),

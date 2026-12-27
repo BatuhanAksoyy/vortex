@@ -8,6 +8,7 @@ import {
   PROTOCOL,
   MAX_ENTRIES,
   answerOf,
+  closingNote,
   describeParts,
   groupByProject,
   mayInterrupt,
@@ -225,6 +226,11 @@ const ui = {
   detailsSheet: find('details-sheet', HTMLDialogElement),
   detailsTitle: find('details-sheet-title', HTMLElement),
   detailsBody: find('details-body', HTMLElement),
+  sessionMore: find('session-more', HTMLButtonElement),
+  sessionSheet: find('session-sheet', HTMLDialogElement),
+  sessionTitle: find('session-sheet-title', HTMLElement),
+  sessionCloseNote: find('session-close-note', HTMLElement),
+  sessionClose: find('session-close', HTMLButtonElement),
   newSheet: find('new-sheet', HTMLDialogElement),
   newWhere: find('new-where', HTMLElement),
   newBody: find('new-body', HTMLElement),
@@ -267,6 +273,8 @@ const state = {
   openedAt: 0,
   /** What a new session may be started on, from Vortex's `sessions`. */
   /** @type {import('./state.js').Harness[]} */ harnesses: [],
+  /** Whether this Vortex closes a session when asked to. */
+  closes: false,
   /** Where a new session starts: beside a session, in its project and as it is set, or in a recent project. */
   /** @type {{ from: string, project: string, mode: string, on?: import('./state.js').StartsOn } | null} */ newIn: null,
   /** The projects Vortex lets a phone start a session in, the latest first. */
@@ -386,6 +394,7 @@ const SHEETS = [
   ui.controlsSheet,
   ui.usageSheet,
   ui.detailsSheet,
+  ui.sessionSheet,
   ui.newSheet,
   ui.scanSheet,
 ];
@@ -456,6 +465,7 @@ function show() {
   }
   ui.tabDot.hidden = !state.sessions.some((one) => one.status === 'asking');
   if (chatting) ui.title.textContent = session?.title || 'New session';
+  ui.sessionMore.hidden = !state.closes;
   ui.subtitle.hidden = !chatting;
   if (chatting && session) fillMeta(ui.subtitle, describeParts(session));
   else ui.subtitle.textContent = '';
@@ -1285,6 +1295,7 @@ function receive(message) {
       state.sessionsSeq += 1;
       state.harnesses = message.harnesses ?? [];
       state.projects = message.projects ?? [];
+      state.closes = message.closes === true;
       closeStaleAsk();
       follow();
       break;
@@ -2520,6 +2531,18 @@ window.addEventListener('popstate', () => {
   if (state.view === 'chat') leave();
 });
 ui.banner.addEventListener('click', () => openSheet(askSheet()));
+ui.sessionMore.addEventListener('click', () => {
+  const session = sessionOf(state.watching);
+  if (!session) return;
+  ui.sessionTitle.textContent = session.title || 'New session';
+  ui.sessionCloseNote.textContent = closingNote(session);
+  openSheet(ui.sessionSheet);
+});
+ui.sessionClose.addEventListener('click', () => {
+  // The chat closes here once Vortex no longer lists it.
+  if (state.watching) send({ type: 'close_session', session: state.watching });
+  ui.sessionSheet.close();
+});
 ui.startSession.addEventListener('click', () => {
   const from = state.newIn?.from;
   if (!from || !state.pick.harness) return;

@@ -37,6 +37,14 @@ pub struct StartSession {
 
 impl gpui_kit::EventEmitter<StartSession> for Hub {}
 
+/// The phone asked to close the session of `chat`.
+pub struct CloseSession {
+    pub window: AnyWindowHandle,
+    pub chat: EntityId,
+}
+
+impl gpui_kit::EventEmitter<CloseSession> for Hub {}
+
 fn choice(choice: RemoteChoice) -> Choice {
     Choice {
         id: choice.id,
@@ -222,6 +230,7 @@ impl Hub {
                 harness,
                 account,
             } => self.start_session(&from, harness, account, cx),
+            FromPhone::CloseSession { session } => self.close_session(&session, cx),
             // Watching, writing, allowing and reading are the hub's own.
             _ => Ok(()),
         }
@@ -270,6 +279,16 @@ impl Hub {
         let tabs = panel.and_then(|panel| panel.read(cx).terminals().cloned());
         let tabs = tabs.ok_or("That terminal is closed.")?;
         tabs.update(cx, |tabs, cx| tabs.stop_from_phone(number, cx))
+    }
+
+    fn close_session(&self, session: &str, cx: &mut Context<Self>) -> Result<(), String> {
+        let chat = self.find(session).map(|chat| chat.panel.entity_id());
+        let (_, window) = self.chat_of(session, cx).unzip();
+        let (Some(chat), Some(window)) = (chat, window) else {
+            return Err("That session is gone.".to_owned());
+        };
+        cx.emit(CloseSession { window, chat });
+        Ok(())
     }
 
     /// Asks the workspace of a window to start a session where `from` says,

@@ -69,6 +69,7 @@ fn frames_go_both_ways_encrypted_and_a_joined_phone_is_noticed() {
             sessions: Vec::new(),
             harnesses: Vec::new(),
             projects: Vec::new(),
+            closes: false,
         });
     }
     let replies = relay.join().unwrap();
@@ -138,6 +139,7 @@ fn a_phone_in_node_is_let_in_by_an_invitation_and_talks_to_vortex_through_the_re
         sessions: Vec::new(),
         harnesses: Vec::new(),
         projects: Vec::new(),
+        closes: false,
     });
     let output = phone.wait_with_output().unwrap();
     assert_eq!(

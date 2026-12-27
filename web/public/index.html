@@ -32,6 +32,9 @@
         <p id="subtitle" class="caption" hidden></p>
       </div>
       <button id="usage-chip" type="button" class="chip" aria-label="Usage" hidden></button>
+      <button id="session-more" type="button" class="icon-button" aria-label="Session options" hidden>
+        <svg class="icon" aria-hidden="true"><use href="/icons.svg#ellipsis"/></svg>
+      </button>
     </header>
     <!-- Said aloud when the connection changes and stays changed; seen only while it is not good. -->
     <p id="status" class="visually-hidden" role="status"></p>
@@ -363,6 +366,20 @@
       </button>
     </header>
     <video id="scan-video" class="scan" playsinline muted></video>
+  </dialog>
+
+  <dialog id="session-sheet" class="sheet" closedby="any" autofocus tabindex="-1" aria-labelledby="session-sheet-title">
+    <div class="grip" aria-hidden="true"></div>
+    <header class="sheet-head">
+      <h2 id="session-sheet-title">Session</h2>
+      <button type="button" class="icon-button" data-close="session-sheet" aria-label="Close">
+        <svg class="icon" aria-hidden="true"><use href="/icons.svg#x"/></svg>
+      </button>
+    </header>
+    <p id="session-close-note" class="caption"></p>
+    <div class="actions">
+      <button id="session-close" type="button" class="danger">Close session</button>
+    </div>
   </dialog>
 
   <dialog id="new-sheet" class="sheet" closedby="any" autofocus tabindex="-1" aria-labelledby="new-sheet-title">

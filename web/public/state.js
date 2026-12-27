@@ -27,7 +27,7 @@
  * @typedef {
  *   | { type: 'hello', protocol: number, vortex: string }
  *   | { type: 'theme', name: string, light: Record<string, unknown>, dark: Record<string, unknown> }
- *   | { type: 'sessions', sessions: Session[], harnesses?: Harness[], projects?: ProjectChoice[] }
+ *   | { type: 'sessions', sessions: Session[], harnesses?: Harness[], projects?: ProjectChoice[], closes?: boolean }
  *   | { type: 'entries', session: string, replace: boolean, entries: Entry[], more?: boolean }
  *   | ({ type: 'permission' } & Permission)
  *   | ({ type: 'controls' } & Controls)
@@ -201,6 +201,15 @@ export const PROTOCOL = 1;
  */
 export function describeParts(session, withProject = true) {
   return /** @type {string[]} */ ([withProject ? session.project : '', session.harness, session.model, session.account].filter(Boolean));
+}
+
+/**
+ * What closing `session` ends on the computer.
+ * @param {Pick<Session, 'status'>} session
+ */
+export function closingNote(session) {
+  const ends = session.status === 'idle' ? 'Its terminals end on the computer.' : 'It is still at work: this stops its agent and ends its terminals.';
+  return `${ends} The conversation stays in Vortex, under Conversations.`;
 }
 
 /**

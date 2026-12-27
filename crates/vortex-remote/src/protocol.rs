@@ -249,6 +249,9 @@ pub enum ToPhone {
         /// user keeps that to the computer.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         projects: Vec<ProjectChoice>,
+        /// Whether `FromPhone::CloseSession` closes one.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        closes: bool,
     },
     /// The whole transcript of `session` when `replace`, else entries to
     /// add or change.

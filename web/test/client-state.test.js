@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { chipWord, prependEarlier, wantsEarlier, detailMeters, usageMeters, DRAFT_LIFE, draftOwner, forgetDrafts, readDraft, writeDraft, MAX_ENTRIES, pinnedHidesText, linkFacts, accountParts, mayWrite, dragCloses, elapsedWords, sheetSnap, turnClock, gather, homeState, linkNote, mayReconnect, pulled, mergeEntries, stampWords, meterParts, parseFragment, readPairingInput } from '../public/state.js';
+import { chipWord, closingNote, prependEarlier, wantsEarlier, detailMeters, usageMeters, DRAFT_LIFE, draftOwner, forgetDrafts, readDraft, writeDraft, MAX_ENTRIES, pinnedHidesText, linkFacts, accountParts, mayWrite, dragCloses, elapsedWords, sheetSnap, turnClock, gather, homeState, linkNote, mayReconnect, pulled, mergeEntries, stampWords, meterParts, parseFragment, readPairingInput } from '../public/state.js';
 
 /** @param {number} id @param {string} text @returns {import('../public/state.js').Entry} */
 const entry = (id, text) => ({ id, kind: 'agent', text });
@@ -269,4 +269,10 @@ test('the chips at the end say a detail meter in a few words', () => {
   assert.equal(chipWord({ name: 'Resources', value: '12% CPU, 320.0 MB', notes: ['2 processes'] }), '2');
   assert.equal(chipWord({ name: 'Resources', value: '12% CPU, 320.0 MB' }), '12% CPU, 320.0 MB');
   assert.equal(chipWord({ name: 'Git', value: 'main' }), 'main');
+});
+
+test('closing a session says what it ends', () => {
+  assert.match(closingNote({ status: 'running' }), /^It is still at work: this stops its agent/);
+  assert.match(closingNote({ status: 'asking' }), /still at work/);
+  assert.doesNotMatch(closingNote({ status: 'idle' }), /at work/);
 });

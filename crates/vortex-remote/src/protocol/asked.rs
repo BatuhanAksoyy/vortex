@@ -174,4 +174,9 @@ pub enum FromPhone {
         #[serde(default)]
         account: String,
     },
+    /// Closes the session's tab; its conversation stays with Vortex's
+    /// others.
+    CloseSession {
+        session: String,
+    },
 }
