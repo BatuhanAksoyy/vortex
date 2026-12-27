@@ -5,6 +5,7 @@
 
 mod branches;
 mod checkouts;
+mod checkpoint;
 mod contents;
 mod counts;
 mod fingerprint;
@@ -32,6 +33,7 @@ use vortex_sys::NoConsole as _;
 
 pub use branches::{Branch, branches, create_branch, remote_branches, switch};
 pub use checkouts::{kept_worktrees, nested_checkouts, other_checkouts, same_repository};
+pub use checkpoint::{ChangedFile, Checkpoint, Checkpoints, Undone};
 pub use contents::{Versions, versions, versions_in};
 pub use counts::Counts;
 pub use fingerprint::Fingerprint;

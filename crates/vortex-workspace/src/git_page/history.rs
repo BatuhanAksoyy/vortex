@@ -15,11 +15,11 @@ use gpui_kit::{
     },
     div, px, relative,
 };
-use vortex_chat::scale::{ScaledIcon as _, ScaledText as _};
+use vortex_chat::scale::{BAR_HEIGHT, ScaledIcon as _, ScaledText as _};
 use vortex_git::{Commit, GraphRow};
 
 use super::{
-    GitPage, commit_card,
+    GitPage, Whole, commit_card,
     graph_lanes::{self, Palette},
 };
 use crate::{row_tip, session_list::ago};
@@ -77,7 +77,7 @@ impl GitPage {
         };
         self.selected = None;
         self.patch = None;
-        self.picked_commit = Some(id.clone());
+        self.whole = Some(Whole::Commit(id.clone()));
         let read = cx.background_spawn(async move { vortex_git::show(&root, &id) });
         self.diff_load = Some(cx.spawn(async move |this, cx| {
             let patch = read.await;
@@ -87,7 +87,9 @@ impl GitPage {
     }
 
     pub(super) fn picked(&self) -> Option<&Commit> {
-        let id = self.picked_commit.as_ref()?;
+        let Some(Whole::Commit(id)) = &self.whole else {
+            return None;
+        };
         self.commits.iter().find(|commit| commit.id == *id)
     }
 
@@ -170,7 +172,7 @@ impl GitPage {
         cx: &Context<Self>,
     ) -> AnyElement {
         let theme = cx.theme();
-        let picked = self.picked_commit.as_ref() == Some(&commit.id);
+        let picked = matches!(&self.whole, Some(Whole::Commit(id)) if *id == commit.id);
         let id = commit.id.clone();
         let hover = theme.list_hover;
         let (repo, tip_commit) = (self.repo.clone(), commit.clone());
@@ -216,11 +218,17 @@ impl GitPage {
             .into_any_element()
     }
 
-    /// Over the diff of a picked commit: what it is.
+    /// Over the diff of a picked commit or a turn: what it is.
     pub(super) fn commit_bar(&self, cx: &Context<Self>) -> Option<impl IntoElement + use<>> {
-        let commit = self.picked()?;
+        let (title, about) = if matches!(self.whole, Some(Whole::Turn)) {
+            ("What the turn changed".to_owned(), None)
+        } else {
+            let commit = self.picked()?;
+            let when = ago(commit.time, SystemTime::now());
+            let about = format!("{} · {} · {when}", commit.short_id(), commit.author);
+            (commit.subject.clone(), Some(about))
+        };
         let theme = cx.theme();
-        let when = ago(commit.time, SystemTime::now());
         Some(
             h_flex()
                 .id("git-commit-bar")
@@ -228,7 +236,7 @@ impl GitPage {
                 .flex_none()
                 .gap_2()
                 .px_3()
-                .py_1p5()
+                .h(BAR_HEIGHT)
                 .border_b_1()
                 .border_color(theme.border)
                 .text_sm()
@@ -237,20 +245,16 @@ impl GitPage {
                         .min_w_0()
                         .truncate()
                         .font_weight(FontWeight::SEMIBOLD)
-                        .child(commit.subject.clone()),
+                        .child(title),
                 )
                 .child(div().flex_1())
-                .child(
+                .children(about.map(|about| {
                     div()
                         .flex_none()
                         .text_caption()
                         .text_color(theme.muted_foreground)
-                        .child(format!(
-                            "{} · {} · {when}",
-                            commit.short_id(),
-                            commit.author
-                        )),
-                ),
+                        .child(about)
+                })),
         )
     }
 }

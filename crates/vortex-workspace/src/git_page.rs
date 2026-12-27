@@ -35,6 +35,8 @@ use gpui_kit::{
 };
 use vortex_git::{Area, Change, Commit, FilePatch};
 
+pub(crate) use changes::line_counts;
+
 use crate::{
     editor_pane::EditorPane,
     repo_status::{RepoStatus, StatusRead},
@@ -50,6 +52,14 @@ pub enum GitPageEvent {
     CommitSettings,
     /// The user picked something to see in the diff, which is put away.
     ShowDiff,
+}
+
+/// Something whose files are all shown in one diff.
+enum Whole {
+    /// By its hash.
+    Commit(String),
+    /// What a chat's turn changed.
+    Turn,
 }
 
 pub struct GitPage {
@@ -76,8 +86,8 @@ pub struct GitPage {
     commits: Vec<Commit>,
     /// Where each of `commits` sits in the graph beside them.
     graph: Vec<vortex_git::GraphRow>,
-    /// The commit whose changes the diff shows, instead of a change.
-    picked_commit: Option<String>,
+    /// What the diff shows all the changes of, instead of one change.
+    whole: Option<Whole>,
     log_load: Option<Task<()>>,
     message: Entity<TextareaState>,
     /// The staging or commit running; the others wait for it.
@@ -132,7 +142,7 @@ impl GitPage {
             wraps: None,
             commits: Vec::new(),
             graph: Vec::new(),
-            picked_commit: None,
+            whole: None,
             log_load: None,
             message,
             write: None,
@@ -154,6 +164,17 @@ impl GitPage {
         crate::config::settings_at(self.repo.read(cx).project(), cx)
     }
 
+    /// Shows `patch`, what a chat's turn changed, until something of the
+    /// page is picked.
+    pub fn show_turn(&mut self, patch: anyhow::Result<String>, cx: &mut Context<Self>) {
+        self.selected = None;
+        self.whole = Some(Whole::Turn);
+        self.patch = None;
+        self.diff_load = None;
+        self.show_diff(patch, cx);
+        self.reveal_diff(cx);
+    }
+
     pub fn focus(&self, window: &mut Window, cx: &mut Context<Self>) {
         self.list_focus.focus(window, cx);
     }
@@ -164,7 +185,7 @@ impl GitPage {
         self.look_for_left_out(cx);
         self.read_log(cx);
         self.read_about(window, cx);
-        if self.picked_commit.is_some() {
+        if self.whole.is_some() {
             return;
         }
         let changes = self.ordered(cx);
@@ -206,7 +227,7 @@ impl GitPage {
             (Some(old), Some(new)) => old.area == new.area && old.path == new.path,
             (old, new) => old.is_none() && new.is_none(),
         };
-        self.picked_commit = None;
+        self.whole = None;
         self.selected.clone_from(&change);
         if !same {
             self.patch = None;
@@ -276,8 +297,7 @@ impl GitPage {
 
     /// Whether something is picked to be shown beside the list.
     pub fn has_diff(&self, cx: &gpui_kit::App) -> bool {
-        self.repo.read(cx).status().is_some()
-            && (self.selected.is_some() || self.picked_commit.is_some())
+        self.repo.read(cx).status().is_some() && (self.selected.is_some() || self.whole.is_some())
     }
 
     pub fn shows_diff(&self, cx: &gpui_kit::App) -> bool {

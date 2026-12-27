@@ -45,7 +45,7 @@ impl GitPage {
     fn render_files(&self, cx: &Context<Self>) -> AnyElement {
         let files = self.diff.read(cx).files();
         let diff = Diff::new(&self.diff)
-            .header_visible(self.picked_commit.is_some())
+            .header_visible(self.whole.is_some())
             .soft_wrap(self.wraps(cx))
             .size_full();
         let diff = match (files, &self.selected) {

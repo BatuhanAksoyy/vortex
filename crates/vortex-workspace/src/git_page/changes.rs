@@ -279,7 +279,7 @@ fn more(hidden: usize, cx: &App) -> AnyElement {
 }
 
 /// `+12 −3`, leaving out a side with none.
-pub(super) fn line_counts(counts: Counts, theme: &Theme) -> impl IntoElement + use<> {
+pub(crate) fn line_counts(counts: Counts, theme: &Theme) -> impl IntoElement + use<> {
     let side = |sign: &str, lines: usize, color| {
         (lines > 0).then(|| div().text_color(color).child(format!("{sign}{lines}")))
     };

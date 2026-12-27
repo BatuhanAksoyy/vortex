@@ -6,7 +6,10 @@ use super::{
     Workspace,
     chats::{Place, focus},
 };
-use crate::chat_panel::{ChatPanel, ChatPanelEvent};
+use crate::{
+    chat_panel::{ChatPanel, ChatPanelEvent},
+    side_panel::Page,
+};
 
 impl Workspace {
     pub(super) fn on_chat_panel(
@@ -69,6 +72,7 @@ impl Workspace {
             ChatPanelEvent::Removed => self.remove_chat(panel, window, cx),
             ChatPanelEvent::WorktreeGone => self.close_chat(panel, window, cx),
             ChatPanelEvent::SettingsChanged => self.save_layout(cx),
+            ChatPanelEvent::ReviewTurn => self.show_page(Page::Git, window, cx),
             ChatPanelEvent::ForgetProject(folder) => self.forget_folder(folder),
             ChatPanelEvent::TerminalResized(height) => self.keep_terminal_height(*height, cx),
             ChatPanelEvent::SiteAnswer(allow) => self.answer_site(panel, *allow, window, cx),

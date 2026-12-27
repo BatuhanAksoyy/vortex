@@ -95,11 +95,22 @@ fn commit_with(root: &Path, message: &str, extra: &[&str]) -> anyhow::Result<Str
 
 /// Runs `git`, which reads `input`.
 pub(crate) fn git_fed(root: &Path, args: &[&str], input: &[u8]) -> anyhow::Result<Output> {
+    git_fed_with(root, args, input, &[])
+}
+
+/// The same with environment variables of its own.
+pub(crate) fn git_fed_with(
+    root: &Path,
+    args: &[&str],
+    input: &[u8],
+    variables: &[(&str, &str)],
+) -> anyhow::Result<Output> {
     let mut child = Command::new("git")
         .no_console()
         .arg("--literal-pathspecs")
         .args(args)
         .env("LC_ALL", "C")
+        .envs(variables.iter().copied())
         .current_dir(root)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())

@@ -16,7 +16,7 @@ use gpui_kit::{
 use vortex_chat::scale::ScaledText as _;
 use vortex_git::Versions;
 
-use super::GitPage;
+use super::{GitPage, Whole};
 use crate::still::{Still, format_of};
 
 /// A commit that adds more shows the others by name.
@@ -57,7 +57,11 @@ impl GitPage {
             return;
         }
         let root = status.root.clone();
-        let (change, commit) = (self.selected.clone(), self.picked_commit.clone());
+        let change = self.selected.clone();
+        let commit = match &self.whole {
+            Some(Whole::Commit(id)) => Some(id.clone()),
+            _ => None,
+        };
         let renderer = cx.svg_renderer();
         let read = cx.background_spawn(async move {
             let versions = |file: &DiffFile| -> Versions {

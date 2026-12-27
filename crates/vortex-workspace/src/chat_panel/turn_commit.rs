@@ -70,8 +70,12 @@ impl ChatPanel {
             ChatEvent::TurnStarted => {
                 self.turn.committed = false;
                 self.read_before(cx);
+                self.turn_starts(cx);
             }
-            ChatEvent::TurnEnded { completed } => self.collect(*completed, window, cx),
+            ChatEvent::TurnEnded { completed } => {
+                self.collect(*completed, window, cx);
+                self.turn_ends(cx);
+            }
             _ => {}
         }
     }

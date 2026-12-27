@@ -10,6 +10,7 @@ mod settings;
 mod tab_actions;
 mod terminal_under;
 mod title;
+mod turn_changes;
 mod turn_commit;
 mod work_strip;
 mod worktree;
@@ -53,6 +54,7 @@ pub struct ChatPanel {
     /// A commit the agent asked for, while it waits for the user.
     review: Option<(Entity<CommitReview>, Subscription)>,
     turn: turn_commit::TurnWatch,
+    changes: turn_changes::TurnChanges,
     /// It goes on in another window, so its tab closing ends nothing.
     moving: bool,
     /// Vortex committed for this chat, so it may push as the chat ends.
@@ -104,6 +106,7 @@ impl ChatPanel {
             picker: None,
             review: None,
             turn: turn_commit::TurnWatch::default(),
+            changes: turn_changes::TurnChanges::default(),
             moving: false,
             made_commit: false,
             worktree: worktree::WorktreeState::default(),
@@ -176,6 +179,7 @@ impl ChatPanel {
         if self.project != project {
             let root = project.read(cx).root().to_owned();
             self.project = project;
+            self.changes = turn_changes::TurnChanges::default();
             self.chat
                 .update(cx, |chat, cx| chat.move_to(root, sign_in, window, cx));
             self.read_worktree(cx);
@@ -367,6 +371,7 @@ impl Render for ChatPanel {
                     .size_full()
                     .children(self.render_worktree(cx))
                     .children(self.render_work(cx))
+                    .children(self.render_turn(cx))
                     .child(Self::under_pages(cx).child(self.render_chat(cx))),
             )
             .children(review)

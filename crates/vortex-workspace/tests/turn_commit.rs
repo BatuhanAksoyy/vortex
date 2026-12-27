@@ -23,6 +23,7 @@ mod turn_commit {
 
     mod phone;
     mod pushing;
+    mod undoing;
 
     const WAIT: Duration = Duration::from_secs(5);
     const WRITTEN: &str = "Add the agent's notes\n\nCo-Authored-By: Claude <noreply@anthropic.com>";

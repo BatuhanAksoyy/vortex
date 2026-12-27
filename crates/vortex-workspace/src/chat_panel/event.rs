@@ -55,6 +55,8 @@ pub enum ChatPanelEvent {
     /// The user answered, on the phone, the question about a site the
     /// chat's browser waits on.
     SiteAnswer(bool),
+    /// What a turn changed is shown on the Git page of its project.
+    ReviewTurn,
     /// The chat's own settings changed, to keep with its layout.
     SettingsChanged,
     /// The terminal under the chat was dragged to this height.
