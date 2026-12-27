@@ -6,20 +6,14 @@
 use std::{
     fmt,
     path::{Path, PathBuf},
-    process::{Command, Stdio},
     sync::Arc,
 };
-use vortex_sys::NoConsole as _;
 
 use anyhow::{Context as _, bail};
 
-use crate::PARENT_SESSION_VARS;
+use crate::running::{command, fetch, run, shown};
 
 const CASKS: &str = "https://formulae.brew.sh/api/cask";
-/// The CLIs give up on their own checks after five seconds.
-const CHECK_SECONDS: &str = "10";
-/// Lines of a failed update's output kept to say why.
-const ERROR_LINES: usize = 6;
 
 /// What sets one agent's CLI apart: its name, and how an install that is
 /// no Homebrew cask is told apart, checked and updated.
@@ -206,73 +200,6 @@ pub fn parse_version(said: &str) -> Option<String> {
         .map(str::to_owned)
 }
 
-/// Read with `curl`, which every supported system has, so Vortex carries no
-/// HTTP client for one request an hour.
-///
-/// # Errors
-/// When curl cannot run or the request fails.
-pub fn fetch(url: &str) -> anyhow::Result<String> {
-    let output = Command::new("curl")
-        .no_console()
-        .args(["--fail", "--silent", "--show-error", "--location"])
-        .args(["--max-time", CHECK_SECONDS, url])
-        .stdin(Stdio::null())
-        .output()
-        .context("cannot run curl")?;
-    if !output.status.success() {
-        bail!(
-            "cannot read {url}: {}",
-            String::from_utf8_lossy(&output.stderr).trim()
-        );
-    }
-    Ok(String::from_utf8_lossy(&output.stdout).into_owned())
-}
-
-/// A command as a user would type it: `sh -c` and PowerShell's `-Command`
-/// show the script they run.
-pub(crate) fn shown(program: &Path, args: &[String]) -> String {
-    if let [.., flag, script] = args
-        && (flag == "-c" || flag == "-Command")
-    {
-        return script.clone();
-    }
-    let name = program.file_name().unwrap_or(program.as_os_str());
-    let words = std::iter::once(name.to_string_lossy().into_owned()).chain(args.iter().cloned());
-    words.collect::<Vec<_>>().join(" ")
-}
-
-/// Runs `program` and waits for it; `what` names it in the errors, which
-/// end with its last lines.
-pub(crate) fn run(program: &Path, args: &[String], what: &str) -> anyhow::Result<()> {
-    // A bare name such as `npm` is `npm.cmd` on Windows, which only a
-    // search with its extension finds.
-    let program = vortex_sys::find_program(program).unwrap_or_else(|| program.to_owned());
-    let output = command(&program)
-        .args(args)
-        .output()
-        .with_context(|| format!("cannot start the {what}"))?;
-    if output.status.success() {
-        return Ok(());
-    }
-    let said = [output.stdout, output.stderr].concat();
-    bail!(
-        "the {what} failed: {}",
-        last_lines(&String::from_utf8_lossy(&said))
-    )
-}
-
-/// Without the parent session's variables, which would make it a nested
-/// session of whatever terminal started Vortex.
-fn command(path: &Path) -> Command {
-    let mut command = Command::new(path);
-    command.no_console();
-    command.stdin(Stdio::null());
-    for var in PARENT_SESSION_VARS {
-        command.env_remove(var);
-    }
-    command
-}
-
 /// `program` as `PATH` finds it, its links resolved.
 pub(crate) fn locate(program: &Path) -> Option<PathBuf> {
     vortex_sys::find_program(program).and_then(|found| vortex_sys::canonical(&found).ok())
@@ -316,14 +243,6 @@ fn cask_version(body: &str) -> Option<String> {
     // A cask may add its build after a comma, as `1.6.0,6289397793030144`.
     let version = cask.get("version")?.as_str()?;
     parse_version(version.split(',').next()?)
-}
-
-fn last_lines(said: &str) -> String {
-    let lines: Vec<&str> = said
-        .lines()
-        .filter(|line| !line.trim().is_empty())
-        .collect();
-    lines[lines.len().saturating_sub(ERROR_LINES)..].join("\n")
 }
 
 #[cfg(test)]
@@ -380,12 +299,5 @@ mod tests {
         assert_eq!(cask_version("{}"), None);
         let with_build = r#"{"version":"1.6.0,6289397793030144"}"#;
         assert_eq!(cask_version(with_build).as_deref(), Some("1.6.0"));
-    }
-
-    #[test]
-    fn a_failure_keeps_its_last_lines() {
-        let said: Vec<String> = (1..=10).map(|n| format!("line {n}")).collect();
-        let said = said.join("\n");
-        assert_eq!(last_lines(&said).lines().next(), Some("line 5"));
     }
 }

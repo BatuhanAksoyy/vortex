@@ -16,7 +16,7 @@ use gpui_kit::{
 use vortex_agent::{Install, Method};
 use vortex_chat::scale::{ScaledButton as _, ScaledText as _};
 
-use super::{CliVersion, Shown, Update};
+use super::{CliVersion, Problem, Shown, Update};
 
 const PANEL_WIDTH: f32 = 300.;
 
@@ -85,13 +85,12 @@ pub(super) fn panel(
             v_flex()
                 .gap_1()
                 .children(installed.map(|it| fact("Installed", it.version.clone())))
-                .when(!shown.missing, |facts| {
-                    facts.child(fact(
-                        "Latest",
-                        shown.latest.clone().unwrap_or_else(|| "Unknown".into()),
-                    ))
-                })
-                .children(installed.map(|it| fact("Installed with", method_name(&it.method)))),
+                .children(shown.latest.clone().map(|latest| fact("Latest", latest)))
+                .children(
+                    installed
+                        .and_then(|it| method_name(&it.method))
+                        .map(|with| fact("Installed with", with)),
+                ),
         )
         .child(status(shown, view, cx))
         .children(restart_offer(shown, view, cx))
@@ -112,12 +111,8 @@ fn status(shown: &Shown, view: &WeakEntity<CliVersion>, cx: &App) -> gpui_kit::A
     let theme = cx.theme();
     match &shown.update {
         Update::Running => running(shown),
-        Update::Done if shown.missing => note(
-            "Installed, but it is not on PATH yet. Restart Vortex.".into(),
-            theme.warning,
-        ),
         Update::Done => note("Done.".into(), theme.success),
-        Update::Failed(error) => note(error.clone(), theme.danger),
+        Update::Failed(problem) => told(problem, shown.details, theme.danger, view, cx),
         Update::Idle if shown.missing => install_offer(shown, view, cx),
         Update::Idle => idle(shown, view, cx),
     }
@@ -162,14 +157,50 @@ fn idle(shown: &Shown, view: &WeakEntity<CliVersion>, cx: &App) -> gpui_kit::Any
             )
             .into_any_element(),
         None if shown.outdated() => note("Update it the way you installed it.".into(), muted),
-        _ => note(
-            shown
-                .problem
-                .clone()
-                .unwrap_or_else(|| "Up to date.".into()),
-            muted,
-        ),
+        _ => match &shown.problem {
+            Some(problem) => told(problem, shown.details, muted, view, cx),
+            None => note("Up to date.".into(), muted),
+        },
     }
+}
+
+/// `problem` in its plain words, with a button to what lies behind them.
+fn told(
+    problem: &Problem,
+    open: bool,
+    color: Hsla,
+    view: &WeakEntity<CliVersion>,
+    cx: &App,
+) -> gpui_kit::AnyElement {
+    let words = note(problem.words.clone(), color);
+    let Some(details) = problem.details.clone() else {
+        return words;
+    };
+    let label = if open { "Hide details" } else { "Details" };
+    v_flex()
+        .gap_1()
+        .child(words)
+        .child(
+            h_flex().child(
+                Button::new("cli-version-details")
+                    .ghost()
+                    .xsmall()
+                    .label(label)
+                    .on_click(listener(view, CliVersion::toggle_details)),
+            ),
+        )
+        .when(open, |this| {
+            this.child(
+                div()
+                    .id("cli-version-said")
+                    .test_support()
+                    .text_caption()
+                    .font_family(cx.theme().mono_font_family.clone())
+                    .text_color(cx.theme().muted_foreground)
+                    .child(details),
+            )
+        })
+        .into_any_element()
 }
 
 fn note(text: String, color: Hsla) -> gpui_kit::AnyElement {
@@ -256,12 +287,12 @@ fn listener(
     }
 }
 
-fn method_name(method: &Method) -> String {
-    match method {
+fn method_name(method: &Method) -> Option<String> {
+    Some(match method {
         Method::Homebrew { cask, .. } => format!("Homebrew ({cask})"),
         Method::WinGet { package } => format!("WinGet ({package})"),
         Method::Native => "Native installer".to_owned(),
         Method::Npm => "npm".to_owned(),
-        Method::Unknown => "Unknown".to_owned(),
-    }
+        Method::Unknown => return None,
+    })
 }

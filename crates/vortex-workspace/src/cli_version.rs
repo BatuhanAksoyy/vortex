@@ -11,7 +11,7 @@ use std::{sync::Arc, time::Duration};
 use gpui_kit::prelude::*;
 use gpui_kit::{Anchor, App, AsyncApp, Context, EventEmitter, Task, WeakEntity, Window};
 use gpui_kit::{component::popover::Popover, div};
-use vortex_agent::{Cli, Install, is_newer};
+use vortex_agent::{Cli, Install, Unreached, is_newer};
 use vortex_chat::Setup;
 
 /// As often as the CLI's own auto-updater looks.
@@ -26,7 +26,9 @@ pub struct CliVersion {
     install_command: Option<String>,
     latest: Option<String>,
     /// Why the version or the newest release could not be read.
-    problem: Option<String>,
+    problem: Option<Problem>,
+    /// The panel shows what lies behind a problem.
+    details: bool,
     update: Update,
     open: bool,
     _checks: Task<()>,
@@ -62,7 +64,38 @@ enum Update {
     Idle,
     Running,
     Done,
-    Failed(String),
+    Failed(Problem),
+}
+
+/// What went wrong, in plain words, and what the program that failed said.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Problem {
+    words: String,
+    details: Option<String>,
+}
+
+impl Problem {
+    /// `error` as it is, or as no connection behind its own words.
+    fn of(error: &anyhow::Error) -> Self {
+        let unreached = error.downcast_ref::<Unreached>();
+        Self {
+            words: format!("{error:#}"),
+            details: unreached.map(|error| error.said().to_owned()),
+        }
+    }
+
+    /// Why the newest version is not known.
+    fn unchecked(error: &anyhow::Error) -> Self {
+        let own = Self::of(error);
+        let words = match &own.details {
+            Some(_) => format!("Couldn't check for a newer version. {}", own.words),
+            None => "Couldn't check for a newer version.".to_owned(),
+        };
+        Self {
+            words,
+            details: own.details.or(Some(own.words)),
+        }
+    }
 }
 
 /// What the panel shows, copied out of the view each render.
@@ -73,7 +106,8 @@ struct Shown {
     missing: bool,
     install_command: Option<String>,
     latest: Option<String>,
-    problem: Option<String>,
+    problem: Option<Problem>,
+    details: bool,
     update: Update,
     /// Open chats on another version than the installed one.
     behind: usize,
@@ -98,6 +132,7 @@ impl CliVersion {
             install_command: None,
             latest: None,
             problem: None,
+            details: false,
             update: Update::Idle,
             open: false,
             _checks: cx.spawn(async |this, cx| check_hourly(this, cx).await),
@@ -159,12 +194,12 @@ impl CliVersion {
         self.install_command = checked.install_command;
         match checked.found {
             Ok((install, latest)) => {
-                self.problem = latest.as_ref().err().map(|error| format!("{error:#}"));
+                self.problem = latest.as_ref().err().map(Problem::unchecked);
                 self.latest = latest.ok();
                 self.install = Some(install);
             }
             Err(error) => {
-                self.problem = Some(format!("{error:#}"));
+                self.problem = Some(Problem::of(&error));
                 if self.missing {
                     self.install = None;
                 }
@@ -172,7 +207,7 @@ impl CliVersion {
         }
         let setup = self.missing.then(|| match &self.update {
             Update::Running => Setup::Installing,
-            Update::Failed(why) => Setup::Failed(why.clone()),
+            Update::Failed(why) => Setup::Failed(why.words.clone()),
             Update::Idle | Update::Done => Setup::Missing,
         });
         cx.emit(CliVersionEvent::Setup(setup));
@@ -210,8 +245,9 @@ impl CliVersion {
             let checked = check.await;
             let _ = this.update(cx, |this, cx| {
                 this.update = match result {
+                    Ok(()) if !checked.installed => Update::Failed(unfinished(this.cli.title())),
                     Ok(()) => Update::Done,
-                    Err(error) => Update::Failed(format!("{error:#}")),
+                    Err(error) => Update::Failed(Problem::of(&error)),
                 };
                 this.show(checked, cx);
             });
@@ -219,12 +255,30 @@ impl CliVersion {
         cx.notify();
     }
 
+    fn toggle_details(&mut self, cx: &mut Context<Self>) {
+        self.details = !self.details;
+        cx.notify();
+    }
+
     fn set_open(&mut self, open: bool, cx: &mut Context<Self>) {
         self.open = open;
+        self.details &= open;
         if !open && matches!(self.update, Update::Done | Update::Failed(_)) {
             self.update = Update::Idle;
         }
         cx.notify();
+    }
+}
+
+/// The install command of `title` ran to its end, and the program is still
+/// not found.
+fn unfinished(title: &str) -> Problem {
+    Problem {
+        words: format!(
+            "The install did not finish, or put {title} where Vortex does not look. \
+             Install again, or choose its path."
+        ),
+        details: None,
     }
 }
 
@@ -270,6 +324,7 @@ impl Render for CliVersion {
             install_command: self.install_command.clone(),
             latest: self.latest.clone(),
             problem: self.problem.clone(),
+            details: self.details,
             update: self.update.clone(),
             behind: match (&self.install, &self.behind) {
                 (Some(install), Some(count)) => count(&install.version, cx),
@@ -292,3 +347,6 @@ impl Render for CliVersion {
             .into_any_element()
     }
 }
+
+#[cfg(test)]
+mod tests;

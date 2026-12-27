@@ -7,7 +7,8 @@ use anyhow::bail;
 
 use crate::{
     Cli,
-    install::{locate, run, shown},
+    install::locate,
+    running::{run, shown},
 };
 
 /// Where Homebrew puts itself, for a Vortex started without it on `PATH`.

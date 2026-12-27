@@ -5,15 +5,12 @@
 use std::path::PathBuf;
 
 use anyhow::Context as _;
-use vortex_agent::{Cli, Method, Program, fetch, parse_version};
+use vortex_agent::{Cli, Method, Program, fetch, parse_version, piped_script};
 
 const RELEASES: &str = "https://downloads.claude.ai/claude-code-releases";
 /// The native installer, as Claude Code's own setup page gives it.
-const INSTALL_SCRIPT: &str = if cfg!(windows) {
-    "irm https://claude.ai/install.ps1 | iex"
-} else {
-    "curl -fsSL https://claude.ai/install.sh | bash"
-};
+const INSTALL_SCRIPT: &str = "https://claude.ai/install.sh";
+const WINDOWS_INSTALL: &str = "irm https://claude.ai/install.ps1 | iex";
 
 pub struct ClaudeCli {
     program: Program,
@@ -62,11 +59,10 @@ impl Cli for ClaudeCli {
     fn installer(&self) -> Option<(PathBuf, Vec<String>)> {
         if cfg!(windows) {
             let args = ["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command"];
-            let args = args.into_iter().chain([INSTALL_SCRIPT]).map(str::to_owned);
+            let args = args.into_iter().chain([WINDOWS_INSTALL]).map(str::to_owned);
             return Some(("powershell".into(), args.collect()));
         }
-        let args = vec!["-c".to_owned(), INSTALL_SCRIPT.to_owned()];
-        Some(("/bin/sh".into(), args))
+        Some(piped_script(INSTALL_SCRIPT))
     }
 }
 

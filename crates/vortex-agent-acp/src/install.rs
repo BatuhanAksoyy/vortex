@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 
 use anyhow::Context as _;
-use vortex_agent::{Cli, Method, Program, fetch, parse_version};
+use vortex_agent::{Cli, Method, Program, fetch, parse_version, piped_script};
 
 use crate::Agent;
 
@@ -68,8 +68,7 @@ impl Cli for AcpCli {
 
     fn installer(&self) -> Option<(PathBuf, Vec<String>)> {
         if self.agent == Agent::Antigravity {
-            let script = format!("curl -fsSL {ANTIGRAVITY_INSTALLER} | bash");
-            return Some(("bash".into(), vec!["-c".to_owned(), script]));
+            return Some(piped_script(ANTIGRAVITY_INSTALLER));
         }
         let brew = Program::new("brew", &[]).path();
         if brew.is_absolute() {
