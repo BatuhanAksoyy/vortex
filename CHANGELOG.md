@@ -1,5 +1,62 @@
 # Changelog
 
+## 1.15.0 — 2026-12-27
+
+### Added
+
+- After each turn, a strip names the files it changed. Review shows only
+  that turn's lines, Undo puts them back and Redo does them again. A file
+  changed since is asked about first.
+- An agent's own step list stands over the message box, with the step it is
+  at, and on the phone.
+- `@` in a message lists the project's files, and Claude Code's subagents
+  as `@agent-…`.
+- The system tells you when an agent waits for you or finishes while you
+  look elsewhere. A setting turns each off.
+- Three layouts, Sessions, Review and Web, on Ctrl+K and 1, 2 or 3. The
+  same keys go back, and "Save layout as…" keeps your own.
+- Sessions can be archived, and a tab closed and deleted in one step. Rows
+  with the same name say how long they are and what came last.
+- An MCP panel for Claude Code says which servers run and why one does not,
+  tries again and turns one off.
+- The subagents page lists the types Claude Code can start, and sets a
+  type's model or makes a new type.
+- Skills can be searched, read, opened and written into the message.
+- The context panel compacts, or goes on in a new session. The phone can
+  compact too.
+- Agents can open a file at a line, show the changes, and list, show or
+  start sessions. Starting one always asks you.
+- Settings for less motion, and for Enter to break the line instead of
+  sending.
+- Pictures that Codex draws show in the session.
+- The phone can close a session. Press Update the relay in Vortex to get
+  what is new on the phone.
+
+### Changed
+
+- It is a "session" everywhere, no longer also a chat or a conversation,
+  and labels are in sentence case. "Start over" empties a tab.
+- A plan can be agreed to with or without a question at each edit, or
+  worked on further.
+- "Don't ask again" can be for that one command only. Claude Code's
+  settings page lists what you have allowed, and takes it back.
+- A waiting message can be moved, and comes back to its place once edited.
+- Codex reads `CLAUDE.md` in a project that has no `AGENTS.md`.
+
+### Fixed
+
+- A Claude Code session opened again no longer misses steps the agent took
+  at the same time as others.
+- Main buttons and warnings can be read in every theme.
+- Removing a hook the project shares asks first, and any removal can be
+  undone.
+- An install that fails says why, and the version panel says in plain words
+  that it could not look for a newer one.
+- When Claude declines and another model answers, the session says so and
+  shows the model in use.
+- The bars of the panels line up, the settings window is as tall as it
+  needs to be, and a dragged tab shows its session's name.
+
 ## 1.14.0 — 2026-12-25
 
 ### Added
