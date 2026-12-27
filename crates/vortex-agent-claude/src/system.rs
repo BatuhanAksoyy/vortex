@@ -50,6 +50,11 @@ pub fn events(
             at: Some(SystemTime::now() + Duration::from_millis(retry_delay_ms)),
         })),
         wire::System::Informational { content, level } => said(content, &level),
+        wire::System::ModelRefusalFallback {
+            content,
+            fallback_model,
+            scope,
+        } => return another_answers(&content, fallback_model, &scope),
         wire::System::ThinkingTokens {
             estimated_tokens_delta,
         } => (estimated_tokens_delta > 0)
@@ -84,6 +89,16 @@ fn said(content: String, level: &str) -> Option<AgentEvent> {
         "warning" | "error" => Some(AgentEvent::Warning(content)),
         _ => Some(AgentEvent::Note(content)),
     }
+}
+
+/// The model declined, and `model` answers in its place: a subagent's or a
+/// side question's only then, else for good.
+fn another_answers(why: &str, model: String, scope: &str) -> Vec<AgentEvent> {
+    // After the reason comes the kind of refusal, as a code.
+    let why = why.split("\n\n").next().unwrap_or_default().trim();
+    let told = (!why.is_empty()).then(|| AgentEvent::Warning(why.to_owned()));
+    let changed = (scope != "local").then_some(AgentEvent::ModelChanged(model));
+    told.into_iter().chain(changed).collect()
 }
 
 /// What the session starts without though it is set up, in one line. A

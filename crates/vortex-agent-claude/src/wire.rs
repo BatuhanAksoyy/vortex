@@ -66,6 +66,13 @@ pub enum System {
         #[serde(default)]
         level: String,
     },
+    /// The model declined and another answers, once where `scope` is `local`.
+    ModelRefusalFallback {
+        content: String,
+        fallback_model: String,
+        #[serde(default)]
+        scope: String,
+    },
     /// Sent when the session's state changes, e.g. its permission mode,
     /// or while it compacts the conversation: `compacting`, repeated as
     /// it goes on, then none with how it went in `compact_result`.

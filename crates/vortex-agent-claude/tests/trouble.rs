@@ -12,9 +12,9 @@ mod trouble {
 
     use super::common::output_lines;
 
-    fn events() -> Vec<AgentEvent> {
+    fn events(name: &str) -> Vec<AgentEvent> {
         let mut translator = Translator::default();
-        output_lines("trouble")
+        output_lines(name)
             .iter()
             .flat_map(|line| translator.on_line(line))
             .collect()
@@ -22,7 +22,7 @@ mod trouble {
 
     #[test]
     fn a_server_that_does_not_answer_is_told_while_the_cli_asks_again() {
-        let events = events();
+        let events = events("trouble");
         let causes: Vec<_> = events
             .iter()
             .filter_map(|event| match event {
@@ -39,7 +39,7 @@ mod trouble {
 
     #[test]
     fn what_did_not_load_is_told_once() {
-        let events = events();
+        let events = events("trouble");
         let warnings: Vec<&str> = events
             .iter()
             .filter_map(|event| match event {
@@ -57,7 +57,23 @@ mod trouble {
     #[test]
     fn a_hooks_word_to_the_user_reaches_them() {
         let note = AgentEvent::Note("UserPromptSubmit says: the disk is nearly full".into());
-        assert!(events().contains(&note));
+        assert!(events("trouble").contains(&note));
+    }
+
+    #[test]
+    fn a_model_that_declined_gives_way_to_another() {
+        let events = events("refusal");
+        let place = |event: &AgentEvent| events.iter().position(|it| it == event);
+        let note = "Sonnet 5.5's safeguards stopped the response above · continuing once with \
+                    that noted";
+        let tried_again = place(&AgentEvent::Note(note.into())).unwrap();
+        let changed = place(&AgentEvent::ModelChanged("claude-sonnet-5".into())).unwrap();
+        assert!(tried_again < changed);
+        let AgentEvent::Warning(why) = &events[changed - 1] else {
+            panic!("{:?}", events[changed - 1]);
+        };
+        assert!(why.contains("Sonnet 5 is answering instead"), "{why}");
+        assert!(!why.contains("Details"), "{why}");
     }
 
     #[test]

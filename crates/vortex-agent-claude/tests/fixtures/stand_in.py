@@ -2,7 +2,8 @@
 """A stand-in for the Messages API, for what a real server says only on a bad
 day. `serve(plan)` answers each streamed request with the next step of `plan`:
 a string is the reply's text, a list the tools the model calls, each a
-(name, input) pair, a dict {"status", "type", "message"} an error."""
+(name, input) pair, a dict {"status", "type", "message"} an error, and a dict
+{"refused"} the start of a reply that the model's safeguards then stop."""
 
 import http.server
 import itertools
@@ -23,6 +24,8 @@ def blocks(step):
 
 
 def events(step):
+    refused = isinstance(step, dict)
+    step = step["refused"] if refused else step
     yield {"type": "message_start", "message": {
         "id": f"msg_stand_in_{next(CALLS):02}", "type": "message", "role": "assistant", "model": "claude-stand-in",
         "content": [], "stop_reason": None, "stop_sequence": None,
@@ -32,7 +35,11 @@ def events(step):
         yield {"type": "content_block_delta", "index": index, "delta": delta}
         yield {"type": "content_block_stop", "index": index}
     why = "end_turn" if isinstance(step, str) else "tool_use"
-    yield {"type": "message_delta", "delta": {"stop_reason": why, "stop_sequence": None},
+    delta = {"stop_reason": why, "stop_sequence": None}
+    if refused:
+        delta = {"stop_reason": "refusal", "stop_sequence": None,
+                 "stop_details": {"type": "refusal", "category": "cyber", "explanation": "Stood in for."}}
+    yield {"type": "message_delta", "delta": delta,
            "usage": {"output_tokens": 3}}
     yield {"type": "message_stop"}
 
@@ -53,7 +60,7 @@ def serve(plan):
                 self.answer(404, {"type": "error", "error": {"type": "not_found_error", "message": "none"}})
                 return
             step = steps.pop(0) if steps and body.get("stream") else "ok"
-            if isinstance(step, dict):
+            if isinstance(step, dict) and "status" in step:
                 self.answer(step["status"], {"type": "error", "error": {
                     "type": step["type"], "message": step["message"]}})
                 return

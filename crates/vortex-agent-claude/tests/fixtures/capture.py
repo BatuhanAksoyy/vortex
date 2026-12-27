@@ -8,7 +8,7 @@ usage: capture.py <case> <out.jsonl>
         | running | attach | followup | models | suggestion | thinking | recap
         | nested | stop | background | compact | advisor | queued | aside
         | chrome | trouble | tasks | todos | mcp
-        | types
+        | types | refusal
         | signed_out
 
 "background" has the model start a short shell command in the background and
@@ -118,6 +118,8 @@ usage and needs no account. It starts with an MCP server and a plugin that
 cannot load and a hook that has something to tell, and sends two messages: the
 server is overloaded once before it answers the first, and refuses the
 second's sign-in twice, with one retry allowed.
+"refusal" talks to the same stand-in, whose replies the model's safeguards
+stop twice, so the CLI has another model answer from then on.
 "tasks" talks to the same stand-in, whose model writes its steps down with
 TaskCreate, ticks them off with TaskUpdate and drops the last one. "todos" does
 it with TodoWrite, which the CLI offers in place of the task tools when told so.
@@ -163,6 +165,7 @@ PROMPTS = {
     "chrome": "Open https://example.com with the mcp__claude-in-chrome__navigate tool, then reply with the single word done.",
     "advisor": "Consult the advisor tool once about whether a function named add should take two numbers or a list. Then reply with one sentence saying what it advised.",
     "trouble": "Reply with the single word ok.",
+    "refusal": "Add an offline queue.",
     "tasks": "Add an offline queue.",
     "todos": "Add an offline queue.",
     "plan": "Plan how to create the file vortex-plan.txt containing the word hi. Keep the plan to one sentence and present it right away without exploring, then carry it out.",
@@ -251,7 +254,7 @@ if case == "signed_out":
     env = {"PATH": env["PATH"], "HOME": os.path.abspath("home")}
 if case == "login":
     env["CLAUDE_SECURESTORAGE_CONFIG_DIR"] = os.path.abspath("credentials")
-STAND_IN = ("trouble", "tasks", "todos", "mcp", "types")
+STAND_IN = ("trouble", "tasks", "todos", "mcp", "types", "refusal")
 if case in STAND_IN:
     import stand_in
     refused = {"status": 401, "type": "authentication_error", "message": "invalid x-api-key"}
@@ -275,6 +278,8 @@ if case in STAND_IN:
                   [("TaskUpdate", {"taskId": "3", "status": "deleted"}), ("TaskList", {})], "done"],
         "mcp": [],
         "types": [],
+        # The CLI has the model try once more, then another take over.
+        "refusal": [{"refused": "I will"}, {"refused": "I will"}, "Done."],
         "todos": [todos("in_progress", "pending"), todos("completed", "in_progress"),
                   todos("completed", "completed"), "done"],
     }
@@ -416,6 +421,7 @@ proc = subprocess.Popen(
     + (["--thinking-display", "summarized"] if case == "thinking" else [])
     + (["--model", "sonnet", "--settings", json.dumps({"advisorModel": "opus"})]
        if case == "advisor" else [])
+    + (["--model", "claude-sonnet-5-5"] if case == "refusal" else [])
     + (["--settings", json.dumps({"disableAllHooks": True})] if case == "settings" else [])
     + (["--chrome"] if case == "chrome" else [])
     + (["--mcp-config", "mcp.json"] if case in ("trouble", "mcp") else [])
