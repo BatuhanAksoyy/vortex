@@ -43,6 +43,23 @@ mod controls {
     }
 
     #[test]
+    fn the_kinds_of_subagents_come_with_the_start() {
+        let events = translate_after(&mut Translator::default(), "types");
+        let Some(AgentEvent::Ready(info)) = events.first() else {
+            panic!("{events:?}");
+        };
+        let model = |name: &str| {
+            let kind = info.agent_types.iter().find(|kind| kind.name == name);
+            kind.expect(name).model.as_deref()
+        };
+        assert_eq!(model("reviewer"), Some("haiku"));
+        assert_eq!(model("spelling"), None, "it has none of its own");
+        assert_eq!(model("Plan"), None, "the chat's, by its other word");
+        let reviewer = info.agent_types.iter().find(|it| it.name == "reviewer");
+        assert_eq!(reviewer.unwrap().description, "Reviews a change.");
+    }
+
+    #[test]
     fn controls_are_sent_as_recorded_and_their_replies_translated() {
         let mut translator = Translator::default();
         let sent: Vec<_> = [

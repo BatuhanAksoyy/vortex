@@ -6,8 +6,9 @@
 use std::{collections::HashMap, time::SystemTime};
 
 use vortex_agent::{
-    Account, AgentEvent, ContextUsage, Effort, Limited, McpServer, ModelOption, PermissionMode,
-    SessionCommand, SlashCommand, SpentTokens, Step, ToolServer, TurnOutcome, Usage,
+    Account, AgentEvent, AgentType, ContextUsage, Effort, Limited, McpServer, ModelOption,
+    PermissionMode, SessionCommand, SlashCommand, SpentTokens, Step, ToolServer, TurnOutcome,
+    Usage,
 };
 
 use crate::{prompt_cache::PromptCache, spent::Spent};
@@ -51,6 +52,8 @@ pub struct AgentState {
     /// account id; `None` is the usual sign-in.
     left_accounts: HashMap<Option<String>, (Usage, Option<SystemTime>)>,
     commands: Vec<SlashCommand>,
+    /// The kinds of subagents this session can start.
+    agent_types: Vec<AgentType>,
     /// As it last listed them, Vortex's own included.
     mcp: Vec<McpServer>,
     /// What the agent set out to do in this conversation, step by step.
@@ -69,6 +72,7 @@ impl AgentState {
                 self.account.clone_from(&info.account);
                 self.signed_out = info.signed_out;
                 self.commands.clone_from(&info.commands);
+                self.agent_types.clone_from(&info.agent_types);
             }
             // Signed in meanwhile, outside Vortex.
             AgentEvent::TurnEnded(TurnOutcome::Completed) => {
@@ -177,6 +181,10 @@ impl AgentState {
 
     pub fn steps(&self) -> &[Step] {
         &self.steps
+    }
+
+    pub fn agent_types(&self) -> &[AgentType] {
+        &self.agent_types
     }
 
     /// The slash commands the agent runs, as it last listed them.

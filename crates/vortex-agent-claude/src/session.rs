@@ -11,8 +11,8 @@ use vortex_sys::NoConsole as _;
 use anyhow::Context as _;
 use async_process::{Command, Stdio};
 use vortex_agent::{
-    AgentBackend, Deletion, FoundSession, Lifespan, OneShot, PastMessage, PastSession, Pending,
-    Session, SessionSpec, SignIn,
+    AgentBackend, Deletion, FoundSession, Lifespan, OneShot, OwnTypes, PastMessage, PastSession,
+    Pending, Session, SessionSpec, SignIn,
 };
 
 use crate::{cli_edit::CliEditor, control, history, sign_in, tool_server};
@@ -227,6 +227,25 @@ impl AgentBackend for ClaudeBackend {
 
     fn skill_file(&self, cwd: &Path, skill: &vortex_agent::Skill) -> Option<PathBuf> {
         crate::skill_file::find(cwd, self.config.as_deref(), skill)
+    }
+
+    fn own_agent_types(&self, cwd: &Path) -> Pending<OwnTypes> {
+        let (cwd, config) = (cwd.to_path_buf(), self.config.clone());
+        let all_on = self.subagent_model.borrow().clone();
+        Box::pin(async move {
+            Ok(OwnTypes {
+                types: crate::agent_types::find(&cwd, config.as_deref()),
+                all_on: (!all_on.is_empty()).then_some(all_on),
+            })
+        })
+    }
+
+    fn set_type_model(&self, file: PathBuf, model: Option<String>) -> Pending<()> {
+        Box::pin(async move { crate::agent_types::set_model(&file, model.as_deref()) })
+    }
+
+    fn new_agent_type(&self, cwd: &Path, name: &str) -> anyhow::Result<PathBuf> {
+        crate::agent_types::make(cwd, name)
     }
 
     fn search_sessions(&self, cwd: &Path, words: &str) -> Pending<Vec<FoundSession>> {

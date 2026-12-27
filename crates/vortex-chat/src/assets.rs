@@ -46,6 +46,7 @@ gpui_kit::assets::icon_assets!(
         Image,
         Keyboard,
         ListFilter,
+        ListTree,
         Lock,
         Maximize,
         MessageSquare,

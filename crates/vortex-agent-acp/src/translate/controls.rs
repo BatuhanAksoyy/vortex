@@ -63,6 +63,7 @@ impl Translator {
                     account: None,
                     signed_out: false,
                     commands: Vec::new(),
+                    ..SessionInfo::default()
                 }),
                 AgentEvent::EffortChanged(self.effort),
             ],

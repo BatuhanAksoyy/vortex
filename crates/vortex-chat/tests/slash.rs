@@ -36,6 +36,7 @@ mod slash {
                     command("context", "", &[]),
                     command("clear", "[name]", &["reset", "new"]),
                 ],
+                ..SessionInfo::default()
             }),
         );
         harness.commands();

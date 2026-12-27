@@ -147,6 +147,7 @@ fn ready() -> AgentEvent {
         }),
         signed_out: false,
         commands: preview_commands(),
+        ..SessionInfo::default()
     })
 }
 

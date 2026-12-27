@@ -9,7 +9,7 @@ use vortex_agent::{
     PermissionMode, SessionInfo, SlashCommand,
 };
 
-use crate::{account::WireAccount, wire::WireCommand};
+use crate::{account::WireAccount, agent_types, wire::WireCommand};
 
 /// What a sent request asked for, so its reply can be read.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -93,6 +93,8 @@ struct Initialized {
     account: Option<WireAccount>,
     #[serde(default)]
     commands: Vec<WireCommand>,
+    #[serde(default)]
+    agents: Vec<agent_types::WireType>,
 }
 
 #[derive(Deserialize)]
@@ -180,6 +182,11 @@ fn ready(response: Value) -> Option<AgentEvent> {
             .is_some_and(WireAccount::is_signed_out),
         account: init.account.and_then(WireAccount::known),
         commands: slash_commands(init.commands),
+        agent_types: init
+            .agents
+            .into_iter()
+            .map(agent_types::WireType::kind)
+            .collect(),
     }))
 }
 

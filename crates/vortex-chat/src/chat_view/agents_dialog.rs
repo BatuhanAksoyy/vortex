@@ -10,6 +10,7 @@ mod detail;
 mod list;
 mod map;
 pub(super) mod tree;
+mod types;
 
 use gpui_kit::prelude::*;
 use gpui_kit::{
@@ -44,6 +45,8 @@ enum Page {
     Card(Option<EntryId>),
     /// The agent's, opened from its card.
     Transcript(EntryId),
+    /// The kinds there are, beside the list.
+    Types,
 }
 
 pub struct AgentsDialog {
@@ -56,6 +59,7 @@ pub struct AgentsDialog {
     held: Vec<EntryId>,
     page: Page,
     sections: card::Sections,
+    types: types::Types,
     _chat_changed: Subscription,
 }
 
@@ -66,8 +70,9 @@ impl AgentsDialog {
             focus: cx.focus_handle(),
             selected: shown,
             held: Vec::new(),
-            page: Page::List,
+            page: shown.map_or(Page::Types, |_| Page::List),
             sections: card::Sections::default(),
+            types: types::Types::default(),
             _chat_changed: cx.observe(chat, |this, chat, cx| {
                 this.follow(chat.read(cx).transcript.subagents());
                 cx.notify();
@@ -77,6 +82,12 @@ impl AgentsDialog {
 
     pub fn focus_handle(&self) -> FocusHandle {
         self.focus.clone()
+    }
+
+    /// Whether the conversation started no subagent yet.
+    fn is_empty(&self, cx: &Context<Self>) -> bool {
+        let chat = self.chat.upgrade();
+        chat.is_none_or(|chat| chat.read(cx).transcript.subagents().len() == 0)
     }
 
     /// Another conversation has other subagents.
@@ -132,7 +143,8 @@ impl AgentsDialog {
     pub(super) fn back(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         match self.page {
             Page::List => self.close(window, cx),
-            Page::Map => self.go(Page::List, window, cx),
+            Page::Types if self.is_empty(cx) => self.close(window, cx),
+            Page::Map | Page::Types => self.go(Page::List, window, cx),
             Page::Card(_) => self.go(Page::Map, window, cx),
             Page::Transcript(id) => self.go(Page::Card(Some(id)), window, cx),
         }
@@ -205,6 +217,7 @@ impl Render for AgentsDialog {
             Page::List => self.list_page(chat, beside, cx),
             Page::Map | Page::Card(_) => map::render(chat, cx),
             Page::Transcript(id) => self.transcript_page(id, chat, cx),
+            Page::Types => self.types_page(chat, cx),
         };
         let card = match self.page {
             Page::Card(id) => card::render(id, chat, &self.chat, self.sections, cx),
@@ -230,8 +243,9 @@ impl AgentsDialog {
             .iter()
             .map(|row| list::list_row(*row, selected.map(|agent| agent.id), cx))
             .collect();
+        let typed = chat.backend.features().extensions;
         let detail = selected.map(|agent| detail::render(agent, chat, &self.chat, cx));
-        let list = list::list(rows, subagent_view::summary(agents), beside, cx);
+        let list = list::list(rows, subagent_view::summary(agents), (beside, typed), cx);
         if beside {
             list::stacked(list, detail).into_any_element()
         } else {

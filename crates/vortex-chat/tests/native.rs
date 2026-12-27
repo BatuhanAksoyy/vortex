@@ -40,6 +40,7 @@ mod native {
             account: None,
             signed_out: false,
             commands: vec![command("usage"), command("model"), command("compact")],
+            ..SessionInfo::default()
         })
     }
 

@@ -132,6 +132,7 @@ def initialize_reply(response):
     return {
         "commands": sample_commands(response.get("commands", [])),
         "models": [m for m in response.get("models", []) if m.get("value") in ("default", "sonnet", "haiku")],
+        "agents": response.get("agents", []),
         "account": redact_account(response.get("account")),
         "current_permission_mode": response.get("current_permission_mode"),
         "claude_code_version": response.get("claude_code_version"),

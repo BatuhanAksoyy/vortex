@@ -350,6 +350,7 @@ impl Translator {
             account: read.account,
             signed_out: read.signed_out,
             commands: crate::commands::slash_commands(),
+            ..SessionInfo::default()
         }))
     }
 }

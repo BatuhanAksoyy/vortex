@@ -32,6 +32,7 @@ mod usage {
             }),
             signed_out: false,
             commands: Vec::new(),
+            ..SessionInfo::default()
         })
     }
 

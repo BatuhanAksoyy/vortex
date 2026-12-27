@@ -1,5 +1,5 @@
 //! The `@` menu above the composer: the project's files and folders that
-//! match the path being typed, driven from the keyboard like the `/` menu
+//! match the path being typed, and the kinds of subagents, driven from the keyboard like the `/` menu
 //! (see `menu_keys`). A picked one is named in the message, which is how
 //! the agents' own terminals take it.
 
@@ -21,6 +21,29 @@ use crate::{mention, scale::ScaledText as _};
 /// a folder's.
 pub type FindFiles = Rc<dyn Fn(&str, &App) -> Vec<String>>;
 
+/// What an `@` can name.
+#[derive(Clone)]
+enum Named {
+    /// By its path.
+    File(String),
+    /// A kind of subagent, which the agent then starts for the message.
+    Type { name: String, description: String },
+}
+
+impl Named {
+    /// How a kind of subagent is told from a file.
+    fn of_type(name: &str) -> String {
+        format!("agent-{name}")
+    }
+
+    fn word(&self) -> String {
+        match self {
+            Self::File(path) => path.clone(),
+            Self::Type { name, .. } => Self::of_type(name),
+        }
+    }
+}
+
 /// What the menu lists and which row is chosen.
 #[derive(Default)]
 pub(super) struct MentionMenu {
@@ -28,7 +51,7 @@ pub(super) struct MentionMenu {
     /// The word being typed, `None` where it is no mention.
     word: Option<Range<usize>>,
     typed: String,
-    found: Vec<String>,
+    found: Vec<Named>,
     selected: usize,
     /// Escape closes the menu until something else is typed.
     dismissed: bool,
@@ -36,7 +59,7 @@ pub(super) struct MentionMenu {
 }
 
 impl MentionMenu {
-    fn shown(&self) -> &[String] {
+    fn shown(&self) -> &[Named] {
         if self.dismissed || self.word.is_none() {
             &[]
         } else {
@@ -66,12 +89,55 @@ impl ChatView {
             return;
         }
         let find = self.typing.mentions.find.clone();
-        self.typing.mentions.found = find.map_or_else(Vec::new, |find| find(typed, cx));
+        let files = find.map_or_else(Vec::new, |find| find(typed, cx));
+        let mut named = self.types_named(typed);
+        named.extend(files.into_iter().map(Named::File));
+        self.typing.mentions.found = named;
         typed.clone_into(&mut self.typing.mentions.typed);
         self.typing.mentions.selected = 0;
         self.typing.mentions.dismissed = false;
         self.typing.mentions.scroll.scroll_to_item(0);
         cx.notify();
+    }
+
+    /// The kinds of subagents whose name starts as `typed`; all of them once
+    /// it is `agent`, and none before anything is typed.
+    fn types_named(&self, typed: &str) -> Vec<Named> {
+        let typed = typed.to_lowercase();
+        let starts = |name: &str| {
+            let name = name.to_lowercase();
+            name.starts_with(&typed) || Named::of_type(&name).starts_with(&typed)
+        };
+        let all = self.agent.agent_types().iter();
+        all.filter(|kind| !typed.is_empty() && starts(&kind.name))
+            .map(|kind| Named::Type {
+                name: kind.name.clone(),
+                description: kind.description.clone(),
+            })
+            .collect()
+    }
+
+    /// Writes the kind of subagent `name` in the message box, after what is
+    /// in it.
+    pub(super) fn name_agent_type(
+        &mut self,
+        name: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.composer.update(cx, |composer, cx| {
+            let written = composer.value();
+            let space = if written.is_empty() || written.ends_with(char::is_whitespace) {
+                ""
+            } else {
+                " "
+            };
+            let text = format!("{written}{space}@{} ", Named::of_type(name));
+            let end = text.len();
+            composer.replace_all(text, window, cx);
+            composer.set_selected_range(end..end, cx);
+            composer.focus(window, cx);
+        });
     }
 
     /// Moves the choice by `step` rows; `false` when the menu is closed.
@@ -102,10 +168,10 @@ impl ChatView {
             .shown()
             .get(self.typing.mentions.selected)
             .cloned();
-        let Some(path) = chosen else {
+        let Some(chosen) = chosen else {
             return false;
         };
-        self.mention(&path, window, cx);
+        self.mention(&chosen.word(), window, cx);
         true
     }
 
@@ -139,8 +205,8 @@ impl ChatView {
         if found.is_empty() {
             return None;
         }
-        let rows = found.iter().enumerate().map(|(index, path)| {
-            Self::mention_row(path, index == self.typing.mentions.selected, cx)
+        let rows = found.iter().enumerate().map(|(index, named)| {
+            Self::mention_row(named, index == self.typing.mentions.selected, cx)
         });
         Some(
             menu_surface("chat-mentions", &self.typing.mentions.scroll, cx)
@@ -149,15 +215,22 @@ impl ChatView {
         )
     }
 
-    /// The name, then the folder it is in.
-    fn mention_row(path: &str, selected: bool, cx: &Context<Self>) -> impl IntoElement + use<> {
+    /// The name, then the folder a file is in or what a kind is for.
+    fn mention_row(named: &Named, selected: bool, cx: &Context<Self>) -> impl IntoElement + use<> {
         let theme = cx.theme();
-        let bare = path.trim_end_matches('/');
-        let (folder, name) = bare.rsplit_once('/').unwrap_or(("", bare));
-        let name = format!("{name}{}", &path[bare.len()..]);
-        let id = SharedString::from(format!("chat-mention-{path}"));
-        let picked = path.to_owned();
-        menu_row(id, SharedString::from(path.to_owned()), selected, cx)
+        let picked = named.word();
+        let (name, about) = match named {
+            Named::File(path) => {
+                let bare = path.trim_end_matches('/');
+                let (folder, name) = bare.rsplit_once('/').unwrap_or(("", bare));
+                (format!("{name}{}", &path[bare.len()..]), folder.to_owned())
+            }
+            Named::Type { name, description } => {
+                (format!("{name} (subagent)"), first_line(description))
+            }
+        };
+        let id = SharedString::from(format!("chat-mention-{picked}"));
+        menu_row(id, SharedString::from(picked.clone()), selected, cx)
             .child(div().flex_none().child(name))
             .child(
                 div()
@@ -166,10 +239,14 @@ impl ChatView {
                     .truncate()
                     .text_caption()
                     .text_color(theme.muted_foreground)
-                    .child(folder.to_owned()),
+                    .child(about),
             )
             .on_click(cx.listener(move |this, _, window, cx| {
                 this.mention(&picked, window, cx);
             }))
     }
+}
+
+fn first_line(text: &str) -> String {
+    text.lines().next().unwrap_or_default().to_owned()
 }

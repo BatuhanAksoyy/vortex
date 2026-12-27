@@ -2,6 +2,7 @@
 //! `vortex-agent-codex`) translates its own protocol into these types, so the UI
 //! never sees protocol details.
 
+mod agent_types;
 mod command;
 mod effort;
 mod event;
@@ -26,6 +27,7 @@ mod tool_call;
 mod tools;
 mod usage;
 
+pub use agent_types::{AgentType, OwnTypes, TypeSource};
 pub use command::{PermissionMode, SessionCommand};
 pub use effort::{Effort, PromptTokens, SpentTokens};
 pub use event::{AgentEvent, Compaction, TurnOutcome};
@@ -130,6 +132,25 @@ pub trait AgentBackend {
     /// Vortex does not know it.
     fn skill_file(&self, _cwd: &Path, _skill: &Skill) -> Option<PathBuf> {
         None
+    }
+
+    /// The kinds of subagents with files of their own that a session in
+    /// `cwd` finds.
+    fn own_agent_types(&self, _cwd: &Path) -> Pending<OwnTypes> {
+        Box::pin(async { Ok(OwnTypes::default()) })
+    }
+
+    /// Has the kind of subagent in `file` run on `model`, or with `None` on
+    /// the chat's own, in sessions started from now on.
+    fn set_type_model(&self, file: PathBuf, model: Option<String>) -> Pending<()> {
+        drop((file, model));
+        Box::pin(async { anyhow::bail!("this agent has no types Vortex can change") })
+    }
+
+    /// Makes the file of a new kind of subagent called `name` for the
+    /// project of `cwd`; an error is worded for the user.
+    fn new_agent_type(&self, _cwd: &Path, _name: &str) -> anyhow::Result<PathBuf> {
+        anyhow::bail!("This agent has no types of the user's own.")
     }
 
     /// Deletes stored conversation `session_id`; `None` for a harness that
@@ -287,6 +308,8 @@ pub struct SessionInfo {
     /// answered.
     pub signed_out: bool,
     pub commands: Vec<SlashCommand>,
+    /// The kinds of subagents it can start, those of its own too.
+    pub agent_types: Vec<AgentType>,
 }
 
 /// A command the agent runs itself when a message starts with `/name`.

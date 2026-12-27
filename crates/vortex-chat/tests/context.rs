@@ -33,14 +33,12 @@ mod context {
         harness.emit(
             cx,
             AgentEvent::Ready(SessionInfo {
-                models: Vec::new(),
                 mode: PermissionMode::AskBeforeEdits,
-                account: None,
-                signed_out: false,
                 commands: vec![SlashCommand {
                     name: "compact".into(),
                     ..SlashCommand::default()
                 }],
+                ..SessionInfo::default()
             }),
         );
         harness.type_and_send(cx, "write the parser");

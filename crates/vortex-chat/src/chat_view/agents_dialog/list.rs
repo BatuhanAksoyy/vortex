@@ -86,7 +86,7 @@ pub fn panels(
 pub fn list(
     rows: Vec<AnyElement>,
     summary: String,
-    beside: bool,
+    (beside, has_kinds): (bool, bool),
     cx: &Context<AgentsDialog>,
 ) -> AnyElement {
     let theme = cx.theme();
@@ -105,6 +105,11 @@ pub fn list(
         .row_icon(Lucide::Network)
         .tooltip("Show the Agent Map")
         .on_click(cx.listener(|this, _, window, cx| this.go(Page::Map, window, cx)));
+    let kinds = Button::new("chat-agent-types-show")
+        .ghost()
+        .row_icon(Lucide::ListTree)
+        .tooltip("Show the Subagent Types")
+        .on_click(cx.listener(|this, _, window, cx| this.show_types(window, cx)));
     v_flex()
         .id("chat-agents-list")
         .test_support()
@@ -120,6 +125,7 @@ pub fn list(
                 // The view's corner is over the list when nothing is right of it.
                 .when(beside, |this| this.pr(CORNER_ROOM))
                 .child(title)
+                .when(has_kinds, |this| this.child(kinds))
                 .child(map),
         )
         .children(rows)

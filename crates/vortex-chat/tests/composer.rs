@@ -38,6 +38,7 @@ mod composer {
             account: None,
             signed_out: false,
             commands: Vec::new(),
+            ..SessionInfo::default()
         })
     }
 

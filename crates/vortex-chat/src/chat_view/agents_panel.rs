@@ -35,12 +35,13 @@ impl ChatView {
             theme.muted_foreground
         };
         let label = format!("Agents {running}");
+        let typed = self.backend.features().extensions;
         Button::new("chat-agents")
             .ghost()
             .control_valued(gpui_kit::assets::IconName::Bot, running.to_string(), label)
             .text_color(color)
-            .tooltip(tooltip(running, total))
-            .disabled(total == 0)
+            .tooltip(tooltip(running, total, typed))
+            .disabled(total == 0 && !typed)
             .on_click(cx.listener(|this, _, window, cx| this.open_agents(None, window, cx)))
     }
 
@@ -59,6 +60,11 @@ impl ChatView {
         };
         let shown = shown.or_else(first);
         let dialog = cx.new(|cx| AgentsDialog::new(&chat, shown, cx));
+        if shown.is_none() {
+            // Once this chat, which it asks, is let go of.
+            let dialog = dialog.clone();
+            window.defer(cx, move |_, cx| dialog.update(cx, AgentsDialog::read_types));
+        }
         let focus = dialog.read(cx).focus_handle();
         window.focus(&focus, cx);
         self.agents = Some(dialog);
@@ -111,8 +117,9 @@ impl ChatView {
 }
 
 /// How many subagents run, out of all the conversation started.
-fn tooltip(running: usize, total: usize) -> String {
+fn tooltip(running: usize, total: usize, typed: bool) -> String {
     match total {
+        0 if typed => "No subagents yet: show their types".to_owned(),
         0 => "No subagents yet".to_owned(),
         1 => format!("Subagents: {running} running of 1"),
         total => format!("Subagents: {running} running of {total}"),
@@ -125,8 +132,9 @@ mod tests {
 
     #[test]
     fn the_tooltip_says_how_many_run_of_all() {
-        assert_eq!(tooltip(0, 0), "No subagents yet");
-        assert_eq!(tooltip(1, 1), "Subagents: 1 running of 1");
-        assert_eq!(tooltip(0, 10), "Subagents: 0 running of 10");
+        assert_eq!(tooltip(0, 0, false), "No subagents yet");
+        assert_eq!(tooltip(0, 0, true), "No subagents yet: show their types");
+        assert_eq!(tooltip(1, 1, true), "Subagents: 1 running of 1");
+        assert_eq!(tooltip(0, 10, true), "Subagents: 0 running of 10");
     }
 }

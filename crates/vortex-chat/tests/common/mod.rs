@@ -35,6 +35,8 @@ pub struct Script {
     pub own_accounts: Option<Vec<Provider>>,
     /// How the backend hears a refusal, when not with the answer.
     pub refusals: Option<Refusals>,
+    /// The kinds of subagents with files, which picking a model changes.
+    pub types: vortex_agent::OwnTypes,
     /// The provider the latest sign-in was started for.
     pub connected: Option<Provider>,
 }
@@ -85,6 +87,20 @@ impl AgentBackend for FakeBackend {
         script.usage_asks.push(env);
         let usage = script.usage;
         Box::pin(async move { usage.ok_or_else(|| anyhow::anyhow!("no usage")) })
+    }
+
+    fn own_agent_types(&self, _: &Path) -> Pending<vortex_agent::OwnTypes> {
+        let types = self.0.borrow().types.clone();
+        Box::pin(async move { Ok(types) })
+    }
+
+    fn set_type_model(&self, file: std::path::PathBuf, model: Option<String>) -> Pending<()> {
+        for kind in &mut self.0.borrow_mut().types.types {
+            if kind.file.as_ref() == Some(&file) {
+                kind.model.clone_from(&model);
+            }
+        }
+        Box::pin(async { Ok(()) })
     }
 
     fn past_sessions(&self, _: &Path) -> Pending<Vec<PastSession>> {

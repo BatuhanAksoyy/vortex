@@ -8,6 +8,7 @@ usage: capture.py <case> <out.jsonl>
         | running | attach | followup | models | suggestion | thinking | recap
         | nested | stop | background | compact | advisor | queued | aside
         | chrome | trouble | tasks | todos | mcp
+        | types
         | signed_out
 
 "background" has the model start a short shell command in the background and
@@ -123,6 +124,8 @@ it with TodoWrite, which the CLI offers in place of the task tools when told so.
 "mcp" sends no prompt, in a config folder of its own: with one MCP server that
 answers and one that cannot start, it asks how they stand, turns the first off
 and on again, tries the second once more and asks again.
+"types" sends no prompt either: it asks what subagents the CLI can start in a
+project that has two of its own, one with a model.
 "running" sends no prompt, so it spends no usage: it starts a process and
 copies the record the CLI keeps of it under `<config>/sessions/` while it
 runs, which tells other clients the conversation is open.
@@ -248,7 +251,7 @@ if case == "signed_out":
     env = {"PATH": env["PATH"], "HOME": os.path.abspath("home")}
 if case == "login":
     env["CLAUDE_SECURESTORAGE_CONFIG_DIR"] = os.path.abspath("credentials")
-STAND_IN = ("trouble", "tasks", "todos", "mcp")
+STAND_IN = ("trouble", "tasks", "todos", "mcp", "types")
 if case in STAND_IN:
     import stand_in
     refused = {"status": 401, "type": "authentication_error", "message": "invalid x-api-key"}
@@ -271,6 +274,7 @@ if case in STAND_IN:
                   [("TaskUpdate", {"taskId": "9", "status": "completed"})],
                   [("TaskUpdate", {"taskId": "3", "status": "deleted"}), ("TaskList", {})], "done"],
         "mcp": [],
+        "types": [],
         "todos": [todos("in_progress", "pending"), todos("completed", "in_progress"),
                   todos("completed", "completed"), "done"],
     }
@@ -282,6 +286,12 @@ if case in STAND_IN:
 if case in ("tasks", "todos"):
     # The CLI leaves both out for the models that keep track by themselves.
     env.update(CLAUDE_CODE_ENABLE_TODO_TOOLS="1", CLAUDE_CODE_ENABLE_TASKS="0" if case == "todos" else "1")
+if case == "types":
+    os.makedirs(".claude/agents/checks", exist_ok=True)
+    with open(".claude/agents/reviewer.md", "w") as kind:
+        kind.write("---\nname: reviewer\ndescription: Reviews a change.\nmodel: haiku\n---\nYou review.\n")
+    with open(".claude/agents/checks/spelling.md", "w") as kind:
+        kind.write("---\nname: spelling\ndescription: Finds typos.\n---\nYou read closely.\n")
 if case == "mcp":
     with open("notes_server.py", "w") as server:
         server.write(NOTES_SERVER)
@@ -442,7 +452,7 @@ def send(obj):
     proc.stdin.flush()
 
 
-send({"type": "control_request", "request_id": "initialize" if case in ("controls", "commands", "skills", "hooks", "effort", "login", "models", "settings", "signed_out", "mcp") else "init-1",
+send({"type": "control_request", "request_id": "initialize" if case in ("controls", "commands", "skills", "hooks", "effort", "login", "models", "settings", "signed_out", "mcp", "types") else "init-1",
       "request": {"subtype": "initialize", "hooks": None}})
 # Ids follow Vortex's own scheme (`Translator::request_id`), so a replay can
 # issue the same commands and match the replies.
@@ -492,7 +502,7 @@ elif case == "mcp":
     time.sleep(5)
     request_id, request = MCP[0]
     send({"type": "control_request", "request_id": request_id, "request": request})
-elif case == "signed_out":
+elif case in ("signed_out", "types"):
     pass
 elif case == "login":
     send({"type": "control_request", "request_id": "vortex-login-1",
@@ -577,7 +587,7 @@ for line in proc.stdout:
             break
         if case == "skills" and msg["response"].get("request_id") == "vortex-skills-1":
             break
-        if case == "signed_out":
+        if case in ("signed_out", "types"):
             break
         if case == "models" and msg["response"].get("request_id") == "vortex-models-1":
             break

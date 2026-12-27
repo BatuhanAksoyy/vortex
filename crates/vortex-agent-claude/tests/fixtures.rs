@@ -11,7 +11,7 @@ mod fixtures {
 
     use super::common::{fixture_path, output_lines};
 
-    const FIXTURES: [&str; 22] = [
+    const FIXTURES: [&str; 23] = [
         "allow",
         "background",
         "edit",
@@ -34,6 +34,7 @@ mod fixtures {
         "tasks",
         "todos",
         "mcp",
+        "types",
     ];
 
     #[test]

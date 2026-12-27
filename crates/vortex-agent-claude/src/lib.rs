@@ -5,6 +5,7 @@
 //! a captured fixture under `tests/fixtures/`.
 
 mod account;
+mod agent_types;
 mod ask;
 mod cli_edit;
 mod control;
