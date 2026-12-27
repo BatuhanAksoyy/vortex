@@ -12,7 +12,7 @@ use std::{
 
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    Context, Entity, EventEmitter, Subscription, Task, Window,
+    Context, Entity, EventEmitter, Focusable as _, Subscription, Task, Window,
     component::{WindowExt, notification::Notification},
 };
 use vortex_chat::Quote;
@@ -341,14 +341,30 @@ impl Project {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let path = self.shown(path);
-        if let Ok(relative) = path.strip_prefix(&self.root) {
-            self.files_page
-                .update(cx, |files, cx| files.reveal(relative, cx));
-        }
+        self.open_as(Request::at(path, line), window, cx);
+    }
+
+    /// Opens what `request` asks for, below the folder as it was opened.
+    pub fn open_as(&mut self, mut request: Request, window: &mut Window, cx: &mut Context<Self>) {
+        request.path = self.shown(request.path);
         self.files_page.update(cx, |files, cx| {
-            files.open_in_editor(Request::at(path, line), window, cx);
+            if let Ok(relative) = request.path.strip_prefix(&self.root) {
+                files.reveal(relative, cx);
+            }
+            files.open_in_editor(request, window, cx);
         });
+    }
+
+    /// Whether the user's keys go to one of the pages.
+    pub fn has_keyboard(&self, window: &Window, cx: &gpui_kit::App) -> bool {
+        let editors = self.editors(cx);
+        let mut editors = editors.iter().map(|editor| editor.focus_handle(cx));
+        editors.any(|focus| focus.contains_focused(window, cx))
+            || self
+                .search_page
+                .focus_handle(cx)
+                .contains_focused(window, cx)
+            || self.git_page.read(cx).has_keyboard(window, cx)
     }
 }
 

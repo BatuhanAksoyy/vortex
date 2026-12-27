@@ -147,6 +147,9 @@ impl EditorPane {
             return false;
         };
         let document = self.tabs[ix].document.clone();
+        // Moving the editor's cursor focuses the editor.
+        let left = window.focused(cx);
+        let left = left.filter(|_| request.keyboard == Keyboard::LeftWhereItIs);
         document.update(cx, |document, cx| {
             if request.preview {
                 document.set_preview(true, cx);
@@ -154,6 +157,9 @@ impl EditorPane {
                 document.go_to(spot, window, cx);
             }
         });
+        if let Some(left) = left {
+            left.focus(window, cx);
+        }
         self.show_tab(ix, request.keyboard, window, cx);
         true
     }

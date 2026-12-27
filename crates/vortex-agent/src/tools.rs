@@ -15,7 +15,8 @@ pub struct ToolServer {
     pub commit_directives: Vec<String>,
     /// Every tool the server offers, by its own name.
     pub tools: Vec<String>,
-    /// The tools that run commands on the user's machine. The harness asks
+    /// The tools that run commands on the user's machine or start another
+    /// agent. The harness asks
     /// about them as it asks before a command of its own, so its permission
     /// mode and rules hold for them; the others run unasked.
     pub asking: Vec<String>,
@@ -36,7 +37,9 @@ impl ToolServer {
              how to do something in Vortex, look it up with mcp__{name}__vortex_help. A file \
              you name as `[main.rs](src/main.rs:12)` opens at that line when they click it. Start servers, watchers and other long-running \
              commands with mcp__{name}__terminal_run, in a terminal the user sees and can stop, \
-             rather than in the background."
+             rather than in the background. When they ask to see a file, the changes or another \
+             session, show it with mcp__{name}__open_file, mcp__{name}__show_changes or \
+             mcp__{name}__session_show."
         );
         if !self.commits {
             return told;

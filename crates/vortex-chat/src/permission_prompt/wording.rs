@@ -17,7 +17,7 @@ pub(crate) fn describe(request: &PermissionRequest, root: &Path, agent: &str) ->
     if let Some(changes) = changes(input) {
         return (several(&changes), String::new());
     }
-    if let Some(described) = terminal(request) {
+    if let Some(described) = terminal(request).or_else(|| session(request, agent)) {
         return described;
     }
     let text = |key: &str| input.get(key).and_then(Value::as_str);
@@ -181,6 +181,20 @@ fn name(folder: &str) -> &str {
 }
 
 /// Vortex's terminal tools, which type into a shell the user sees.
+/// Starting another agent, which works by itself on the user's limits.
+fn session(request: &PermissionRequest, agent: &str) -> Option<(String, String)> {
+    let text = |key: &str| request.input.get(key).and_then(Value::as_str);
+    let started = request.tool == "mcp__vortex__session_start";
+    started.then(|| {
+        let place = text("worktree").filter(|name| !name.trim().is_empty());
+        let place = place.map_or_else(String::new, |name| format!(" in a new worktree, {name}"));
+        (
+            format!("Allow {agent} to start another session{place}?"),
+            text("message").unwrap_or_default().to_owned(),
+        )
+    })
+}
+
 fn terminal(request: &PermissionRequest) -> Option<(String, String)> {
     let input = &request.input;
     let text = |key: &str| input.get(key).and_then(Value::as_str);

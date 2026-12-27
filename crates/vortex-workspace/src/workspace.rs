@@ -71,6 +71,7 @@ mod tabs;
 mod terminals;
 mod title;
 mod update_offer;
+mod window_tools;
 mod worktrees;
 
 pub(crate) use chat_look::apply as apply_chat_look;

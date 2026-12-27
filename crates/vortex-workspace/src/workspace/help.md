@@ -10,3 +10,4 @@ Where things are:
 - A phone is paired under Remote control in the activity bar: "Set Up Remote Control…" shows a code to scan.
 - Changes lists what differs from the last commit; a click shows a file's difference, and commit and push are there too.
 - The browser and the terminal open beside or under the chat; the settings' Layout page says where.
+- An agent can show the user a file, the changes or another session of the project, and start one, with its `open_file`, `show_changes`, `session_show` and `session_start` tools.

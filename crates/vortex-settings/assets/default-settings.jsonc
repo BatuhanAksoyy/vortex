@@ -70,11 +70,11 @@
     // Where a chat's buttons and meters sit, in order: the title bar, and
     // the composer's strip from its left and before the send button. One
     // left out is hidden. The chat's pencil button changes these by drag.
-    // Items: processes, account, usage, new_chat, attach, skills, hooks,
+    // Items: processes, account, usage, new_chat, attach, skills, hooks, mcp,
     // mode, model, effort, agents, tokens, cache, context.
     "toolbar": {
       "top": ["processes", "account", "usage", "new_chat"],
-      "bottom_start": ["attach", "skills", "hooks", "mode", "model", "effort"],
+      "bottom_start": ["attach", "skills", "hooks", "mcp", "mode", "model", "effort"],
       "bottom_end": ["agents", "tokens", "cache", "context"]
     },
     // "fuller" (the window nearer its limit), "session", "weekly" or "both".

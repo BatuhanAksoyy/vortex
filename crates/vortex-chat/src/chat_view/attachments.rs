@@ -94,6 +94,16 @@ impl ChatView {
         commands.try_send(SessionCommand::Send(message)).is_ok()
     }
 
+    /// Sends `text` as the first message, or leaves it in the box when it
+    /// cannot be sent now; `false` then.
+    pub fn begin(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let sent = self.submit(text.into(), window, cx);
+        if !sent {
+            self.put_in_box(text.to_owned(), window, cx);
+        }
+        sent
+    }
+
     /// Attaches `paths`: pictures by their contents, read in the
     /// background, and anything else by name.
     pub fn attach_paths(&mut self, paths: Vec<PathBuf>, cx: &mut Context<Self>) {

@@ -15,6 +15,7 @@ mod history;
 mod hunks;
 mod pictures;
 mod resolving;
+mod showing;
 mod sides;
 mod syncing;
 mod unread;
@@ -66,6 +67,9 @@ pub struct GitPage {
     repo: Entity<RepoStatus>,
     editors: [Entity<EditorPane>; 2],
     selected: Option<Change>,
+    /// A file asked for that git's last reading did not list, by its path
+    /// in the project.
+    wanted: Option<PathBuf>,
     /// The sections folded away.
     collapsed: HashSet<Area>,
     list_hidden: bool,
@@ -129,6 +133,7 @@ impl GitPage {
             repo,
             editors,
             selected: None,
+            wanted: None,
             collapsed: HashSet::new(),
             list_hidden: false,
             diff_hidden: false,
@@ -164,28 +169,15 @@ impl GitPage {
         crate::config::settings_at(self.repo.read(cx).project(), cx)
     }
 
-    /// Shows `patch`, what a chat's turn changed, until something of the
-    /// page is picked.
-    pub fn show_turn(&mut self, patch: anyhow::Result<String>, cx: &mut Context<Self>) {
-        self.selected = None;
-        self.whole = Some(Whole::Turn);
-        self.patch = None;
-        self.diff_load = None;
-        self.show_diff(patch, cx);
-        self.reveal_diff(cx);
-    }
-
-    pub fn focus(&self, window: &mut Window, cx: &mut Context<Self>) {
-        self.list_focus.focus(window, cx);
-    }
-
     /// Keeps the change picked after a new reading: the same one, or the
     /// same file in another area, as after staging it.
     fn follow(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.look_for_left_out(cx);
         self.read_log(cx);
         self.read_about(window, cx);
-        if self.whole.is_some() {
+        let showed = self.show_wanted(cx);
+        self.wanted = None;
+        if showed || self.whole.is_some() {
             return;
         }
         let changes = self.ordered(cx);

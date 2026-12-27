@@ -75,7 +75,7 @@ impl ChatView {
         self.put_in_box(text, window, cx);
     }
 
-    fn put_in_box(&mut self, text: String, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn put_in_box(&mut self, text: String, window: &mut Window, cx: &mut Context<Self>) {
         self.composer.update(cx, |composer, cx| {
             composer.replace(text, window, cx);
             composer.focus(window, cx);

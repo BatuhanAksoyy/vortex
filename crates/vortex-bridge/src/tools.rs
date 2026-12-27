@@ -7,9 +7,8 @@ use crate::{
     browser_tools,
     settings_tools::{self, SettingsCall},
     terminal_tools::{self, TerminalCall},
+    window_tools::{self, WindowCall},
 };
-
-pub(crate) use crate::terminal_tools::ASKING;
 
 /// What an agent asks of Vortex.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -24,6 +23,7 @@ pub enum Request {
     },
     Settings(SettingsCall),
     Terminal(TerminalCall),
+    Window(WindowCall),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -59,7 +59,15 @@ pub(crate) fn list() -> Value {
     tools.push(commit_tool());
     tools.extend(settings_tools::list());
     tools.extend(terminal_tools::list());
+    tools.extend(window_tools::list());
     Value::Array(tools)
+}
+
+/// The tools the harness asks about before they run.
+pub(crate) fn asking() -> Vec<String> {
+    let asking = terminal_tools::ASKING.iter().copied();
+    let asking = asking.chain([window_tools::ASKING]);
+    asking.map(str::to_owned).collect()
 }
 
 /// Every tool's name.
@@ -102,6 +110,9 @@ pub(crate) fn parse(name: &str, arguments: &Value) -> Result<Request, String> {
     if let Some(call) = terminal_tools::parse(name, arguments) {
         return call;
     }
+    if let Some(call) = window_tools::parse(name, arguments) {
+        return call;
+    }
     browser_tools::parse(name, arguments).map(Request::Browse)
 }
 
@@ -139,7 +150,7 @@ mod tests {
             "url": "x", "ref": 1, "text": "x", "key": "x", "expression": "x",
             "question": "device", "accept": true, "message": "x", "value": 1,
             "command": "x", "terminal": 1, "action": "list",
-            "size": "phone", "option": "x",
+            "size": "phone", "option": "x", "path": "x", "session": 1,
         });
         let tools = list();
         for tool in tools.as_array().unwrap() {

@@ -9,7 +9,7 @@ use std::{
 
 use anyhow::Context as _;
 use gpui_kit::{
-    App, AppContext as _, Context, Entity, Window,
+    App, AppContext as _, Context, Entity, Task, Window,
     component::{WindowExt as _, notification::Notification},
 };
 
@@ -82,28 +82,37 @@ impl Workspace {
         focus(&chat, window, cx);
     }
 
-    fn make_worktree_chat(
-        &mut self,
+    /// Makes a worktree of `project`, by the time when it is given no name.
+    pub(super) fn make_worktree(
+        &self,
         project: PathBuf,
         New { start, name }: New,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+        cx: &Context<Self>,
+    ) -> Task<anyhow::Result<PathBuf>> {
         let Some(data) = self.data_dir.clone() else {
-            let missing = "Worktrees are kept with Vortex's data, which this window has none of.";
-            window.push_notification(Notification::error(missing), cx);
-            return;
+            let missing = "worktrees are kept with Vortex's data, which this window has none of";
+            return Task::ready(Err(anyhow::anyhow!(missing)));
         };
         let settings = config::settings_at(&project, cx).git.worktrees;
         let by_time = || jiff::Zoned::now().strftime("%Y%m%d-%H%M%S").to_string();
         let name = name.map_or_else(by_time, |name| as_branch(&name));
-        let made = cx.background_spawn(async move {
+        cx.background_spawn(async move {
             let into = match settings {
                 WorktreeFolder::Vortex => with_data(&project, &data)?,
                 WorktreeFolder::BesideProject => beside(&project)?,
             };
             make(&project, &into, &name, start.as_deref())
-        });
+        })
+    }
+
+    fn make_worktree_chat(
+        &mut self,
+        project: PathBuf,
+        new: New,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let made = self.make_worktree(project, new, cx);
         cx.spawn_in(window, async move |this, cx| {
             let made = made.await;
             let _ = this.update_in(cx, |this, window, cx| match made {

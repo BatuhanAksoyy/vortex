@@ -33,7 +33,7 @@ pub(super) struct Choices {
 }
 
 impl Choices {
-    fn of(chat: &ChatView) -> Self {
+    pub(super) fn of(chat: &ChatView) -> Self {
         Self {
             modes: [chat.mode_after_plan(), chat.known_mode()],
             effort: chat.chosen_effort(),

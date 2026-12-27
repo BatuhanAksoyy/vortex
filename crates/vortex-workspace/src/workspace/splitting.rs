@@ -36,6 +36,18 @@ impl Workspace {
         // Before the chat is a tab there, which has no size yet.
         let row = self.row_of(node, cx);
         self.dock_tab(panel, Some((node, None)), window, cx);
+        self.split_off(panel, (node, placement, &row), window, cx);
+    }
+
+    /// Moves the tab `panel` into a group of its own at `placement` of the
+    /// group `node`, in whose row the groups have the widths `row`.
+    pub(super) fn split_off(
+        &mut self,
+        panel: &Entity<ChatPanel>,
+        (node, placement, row): (NodeId, Placement, &[Pixels]),
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let panel = PanelId::from(panel.entity_id());
         let room = row.iter().copied().sum::<Pixels>();
         let beside = placement == Placement::Right;
@@ -55,7 +67,7 @@ impl Workspace {
         // leaves it in the group it was added to as well.
         self.dock
             .update(cx, |dock, cx| dock.move_panel(panel, target, window, cx));
-        if placement == Placement::Right && measured && is_even(&row) {
+        if placement == Placement::Right && measured && is_even(row) {
             self.even_out(panel, vec![share; row.len() + 1], window, cx);
         }
     }
@@ -83,7 +95,7 @@ impl Workspace {
     }
 
     /// The widths of the groups side by side in the row of `node`.
-    fn row_of(&self, node: NodeId, cx: &App) -> Vec<Pixels> {
+    pub(super) fn row_of(&self, node: NodeId, cx: &App) -> Vec<Pixels> {
         let dock = self.dock.read(cx);
         let root = dock.layout(DockPlacement::Center).map(PaneTree::root);
         let line = root.and_then(|root| line_of(root, node));

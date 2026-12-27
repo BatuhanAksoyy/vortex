@@ -1,10 +1,11 @@
 //! Vortex's tools for the chats' agents. Each chat's agent gets a token of its
 //! own, and a call carrying it goes to that chat: its browser, its terminals,
-//! its commit review, or its project's settings.
+//! its commit review, its project's settings, or what the window shows beside
+//! it.
 
 use std::path::Path;
 
-use async_channel::Receiver;
+use async_channel::{Receiver, Sender};
 use gpui_kit::{App, Context, Entity, Task, WeakEntity, Window};
 use vortex_bridge::{Bridge, Browse, Call, Reply, Request};
 
@@ -20,8 +21,16 @@ pub(super) struct AgentTools {
     bridge: Bridge,
     /// Until the window serves them.
     calls: Option<Receiver<Call>>,
-    chats: Vec<(String, WeakEntity<ChatPanel>)>,
+    chats: Vec<Served>,
     serving: Task<()>,
+}
+
+/// A chat whose agent has the tools.
+struct Served {
+    token: String,
+    panel: WeakEntity<ChatPanel>,
+    /// By another chat's agent, not by the user.
+    started_by_agent: bool,
 }
 
 impl AgentTools {
@@ -41,6 +50,33 @@ impl AgentTools {
                 log::warn!("agents get no browser tools: {error:#}");
                 None
             }
+        }
+    }
+
+    /// The chats still open, each by the number agents know it by, which
+    /// stays its own while the window is open.
+    pub(super) fn open(&self) -> impl Iterator<Item = (usize, Entity<ChatPanel>)> {
+        let numbered = self.chats.iter().zip(1..);
+        numbered.filter_map(|(chat, number)| Some((number, chat.panel.upgrade()?)))
+    }
+
+    pub(super) fn number_of(&self, panel: &Entity<ChatPanel>) -> Option<usize> {
+        let mut open = self.open();
+        open.find_map(|(number, open)| (open == *panel).then_some(number))
+    }
+
+    fn of(&mut self, panel: &Entity<ChatPanel>) -> Option<&mut Served> {
+        let mut chats = self.chats.iter_mut();
+        chats.find(|chat| chat.panel == *panel)
+    }
+
+    pub(super) fn is_started_by_agent(&mut self, panel: &Entity<ChatPanel>) -> bool {
+        self.of(panel).is_some_and(|chat| chat.started_by_agent)
+    }
+
+    pub(super) fn note_started_by_agent(&mut self, panel: &Entity<ChatPanel>) {
+        if let Some(chat) = self.of(panel) {
+            chat.started_by_agent = true;
         }
     }
 }
@@ -69,7 +105,11 @@ impl Workspace {
         };
         match tools.bridge.server() {
             Ok((server, token)) => {
-                tools.chats.push((token, panel.downgrade()));
+                tools.chats.push(Served {
+                    token,
+                    panel: panel.downgrade(),
+                    started_by_agent: false,
+                });
                 let chat = panel.read(cx).chat().clone();
                 chat.update(cx, |chat, _| chat.set_tools(server));
                 panel.update(cx, ChatPanel::settings_changed);
@@ -95,8 +135,8 @@ impl Workspace {
         let panel = chats
             .unwrap_or_default()
             .iter()
-            .find(|(token, _)| *token == call.token)
-            .and_then(|(_, panel)| panel.upgrade());
+            .find(|chat| chat.token == call.token)
+            .and_then(|chat| chat.panel.upgrade());
         let Some(panel) = panel else {
             let _ = call.reply.try_send(Reply::failed("The chat is closed."));
             return;
@@ -116,26 +156,20 @@ impl Workspace {
                 };
                 panel.update(cx, |panel, cx| panel.ask_commit(call, window, cx));
             }
+            Request::Window(request) => {
+                let answer = self.window_call(&panel, request, window, cx);
+                let told = cx.spawn(async move |_, _| {
+                    let _ = call.reply.send(answer.await).await;
+                });
+                told.detach();
+            }
             Request::Settings(request) => {
                 let project = panel.read(cx).chat().read(cx).cwd().to_owned();
                 let reply = self.settings_call(request, &project, window, cx);
                 let _ = call.reply.try_send(reply);
             }
             Request::Browse(request) => {
-                let root = panel.read(cx).chat().read(cx).cwd().to_owned();
-                let request = match with_whole_paths(request, &root) {
-                    Ok(request) => request,
-                    Err(wrong) => {
-                        let _ = call.reply.try_send(Reply::failed(wrong));
-                        return;
-                    }
-                };
-                let tabs = self.agent_browser(&panel, window, cx);
-                let agent = panel.read(cx).chat().read(cx).agent_name();
-                tabs.update(cx, |tabs, cx| {
-                    tabs.set_agent(vortex_chat::agent_title(agent));
-                    tabs.serve(request, call.reply, window, cx);
-                });
+                self.browse_call(&panel, (request, call.reply), window, cx);
             }
             Request::Terminal(request) => {
                 // Not shown unasked: a command can run while the user reads.
@@ -149,6 +183,29 @@ impl Workspace {
                 cx.notify();
             }
         }
+    }
+
+    fn browse_call(
+        &mut self,
+        panel: &Entity<ChatPanel>,
+        (request, reply): (Browse, Sender<Reply>),
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let root = panel.read(cx).chat().read(cx).cwd().to_owned();
+        let request = match with_whole_paths(request, &root) {
+            Ok(request) => request,
+            Err(wrong) => {
+                let _ = reply.try_send(Reply::failed(wrong));
+                return;
+            }
+        };
+        let tabs = self.agent_browser(panel, window, cx);
+        let agent = panel.read(cx).chat().read(cx).agent_name();
+        tabs.update(cx, |tabs, cx| {
+            tabs.set_agent(vortex_chat::agent_title(agent));
+            tabs.serve(request, reply, window, cx);
+        });
     }
 
     /// The chat's browser, shown if the chat is the one the user is in.

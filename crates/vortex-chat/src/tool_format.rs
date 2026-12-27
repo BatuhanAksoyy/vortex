@@ -34,6 +34,8 @@ const DETAIL_KEYS: &[&str] = &[
     "text",
     "key",
     "expression",
+    // What another session is started with.
+    "message",
 ];
 
 /// How a tool is named in its row: MCP tools, which the CLI calls

@@ -98,7 +98,7 @@ impl Bridge {
             commits: false,
             commit_directives: Vec::new(),
             tools: tools::names(),
-            asking: tools::ASKING.iter().map(|&name| name.to_owned()).collect(),
+            asking: tools::asking(),
         };
         Ok((server, token))
     }

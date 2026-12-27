@@ -41,6 +41,17 @@ fn terminal_calls_say_where_they_type() {
 }
 
 #[test]
+fn a_session_to_start_shows_what_it_is_told() {
+    let input = json!({"message": "Fix the login.\nRun the tests.", "worktree": "fix-login"});
+    let (title, detail) = card("Claude", "mcp__vortex__session_start", input);
+    assert_eq!(
+        title,
+        "Allow Claude to start another session in a new worktree, fix-login?"
+    );
+    assert_eq!(detail, "Fix the login.\nRun the tests.");
+}
+
+#[test]
 fn a_script_is_shown_whole() {
     let code = "const a = 1;\nreturn a;";
     let (title, detail) = card("OpenCode", "Script", json!({ "code": code }));

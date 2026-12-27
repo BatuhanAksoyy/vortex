@@ -38,15 +38,21 @@ fn least(wide: bool) -> f32 {
 }
 
 impl Workspace {
+    /// Shows `page`, leaving the keyboard where it is.
+    pub(super) fn turn_to(&mut self, page: Page, window: &mut Window, cx: &mut Context<Self>) {
+        self.side_panel.page = page;
+        self.side_panel.open = true;
+        self.save_side_panel(cx);
+        self.refresh_project(window, cx);
+        cx.notify();
+    }
+
     pub(super) fn show_page(&mut self, page: Page, window: &mut Window, cx: &mut Context<Self>) {
         let Some(project) = self.project(cx).cloned() else {
             Self::needs_project(window, cx);
             return;
         };
-        self.side_panel.page = page;
-        self.side_panel.open = true;
-        self.save_side_panel(cx);
-        self.refresh_project(window, cx);
+        self.turn_to(page, window, cx);
         match page {
             Page::Git => {
                 let git = project.read(cx).git_page().clone();
@@ -58,7 +64,6 @@ impl Workspace {
             }
             Page::Files => {}
         }
-        cx.notify();
     }
 
     /// Shows `page`, or closes the panel when it shows it already.

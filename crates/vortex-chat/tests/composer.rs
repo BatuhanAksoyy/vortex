@@ -49,21 +49,21 @@ mod composer {
         }
     }
 
+    /// What a chat asks its agent for once it may have changed.
+    const REFRESHES: [SessionCommand; 5] = [
+        SessionCommand::RefreshContext,
+        SessionCommand::RefreshUsage,
+        SessionCommand::RefreshEffort,
+        SessionCommand::RefreshModels,
+        SessionCommand::RefreshMcp,
+    ];
+
     #[gpui_kit::test]
     fn the_composer_shows_the_agents_model_and_context(cx: &mut TestAppContext) {
         let harness = Harness::new(cx);
         harness.emit(cx, ready());
         harness.emit(cx, started());
-        assert_eq!(
-            harness.commands(),
-            [
-                SessionCommand::RefreshContext,
-                SessionCommand::RefreshUsage,
-                SessionCommand::RefreshEffort,
-                SessionCommand::RefreshModels,
-                SessionCommand::RefreshMcp
-            ]
-        );
+        assert_eq!(harness.commands(), REFRESHES);
         harness.emit(
             cx,
             AgentEvent::ContextUsage(ContextUsage {
@@ -79,17 +79,9 @@ mod composer {
         harness.type_and_send(cx, "hi");
         assert_eq!(harness.status(cx), Status::Running);
         harness.emit(cx, AgentEvent::TurnEnded(TurnOutcome::Completed));
-        assert_eq!(
-            harness.commands(),
-            [
-                SessionCommand::Send("hi".into()),
-                SessionCommand::RefreshContext,
-                SessionCommand::RefreshUsage,
-                SessionCommand::RefreshEffort,
-                SessionCommand::RefreshModels,
-                SessionCommand::RefreshMcp
-            ]
-        );
+        let commands = harness.commands();
+        assert_eq!(commands[0], SessionCommand::Send("hi".into()));
+        assert_eq!(commands[1..], REFRESHES);
     }
 
     #[gpui_kit::test]
