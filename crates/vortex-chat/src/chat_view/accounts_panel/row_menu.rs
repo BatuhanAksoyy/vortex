@@ -61,11 +61,11 @@ pub(super) fn button(
 
 fn items(menu: PopupMenu, id: &str, in_use: bool, view: &WeakEntity<ChatView>) -> PopupMenu {
     let (again, chat) = (id.to_owned(), view.clone());
-    let sign_in = PopupMenuItem::new("Sign In Again").on_click(move |_, window, cx| {
+    let sign_in = PopupMenuItem::new("Sign in again").on_click(move |_, window, cx| {
         let _ = chat.update(cx, |view, cx| view.sign_in_again(&again, window, cx));
     });
     let (id, view) = (id.to_owned(), view.clone());
-    let remove = PopupMenuItem::new("Remove Account")
+    let remove = PopupMenuItem::new("Remove account")
         .disabled(in_use)
         .on_click(move |_, window, cx| {
             let _ = view.update(cx, |view, cx| {

@@ -31,7 +31,7 @@ fn page_tools() -> Vec<Value> {
         tool(
             "browser_navigate",
             &format!(
-                "Opens a URL in the browser panel beside the chat, which the user sees, or goes `back`, `forward` or `reload`s; waits until the page has loaded. Give `url` or `go`. {SITES}"
+                "Opens a URL in the browser panel beside the session, which the user sees, or goes `back`, `forward` or `reload`s; waits until the page has loaded. Give `url` or `go`. {SITES}"
             ),
             &json!({
                 "url": {"type": "string", "description": "e.g. http://localhost:3000/login"},

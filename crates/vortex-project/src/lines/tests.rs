@@ -45,7 +45,7 @@ fn lines_move_past_each_other() {
     assert_eq!(down.as_deref(), Some("one\nthree\ntw|o"));
     let both = changed("one\n[two\nthr]ee\nfour\n", MoveUp);
     assert_eq!(both.as_deref(), Some("[two\nthr]ee\none\nfour\n"));
-    // Selected with the end of the line, as Select Line leaves it.
+    // Selected with the end of the line, as Select line leaves it.
     let whole = changed("one\n[two\n]three\n", MoveDown);
     assert_eq!(whole.as_deref(), Some("one\nthree\n[two]\n"));
     assert_eq!(changed("on|e\ntwo", MoveUp), None);

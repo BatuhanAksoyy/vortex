@@ -51,12 +51,12 @@ impl SearchPage {
         let results = count(self.found.matches, "result");
         let title = format!("Replace {results} in {}?", count(files.len(), "file"));
         let said = if with.is_empty() {
-            "They are taken out. Undo Replace puts them back.".to_owned()
+            "They are taken out. Undo replace puts them back.".to_owned()
         } else {
-            format!("Each becomes “{with}”. Undo Replace puts them back.")
+            format!("Each becomes “{with}”. Undo replace puts them back.")
         };
         let view = cx.entity().downgrade();
-        let replace = Choice::new("ok", "Replace All", move |window, cx| {
+        let replace = Choice::new("ok", "Replace all", move |window, cx| {
             let files = files.clone();
             let _ = view.update(cx, |this, cx| this.replace_in(files, window, cx));
         });

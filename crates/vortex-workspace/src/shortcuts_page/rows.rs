@@ -170,7 +170,7 @@ fn row_buttons(
             Button::new(SharedString::from(format!("shortcut-change-{command}")))
                 .ghost()
                 .control_icon(Lucide::Pencil)
-                .tooltip("Change Keys")
+                .tooltip("Change keys")
                 .when(!recording, |button| {
                     button.on_click(cx.listener(move |this, _, _, cx| this.record(command, cx)))
                 }),
@@ -180,7 +180,7 @@ fn row_buttons(
                 Button::new(SharedString::from(format!("shortcut-remove-{command}")))
                     .ghost()
                     .control_icon(Lucide::Trash)
-                    .tooltip("Remove Keys")
+                    .tooltip("Remove keys")
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.write(|user| vortex_keymap::rebind(user, command, None), cx);
                     })),
@@ -192,7 +192,7 @@ fn row_buttons(
                     .ghost()
                     .control()
                     .label("Reset")
-                    .tooltip("Back to the Default Keys")
+                    .tooltip("Back to the default keys")
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.write(|user| vortex_keymap::reset(user, command), cx);
                     })),

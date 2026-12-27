@@ -255,8 +255,8 @@ fn restart_offer(
         return None;
     }
     let chats = match shown.behind {
-        1 => "1 open chat runs".to_owned(),
-        n => format!("{n} open chats run"),
+        1 => "1 open session runs".to_owned(),
+        n => format!("{n} open sessions run"),
     };
     let element = v_flex()
         .gap_1()
@@ -269,8 +269,8 @@ fn restart_offer(
             Button::new("cli-version-restart")
                 .outline()
                 .control()
-                .label("Restart Chats on This Version")
-                .tooltip("Each chat resumes its conversation; a running turn finishes first")
+                .label("Restart sessions on this version")
+                .tooltip("Each session goes on where it was; a running turn finishes first")
                 .on_click(listener(view, CliVersion::restart_chats)),
         )
         .into_any_element();

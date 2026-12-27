@@ -39,14 +39,14 @@ pub(super) fn build(menu: PopupMenu, panel: &WeakEntity<TerminalPanel>, cx: &App
     menu.item(item("Copy", panel, |panel, _, cx| panel.copy(cx)).disabled(!selected))
         .item(item("Paste", panel, |panel, _, cx| panel.paste(cx)))
         .item(
-            item("Add Selection to Message", panel, |panel, _, cx| {
+            item("Add selection to message", panel, |panel, _, cx| {
                 if let Some(quote) = panel.selected() {
                     cx.emit(TerminalPanelEvent::AddToMessage(quote));
                 }
             })
             .disabled(!selected),
         )
-        .item(item("Select All", panel, |panel, _, cx| {
+        .item(item("Select all", panel, |panel, _, cx| {
             if let Some(terminal) = panel.terminal() {
                 terminal.select_all();
                 cx.notify();

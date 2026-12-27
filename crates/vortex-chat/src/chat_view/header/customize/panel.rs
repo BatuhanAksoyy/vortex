@@ -63,7 +63,7 @@ impl ChatView {
             .ghost()
             .control_icon(Lucide::PenLine)
             .selected(open)
-            .tooltip("Customize Chat");
+            .tooltip("Customize session");
         let opener = view.clone();
         Popover::new("chat-customize-popover")
             .anchor(Anchor::TopRight)
@@ -147,7 +147,7 @@ fn panel(
 
 fn title(view: &WeakEntity<ChatView>) -> impl IntoElement + use<> {
     let view = view.clone();
-    h_flex().justify_between().child("Customize Chat").child(
+    h_flex().justify_between().child("Customize session").child(
         Button::new("chat-look-done")
             .ghost()
             .control()
@@ -173,7 +173,7 @@ fn reset(shown: &Shown, view: &WeakEntity<ChatView>) -> impl IntoElement + use<>
         .gap_1()
         .child(button(
             "chat-look-reset",
-            "Reset Layout",
+            "Reset layout",
             ChatView::reset_layout,
         ))
         .when(shown.can_undo, |this| {

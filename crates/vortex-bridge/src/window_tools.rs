@@ -41,7 +41,7 @@ pub(crate) fn list() -> [Value; 5] {
     [
         tool(
             "open_file",
-            "Opens a file in Vortex's editor beside the chat, at `line` when given, for the user to look at. Use it when they ask to see a file or a place in one. `path` is relative to the session's folder or whole.",
+            "Opens a file in Vortex's editor beside the session, at `line` when given, for the user to look at. Use it when they ask to see a file or a place in one. `path` is relative to the session's folder or whole.",
             &json!({
                 "path": {"type": "string"},
                 "line": {"type": "integer", "description": "Counted from 1"},
@@ -71,7 +71,7 @@ pub(crate) fn list() -> [Value; 5] {
         ),
         tool(
             ASKING,
-            "Starts another session of your kind in a tab of its own, with `message` as its first message, and returns at once: it works by itself, in the user's name and on their limits, and does not report back to you. With `worktree`, a short name such as \"fix-login\", it works in a new git worktree on a branch of that name. Only when the user asks for one. Say in `message` all it needs to know; it sees nothing of this conversation.",
+            "Starts another session of your kind in a tab of its own, with `message` as its first message, and returns at once: it works by itself, in the user's name and on their limits, and does not report back to you. With `worktree`, a short name such as \"fix-login\", it works in a new git worktree on a branch of that name. Only when the user asks for one. Say in `message` all it needs to know; it sees nothing of this session.",
             &json!({
                 "message": {"type": "string"},
                 "worktree": {"type": "string"},

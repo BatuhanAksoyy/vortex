@@ -37,7 +37,7 @@ use vortex_chat::{
 use crate::session_list::{SessionList, SessionListEvent, day_group, heading};
 
 const SEARCH_REMS: f32 = 16.0;
-const NONE_MATCH: &str = "No conversations match the search.";
+const NONE_MATCH: &str = "No sessions match the search.";
 const LOOKING: &str = "Looking in what was said…";
 
 pub enum ConversationPickerEvent {
@@ -83,7 +83,7 @@ impl ConversationPicker {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let search = cx.new(|cx| InputState::new(window, cx).placeholder("Search conversations"));
+        let search = cx.new(|cx| InputState::new(window, cx).placeholder("Search sessions"));
         let subscriptions = [
             cx.observe(&sessions, |this, _, cx| {
                 this.name_kept(cx);
@@ -171,7 +171,7 @@ impl ConversationPicker {
                 div()
                     .flex_1()
                     .font_weight(FontWeight::SEMIBOLD)
-                    .child("Conversations"),
+                    .child("Sessions"),
             )
             .child(
                 div()
@@ -232,7 +232,7 @@ impl ConversationPicker {
         let again = Button::new("conversations-again")
             .ghost()
             .xsmall()
-            .label("Try Again")
+            .label("Try again")
             .on_click(cx.listener(|this, _, _, cx| {
                 this.sessions
                     .update(cx, |_, cx| cx.emit(SessionListEvent::AskedAgain));

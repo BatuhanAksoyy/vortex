@@ -143,7 +143,7 @@ impl ShortcutsPage {
         let finds = |listed: &Listed| listed.matches(&query, &self.keys(listed.id, cx));
         [
             ("Commands", commands.filter(finds).collect::<Vec<_>>()),
-            ("Editor and Text Boxes", texts.filter(finds).collect()),
+            ("Editor and text boxes", texts.filter(finds).collect()),
         ]
         .into_iter()
         .filter(|(_, listed)| !listed.is_empty())
@@ -185,7 +185,7 @@ impl ShortcutsPage {
             .gap_2()
             .border_b_1()
             .border_color(cx.theme().border)
-            .child(div().text_sm().child("Keyboard Shortcuts"))
+            .child(div().text_sm().child("Keyboard shortcuts"))
             .child(
                 div()
                     .flex_1()
@@ -202,7 +202,7 @@ impl ShortcutsPage {
                 Button::new("shortcuts-close")
                     .ghost()
                     .control_icon(IconName::Close)
-                    .tooltip("Close Keyboard Shortcuts")
+                    .tooltip("Close keyboard shortcuts")
                     .on_click(cx.listener(|_, _, _, cx| cx.emit(ShortcutsPageEvent::Close))),
             )
     }

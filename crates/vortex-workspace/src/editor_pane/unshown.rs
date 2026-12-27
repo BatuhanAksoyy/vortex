@@ -48,7 +48,7 @@ pub(super) fn page(path: Option<&Path>, why: &SharedString, cx: &App) -> impl In
                 .child(
                     Button::new("unshown-open")
                         .small()
-                        .label("Open in Default App")
+                        .label("Open in default app")
                         .on_click(move |_, _, cx| cx.open_with_system(&open)),
                 )
                 .child(

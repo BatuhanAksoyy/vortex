@@ -64,15 +64,15 @@ fn the_agent_opens_lists_selects_and_closes_tabs(cx: &mut TestAppContext) {
     assert_eq!(cx.read_entity(&tabs, |tabs, _| tabs.tabs.len()), 1);
     let opened = ask(cx, window, &tabs, TabAction::Open, None);
     assert!(
-        text(&opened).contains("2: New Tab (open, yours)"),
+        text(&opened).contains("2: New tab (open, yours)"),
         "{}",
         text(&opened)
     );
     let selected = ask(cx, window, &tabs, TabAction::Select, Some(1));
-    assert!(text(&selected).contains("1: New Tab (open, yours)"));
+    assert!(text(&selected).contains("1: New tab (open, yours)"));
     let closed = ask(cx, window, &tabs, TabAction::Close, Some(1));
     assert!(!text(&closed).contains("1:"), "{}", text(&closed));
-    assert!(text(&closed).contains("2: New Tab (open, yours)"));
+    assert!(text(&closed).contains("2: New tab (open, yours)"));
     let missing = ask(cx, window, &tabs, TabAction::Select, Some(9));
     assert!(missing.error);
 }
@@ -82,7 +82,7 @@ fn closing_the_last_tab_leaves_an_empty_one(cx: &mut TestAppContext) {
     let (window, tabs) = tabs(cx);
     let closed = ask(cx, window, &tabs, TabAction::Close, None);
     assert!(
-        text(&closed).contains("2: New Tab (open, yours)"),
+        text(&closed).contains("2: New tab (open, yours)"),
         "{}",
         text(&closed)
     );
@@ -132,12 +132,12 @@ fn the_agents_calls_stay_on_its_tab_when_the_user_looks_elsewhere(cx: &mut TestA
     .expect("window");
     let listed = ask(cx, window, &tabs, TabAction::List, None);
     assert!(
-        text(&listed).contains("1: New Tab (open)\n"),
+        text(&listed).contains("1: New tab (open)\n"),
         "{}",
         text(&listed)
     );
     assert!(
-        text(&listed).contains("2: New Tab (yours)"),
+        text(&listed).contains("2: New tab (yours)"),
         "{}",
         text(&listed)
     );

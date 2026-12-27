@@ -39,7 +39,7 @@ impl Browser {
             title: format!("Let {who} use {site}?"),
             detail: format!(
                 "{who} wants to open and use pages on {site}. It would see \
-                 what you are signed in to there, until this chat is closed."
+                 what you are signed in to there, until this session is closed."
             ),
             decide: Self::decide,
         };
@@ -56,7 +56,7 @@ pub(super) fn render(asking: Asking, cx: &Context<Browser>) -> AnyElement {
         .child(
             Button::new(deny)
                 .control()
-                .label("Don't Allow")
+                .label("Don't allow")
                 .on_click(cx.listener(move |this, _, window, cx| decide(this, false, window, cx))),
         )
         .child(

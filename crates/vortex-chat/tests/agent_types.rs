@@ -61,8 +61,8 @@ mod agent_types {
     fn a_model_is_picked_for_ones_own_kind(cx: &mut TestAppContext) {
         let harness = chat(cx);
         click(&harness, cx, "chat-agents");
-        assert!(said(&harness, cx, "reviewer: Same as the chat"));
-        assert!(said(&harness, cx, "Plan: Same as the chat"));
+        assert!(said(&harness, cx, "reviewer: Same as the session"));
+        assert!(said(&harness, cx, "Plan: Same as the session"));
         harness.with_window(cx, |window, _| {
             assert!(window.try_find("chat-agent-type-open-reviewer").is_some());
             assert!(window.try_find("chat-agent-type-open-Plan").is_none());

@@ -274,7 +274,7 @@ impl ChatView {
                 Err(error) => {
                     let change = this
                         .transcript
-                        .push_error(format!("Cannot open the conversation: {error:#}"));
+                        .push_error(format!("Cannot open the session: {error:#}"));
                     this.apply_change(change, cx);
                 }
             });

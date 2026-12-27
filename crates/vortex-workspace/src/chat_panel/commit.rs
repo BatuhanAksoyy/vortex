@@ -32,7 +32,7 @@ struct Read {
     others: Vec<Uncommitted>,
 }
 
-const WAITING: &str = "Another commit from this chat waits for the user.";
+const WAITING: &str = "Another commit from this session waits for the user.";
 
 impl ChatPanel {
     pub fn ask_commit(&mut self, call: CommitCall, window: &mut Window, cx: &mut Context<Self>) {

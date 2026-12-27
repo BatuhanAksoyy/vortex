@@ -1,6 +1,6 @@
 //! What the window offers of Vortex's updates, all at the gear: a dot on it
 //! while there is one to install or restart into, the first item of its
-//! menu, and a panel beside it that "Check for Updates…" or a release found
+//! menu, and a panel beside it that "Check for updates…" or a release found
 //! on its own opens, with the button that installs it.
 
 use gpui_kit::prelude::*;
@@ -59,8 +59,8 @@ impl Workspace {
         let state = updates::shared(cx).map(|updates| updates.read(cx).state().clone());
         match state {
             Some(UpdateState::Available(release)) => format!("Update to {}…", release.version),
-            Some(UpdateState::Ready(..)) => "Restart to Update".to_owned(),
-            _ => "Check for Updates…".to_owned(),
+            Some(UpdateState::Ready(..)) => "Restart to update".to_owned(),
+            _ => "Check for updates…".to_owned(),
         }
     }
 
@@ -157,10 +157,10 @@ enum Action {
 fn buttons(action: Action, updates: &Entity<Updates>) -> impl IntoElement + use<> {
     let updates = updates.clone();
     let (label, loading) = match action {
-        Action::Install => ("Update Now", false),
+        Action::Install => ("Update now", false),
         Action::Installing => ("Updating…", true),
-        Action::Restart => ("Restart to Update", false),
-        Action::Retry => ("Try Again", false),
+        Action::Restart => ("Restart to update", false),
+        Action::Retry => ("Try again", false),
     };
     h_flex().justify_end().child(
         Button::new("update-panel-action")

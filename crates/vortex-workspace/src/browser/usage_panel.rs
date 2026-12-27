@@ -97,8 +97,8 @@ impl Browser {
             .gap_6()
             .p_3()
             .text_sm()
-            .child(group("This Page", page, theme))
-            .child(group("Browser, Every Page", browser, theme))
+            .child(group("This page", page, theme))
+            .child(group("Browser, every page", browser, theme))
             .into_any_element()
     }
 }

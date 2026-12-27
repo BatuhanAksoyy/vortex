@@ -163,10 +163,10 @@ mod tests {
             assert!(typed.starts_with("X alone"), "{typed}");
             let open = keys::keys_of("workbench.action.quickOpen", &keymap, cx);
             let used = change(&json!(as_written(&open[0]))).unwrap_err();
-            assert!(used.to_string().contains("used by Go to File"), "{used}");
+            assert!(used.to_string().contains("used by Go to file"), "{used}");
             assert!(change(&json!(7)).is_err());
             let told = describe_all(cx);
-            assert!(told.contains("Add Cursor Below."), "{told}");
+            assert!(told.contains("Add cursor below."), "{told}");
         });
     }
 }

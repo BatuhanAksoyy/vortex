@@ -239,7 +239,7 @@ fn a_terminal_tab_has_a_menu_that_closes_the_others(cx: &mut TestAppContext) {
     cx.update_window(window, |_, window, cx| {
         window.render_frame(cx);
         assert!(window.try_find("popup-menu").is_some());
-        // New Terminal, Rename…, a separator, Close, Close Others.
+        // New terminal, Rename…, a separator, Close, Close others.
         window.within("popup-menu").click(4usize, cx);
     })
     .expect("window");

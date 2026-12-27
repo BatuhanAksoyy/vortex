@@ -21,36 +21,36 @@ use super::{
 };
 
 pub const COMMANDS: &[CommandSpec] = &[
-    spec("workbench.action.quickOpen", "Go to File", || {
+    spec("workbench.action.quickOpen", "Go to file", || {
         Box::new(QuickOpen)
     }),
-    spec("workbench.action.showCommands", "Show All Commands", || {
+    spec("workbench.action.showCommands", "Show all commands", || {
         Box::new(ShowCommands)
     }),
-    spec("workbench.action.chat.open", "Show Chat", || {
+    spec("workbench.action.chat.open", "Show session", || {
         Box::new(ShowChat)
     }),
-    spec("workbench.view.explorer", "Show Files", || {
+    spec("workbench.view.explorer", "Show files", || {
         Box::new(ShowFiles)
     }),
-    spec("workbench.view.scm", "Show Changes", || Box::new(ShowGit)),
-    spec("workbench.action.findInFiles", "Search in Files", || {
+    spec("workbench.view.scm", "Show changes", || Box::new(ShowGit)),
+    spec("workbench.action.findInFiles", "Search in files", || {
         Box::new(ShowSearch)
     }),
     spec(
         "workbench.action.toggleSidebarVisibility",
-        "Toggle Side Panel",
+        "Toggle side panel",
         || Box::new(ToggleSidePanel),
     ),
-    spec("simpleBrowser.show", "Toggle Browser", || {
+    spec("simpleBrowser.show", "Toggle browser", || {
         Box::new(ToggleBrowser)
     }),
     spec(
         "workbench.action.terminal.toggleTerminal",
-        "Toggle Terminal",
+        "Toggle terminal",
         || Box::new(ToggleTerminal),
     ),
-    spec("vortex.layout.chat", "Layout: Chat", || {
+    spec("vortex.layout.chat", "Layout: Sessions", || {
         Box::new(LayoutForChat)
     }),
     spec("vortex.layout.review", "Layout: Review", || {
@@ -59,238 +59,238 @@ pub const COMMANDS: &[CommandSpec] = &[
     spec("vortex.layout.web", "Layout: Web", || {
         Box::new(LayoutForWeb)
     }),
-    spec("vortex.layout.saveAs", "Save Layout As…", || {
+    spec("vortex.layout.saveAs", "Save layout as…", || {
         Box::new(SaveLayoutAs)
     }),
-    spec("git.openChange", "Show File Changes", || {
+    spec("git.openChange", "Show file changes", || {
         Box::new(ToggleChanges)
     }),
-    spec("workbench.action.openSettings", "Open Settings", || {
+    spec("workbench.action.openSettings", "Open settings", || {
         Box::new(ShowSettings)
     }),
-    spec("update.checkForUpdate", "Check for Updates…", || {
+    spec("update.checkForUpdate", "Check for updates…", || {
         Box::new(CheckForUpdates)
     }),
     spec(
         "workbench.action.openSettingsJson",
-        "Open User Settings (JSON)",
+        "Open user settings (JSON)",
         || Box::new(OpenSettings),
     ),
-    spec("vortex.openCommitSettings", "Git: Commit Settings", || {
+    spec("vortex.openCommitSettings", "Git: Commit settings", || {
         Box::new(OpenCommitSettings)
     }),
     spec(
         "workbench.action.openRawDefaultSettings",
-        "Open Default Settings (JSON)",
+        "Open default settings (JSON)",
         || Box::new(OpenDefaultSettings),
     ),
     spec(
         "workbench.action.openGlobalKeybindings",
-        "Keyboard Shortcuts",
+        "Keyboard shortcuts",
         || Box::new(ShowShortcuts),
     ),
     spec(
         "workbench.action.openGlobalKeybindingsFile",
-        "Open Keyboard Shortcuts (JSON)",
+        "Open keyboard shortcuts (JSON)",
         || Box::new(OpenKeybindings),
     ),
     spec(
         "workbench.action.openDefaultKeybindingsFile",
-        "Open Default Keyboard Shortcuts (JSON)",
+        "Open default keyboard shortcuts (JSON)",
         || Box::new(OpenDefaultKeybindings),
     ),
     spec(
         "workbench.action.files.openFolder",
-        "Open Folder…",
+        "Open folder…",
         || Box::new(OpenFolder),
     ),
-    spec("workbench.action.newWindow", "New Window", || {
+    spec("workbench.action.newWindow", "New window", || {
         Box::new(NewWindow)
     }),
     spec("workbench.action.files.save", "Save", || Box::new(Save)),
-    spec("workbench.action.closeActiveEditor", "Close Editor", || {
+    spec("workbench.action.closeActiveEditor", "Close editor", || {
         Box::new(CloseEditor)
     }),
     spec(
         "workbench.action.reopenClosedEditor",
-        "Reopen Closed Editor",
+        "Reopen closed editor",
         || Box::new(ReopenClosedEditor),
     ),
-    spec("workbench.action.splitEditor", "Split Editor", || {
+    spec("workbench.action.splitEditor", "Split editor", || {
         Box::new(SplitEditor)
     }),
     spec(
         "workbench.action.focusFirstEditorGroup",
-        "Focus Editor",
+        "Focus editor",
         || Box::new(FocusEditor),
     ),
     spec(
         "editor.action.toggleTabFocusMode",
-        "Toggle Tab Key Moves Focus",
+        "Toggle Tab key moves focus",
         || Box::new(ToggleTabMovesFocus),
     ),
-    spec("workbench.action.nextEditor", "Next Editor", || {
+    spec("workbench.action.nextEditor", "Next editor", || {
         Box::new(NextEditor)
     }),
-    spec("workbench.action.previousEditor", "Previous Editor", || {
+    spec("workbench.action.previousEditor", "Previous editor", || {
         Box::new(PreviousEditor)
     }),
-    spec("workbench.action.zoomIn", "Zoom In", || Box::new(ZoomIn)),
-    spec("workbench.action.zoomOut", "Zoom Out", || Box::new(ZoomOut)),
-    spec("workbench.action.zoomReset", "Reset Zoom", || {
+    spec("workbench.action.zoomIn", "Zoom in", || Box::new(ZoomIn)),
+    spec("workbench.action.zoomOut", "Zoom out", || Box::new(ZoomOut)),
+    spec("workbench.action.zoomReset", "Reset zoom", || {
         Box::new(ZoomReset)
     }),
     spec(
         "workbench.action.terminal.focusFind",
-        "Find in Terminal",
+        "Find in terminal",
         || Box::new(FindInTerminal),
     ),
     spec(
         "workbench.action.terminal.fontZoomIn",
-        "Larger Text in Terminals",
+        "Larger text in terminals",
         || Box::new(TerminalZoomIn),
     ),
     spec(
         "workbench.action.terminal.fontZoomOut",
-        "Smaller Text in Terminals",
+        "Smaller text in terminals",
         || Box::new(TerminalZoomOut),
     ),
     spec(
         "workbench.action.terminal.fontZoomReset",
-        "Reset Text Size in Terminals",
+        "Reset text size in terminals",
         || Box::new(TerminalZoomReset),
     ),
     spec("workbench.action.quit", "Quit", || Box::new(Quit)),
-    spec("workbench.action.chat.newChat", "New Session", || {
+    spec("workbench.action.chat.newChat", "New session", || {
         Box::new(NewSession)
     }),
     spec(
         "vortex.newWorktreeSession",
-        "New Session in a Worktree",
+        "New session in a worktree",
         || Box::new(NewWorktreeSession),
     ),
-    spec("vortex.closeSession", "Close Session", || {
+    spec("vortex.closeSession", "Close session", || {
         Box::new(CloseSession)
     }),
-    spec("vortex.nextSession", "Next Session", || {
+    spec("vortex.nextSession", "Next session", || {
         Box::new(NextSession)
     }),
-    spec("vortex.previousSession", "Previous Session", || {
+    spec("vortex.previousSession", "Previous session", || {
         Box::new(PreviousSession)
     }),
     spec(
         "vortex.nextWaitingSession",
-        "Next Session Waiting for You",
+        "Next session waiting for you",
         || Box::new(NextWaitingSession),
     ),
-    spec("vortex.closeOtherSessions", "Close Other Sessions", || {
+    spec("vortex.closeOtherSessions", "Close other sessions", || {
         Box::new(CloseOtherSessions)
     }),
     spec(
         "vortex.reopenClosedSession",
-        "Reopen Closed Session",
+        "Reopen closed session",
         || Box::new(ReopenClosedSession),
     ),
     spec(
         "vortex.moveSessionToNewWindow",
-        "Move Session to New Window",
+        "Move session to new window",
         || Box::new(MoveSessionToNewWindow),
     ),
-    spec("vortex.splitSessionRight", "Split Session Right", || {
+    spec("vortex.splitSessionRight", "Split session right", || {
         Box::new(SplitSessionRight)
     }),
-    spec("vortex.splitSessionDown", "Split Session Down", || {
+    spec("vortex.splitSessionDown", "Split session down", || {
         Box::new(SplitSessionDown)
     }),
     spec(
         "workbench.action.focusNextGroup",
-        "Go to Next Session Group",
+        "Go to next session group",
         || Box::new(FocusNextGroup),
     ),
     spec(
         "workbench.action.focusPreviousGroup",
-        "Go to Previous Session Group",
+        "Go to previous session group",
         || Box::new(FocusPreviousGroup),
     ),
     spec(
         "workbench.action.evenEditorWidths",
-        "Reset Session Group Sizes",
+        "Reset session group sizes",
         || Box::new(ResetGroupSizes),
     ),
-    spec("vortex.chat.pageUp", "Scroll Chat Up a Page", || {
+    spec("vortex.chat.pageUp", "Scroll session up a page", || {
         Box::new(PageUp)
     }),
-    spec("vortex.chat.pageDown", "Scroll Chat Down a Page", || {
+    spec("vortex.chat.pageDown", "Scroll session down a page", || {
         Box::new(PageDown)
     }),
-    spec("vortex.chat.goToStart", "Go to Start of Chat", || {
+    spec("vortex.chat.goToStart", "Go to start of session", || {
         Box::new(GoToStart)
     }),
-    spec("vortex.chat.goToEnd", "Go to End of Chat", || {
+    spec("vortex.chat.goToEnd", "Go to end of session", || {
         Box::new(GoToEnd)
     }),
     spec(
         "vortex.chat.previousMessage",
-        "Go to My Previous Message",
+        "Go to my previous message",
         || Box::new(PreviousMessage),
     ),
-    spec("vortex.chat.nextMessage", "Go to My Next Message", || {
+    spec("vortex.chat.nextMessage", "Go to my next message", || {
         Box::new(NextMessage)
     }),
     spec(
         "vortex.chat.pasteAsText",
-        "Paste into Message as Plain Text",
+        "Paste into message as plain text",
         || Box::new(PasteAsText),
     ),
-    spec("workbench.action.gotoLine", "Go to Line…", || {
+    spec("workbench.action.gotoLine", "Go to line…", || {
         Box::new(GoToLine)
     }),
-    spec("editor.action.commentLine", "Toggle Comment", || {
+    spec("editor.action.commentLine", "Toggle comment", || {
         Box::new(ToggleComment)
     }),
-    spec("editor.action.moveLinesUpAction", "Move Line Up", || {
+    spec("editor.action.moveLinesUpAction", "Move line up", || {
         Box::new(MoveLinesUp)
     }),
     spec(
         "editor.action.moveLinesDownAction",
-        "Move Line Down",
+        "Move line down",
         || Box::new(MoveLinesDown),
     ),
-    spec("editor.action.copyLinesUpAction", "Copy Line Up", || {
+    spec("editor.action.copyLinesUpAction", "Copy line up", || {
         Box::new(CopyLinesUp)
     }),
     spec(
         "editor.action.copyLinesDownAction",
-        "Copy Line Down",
+        "Copy line down",
         || Box::new(CopyLinesDown),
     ),
-    spec("editor.action.deleteLines", "Delete Line", || {
+    spec("editor.action.deleteLines", "Delete line", || {
         Box::new(DeleteLines)
     }),
     spec(
         "editor.action.insertLineBefore",
-        "Insert Line Above",
+        "Insert line above",
         || Box::new(InsertLineAbove),
     ),
-    spec("editor.action.insertLineAfter", "Insert Line Below", || {
+    spec("editor.action.insertLineAfter", "Insert line below", || {
         Box::new(InsertLineBelow)
     }),
-    spec("expandLineSelection", "Select Line", || {
+    spec("expandLineSelection", "Select line", || {
         Box::new(SelectLine)
     }),
     spec(
         "editor.action.addSelectionToNextFindMatch",
-        "Select Next Occurrence",
+        "Select next occurrence",
         || Box::new(SelectNextSame),
     ),
     spec(
         "vortex.addSelectionToMessage",
-        "Add Selection to Message",
+        "Add selection to message",
         || Box::new(AddSelectionToMessage),
     ),
     spec(
         "workbench.files.action.compareFileWith",
-        "Compare Active File With…",
+        "Compare active file with…",
         || Box::new(CompareActiveFile),
     ),
 ];

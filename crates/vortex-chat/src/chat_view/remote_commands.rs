@@ -59,7 +59,9 @@ impl ChatView {
                 Err("Choose the model from the chips above the message box.".to_owned())
             }
             NativeCommand::Login => Err("Sign in on your computer, in Vortex.".to_owned()),
-            NativeCommand::Usage => Err("The usage is the chip at the top of the chat.".to_owned()),
+            NativeCommand::Usage => {
+                Err("The usage is the chip at the top of the session.".to_owned())
+            }
             NativeCommand::Context => {
                 Err("The context is the chip above the message box.".to_owned())
             }

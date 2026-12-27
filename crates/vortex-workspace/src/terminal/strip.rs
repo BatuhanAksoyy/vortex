@@ -67,14 +67,14 @@ impl TerminalTabs {
         let new = Button::new("terminal-new")
             .ghost()
             .control_icon(Lucide::Plus)
-            .tooltip("New Terminal")
+            .tooltip("New terminal")
             .on_click(cx.listener(|this, _, window, cx| this.new_tab(window, cx)));
         let split = Button::new("terminal-split")
             .ghost()
             .control_icon(Lucide::Columns2)
             .disabled(!self.can_split())
             .tooltip(if self.can_split() {
-                "Split Terminal"
+                "Split terminal"
             } else {
                 "No room for one more side by side"
             })
@@ -82,12 +82,12 @@ impl TerminalTabs {
         let find = Button::new("terminal-search")
             .ghost()
             .control_icon(Lucide::Search)
-            .tooltip("Find in Terminal")
+            .tooltip("Find in terminal")
             .on_click(cx.listener(|this, _, window, cx| this.find(window, cx)));
         let close = Button::new("terminal-close")
             .ghost()
             .control_icon(IconName::Close)
-            .tooltip("Close Panel")
+            .tooltip("Close panel")
             .on_click(cx.listener(|_, _, _, cx| cx.emit(TerminalTabsEvent::Close)));
         h_flex()
             .gap_1()

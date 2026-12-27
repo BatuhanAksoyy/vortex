@@ -16,7 +16,7 @@ impl ChatPanel {
             return crate::config::settings(cx).clone();
         };
         vortex_settings::with_session(&project.merged, &self.session).unwrap_or_else(|error| {
-            log::warn!("the chat's own settings do not apply: {error:#}");
+            log::warn!("the session's own settings do not apply: {error:#}");
             project.settings.clone()
         })
     }

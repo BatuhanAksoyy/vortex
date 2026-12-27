@@ -1,5 +1,5 @@
 //! Stored conversations: picked on a chat's conversations page, one takes
-//! the chat's place, and "New conversation" starts over.
+//! the chat's place, and "Start over" starts a new one there.
 
 // Inside a `cfg(test)` module so helpers may `expect`, like unit tests.
 #[cfg(test)]

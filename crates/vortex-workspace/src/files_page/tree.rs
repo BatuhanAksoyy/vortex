@@ -87,19 +87,19 @@ impl FilesPage {
         };
         let item = |label: &'static str, action| named(label.into(), action);
         let menu = menu
-            .item(item("New File…", |page, at, window, cx| {
+            .item(item("New file…", |page, at, window, cx| {
                 page.ask_new_file(&page.folder_of(at), window, cx);
             }))
-            .item(item("New Folder…", |page, at, window, cx| {
+            .item(item("New folder…", |page, at, window, cx| {
                 page.ask_new_folder(&page.folder_of(at), window, cx);
             }))
             .separator()
-            .item(item("Add to Message", |page, at, window, cx| {
+            .item(item("Add to message", |page, at, window, cx| {
                 let paths = vec![page.root.join(at)];
                 window.dispatch_action(Box::new(AddToMessage(paths)), cx);
             }))
             .when(!folder, |menu| {
-                menu.item(item("Select for Compare", |page, at, _, _| {
+                menu.item(item("Select for compare", |page, at, _, _| {
                     page.to_compare = Some(at.to_path_buf());
                 }))
             })
@@ -113,13 +113,13 @@ impl FilesPage {
             .item(item(REVEAL, |page, at, _, cx| {
                 cx.reveal_path(&page.root.join(at));
             }))
-            .item(item("Copy Path", |page, at, _, cx| {
+            .item(item("Copy path", |page, at, _, cx| {
                 copy(page.root.join(at).display().to_string(), cx);
             }))
-            .item(item("Copy Relative Path", |_, at, _, cx| {
+            .item(item("Copy relative path", |_, at, _, cx| {
                 copy(at.display().to_string(), cx);
             }))
-            .item(item("Open in Terminal", |page, at, window, cx| {
+            .item(item("Open in terminal", |page, at, window, cx| {
                 let folder = page.root.join(page.folder_of(at));
                 window.dispatch_action(Box::new(OpenTerminalIn(folder)), cx);
             }))

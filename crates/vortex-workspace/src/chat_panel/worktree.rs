@@ -77,7 +77,7 @@ impl ChatPanel {
                 };
                 let said = format!(
                     "This session's work is kept on {branch}. Open it again from the project's \
-                     conversations."
+                     sessions."
                 );
                 let _ = cx.update(|window, cx| {
                     window.push_notification(Notification::info(said), cx);

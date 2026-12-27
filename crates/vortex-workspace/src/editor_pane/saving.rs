@@ -183,7 +183,7 @@ impl Document {
     fn ask_to_restore(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Task<bool> {
         self.set_disk(Disk::Gone, cx);
         let (said, answer) = async_channel::bounded(1);
-        let save = Choice::new("restore-file", "Save It Again", move |_, _| {
+        let save = Choice::new("restore-file", "Save it again", move |_, _| {
             let _ = said.try_send(());
         });
         alert::ask(
@@ -222,8 +222,8 @@ impl Document {
                 let _ = said.try_send(keep);
             }
         };
-        let take = Choice::new("take-disk", "Use the File on Disk", give(Some(false)));
-        let keep = Choice::new("keep-mine", "Keep Mine", give(Some(true)));
+        let take = Choice::new("take-disk", "Use the file on disk", give(Some(false)));
+        let keep = Choice::new("keep-mine", "Keep mine", give(Some(true)));
         let cancel = Choice::new("cancel-save", "Cancel", give(None));
         alert::ask(
             format!("{} has also changed on disk", self.title()),

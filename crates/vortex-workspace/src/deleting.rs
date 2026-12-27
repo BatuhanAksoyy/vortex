@@ -29,11 +29,11 @@ pub fn meaning(restored: usize, lost: usize, in_worktree: bool) -> (String, &'st
     let (mut what, verb) = match (restored, lost) {
         (1, 0) => (
             "It moves to the trash, where you can restore it from.".to_owned(),
-            "Move to Trash",
+            "Move to trash",
         ),
         (_, 0) => (
             "They move to the trash, where you can restore them from.".to_owned(),
-            "Move to Trash",
+            "Move to trash",
         ),
         (0, _) => (
             "This is for good and cannot be undone.".to_owned(),
@@ -57,7 +57,7 @@ mod tests {
     #[test]
     fn the_question_says_what_can_be_had_back() {
         let trashed = "It moves to the trash, where you can restore it from.";
-        assert_eq!(meaning(1, 0, false), (trashed.to_owned(), "Move to Trash"));
+        assert_eq!(meaning(1, 0, false), (trashed.to_owned(), "Move to trash"));
         let (what, verb) = meaning(2, 1, true);
         assert_eq!(verb, "Delete");
         assert_eq!(

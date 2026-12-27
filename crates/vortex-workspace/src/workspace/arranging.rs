@@ -138,7 +138,7 @@ impl Workspace {
             action: Box::new(ApplyLayout(name.clone())),
         });
         let deleted = names.iter().map(|name| Destination {
-            label: format!("Delete Layout: {name}").into(),
+            label: format!("Delete layout: {name}").into(),
             action: Box::new(DeleteLayout(name.clone())),
         });
         shown.chain(deleted).collect()

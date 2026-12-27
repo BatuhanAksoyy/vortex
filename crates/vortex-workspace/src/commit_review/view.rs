@@ -88,7 +88,7 @@ impl CommitReview {
 
     pub(super) fn commit_word(&self) -> &'static str {
         if self.pushes() {
-            "Commit and Push"
+            "Commit and push"
         } else {
             "Commit"
         }

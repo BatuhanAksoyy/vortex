@@ -78,9 +78,9 @@ impl BrowserTabs {
     /// The buttons at the end of the tabs that move the panel.
     pub(super) fn frame_buttons(&self, cx: &Context<Self>) -> impl IntoElement + use<> {
         let (icon, tooltip) = if self.frame == Frame::Maximized {
-            (Lucide::Minimize, "Restore the Browser")
+            (Lucide::Minimize, "Restore the browser")
         } else {
-            (Lucide::Maximize, "Maximize the Browser")
+            (Lucide::Maximize, "Maximize the browser")
         };
         let button = |id, icon, tooltip| {
             let button = Button::new(id).ghost();
@@ -97,7 +97,7 @@ impl BrowserTabs {
                     button(
                         "browser-detach",
                         Lucide::PictureInPicture2,
-                        "Move to a Window of Its Own",
+                        "Move to a window of its own",
                     )
                     .on_click(cx.listener(|_, _, _, cx| cx.emit(BrowserEvent::Detach))),
                 )

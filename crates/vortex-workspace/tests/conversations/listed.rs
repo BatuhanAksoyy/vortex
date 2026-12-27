@@ -110,7 +110,7 @@ fn several_conversations_are_deleted_together(cx: &mut TestAppContext) {
     let window = open(cx, backend.clone());
     click(cx, window, "chat-title");
     choose(cx, window, "conversation-s-new", SELECT);
-    assert_eq!(labels(cx, window, "1 conversation selected"), 1);
+    assert_eq!(labels(cx, window, "1 session selected"), 1);
     cx.update_window(window, |_, window, cx| window.press("escape", cx))
         .expect("window");
     cx.run_until_parked();
@@ -119,11 +119,11 @@ fn several_conversations_are_deleted_together(cx: &mut TestAppContext) {
 
     choose(cx, window, "conversation-s-new", SELECT);
     click(cx, window, "conversation-s-busy");
-    assert_eq!(labels(cx, window, "1 conversation selected"), 1, "in use");
+    assert_eq!(labels(cx, window, "1 session selected"), 1, "in use");
     click(cx, window, "conversation-s-named");
     click(cx, window, "conversation-s-new");
     click(cx, window, "conversation-s-old");
-    assert_eq!(labels(cx, window, "2 conversations selected"), 1);
+    assert_eq!(labels(cx, window, "2 sessions selected"), 1);
     click(cx, window, "conversations-delete");
     click(cx, window, "ok");
     assert_eq!(told(&backend), ["delete s-old", "delete s-named"]);
@@ -150,7 +150,7 @@ fn a_conversation_is_renamed_in_the_list(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn the_list_says_when_a_harness_deletes_and_has_it_keep_longer(cx: &mut TestAppContext) {
-    const NOTE: &str = "Claude Code deletes conversations not used for 5 days.";
+    const NOTE: &str = "Claude Code deletes sessions not used for 5 days.";
     let backend = Stored::default();
     let window = open(cx, backend.clone());
     click(cx, window, "chat-title");

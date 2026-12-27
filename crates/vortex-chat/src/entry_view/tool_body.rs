@@ -86,7 +86,7 @@ fn terminal_line(screen: &Screen, is_error: bool, context: &EntryContext, cx: &A
         .cursor_pointer()
         .hover(gpui_kit::Styled::underline)
         .tooltip(move |window, cx| {
-            Tooltip::new(format!("Show Terminal {number}")).build(window, cx)
+            Tooltip::new(format!("Show terminal {number}")).build(window, cx)
         })
         .on_click(move |_, _, cx| {
             // The row's own click expands it.

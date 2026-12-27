@@ -97,7 +97,7 @@ impl Render for MissingSession {
         let again = Button::new("missing-again")
             .primary()
             .control()
-            .label("Try Again")
+            .label("Try again")
             .on_click(cx.listener(|_, _, _, cx| cx.emit(MissingSessionEvent::TryAgain)));
         let close = Button::new("missing-close")
             .ghost()

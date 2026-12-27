@@ -156,7 +156,7 @@ fn limit_row(
     let here = here.filter(|_| !over).map(|here| here.min(limit.percent()));
     let split = here.map(|here| {
         let elsewhere = limit.percent() - here;
-        format!("About {here}% in this chat, {elsewhere}% elsewhere")
+        format!("About {here}% in this session, {elsewhere}% elsewhere")
     });
     let ends = limit.runs_out(now).map(|at| {
         format!(
@@ -268,7 +268,7 @@ impl ThisChat {
             .test_support()
             .gap_0p5()
             .text_sm()
-            .child("This chat")
+            .child("This session")
             .child(
                 div()
                     .text_caption()
@@ -296,7 +296,7 @@ fn switch_button(view: WeakEntity<ChatView>) -> Button {
     };
     Button::new("chat-usage-switch")
         .small()
-        .label("Switch Account")
+        .label("Switch account")
         .on_click(move |_, _, cx| {
             let _ = view.update(cx, open);
         })

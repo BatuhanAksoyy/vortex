@@ -70,7 +70,7 @@ impl Browser {
             menu.item(item("Back", |this, _, _| this.go_back()).disabled(!back))
                 .item(item("Forward", |this, _, _| this.go_forward()).disabled(!forward))
                 .item(item("Reload", |this, _, cx| this.reload(cx)))
-                .item(item("Open in Your Browser", |this, _, cx| {
+                .item(item("Open in your browser", |this, _, cx| {
                     this.open_outside(cx);
                 }))
         });
@@ -143,14 +143,14 @@ fn addresses(mut menu: PopupMenu, target: &MenuTarget, this: &WeakEntity<Browser
     };
     if let Some(link) = &target.link {
         let (this, url) = (this.clone(), link.clone());
-        let open = PopupMenuItem::new("Open Link").on_click(move |_, window, cx| {
+        let open = PopupMenuItem::new("Open link").on_click(move |_, window, cx| {
             let url = url.clone();
             let _ = this.update(cx, |this, cx| this.go_to_link(&url, window, cx));
         });
-        menu = menu.item(open).item(copy("Copy Link Address", link));
+        menu = menu.item(open).item(copy("Copy link address", link));
     }
     if let Some(image) = &target.image {
-        menu = menu.item(copy("Copy Image Address", image));
+        menu = menu.item(copy("Copy image address", image));
     }
     if target.link.is_some() || target.image.is_some() {
         menu = menu.separator();

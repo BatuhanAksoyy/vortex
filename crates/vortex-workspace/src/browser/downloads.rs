@@ -146,8 +146,8 @@ fn render_download(download: &Download, cx: &Context<Browser>) -> AnyElement {
     let (forget, tooltip) = (
         download.id.clone(),
         match download.stage {
-            Stage::Arriving(_) => "Cancel Download",
-            Stage::Kept(_) | Stage::Failed(_) => "Remove from List",
+            Stage::Arriving(_) => "Cancel download",
+            Stage::Kept(_) | Stage::Failed(_) => "Remove from list",
         },
     );
     h_flex()
@@ -192,7 +192,7 @@ fn reveal(id: SharedString, path: &Path) -> AnyElement {
     let label = if cfg!(target_os = "macos") {
         "Show in Finder"
     } else {
-        "Show in Folder"
+        "Show in folder"
     };
     Button::new(id)
         .ghost()

@@ -209,7 +209,7 @@ export function describeParts(session, withProject = true) {
  */
 export function closingNote(session) {
   const ends = session.status === 'idle' ? 'Its terminals end on the computer.' : 'It is still at work: this stops its agent and ends its terminals.';
-  return `${ends} The conversation stays in Vortex, under Conversations.`;
+  return `${ends} It stays in the list of sessions in Vortex.`;
 }
 
 /**

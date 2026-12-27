@@ -49,12 +49,12 @@ impl FilesPage {
                     .child(name.to_string_lossy().into_owned()),
             )
             .child(
-                button("files-new-file", Lucide::FilePlus, "New File…").on_click(cx.listener(
+                button("files-new-file", Lucide::FilePlus, "New file…").on_click(cx.listener(
                     |this, _, window, cx| this.ask_new_file(&this.target(cx), window, cx),
                 )),
             )
             .child(
-                button("files-new-folder", Lucide::FolderPlus, "New Folder…").on_click(
+                button("files-new-folder", Lucide::FolderPlus, "New folder…").on_click(
                     cx.listener(|this, _, window, cx| {
                         this.ask_new_folder(&this.target(cx), window, cx);
                     }),
@@ -68,7 +68,7 @@ impl FilesPage {
                 button(
                     "files-collapse-all",
                     Lucide::CopyMinus,
-                    "Collapse All Folders",
+                    "Collapse all folders",
                 )
                 .on_click(cx.listener(|this, _, _, cx| this.collapse_all(cx))),
             )

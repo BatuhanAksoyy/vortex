@@ -110,7 +110,7 @@ fn chip(
         Some("Always shown: it says what the agent may do without asking.".to_owned())
     } else if lacking {
         let harness = crate::agent_title(shown.harness);
-        Some(format!("{harness} has none, so its chats leave it out."))
+        Some(format!("{harness} has none, so its sessions leave it out."))
     } else {
         None
     };
@@ -176,12 +176,12 @@ fn moves(menu: PopupMenu, item: Item, view: &WeakEntity<ChatView>, cx: &App) -> 
         })
     };
     let menu = menu
-        .item(shift("Move Left", false).disabled(first))
-        .item(shift("Move Right", true).disabled(last))
+        .item(shift("Move left", false).disabled(first))
+        .item(shift("Move right", true).disabled(last))
         .separator();
     Spot::ALL.into_iter().fold(menu, |menu, spot| {
         let view = view.clone();
-        let label = SharedString::from(format!("Move to {}", spot.label()));
+        let label = SharedString::from(format!("Move to {}", spot.label().to_lowercase()));
         menu.item(
             PopupMenuItem::new(label)
                 .checked(place.is_some_and(|(at, _)| at == spot))

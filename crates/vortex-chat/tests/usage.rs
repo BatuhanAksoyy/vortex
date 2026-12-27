@@ -138,7 +138,7 @@ mod usage {
         harness.emit(cx, usage(45, None));
         harness.with_window(cx, |window, cx| window.click("chat-usage", cx));
         harness.with_window(cx, |window, _| {
-            let split = "About 10% in this chat, 35% elsewhere";
+            let split = "About 10% in this session, 35% elsewhere";
             assert!(window.find_by_label(split).visible());
             assert!(window.find("chat-usage-this-chat").visible());
         });

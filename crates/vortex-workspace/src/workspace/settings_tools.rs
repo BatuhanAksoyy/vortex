@@ -130,7 +130,7 @@ fn source(from: Option<Scope>) -> &'static str {
         None => "the default",
         Some(Scope::Global) => "set for every project",
         Some(Scope::Project) => "set for this project",
-        Some(Scope::Chat) => "set for the chat",
+        Some(Scope::Chat) => "set for the session",
     }
 }
 

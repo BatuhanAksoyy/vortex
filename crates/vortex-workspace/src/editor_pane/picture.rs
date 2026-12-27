@@ -249,7 +249,7 @@ impl PictureView {
                 })),
             )
             .child(
-                button("image-attach", "Add to Message").on_click(move |_, window, cx| {
+                button("image-attach", "Add to message").on_click(move |_, window, cx| {
                     window.dispatch_action(Box::new(AddToMessage(vec![path.clone()])), cx);
                 }),
             )

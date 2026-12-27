@@ -198,9 +198,9 @@ impl Browser {
             muted(summary, theme),
         ];
         if let Some(response) = response {
-            parts.push(headers("Response Headers", &response.headers, theme));
+            parts.push(headers("Response headers", &response.headers, theme));
         }
-        parts.push(headers("Request Headers", &request.headers, theme));
+        parts.push(headers("Request headers", &request.headers, theme));
         parts.push(section("Response", theme));
         parts.push(self.body_text(request, theme));
         v_flex()
@@ -215,7 +215,7 @@ impl Browser {
                     Button::new("browser-request-close")
                         .ghost()
                         .row_icon(IconName::Close)
-                        .tooltip("Close Details")
+                        .tooltip("Close details")
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.network.chosen = None;
                             cx.notify();

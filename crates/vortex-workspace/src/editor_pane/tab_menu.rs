@@ -70,8 +70,8 @@ fn items(
         .is_none_or(|pane| pane.read(cx).tabs.len() <= 1);
     let menu = menu
         .item(item("Close", EditorPane::close))
-        .item(item("Close Others", EditorPane::close_others).disabled(alone))
-        .item(item("Close All", |pane, _, window, cx| {
+        .item(item("Close others", EditorPane::close_others).disabled(alone))
+        .item(item("Close all", |pane, _, window, cx| {
             pane.close_all(window, cx);
         }));
     let Some(path) = document.read(cx).path().map(Path::to_path_buf) else {
@@ -84,9 +84,9 @@ fn items(
     let copied = path.display().to_string();
     menu.separator()
         .item(PopupMenuItem::new(REVEAL).on_click(move |_, _, cx| cx.reveal_path(&path)))
-        .item(copy("Copy Path", copied))
+        .item(copy("Copy path", copied))
         .when_some(relative, |menu, relative| {
-            menu.item(copy("Copy Relative Path", relative))
+            menu.item(copy("Copy relative path", relative))
         })
 }
 

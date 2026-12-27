@@ -49,7 +49,7 @@ impl Browser {
     fn navigation(&self, cx: &Context<Self>) -> impl IntoElement + use<> {
         let closed = self.page().is_none();
         let reload = if self.loading {
-            button("browser-stop", IconName::Close, "Stop Loading")
+            button("browser-stop", IconName::Close, "Stop loading")
                 .on_click(cx.listener(|this, _, _, _| this.stop()))
         } else {
             button("browser-reload", Lucide::RefreshCw, "Reload")
@@ -80,7 +80,7 @@ impl Browser {
                 button(
                     "browser-pick",
                     Lucide::MousePointerClick,
-                    "Pick an Element for the Chat",
+                    "Pick an element for the session",
                 )
                 .disabled(closed)
                 .selected(self.picking.on)
@@ -90,7 +90,7 @@ impl Browser {
                 button(
                     "browser-screenshot",
                     Lucide::Camera,
-                    "Attach a Screenshot to the Message",
+                    "Attach a screenshot to the message",
                 )
                 .disabled(closed)
                 .on_click(cx.listener(|this, _, window, cx| this.attach_screenshot(window, cx))),
@@ -98,7 +98,7 @@ impl Browser {
             .children(self.site_permissions_button(cx))
             .child(self.tools_button(cx))
             .child(
-                button("browser-phone", Lucide::Smartphone, "Phone Size")
+                button("browser-phone", Lucide::Smartphone, "Phone size")
                     .selected(self.size == PageSize::Phone)
                     .on_click(cx.listener(|this, _, _, cx| this.toggle_phone(cx))),
             )
@@ -107,13 +107,13 @@ impl Browser {
                 button(
                     "browser-outside",
                     Lucide::ExternalLink,
-                    "Open in Your Browser",
+                    "Open in your browser",
                 )
                 .disabled(!self.url.starts_with("http"))
                 .on_click(cx.listener(|this, _, _, cx| this.open_outside(cx))),
             )
             .child(
-                button("browser-close", IconName::Close, "Close Panel")
+                button("browser-close", IconName::Close, "Close panel")
                     .on_click(cx.listener(|_, _, _, cx| cx.emit(BrowserEvent::Close))),
             )
     }
@@ -129,7 +129,7 @@ impl Browser {
 
     fn size_button(&self, cx: &Context<Self>) -> impl IntoElement + use<> {
         let (now, view) = (self.size, cx.weak_entity());
-        let button = button("browser-size", Lucide::ChevronDown, "Page Size");
+        let button = button("browser-size", Lucide::ChevronDown, "Page size");
         let button = button.selected(!matches!(now, PageSize::Panel | PageSize::Phone));
         button.dropdown_menu(move |menu, _, _| size::menu(menu, now, &view))
     }

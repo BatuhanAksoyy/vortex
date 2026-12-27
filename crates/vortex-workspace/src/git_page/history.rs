@@ -212,8 +212,8 @@ impl GitPage {
             ))
             .child(commit_text(commit, shared.now, cx))
             .context_menu(move |menu, _, _| {
-                menu.item(copy_item("Copy Hash", &hash))
-                    .item(copy_item("Copy Message", &message))
+                menu.item(copy_item("Copy hash", &hash))
+                    .item(copy_item("Copy message", &message))
             })
             .into_any_element()
     }

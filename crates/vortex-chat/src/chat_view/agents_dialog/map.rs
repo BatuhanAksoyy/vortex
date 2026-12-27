@@ -41,10 +41,10 @@ pub fn render(chat: &ChatView, cx: &Context<AgentsDialog>) -> AnyElement {
             Button::new("chat-agents-list-show")
                 .ghost()
                 .row_labelled(Lucide::ArrowLeft, "Subagents")
-                .tooltip("Back to the List")
+                .tooltip("Back to the list")
                 .on_click(cx.listener(|this, _, window, cx| this.back(window, cx))),
         )
-        .child("Agent Map")
+        .child("Agent map")
         .child(
             div()
                 .text_caption()
@@ -77,7 +77,7 @@ pub fn render(chat: &ChatView, cx: &Context<AgentsDialog>) -> AnyElement {
 fn main_node(chat: &ChatView, cx: &Context<AgentsDialog>) -> impl IntoElement + use<> {
     let agents = chat.transcript.subagents();
     let state = main_state(chat);
-    let title = SharedString::from(chat.title().unwrap_or("This conversation").to_owned());
+    let title = SharedString::from(chat.title().unwrap_or("This session").to_owned());
     let caption: Vec<String> = std::iter::once(state.label().to_owned())
         .chain(below_label(agents.len(), agents.running()))
         .collect();

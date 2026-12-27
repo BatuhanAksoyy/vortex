@@ -188,7 +188,7 @@ mod git_page {
         })
         .await;
         click(cx, window, "git-branch");
-        pick(cx, window, "Create Branch…");
+        pick(cx, window, "Create branch…");
         type_text(cx, window, "feature/menu");
         press(cx, window, "enter");
         cx.wait_for(window, Duration::from_secs(5), |window, _| {

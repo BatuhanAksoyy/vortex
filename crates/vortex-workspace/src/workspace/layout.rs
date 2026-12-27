@@ -249,7 +249,7 @@ impl Workspace {
             .map(|tree| self.saved_pane(tree.root(), cx))
             .and_then(Pane::pruned);
         if let Err(error) = file.save(pane) {
-            log::warn!("cannot keep the chat layout: {error:#}");
+            log::warn!("cannot keep the session layout: {error:#}");
         }
     }
 

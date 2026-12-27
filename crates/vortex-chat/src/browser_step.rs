@@ -202,7 +202,7 @@ mod tests {
 
     #[test]
     fn a_tab_is_named_and_what_is_not_done_yet_is_said_so() {
-        let list = "1: localhost:5173 (yours)\n2: New Tab (open)\n(Written by the page)";
+        let list = "1: localhost:5173 (yours)\n2: New tab (open)\n(Written by the page)";
         let input = json!({"action": "select", "tab": 1});
         assert_eq!(
             line("tabs", &input, list),

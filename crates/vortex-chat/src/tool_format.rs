@@ -40,7 +40,7 @@ const DETAIL_KEYS: &[&str] = &[
 
 /// How a tool is named in its row: MCP tools, which the CLI calls
 /// `mcp__<server>__<tool>`, by their own words after the server's, as
-/// `Linear: Create Issue`; Vortex's own by theirs alone.
+/// `Linear: Create issue`; Vortex's own by theirs alone.
 pub fn title(tool: &str) -> String {
     match tool {
         "advisor" => return "Advisor".to_owned(),
@@ -54,12 +54,15 @@ pub fn title(tool: &str) -> String {
     if browser_step::browser_tool(tool).is_some() {
         return browser_step::TITLE.to_owned();
     }
+    let name = capitalized(&spaced(name));
     if server == "vortex" {
-        return words(name);
+        return name;
     }
     // The servers a claude.ai account brings are named so by the CLI.
     let server = server.strip_prefix("claude_ai_").unwrap_or(server);
-    format!("{}: {}", words(server), words(name))
+    // A server's name is one, of which each word stands out.
+    let server: Vec<_> = spaced(server).split(' ').map(capitalized).collect();
+    format!("{}: {name}", server.join(" "))
 }
 
 /// The server and the tool of an MCP tool's name.
@@ -67,18 +70,17 @@ pub fn mcp_name(tool: &str) -> Option<(&str, &str)> {
     tool.strip_prefix("mcp__")?.split_once("__")
 }
 
-/// `create_issue` as `Create Issue`.
-fn words(name: &str) -> String {
+/// `create_issue` as `create issue`.
+fn spaced(name: &str) -> String {
     let words = name.split(['_', '-']).filter(|word| !word.is_empty());
-    let words: Vec<String> = words
-        .map(|word| {
-            let mut letters = word.chars();
-            letters.next().map_or_else(String::new, |first| {
-                first.to_uppercase().chain(letters).collect()
-            })
-        })
-        .collect();
-    words.join(" ")
+    words.collect::<Vec<_>>().join(" ")
+}
+
+fn capitalized(words: &str) -> String {
+    let mut letters = words.chars();
+    letters.next().map_or_else(String::new, |first| {
+        first.to_uppercase().chain(letters).collect()
+    })
 }
 
 /// Everything a tool was given, a line for each argument: `to: a@b.c`.
@@ -265,12 +267,12 @@ mod tests {
 
     #[test]
     fn mcp_tools_are_named_by_their_own_words() {
-        assert_eq!(title("mcp__vortex__terminal_read"), "Terminal Read");
+        assert_eq!(title("mcp__vortex__terminal_read"), "Terminal read");
         assert_eq!(title("mcp__vortex__browser_press_key"), "Browser");
-        assert_eq!(title("mcp__github__list-issues"), "Github: List Issues");
+        assert_eq!(title("mcp__github__list-issues"), "Github: List issues");
         assert_eq!(
             title("mcp__claude_ai_Google_Drive__search_files"),
-            "Google Drive: Search Files"
+            "Google Drive: Search files"
         );
         assert_eq!(title("Bash"), "Bash");
         assert_eq!(title("mcp__odd"), "mcp__odd");

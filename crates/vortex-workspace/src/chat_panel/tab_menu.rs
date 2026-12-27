@@ -27,19 +27,19 @@ pub(super) fn build(
         })
     };
     let menu = menu
-        .item(item("New Session", ChatPanelEvent::NewTab))
+        .item(item("New session", ChatPanelEvent::NewTab))
         .item(item(
-            "New Session in a Worktree",
+            "New session in a worktree",
             ChatPanelEvent::NewWorktree,
         ))
         .item(item(
-            "New Session in a Worktree From…",
+            "New session in a worktree from…",
             ChatPanelEvent::NewWorktreeFrom,
         ))
-        .item(item("Split Right", ChatPanelEvent::SplitRight))
-        .item(item("Split Down", ChatPanelEvent::SplitDown))
+        .item(item("Split right", ChatPanelEvent::SplitRight))
+        .item(item("Split down", ChatPanelEvent::SplitDown))
         .item(item(
-            "Move to New Window",
+            "Move to new window",
             ChatPanelEvent::MoveTo(Destination::New),
         ));
     let others = crate::windows::others(window.window_handle(), cx);
@@ -55,7 +55,7 @@ pub(super) fn build(
     let menu = menu
         .separator()
         .item(item("Close", ChatPanelEvent::Close))
-        .item(item("Close Others", ChatPanelEvent::CloseOthers));
+        .item(item("Close others", ChatPanelEvent::CloseOthers));
     let menu = match close_all(panel, cx) {
         Some(closes) => menu.item(closes),
         None => menu,
@@ -76,7 +76,7 @@ pub(super) fn build(
         .upgrade()
         .is_some_and(|panel| panel.read(cx).deletion(cx).is_some())
     {
-        menu.item(item("Close and Delete…", ChatPanelEvent::CloseAndDelete))
+        menu.item(item("Close and delete…", ChatPanelEvent::CloseAndDelete))
     } else {
         menu
     }
@@ -84,7 +84,7 @@ pub(super) fn build(
 
 fn close_all(panel: &WeakEntity<ChatPanel>, cx: &App) -> Option<PopupMenuItem> {
     let name = panel.upgrade()?.read(cx).project().read(cx).name();
-    let label = SharedString::from(format!("Close All in {name}"));
+    let label = SharedString::from(format!("Close all in {name}"));
     let panel = panel.clone();
     let closes = PopupMenuItem::element(truncated(label));
     Some(closes.on_click(move |_, _, cx| {
@@ -101,7 +101,7 @@ fn rename(id: String, project: Entity<Project>, chat: Entity<ChatView>) -> Popup
 }
 
 fn copy_id(id: String) -> PopupMenuItem {
-    PopupMenuItem::new("Copy Session ID").on_click(move |_, _: &mut Window, cx| {
+    PopupMenuItem::new("Copy session ID").on_click(move |_, _: &mut Window, cx| {
         cx.write_to_clipboard(ClipboardItem::new_string(id.clone()));
     })
 }

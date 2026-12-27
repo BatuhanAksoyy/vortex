@@ -5,7 +5,7 @@
 pub const UNLISTED: [(&str, &str); 16] = [
     (
         "chat.toolbar.top",
-        "What the chat's title bar holds at its end, in order",
+        "What the session's title bar holds at its end, in order",
     ),
     (
         "chat.toolbar.bottom_start",
@@ -17,7 +17,7 @@ pub const UNLISTED: [(&str, &str); 16] = [
     ),
     (
         "files.exclude",
-        "Names left out of the file tree and Quick Open",
+        "Names left out of the file tree and \"Go to file\"",
     ),
     (
         "layout.activity_order",

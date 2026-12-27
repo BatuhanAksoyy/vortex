@@ -29,7 +29,7 @@ impl GitPage {
                 "Stage"
             };
             let menu = menu.when_some(file.clone(), |menu, file| {
-                menu.item(item("Open File", &page, &change, GitPage::open))
+                menu.item(item("Open file", &page, &change, GitPage::open))
                     .item(
                         PopupMenuItem::new(REVEAL).on_click(move |_, _, cx| cx.reveal_path(&file)),
                     )
@@ -37,7 +37,7 @@ impl GitPage {
             });
             menu.item(item(stage, &page, &change, GitPage::stage_one))
                 .when(can_discard(change.area), |menu| {
-                    menu.item(item("Discard Changes…", &page, &change, discard_one))
+                    menu.item(item("Discard changes…", &page, &change, discard_one))
                 })
                 .when(change.area == Area::Untracked, |menu| {
                     menu.item(item("Add to .gitignore", &page, &change, GitPage::ignore))
@@ -86,7 +86,7 @@ fn item(
 /// An item that puts the change's path on the clipboard.
 fn copy_path(path: &str) -> PopupMenuItem {
     let path = path.to_owned();
-    PopupMenuItem::new("Copy Path").on_click(move |_, _, cx| {
+    PopupMenuItem::new("Copy path").on_click(move |_, _, cx| {
         cx.write_to_clipboard(ClipboardItem::new_string(path.clone()));
     })
 }

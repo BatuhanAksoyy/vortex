@@ -37,7 +37,7 @@ impl FilesPage {
         let page = cx.entity().downgrade();
         let folder = self.root.join(folder);
         let question = Question {
-            title: self.place("New File", &folder),
+            title: self.place("New file", &folder),
             action: "Create",
             initial: String::new(),
         };
@@ -57,7 +57,7 @@ impl FilesPage {
         let page = cx.entity().downgrade();
         let folder = self.root.join(folder);
         let question = Question {
-            title: self.place("New Folder", &folder),
+            title: self.place("New folder", &folder),
             action: "Create",
             initial: String::new(),
         };
@@ -68,7 +68,7 @@ impl FilesPage {
         name_prompt::ask(question, submit, window, cx);
     }
 
-    /// `New File in src/ui`
+    /// `New file in src/ui`
     fn place(&self, what: &str, folder: &Path) -> gpui_kit::SharedString {
         let relative = folder.strip_prefix(&self.root).unwrap_or(folder);
         if relative.as_os_str().is_empty() {
@@ -178,7 +178,7 @@ impl FilesPage {
         };
         let title = format!("Delete “{shown}”?");
         let what = "It moves to the trash, where you can restore it from.";
-        alert::confirm(title, what, ("Move to Trash", delete), window, cx);
+        alert::confirm(title, what, ("Move to trash", delete), window, cx);
     }
 
     fn delete(path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {

@@ -240,7 +240,7 @@ impl Browser {
             .map_or(&*self.url, |(_, rest)| rest);
         let address = address.trim_end_matches('/');
         if address.is_empty() {
-            "New Tab".to_owned()
+            "New tab".to_owned()
         } else {
             address.to_owned()
         }

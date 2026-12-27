@@ -84,7 +84,7 @@ mod customize {
             window.right_click("chat-look-chip-usage", cx);
         });
         harness.with_window(cx, |window, cx| {
-            let to = window.find_by_label("Move to Composer, left");
+            let to = window.find_by_label("Move to composer, left");
             let at = to.bounds().center();
             window.drag(at, at, cx);
         });

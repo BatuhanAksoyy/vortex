@@ -298,7 +298,7 @@ impl ChatView {
         alert::confirm(
             format!("Remove {label}?"),
             format!(
-                "Its sign-in is deleted from {}. Chats using it carry on with another account, or \
+                "Its sign-in is deleted from {}. Sessions using it carry on with another account, or \
                  your default sign-in. You can add the account again by signing in.",
                 // Claude Code keeps a sign-in there on macOS alone.
                 if cfg!(target_os = "macos") {
@@ -307,7 +307,7 @@ impl ChatView {
                     "Vortex"
                 }
             ),
-            ("Remove Account", remove),
+            ("Remove account", remove),
             window,
             cx,
         );

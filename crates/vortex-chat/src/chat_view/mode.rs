@@ -44,8 +44,8 @@ impl ChatView {
         let bypass = move |_: &mut Window, cx: &mut App| {
             let _ = view.update(cx, |view, cx| view.set_mode(mode, cx));
         };
-        let title = "Bypass permissions in this chat?";
-        alert::confirm(title, warning, ("Bypass Permissions", bypass), window, cx);
+        let title = "Bypass permissions in this session?";
+        alert::confirm(title, warning, ("Bypass permissions", bypass), window, cx);
     }
 
     /// Asks the agent to switch modes. The composer follows when the agent

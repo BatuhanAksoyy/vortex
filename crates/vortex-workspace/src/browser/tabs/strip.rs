@@ -66,7 +66,7 @@ impl BrowserTabs {
         let new = Button::new("browser-new-tab")
             .ghost()
             .control_icon(Lucide::Plus)
-            .tooltip("New Tab")
+            .tooltip("New tab")
             .on_click(cx.listener(|this, _, window, cx| {
                 this.open(window, cx);
                 this.focus_content(window, cx);
@@ -94,9 +94,9 @@ impl BrowserTabs {
     fn pin_button(&self, cx: &Context<Self>) -> Option<impl IntoElement + use<>> {
         let pinned = self.pin.filter(|_| self.frame == Frame::Docked)? == Pin::Pinned;
         let tooltip = if pinned {
-            "Follow the Session You Are In"
+            "Follow the session you are in"
         } else {
-            "Keep This Browser in View"
+            "Keep this browser in view"
         };
         Some(
             Button::new("browser-pin")
@@ -120,7 +120,7 @@ impl BrowserTabs {
         let theme = cx.theme();
         let own = Button::new("browser-own")
             .ghost()
-            .row_labelled(Lucide::Globe, "Browser of This Session")
+            .row_labelled(Lucide::Globe, "Browser of this session")
             .tooltip("Show the one of the session you are in")
             .on_click(cx.listener(|_, _, _, cx| cx.emit(BrowserEvent::Own)));
         let line = h_flex()
@@ -168,7 +168,7 @@ fn tab_of(tab: &BrowserTab, width: Pixels, cx: &mut Context<BrowserTabs>) -> Tab
             Button::new(("browser-close-tab", number))
                 .ghost()
                 .row_icon(IconName::Close)
-                .tooltip("Close Tab")
+                .tooltip("Close tab")
                 .on_click(cx.listener(move |this, _, window, cx| {
                     cx.stop_propagation();
                     // The last one leaves an empty tab for the agent's sake;

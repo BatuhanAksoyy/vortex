@@ -1,5 +1,5 @@
 //! Vortex's windows, as editors have them: a start reopens the ones left open,
-//! each where it was with its chats; a new one ("New Window") starts on the
+//! each where it was with its chats; a new one ("New window") starts on the
 //! folders to choose from, recent ones first. Vortex quits when its last
 //! window closes.
 

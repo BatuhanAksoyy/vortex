@@ -25,7 +25,7 @@ pub(super) fn waiting(
         Button::new("chat-account-copy-link")
             .ghost()
             .small()
-            .label("Copy Sign-In Link")
+            .label("Copy sign-in link")
             .on_click(move |_, _, cx| {
                 cx.write_to_clipboard(ClipboardItem::new_string(page.clone()));
             })

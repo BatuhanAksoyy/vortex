@@ -24,9 +24,9 @@ struct Section {
 }
 
 const SECTIONS: [Section; 4] = [
-    section(Area::Conflicted, "conflicted", "Merge Conflicts"),
+    section(Area::Conflicted, "conflicted", "Merge conflicts"),
     section(Area::Staged, "staged", "Staged"),
-    section(Area::Unstaged, "unstaged", "Not Staged"),
+    section(Area::Unstaged, "unstaged", "Not staged"),
     section(Area::Untracked, "untracked", "Untracked"),
 ];
 

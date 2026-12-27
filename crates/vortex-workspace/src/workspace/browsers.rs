@@ -166,9 +166,9 @@ impl Workspace {
                 .terminal()
                 .is_some_and(|tabs| tabs.read(cx).is_unseen());
         let tooltip = match (shown, unseen) {
-            (true, _) => "Hide Terminal",
-            (false, true) => "Show Terminal: the agent used it",
-            (false, false) => "Show Terminal",
+            (true, _) => "Hide terminal",
+            (false, true) => "Show terminal: the agent used it",
+            (false, false) => "Show terminal",
         };
         let button = slot
             .button(Button::new("toggle-terminal"), Lucide::SquareTerminal)
@@ -197,9 +197,9 @@ impl Workspace {
         slot.button(Button::new("toggle-browser"), Lucide::Globe)
             .selected(shown)
             .tooltip(if shown {
-                "Hide Browser"
+                "Hide browser"
             } else {
-                "Show Browser"
+                "Show browser"
             })
             .on_click(cx.listener(|this, _, window, cx| this.toggle_browser(window, cx)))
     }

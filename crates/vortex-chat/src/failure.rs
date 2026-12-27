@@ -56,7 +56,7 @@ pub fn kind(text: &str) -> Kind {
 pub fn of_turn(text: &str, agent: &str) -> Option<String> {
     match kind(text) {
         Kind::SignedOut => Some(format!("You're not signed in to {agent}.")),
-        Kind::TooLong => Some("This conversation is too long for the model.".to_owned()),
+        Kind::TooLong => Some("This session is too long for the model.".to_owned()),
         Kind::Other => sentence(text),
     }
 }

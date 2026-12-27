@@ -80,7 +80,7 @@ impl GitPage {
         let again = Button::new("git-again")
             .ghost()
             .control()
-            .label("Try Again")
+            .label("Try again")
             .on_click(cx.listener(|this, _, _, cx| {
                 this.repo.update(cx, RepoStatus::refresh);
             }));
@@ -132,7 +132,7 @@ impl GitPage {
         };
         match trouble {
             Trouble::NoRepository => {
-                let init = button("git-init", "Initialize Repository");
+                let init = button("git-init", "Initialize repository");
                 let init = init.on_click(cx.listener(|this, _, window, cx| {
                     this.init(window, cx);
                 }));
@@ -144,7 +144,7 @@ impl GitPage {
                      lets git run the hooks and settings of this repository."
                 );
                 let path = path.clone();
-                let trust = button("git-trust", "Trust This Folder");
+                let trust = button("git-trust", "Trust this folder");
                 let trust = trust.on_click(cx.listener(move |this, _, window, cx| {
                     let path = path.clone();
                     let trust = move |folder: &Path| vortex_git::trust(folder, &path);
@@ -221,7 +221,7 @@ impl GitPage {
                 Button::new("git-details-copy")
                     .ghost()
                     .control()
-                    .label("Copy Details")
+                    .label("Copy details")
                     .on_click(move |_, _, cx| {
                         cx.write_to_clipboard(ClipboardItem::new_string(said.to_string()));
                     }),

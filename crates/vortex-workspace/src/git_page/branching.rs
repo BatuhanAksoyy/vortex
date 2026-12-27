@@ -87,7 +87,7 @@ impl GitPage {
             .control()
             .min_w_0()
             .accessibility_label(SharedString::from(branch.to_owned()))
-            .tooltip("Switch Branch")
+            .tooltip("Switch branch")
             .child(
                 h_flex()
                     // The button is as wide as the row, and would center it.
@@ -118,7 +118,7 @@ impl GitPage {
                     .fold(menu, |menu, branch| menu.item(branch_item(branch, &view)));
                 let create = view.clone();
                 menu.separator().item(
-                    PopupMenuItem::new("Create Branch…")
+                    PopupMenuItem::new("Create branch…")
                         .icon(Icon::new(Lucide::Plus))
                         .on_click(move |_, window, cx| {
                             let _ = create.update(cx, |this, cx| this.open_new_branch(window, cx));

@@ -172,7 +172,7 @@ fn keys_in_use_are_taken_only_once_agreed_to(cx: &mut TestAppContext) {
     click(cx, window, &change);
     press(cx, window, &[&used[0]]);
     let asked = told(cx, window, "shortcut-asked");
-    assert!(asked.contains("is used by Split Editor"), "{asked}");
+    assert!(asked.contains("is used by Split editor"), "{asked}");
     click(cx, window, "shortcut-keep");
     assert_ne!(keys(cx, &page), used);
     assert_eq!(of(cx, SPLIT), used);

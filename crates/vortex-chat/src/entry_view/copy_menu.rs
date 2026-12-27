@@ -13,7 +13,7 @@ pub(super) fn copy_menu(
     move |menu, _, _| {
         let text = text.clone();
         menu.item(
-            PopupMenuItem::new("Copy Message").on_click(move |_, _, cx| {
+            PopupMenuItem::new("Copy message").on_click(move |_, _, cx| {
                 cx.write_to_clipboard(ClipboardItem::new_string(text.clone()));
             }),
         )

@@ -33,9 +33,9 @@ impl Remedy {
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::TryAgain => "Try Again",
-            Self::SignIn => "Sign In…",
-            Self::Compact => "Compact and Try Again",
+            Self::TryAgain => "Try again",
+            Self::SignIn => "Sign in…",
+            Self::Compact => "Compact and try again",
             Self::Continue => "Continue",
         }
     }

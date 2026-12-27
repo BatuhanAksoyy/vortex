@@ -1,4 +1,4 @@
-//! A second editor beside the first. Split Editor moves the shown file
+//! A second editor beside the first. Split editor moves the shown file
 //! across, and the pane puts itself away when its last file closes. A file
 //! is open in one pane only, so its text is never kept twice.
 

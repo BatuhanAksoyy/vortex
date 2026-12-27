@@ -181,7 +181,7 @@ impl SettingsPage {
                         Button::new(("harness-retry", index))
                             .outline()
                             .control()
-                            .label("Try Again")
+                            .label("Try again")
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 this.read_harness(index, cx);
                             })),
@@ -211,7 +211,7 @@ fn open_file(path: PathBuf, cx: &Context<SettingsPage>) -> impl IntoElement + us
     Button::new("harness-open-file")
         .outline()
         .control()
-        .label("Open File")
+        .label("Open file")
         .on_click(cx.listener(move |_, _, _, cx| {
             cx.emit(SettingsPageEvent::OpenFile {
                 path: path.clone(),

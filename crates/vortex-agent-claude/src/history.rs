@@ -131,7 +131,7 @@ fn stored<'a>(dirs: &'a [PathBuf], id: &str) -> anyhow::Result<(&'a Path, String
     let dir = dirs
         .iter()
         .find(|dir| dir.join(format!("{id}.jsonl")).is_file())
-        .with_context(|| format!("no stored conversation {id}"))?;
+        .with_context(|| format!("no stored session {id}"))?;
     let path = dir.join(format!("{id}.jsonl"));
     let text = std::fs::read_to_string(&path)
         .with_context(|| format!("cannot read {}", path.display()))?;

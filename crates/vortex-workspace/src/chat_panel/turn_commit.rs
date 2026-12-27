@@ -268,7 +268,8 @@ impl ChatPanel {
                 self.show_review(pending, window, cx);
             }
             None if plan.why == Why::Asked => {
-                let nothing = "Nothing this chat changed waits for a commit, or no message came.";
+                let nothing =
+                    "Nothing this session changed waits for a commit, or no message came.";
                 window.push_notification(Notification::info(nothing), cx);
             }
             Some((_, Written::NotDone)) | None => {}

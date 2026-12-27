@@ -50,8 +50,8 @@ fn message(cx: &mut TestAppContext, window: AnyWindowHandle, text: &str) {
 #[gpui_kit::test]
 fn splits_share_the_row_evenly(cx: &mut TestAppContext) {
     let window = open(cx, Stored::default());
-    run(cx, window, "Split Session Right");
-    run(cx, window, "Split Session Right");
+    run(cx, window, "Split session right");
+    run(cx, window, "Split session right");
     let shown = widths(cx, window);
     assert_eq!(shown.len(), 3);
     let (least, most) = shown.iter().fold((f32::MAX, 0_f32), |(least, most), it| {
@@ -65,7 +65,7 @@ fn a_split_with_no_room_beside_goes_below(cx: &mut TestAppContext) {
     let window = open(cx, Stored::default());
     cx.simulate_window_resize(window, size(px(660.), px(800.)));
     cx.run_until_parked();
-    run(cx, window, "Split Session Right");
+    run(cx, window, "Split session right");
     let shown = chats(cx, window);
     assert_eq!(shown.len(), 2);
     assert_eq!(shown[0].origin.x, shown[1].origin.x, "one above the other");
@@ -78,11 +78,11 @@ fn a_closed_session_reopens_where_its_tab_was(cx: &mut TestAppContext) {
     pick(cx, window, "s-new");
     click(cx, window, "chat-new-tab");
     pick(cx, window, "s-old");
-    run(cx, window, "Previous Session");
+    run(cx, window, "Previous session");
     assert!(labels(cx, window, "Fix the build") > 0, "in front");
-    run(cx, window, "Close Session");
+    run(cx, window, "Close session");
     assert_eq!(tabs(cx, window), 1);
-    run(cx, window, "Reopen Closed Session");
+    run(cx, window, "Reopen closed session");
     assert_eq!(tabs(cx, window), 2);
     let first = update(cx, window, |window, _| {
         let named = |label: &'static str| {
@@ -90,8 +90,8 @@ fn a_closed_session_reopens_where_its_tab_was(cx: &mut TestAppContext) {
             found.first().map(|it| it.bounds().origin.x)
         };
         [
-            named("Conversation: Fix the build"),
-            named("Conversation: Plan the release"),
+            named("Session: Fix the build"),
+            named("Session: Plan the release"),
         ]
     });
     assert!(first[0].is_some() && first[0] < first[1], "{first:?}");
@@ -102,11 +102,11 @@ fn the_others_close_at_once_but_ask_for_one_at_work(cx: &mut TestAppContext) {
     let window = open(cx, Stored::default());
     click(cx, window, "chat-new-tab");
     click(cx, window, "chat-new-tab");
-    run(cx, window, "Close Other Sessions");
+    run(cx, window, "Close other sessions");
     assert_eq!(tabs(cx, window), 1);
     message(cx, window, "work");
     click(cx, window, "chat-new-tab");
-    run(cx, window, "Close Other Sessions");
+    run(cx, window, "Close other sessions");
     assert_eq!(tabs(cx, window), 2, "one is at work");
     click(cx, window, "ok");
     assert_eq!(tabs(cx, window), 1);
@@ -132,7 +132,7 @@ fn a_session_goes_to_another_window(cx: &mut TestAppContext) {
         window.within("popup-menu").click(6_usize, cx);
     });
     assert_eq!(tabs(cx, there), 2);
-    assert!(labels(cx, there, "Conversation: Fix the build") > 0);
+    assert!(labels(cx, there, "Session: Fix the build") > 0);
     assert_eq!(chats(cx, window).len(), 0, "it left");
 }
 
@@ -164,7 +164,7 @@ fn a_tab_whose_folder_is_away_stays_and_comes_back(cx: &mut TestAppContext) {
     std::fs::rename(&away, &folder).expect("back");
     click(cx, window, "missing-again");
     assert!(!page(cx, window));
-    assert!(labels(cx, window, "Conversation: Fix the build") > 0);
+    assert!(labels(cx, window, "Session: Fix the build") > 0);
     assert_eq!(tabs(cx, window), 1);
 }
 
@@ -182,7 +182,7 @@ fn the_palette_and_the_header_lead_to_a_session(cx: &mut TestAppContext) {
     assert!(!waiting(cx), "another session is shown");
     click(cx, window, "window-waiting");
     assert!(waiting(cx));
-    run(cx, window, "Next Session");
+    run(cx, window, "Next session");
     assert!(!waiting(cx));
     run(cx, window, "fix the build");
     assert!(waiting(cx), "by its name");

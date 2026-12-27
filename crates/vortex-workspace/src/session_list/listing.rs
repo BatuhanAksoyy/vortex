@@ -34,7 +34,7 @@ pub fn merged(backends: &Backends, folder: &Path) -> Listing {
                 Ok(sessions) => all.sessions.extend(sessions),
                 Err(error) if vortex_chat::is_not_installed(&error) => {}
                 Err(error) => {
-                    log::warn!("cannot list the conversations of {agent}: {error:#}");
+                    log::warn!("cannot list the sessions of {agent}: {error:#}");
                     all.unread.push(agent);
                 }
             }

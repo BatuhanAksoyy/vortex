@@ -106,10 +106,7 @@ impl Transcript {
             AgentEvent::CompactFailed => {
                 self.compacting = false;
                 self.compaction_cause = CompactionCause::default();
-                self.notice(
-                    "The conversation could not be compacted".to_owned(),
-                    Tone::Error,
-                )
+                self.notice("The session could not be compacted".to_owned(), Tone::Error)
             }
             _ => Change::default(),
         }
@@ -119,11 +116,11 @@ impl Transcript {
 /// `Conversation compacted · 180k → 12k tokens`.
 fn line(compaction: Compaction, idle: bool) -> String {
     let how = if idle {
-        "Conversation compacted while idle, before the prompt cache expired"
+        "Session compacted while idle, before the prompt cache expired"
     } else if compaction.automatic {
-        "Context full: conversation compacted automatically"
+        "Context full: session compacted automatically"
     } else {
-        "Conversation compacted"
+        "Session compacted"
     };
     let size = match compaction.after {
         // A stored conversation does not always say how much there was.
@@ -156,7 +153,7 @@ mod tests {
         assert!(matches!(
             transcript.entry(0),
             Some((_, Entry::Notice { text, tone: Tone::Plain }))
-                if text == "Context full: conversation compacted automatically · 180.4k → 12k tokens"
+                if text == "Context full: session compacted automatically · 180.4k → 12k tokens"
         ));
         transcript.apply(AgentEvent::Compacting(true));
         transcript.apply(AgentEvent::TurnEnded(TurnOutcome::Interrupted));
@@ -180,8 +177,8 @@ mod tests {
         };
         assert_eq!(
             says(0),
-            "Conversation compacted while idle, before the prompt cache expired · 250k → 10k tokens"
+            "Session compacted while idle, before the prompt cache expired · 250k → 10k tokens"
         );
-        assert_eq!(says(1), "Conversation compacted · 250k → 10k tokens");
+        assert_eq!(says(1), "Session compacted · 250k → 10k tokens");
     }
 }

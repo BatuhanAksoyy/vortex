@@ -53,16 +53,16 @@ fn the_users_own_layout_is_kept_and_deleted(cx: &mut TestAppContext) {
         press(cx, window, "enter");
     };
     click(cx, window, "activity-search");
-    run(cx, "Save Layout As");
+    run(cx, "Save layout as");
     type_text(cx, window, "Looking");
     press(cx, window, "enter");
-    run(cx, "Layout: Chat");
+    run(cx, "Layout: Sessions");
     assert!(!has(cx, window, "side-panel"));
     run(cx, "Layout: Looking");
     assert!(has(cx, window, "search-side"));
     let kept = data.path().join("panel-layouts.json");
     let names = || std::fs::read_to_string(&kept).expect("kept");
     assert!(names().contains("Looking"));
-    run(cx, "Delete Layout: Looking");
+    run(cx, "Delete layout: Looking");
     assert!(!names().contains("Looking"));
 }

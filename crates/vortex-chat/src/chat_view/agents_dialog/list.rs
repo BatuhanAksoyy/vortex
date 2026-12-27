@@ -103,12 +103,12 @@ pub fn list(
     let map = Button::new("chat-agents-map-show")
         .ghost()
         .row_icon(Lucide::Network)
-        .tooltip("Show the Agent Map")
+        .tooltip("Show the agent map")
         .on_click(cx.listener(|this, _, window, cx| this.go(Page::Map, window, cx)));
     let kinds = Button::new("chat-agent-types-show")
         .ghost()
         .row_icon(Lucide::ListTree)
-        .tooltip("Show the Subagent Types")
+        .tooltip("Show the subagent types")
         .on_click(cx.listener(|this, _, window, cx| this.show_types(window, cx)));
     v_flex()
         .id("chat-agents-list")

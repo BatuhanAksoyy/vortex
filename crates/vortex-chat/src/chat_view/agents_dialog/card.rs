@@ -100,7 +100,7 @@ pub fn render(
 fn main_card(chat: &ChatView, cx: &Context<AgentsDialog>) -> Div {
     let transcript = &chat.transcript;
     let agents = transcript.subagents();
-    let title = chat.title().unwrap_or("This conversation").to_owned();
+    let title = chat.title().unwrap_or("This session").to_owned();
     let state = main_state(chat);
     let context = chat.agent.context().map(|context| {
         let used = crate::agent_state::tokens(context.used_tokens);
@@ -176,7 +176,7 @@ fn title_bar(title: String, state: State, cx: &Context<AgentsDialog>) -> Div {
             Button::new("chat-agents-card-back")
                 .ghost()
                 .row_icon(Lucide::ArrowLeft)
-                .tooltip("Back to the Map")
+                .tooltip("Back to the map")
                 .on_click(cx.listener(|this, _, window, cx| this.back(window, cx))),
         )
         .child(state.dot(cx))
@@ -220,7 +220,7 @@ fn facts(agent: &Subagent, state: State) -> String {
 
 fn started_by(agent: &Subagent, transcript: &Transcript) -> String {
     let parent = (agent.parent).and_then(|id| transcript.subagents().get(id));
-    let name = parent.map_or("this conversation", |parent| parent.description.as_str());
+    let name = parent.map_or("this session", |parent| parent.description.as_str());
     format!("Started by {name}")
 }
 

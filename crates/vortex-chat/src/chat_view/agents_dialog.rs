@@ -277,9 +277,9 @@ impl AgentsDialog {
 /// The buttons over the view's top right corner.
 fn corner(beside: bool, fits: bool, cx: &Context<AgentsDialog>) -> impl IntoElement + use<> {
     let (icon, tip) = if beside {
-        (Lucide::Maximize, "Show over the Chat")
+        (Lucide::Maximize, "Show over the session")
     } else {
-        (Lucide::PanelRightOpen, "Open Beside the Chat")
+        (Lucide::PanelRightOpen, "Open beside the session")
     };
     h_flex()
         .absolute()

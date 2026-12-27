@@ -58,7 +58,7 @@ fn a_tab_tells_a_session_that_waits_from_one_at_work(cx: &mut TestAppContext) {
     let window = open(cx, Stored::default());
     assert!(marks(cx, window).is_empty(), "an idle session");
     send(cx, window, "ask:first");
-    run(cx, window, "New Session");
+    run(cx, window, "New session");
     send(cx, window, "work");
     assert_eq!(marks(cx, window), ["Waiting for you", "Working"]);
 }
@@ -67,13 +67,13 @@ fn a_tab_tells_a_session_that_waits_from_one_at_work(cx: &mut TestAppContext) {
 fn the_palette_goes_to_the_session_that_waits(cx: &mut TestAppContext) {
     let window = open(cx, Stored::default());
     send(cx, window, "ask:first");
-    run(cx, window, "New Session");
-    run(cx, window, "New Session");
+    run(cx, window, "New session");
+    run(cx, window, "New session");
     assert!(!asked(cx, window), "another session is shown");
-    run(cx, window, "Next Session Waiting");
+    run(cx, window, "Next session waiting");
     assert!(asked(cx, window));
-    run(cx, window, "Previous Session");
+    run(cx, window, "Previous session");
     assert!(!asked(cx, window));
-    run(cx, window, "Next Session");
+    run(cx, window, "Next session");
     assert!(asked(cx, window), "round to the first again");
 }

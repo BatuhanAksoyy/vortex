@@ -283,7 +283,7 @@ impl EditorPane {
         let tooltip = if shown {
             "Show the source"
         } else {
-            "Open Preview"
+            "Open preview"
         };
         Some(
             Button::new("editor-toggle-preview")

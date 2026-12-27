@@ -230,14 +230,14 @@ impl Workspace {
                 let menu = menu.min_w(px(220.));
                 let menu = menu
                     .item(item("Settings", &view, Workspace::open_settings_page))
-                    .item(item("Settings File", &view, Workspace::open_user_settings))
+                    .item(item("Settings file", &view, Workspace::open_user_settings))
                     .item(item(
-                        "Keyboard Shortcuts",
+                        "Keyboard shortcuts",
                         &view,
                         Workspace::open_shortcuts_page,
                     ))
                     .separator()
-                    .label("Color Theme");
+                    .label("Color theme");
                 let menu = [
                     (ThemeMode::System, "system", "System"),
                     (ThemeMode::Light, "light", "Light"),

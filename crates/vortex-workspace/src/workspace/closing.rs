@@ -295,7 +295,7 @@ fn ask(
         return;
     }
     let (unsaved, drop_them) = (asked.unsaved, end.clone());
-    let discard = format!("{} Without Saving", asked.verb);
+    let discard = format!("{} without saving", asked.verb);
     let save = Choice::new(
         "save-changes",
         format!("Save and {}", asked.verb),

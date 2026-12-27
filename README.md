@@ -65,7 +65,7 @@ in the same window. Vortex is built in Rust with GPUI.
   visits a new site. Preview layouts at phone, tablet and laptop sizes.
 - **Claude in Chrome.** To let Claude Code use sites where you're already
   signed in, install the optional Claude in Chrome extension, enable it in
-  **Settings → Chat** and sign in to the extension with the chat's account.
+  **Settings → Sessions** and sign in to the extension with the chat's account.
 - **Window layouts.** Arrange panels and chats across windows. Vortex
   restores open windows and their layouts on restart.
 

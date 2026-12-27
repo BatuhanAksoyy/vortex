@@ -8,7 +8,7 @@ use gpui_kit::{AnyElement, App, SharedString, TestSupportExt as _, Window, div, 
 pub(crate) const REVEAL: &str = if cfg!(target_os = "macos") {
     "Reveal in Finder"
 } else {
-    "Open Containing Folder"
+    "Open containing folder"
 };
 
 /// Past it a name in a menu is cut short.

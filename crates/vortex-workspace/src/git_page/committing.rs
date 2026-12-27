@@ -257,7 +257,7 @@ impl GitPage {
             Button::new(SharedString::from(format!("git-discard-{id}")))
                 .ghost()
                 .row_icon(Lucide::Undo2)
-                .tooltip("Discard Changes…")
+                .tooltip("Discard changes…")
                 .disabled(self.write.is_some())
                 .on_click(cx.listener(move |_, _, window, cx| {
                     cx.stop_propagation();
@@ -303,7 +303,7 @@ impl GitPage {
             Button::new(SharedString::from(format!("git-discard-all-{id}")))
                 .ghost()
                 .row_icon(Lucide::Undo2)
-                .tooltip("Discard All Changes…")
+                .tooltip("Discard all changes…")
                 .disabled(self.write.is_some())
                 .on_click(cx.listener(move |_, _, window, cx| {
                     cx.stop_propagation();
@@ -338,10 +338,10 @@ fn reasons(error: &anyhow::Error) -> String {
 fn stage_look(area: Area, all: bool) -> (Lucide, &'static str) {
     match (area, all) {
         (Area::Staged, false) => (Lucide::Minus, "Unstage"),
-        (Area::Staged, true) => (Lucide::Minus, "Unstage All"),
-        (Area::Conflicted, false) => (Lucide::Check, "Mark as Resolved"),
-        (Area::Conflicted, true) => (Lucide::Check, "Mark All as Resolved"),
+        (Area::Staged, true) => (Lucide::Minus, "Unstage all"),
+        (Area::Conflicted, false) => (Lucide::Check, "Mark as resolved"),
+        (Area::Conflicted, true) => (Lucide::Check, "Mark all as resolved"),
         (_, false) => (Lucide::Plus, "Stage"),
-        (_, true) => (Lucide::Plus, "Stage All"),
+        (_, true) => (Lucide::Plus, "Stage all"),
     }
 }

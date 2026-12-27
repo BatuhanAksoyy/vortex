@@ -38,7 +38,7 @@ impl Ready {
 
     pub fn name(self) -> &'static str {
         match self {
-            Self::Chat => "Chat",
+            Self::Chat => "Sessions",
             Self::Review => "Review",
             Self::Web => "Web",
         }

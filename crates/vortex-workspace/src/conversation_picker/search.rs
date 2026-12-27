@@ -131,7 +131,7 @@ fn look_in(
         let (agent, look) = (backend.name(), backend.search_sessions(folder, words));
         async move {
             look.await.unwrap_or_else(|error| {
-                log::info!("cannot search the conversations of {agent}: {error:#}");
+                log::info!("cannot search the sessions of {agent}: {error:#}");
                 Vec::new()
             })
         }

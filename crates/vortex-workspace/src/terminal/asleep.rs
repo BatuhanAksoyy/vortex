@@ -68,7 +68,7 @@ impl TerminalPanel {
         let hint = "Press any key to start a shell.";
         let again = before.and_then(|before| before.command.clone());
         let again = again.map(|command| {
-            let label = SharedString::from(format!("Run Again: {command}"));
+            let label = SharedString::from(format!("Run again: {command}"));
             Button::new("terminal-run-again")
                 .outline()
                 .control()

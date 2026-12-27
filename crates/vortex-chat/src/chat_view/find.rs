@@ -56,8 +56,7 @@ impl ChatView {
     /// Shows the search, or focuses it again.
     pub fn open_find(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.find.is_none() {
-            let input =
-                cx.new(|cx| InputState::new(window, cx).placeholder("Find in conversation"));
+            let input = cx.new(|cx| InputState::new(window, cx).placeholder("Find in session"));
             let subscription = cx.subscribe(&input, Self::on_find_input);
             self.find = Some(Find {
                 input,

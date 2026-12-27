@@ -157,7 +157,7 @@ fn serve(stream: Stream, tokens: &Mutex<HashSet<String>>, calls: &Sender<Call>) 
                 // Calls take as long as pages do; others go on meanwhile.
                 std::thread::spawn(move || {
                     let reply = replied.recv_blocking();
-                    let reply = reply.unwrap_or_else(|_| Reply::failed("The chat is closed."));
+                    let reply = reply.unwrap_or_else(|_| Reply::failed("The session is closed."));
                     drop(answers.send_blocking(mcp::answer(&id, &reply)));
                 });
             }

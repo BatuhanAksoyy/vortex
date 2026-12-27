@@ -142,15 +142,11 @@ mod conversations {
         pick(cx, window, "s-new");
         pick(cx, window, "s-named");
         assert!(
-            labels(cx, window, "Conversation: Ship v2") > 0,
+            labels(cx, window, "Session: Ship v2") > 0,
             "named as listed, not after its first message"
         );
         assert_eq!(
-            labels(
-                cx,
-                window,
-                "Conversation: Start the work on the next version"
-            ),
+            labels(cx, window, "Session: Start the work on the next version"),
             0,
             "not its first message"
         );
@@ -204,17 +200,17 @@ mod conversations {
         let backend = Stored::default();
         let window = open(cx, backend);
         pick(cx, window, "s-new");
-        assert!(labels(cx, window, "Conversation: Fix the build") > 0);
+        assert!(labels(cx, window, "Session: Fix the build") > 0);
         rename_from_the_tab(cx, window, "Release notes");
         assert!(
-            labels(cx, window, "Conversation: Release notes") > 0,
+            labels(cx, window, "Session: Release notes") > 0,
             "shown under the name given"
         );
-        assert_eq!(labels(cx, window, "Conversation: Fix the build"), 0);
+        assert_eq!(labels(cx, window, "Session: Fix the build"), 0);
         // Another turn lists the conversations again, which keeps the name.
         say(cx, window, "id:s-new");
         assert!(
-            labels(cx, window, "Conversation: Release notes") > 0,
+            labels(cx, window, "Session: Release notes") > 0,
             "still under it after the conversations were listed again"
         );
         click(cx, window, "chat-title");
@@ -227,10 +223,10 @@ mod conversations {
         let window = open(cx, backend);
         say(cx, window, "id:s-fresh");
         rename_from_the_tab(cx, window, "Release notes");
-        assert!(labels(cx, window, "Conversation: Release notes") > 0);
+        assert!(labels(cx, window, "Session: Release notes") > 0);
         say(cx, window, "id:s-fresh");
         assert!(
-            labels(cx, window, "Conversation: Release notes") > 0,
+            labels(cx, window, "Session: Release notes") > 0,
             "the listing, which lacks it, does not take the name back"
         );
     }

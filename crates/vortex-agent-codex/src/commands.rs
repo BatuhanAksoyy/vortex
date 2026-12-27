@@ -15,8 +15,8 @@ pub(crate) fn slash_commands() -> Vec<SlashCommand> {
         ("model", "Choose the model", "<optional model>", &[][..]),
         ("usage", "Show plan usage", "", &["cost", "stats"]),
         ("context", "Show context usage", "", &[]),
-        ("new", "Start a new conversation", "", &["clear", "reset"]),
-        ("compact", "Compact the conversation", "", &[]),
+        ("new", "Start over in this tab", "", &["clear", "reset"]),
+        ("compact", "Compact the session", "", &[]),
         (
             "review",
             "Review code changes",

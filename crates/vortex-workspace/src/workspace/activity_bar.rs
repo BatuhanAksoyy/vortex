@@ -88,9 +88,9 @@ impl Workspace {
             (false, true) => Lucide::PanelRightClose,
         };
         let tooltip = if self.side_open() {
-            "Hide Side Panel"
+            "Hide side panel"
         } else {
-            "Show Side Panel"
+            "Show side panel"
         };
         let toggle = Button::new("toggle-side-panel")
             .ghost()

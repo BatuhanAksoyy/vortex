@@ -75,8 +75,8 @@ impl ChatView {
             _ => Button::new("chat-new")
                 .ghost()
                 .control_icon(IconName::Plus)
-                .accessibility_label("New conversation")
-                .tooltip("New conversation")
+                .accessibility_label("Start over")
+                .tooltip("Start over")
                 .on_click(cx.listener(|this, _, window, cx| this.ask_new_conversation(window, cx)))
                 .into_any_element(),
         })

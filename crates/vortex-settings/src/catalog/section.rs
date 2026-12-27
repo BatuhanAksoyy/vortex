@@ -34,7 +34,7 @@ impl Section {
             Self::Files => "Files",
             Self::Terminal => "Terminal",
             Self::Layout => "Layout",
-            Self::Chat => "Chat",
+            Self::Chat => "Sessions",
             Self::Git => "Git",
             Self::Remote => "Remote",
             Self::Updates => "Updates",

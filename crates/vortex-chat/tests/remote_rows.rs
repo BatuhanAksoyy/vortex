@@ -368,7 +368,7 @@ mod remote_rows {
             "a verb, its ellipsis the phone's own: {verb:?}"
         );
         harness.emit(cx, AgentEvent::Compacting(true));
-        assert_eq!(working(cx), "Compacting the conversation");
+        assert_eq!(working(cx), "Compacting the session");
         harness.emit(cx, AgentEvent::Compacting(false));
         assert_eq!(working(cx), verb, "back to the turn's own");
         assert_eq!(started(cx), began, "compacting does not restart the clock");

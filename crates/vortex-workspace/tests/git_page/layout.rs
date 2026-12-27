@@ -264,7 +264,7 @@ async fn a_commit_has_a_menu_that_copies_its_hash(cx: &mut TestAppContext) {
     cx.update_window(window, |_, window, cx| {
         window.render_frame(cx);
         assert!(window.try_find("popup-menu").is_some(), "the menu opened");
-        // Copy Hash, Copy Message.
+        // Copy hash, Copy message.
         window.within("popup-menu").click(0usize, cx);
     })
     .expect("window");

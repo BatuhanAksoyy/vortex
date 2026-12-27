@@ -82,7 +82,7 @@ async fn two_files_are_compared(cx: &mut TestAppContext) {
     let window = window.into();
     open(cx, window, "one.txt");
     press(cx, window, &primary("shift-p"));
-    type_text(cx, window, "Compare Active File");
+    type_text(cx, window, "Compare active file");
     press(cx, window, "enter");
     assert!(has(cx, window, "quick-open"));
     type_text(cx, window, "two.txt");

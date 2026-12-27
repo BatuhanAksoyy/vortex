@@ -102,7 +102,7 @@ fn menus() -> Vec<Menu> {
         Menu::new("View").items([
             MenuItem::action("Show All Commands", ShowCommands),
             MenuItem::separator(),
-            MenuItem::action("Chat", ShowChat),
+            MenuItem::action("Session", ShowChat),
             MenuItem::action("Files", ShowFiles),
             MenuItem::action("Changes", ShowGit),
             MenuItem::separator(),

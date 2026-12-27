@@ -161,7 +161,7 @@ impl ChatView {
                         Button::new("chat-pasted-to-box")
                             .ghost()
                             .control()
-                            .label("Put in Message Box")
+                            .label("Put in message box")
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.move_pasted_to_box(window, cx);
                             })),

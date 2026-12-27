@@ -77,7 +77,7 @@ impl Workspace {
             .ghost()
             .control()
             .tab_stop(false)
-            .tooltip("Switch Session or Folder")
+            .tooltip("Switch session or folder")
             .child(
                 h_flex()
                     .gap_1()
@@ -114,10 +114,10 @@ impl Workspace {
                         menu.item(folder_item(folder, &view))
                     });
                 menu.separator()
-                    .item(command_item("Open Folder…", &view, |this, window, cx| {
+                    .item(command_item("Open folder…", &view, |this, window, cx| {
                         this.prompt_open_folder(window, cx);
                     }))
-                    .item(PopupMenuItem::new("New Window").on_click(|_, _, cx| {
+                    .item(PopupMenuItem::new("New window").on_click(|_, _, cx| {
                         crate::windows::open_another(cx);
                     }))
             })
@@ -138,7 +138,7 @@ pub(super) fn waiting_button(count: usize, cx: &Context<Workspace>) -> Option<Bu
             .control_labelled(gpui_kit::assets::IconName::CircleAlert, words)
             .text_color(cx.theme().warning)
             .tab_stop(false)
-            .tooltip("Go to the Next Session Waiting for You")
+            .tooltip("Go to the next session waiting for you")
             .on_click(cx.listener(|this, _, window, cx| this.next_waiting_session(window, cx))),
     )
 }

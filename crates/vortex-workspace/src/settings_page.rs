@@ -227,7 +227,7 @@ impl SettingsPage {
                 Button::new("settings-close")
                     .ghost()
                     .control_icon(IconName::Close)
-                    .tooltip("Close Settings")
+                    .tooltip("Close settings")
                     .on_click(cx.listener(|this, _, _, cx| this.close(cx))),
             )
     }
@@ -258,8 +258,8 @@ impl SettingsPage {
                             .outline()
                             .control()
                             .label(line.map_or_else(
-                                || "Open File".to_owned(),
-                                |line| format!("Open at Line {line}"),
+                                || "Open file".to_owned(),
+                                |line| format!("Open at line {line}"),
                             ))
                             .on_click(cx.listener(move |_, _, _, cx| {
                                 let path = path.clone();

@@ -127,7 +127,7 @@ impl SessionList {
             .map(|agent| vortex_chat::agent_title(agent))
             .collect();
         (!agents.is_empty())
-            .then(|| format!("{} conversations could not be read.", agents.join(" and ")))
+            .then(|| format!("{} sessions could not be read.", agents.join(" and ")))
     }
 
     /// Whether the conversation `id` is open in another process; `None`

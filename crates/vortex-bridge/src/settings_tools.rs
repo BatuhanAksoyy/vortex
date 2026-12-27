@@ -39,7 +39,7 @@ pub(crate) fn list() -> [Value; 3] {
         ),
         tool(
             "settings_set",
-            "Changes one of Vortex's settings at once, as the user would on the settings page: fonts, theme, editor, layout, auto save, chat, git, updates. `scope` \"user\" (the default) applies to every project, \"project\" only to this one. A null `value` takes the setting out of that scope, so the one below applies again. A value that does not fit is refused with the reason. `keybindings.<command>` takes keys such as \"ctrl+shift+n\" or \"ctrl+k ctrl+n\", or \"\" for none; null gives back the default ones.",
+            "Changes one of Vortex's settings at once, as the user would on the settings page: fonts, theme, editor, layout, auto save, sessions, git, updates. `scope` \"user\" (the default) applies to every project, \"project\" only to this one. A null `value` takes the setting out of that scope, so the one below applies again. A value that does not fit is refused with the reason. `keybindings.<command>` takes keys such as \"ctrl+shift+n\" or \"ctrl+k ctrl+n\", or \"\" for none; null gives back the default ones.",
             &json!({
                 "key": {"type": "string", "description": "Dotted, e.g. layout.browser"},
                 "value": {"description": "A string, number, boolean or list, as the setting takes"},

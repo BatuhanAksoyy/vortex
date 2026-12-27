@@ -220,14 +220,14 @@ const LOOKS: &[Entry] = &[
         Layout,
         "layout.browser",
         "Browser",
-        "Where the browser panel opens, beside or under the chats.",
+        "Where the browser panel opens, beside or under the sessions.",
         Choice(&[("right", "Right"), ("left", "Left"), ("bottom", "Bottom")]),
     ),
     entry(
         Layout,
         "layout.terminal",
         "Terminal",
-        "Where the terminal panel opens, beside or under the chats.",
+        "Where the terminal panel opens, beside or under the sessions.",
         Choice(&[("bottom", "Bottom"), ("right", "Right"), ("left", "Left")]),
     ),
     entry(
@@ -249,7 +249,7 @@ const LOOKS: &[Entry] = &[
         Layout,
         "layout.title_bar_buttons",
         "Title bar buttons",
-        "The buttons that show the side panel, the browser and the terminal; those that open under the chats sit in the status bar.",
+        "The buttons that show the side panel, the browser and the terminal; those that open under the sessions sit in the status bar.",
         Toggle,
     ),
 ];

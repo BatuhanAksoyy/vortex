@@ -87,7 +87,7 @@ impl Workspace {
         match written {
             Ok(()) => self.reload_config(window, cx),
             Err(error) => {
-                let error = format!("Cannot keep the chat's look: {error:#}");
+                let error = format!("Cannot keep the session's look: {error:#}");
                 window.push_notification(Notification::error(error), cx);
             }
         }

@@ -53,9 +53,9 @@ impl Workspace {
         let theme = cx.theme();
         let (title, list) = page_names(self.side_panel.page);
         let (icon, resize) = if self.side_maximized {
-            (Lucide::Minimize, "Show the Chat")
+            (Lucide::Minimize, "Show the session")
         } else {
-            (Lucide::Maximize, "Fill the Window")
+            (Lucide::Maximize, "Fill the window")
         };
         let has_diff =
             self.side_panel.page == Page::Git && project.git_page().read(cx).has_diff(cx);
@@ -93,7 +93,7 @@ impl Workspace {
             )
             .when(has_diff, |this| {
                 this.child(
-                    button("side-toggle-diff", "Show or Hide the Diff")
+                    button("side-toggle-diff", "Show or hide the diff")
                         .control_icon(Lucide::PanelRight)
                         .on_click(cx.listener(|this, _, _, cx| this.toggle_diff(cx))),
                 )
@@ -104,7 +104,7 @@ impl Workspace {
                     .on_click(cx.listener(|this, _, _, cx| this.toggle_maximized(cx))),
             )
             .child(
-                button("side-close", "Close Panel")
+                button("side-close", "Close panel")
                     .control_icon(IconName::Close)
                     .on_click(cx.listener(|this, _, window, cx| this.close_side(window, cx))),
             )
@@ -114,8 +114,8 @@ impl Workspace {
 /// What the panel's header calls `page`, and hiding its list.
 const fn page_names(page: Page) -> (&'static str, &'static str) {
     match page {
-        Page::Files => ("Files", "Show or Hide the Tree"),
-        Page::Git => ("Changes", "Show or Hide the List"),
-        Page::Search => ("Search", "Show or Hide the Results"),
+        Page::Files => ("Files", "Show or hide the tree"),
+        Page::Git => ("Changes", "Show or hide the list"),
+        Page::Search => ("Search", "Show or hide the results"),
     }
 }

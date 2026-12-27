@@ -19,7 +19,7 @@ use vortex_chat::scale::ScaledText as _;
 use super::ConversationPicker;
 
 const DAY: Duration = Duration::from_hours(24);
-/// What "Keep for a Year" sets. A harness that keeps them this long needs no
+/// What "Keep for a year" sets. A harness that keeps them this long needs no
 /// word about it.
 const A_YEAR: u64 = 365;
 /// From how many days before its end a conversation says so.
@@ -61,7 +61,7 @@ impl ConversationPicker {
                 .lifespans
                 .extend(keeps.map(|keeps| Of { agent, keeps })),
             Err(error) => {
-                log::info!("cannot tell how long {agent} keeps conversations: {error:#}");
+                log::info!("cannot tell how long {agent} keeps sessions: {error:#}");
             }
         }
         cx.notify();
@@ -84,7 +84,7 @@ impl ConversationPicker {
         let notes = self.short().map(|of| {
             let (agent, days) = (of.agent, of.keeps.days);
             let said = format!(
-                "{} deletes conversations not used for {}.",
+                "{} deletes sessions not used for {}.",
                 vortex_chat::agent_title(agent),
                 in_days(days)
             );
@@ -112,7 +112,7 @@ impl ConversationPicker {
         Button::new("conversations-keep")
             .ghost()
             .xsmall()
-            .label("Keep for a Year")
+            .label("Keep for a year")
             .on_click(cx.listener(move |this, _, window, cx| this.keep_longer(agent, window, cx)))
     }
 
@@ -152,7 +152,7 @@ impl ConversationPicker {
                     of.keeps.days = A_YEAR;
                 }
                 Notification::success(format!(
-                    "{harness} now keeps conversations for a year. Settings has it under \
+                    "{harness} now keeps sessions for a year. Settings has it under \
                      {harness}."
                 ))
             }

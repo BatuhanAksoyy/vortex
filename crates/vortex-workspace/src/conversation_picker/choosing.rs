@@ -96,8 +96,8 @@ impl ConversationPicker {
             .all(|held| self.is_archived(held, cx));
         let count = match self.chosen.len() {
             0 => return None,
-            1 => "1 conversation selected".to_owned(),
-            count => format!("{count} conversations selected"),
+            1 => "1 session selected".to_owned(),
+            count => format!("{count} sessions selected"),
         };
         let bar = h_flex()
             .id("conversations-chosen")

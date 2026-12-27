@@ -84,7 +84,7 @@ fn title(agent: &Subagent, cx: &Context<AgentsDialog>) -> impl IntoElement + use
             Button::new("chat-agent-reveal")
                 .ghost()
                 .control()
-                .label("Show in chat")
+                .label("Show in session")
                 .on_click(cx.listener(move |this, _, window, cx| {
                     this.show_in_chat(id, window, cx);
                 })),

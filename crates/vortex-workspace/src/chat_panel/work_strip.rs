@@ -103,7 +103,7 @@ impl ChatPanel {
             .child(
                 Button::new("chat-work-commit")
                     .control_fitted(Lucide::GitCommitHorizontal, label, compact)
-                    .tooltip("Commit what this chat changed, with a message Vortex writes")
+                    .tooltip("Commit what this session changed, with a message Vortex writes")
                     .loading(self.is_writing())
                     .disabled(self.review.is_some())
                     .on_click(cx.listener(|this, _, window, cx| this.commit_asked(window, cx))),

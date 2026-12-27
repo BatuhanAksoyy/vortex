@@ -252,7 +252,7 @@ impl Browser {
         let trigger = Button::new("browser-site-permissions")
             .ghost()
             .control_icon(Lucide::Lock)
-            .tooltip("Site Permissions");
+            .tooltip("Site permissions");
         Some(
             Popover::new("browser-site-permissions-popover")
                 .trigger(trigger)
@@ -291,7 +291,7 @@ fn site_permissions_panel(
         .child(
             Button::new("browser-site-permissions-reset")
                 .control()
-                .label("Ask Again Next Time")
+                .label("Ask again next time")
                 .on_click(move |_, _, cx| {
                     let _ = this.update(cx, Browser::forget_site);
                 }),

@@ -160,7 +160,7 @@ impl Doing {
     pub fn words(&self) -> &str {
         match self {
             Self::Turn(turn) => VERBS[turn % VERBS.len()],
-            Self::Compacting => "Compacting the conversation",
+            Self::Compacting => "Compacting the session",
             Self::Retrying(words) | Self::Subagents(words) => words,
             Self::Waiting => "Waiting for your answer",
         }

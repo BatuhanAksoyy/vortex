@@ -1726,7 +1726,7 @@ function continueIn(harness, account) {
   const session = state.watching;
   if (!session) return;
   const label = account ? (harness.accounts?.find((one) => one.id === account)?.name ?? account) : 'its usual sign-in';
-  if (confirm(`Continue this chat in ${harness.name} with ${label}? It starts a new conversation there and is told what was said so far.`)) {
+  if (confirm(`Continue this session in ${harness.name} with ${label}? It starts a new one there, which is told what was said so far.`)) {
     send({ type: 'set_account', session, harness: harness.id, account });
     ui.controlsSheet.close();
   } else {

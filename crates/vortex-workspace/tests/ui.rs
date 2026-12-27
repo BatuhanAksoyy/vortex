@@ -77,7 +77,7 @@ mod workspace {
         assert!(!has(cx, window, "quick-open"));
 
         press(cx, window, &primary("shift-p"));
-        type_text(cx, window, "Go to File");
+        type_text(cx, window, "Go to file");
         press(cx, window, "enter");
 
         assert!(has(cx, window, "quick-open"));

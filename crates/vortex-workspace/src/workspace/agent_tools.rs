@@ -114,7 +114,7 @@ impl Workspace {
                 chat.update(cx, |chat, _| chat.set_tools(server));
                 panel.update(cx, ChatPanel::settings_changed);
             }
-            Err(error) => log::warn!("a chat gets no browser tools: {error:#}"),
+            Err(error) => log::warn!("a session gets no browser tools: {error:#}"),
         }
     }
 
@@ -138,7 +138,7 @@ impl Workspace {
             .find(|chat| chat.token == call.token)
             .and_then(|chat| chat.panel.upgrade());
         let Some(panel) = panel else {
-            let _ = call.reply.try_send(Reply::failed("The chat is closed."));
+            let _ = call.reply.try_send(Reply::failed("The session is closed."));
             return;
         };
         match call.request {

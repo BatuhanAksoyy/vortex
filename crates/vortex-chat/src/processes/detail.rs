@@ -66,7 +66,7 @@ pub(super) fn render(
         div()
             .text_caption()
             .text_color(theme.muted_foreground)
-            .child("This is the chat's agent. Close its tab to stop it.")
+            .child("This is the session's agent. Close its tab to stop it.")
             .into_any_element()
     } else {
         stop_button("process-detail-stop", pid).into_any_element()
@@ -110,7 +110,7 @@ fn facts(row: Row, all: bool, cx: &App) -> impl IntoElement {
     v_flex()
         .gap_1()
         .when(all, |this| {
-            this.child(fact("Chat", row.chat.to_string(), cx))
+            this.child(fact("Session", row.chat.to_string(), cx))
         })
         .child(fact("PID", process.pid.to_string(), cx))
         .child(fact(

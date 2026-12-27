@@ -144,7 +144,7 @@ impl SettingsPage {
                             .ghost()
                             .control_icon(Lucide::ListFilter)
                             .selected(self.nav.changed_only)
-                            .tooltip("Show Only Changed Settings")
+                            .tooltip("Show only changed settings")
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.nav.changed_only ^= true;
                                 cx.notify();

@@ -130,7 +130,7 @@ impl EditorPane {
         };
         let pane = cx.entity().downgrade();
         let (saved, discarded) = ((pane.clone(), documents.clone()), (pane, documents));
-        let discard = Choice::new("discard-changes", "Don't Save", move |window, cx| {
+        let discard = Choice::new("discard-changes", "Don't save", move |window, cx| {
             let (pane, documents) = &discarded;
             let _ = pane.update(cx, |pane, cx| pane.remove_these(documents, window, cx));
         });

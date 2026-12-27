@@ -56,7 +56,7 @@ fn words(changes: &[Change]) -> (String, String, &'static str) {
             if new == 1 {
                 let title = format!("Move {name} to the trash?");
                 let said = "It is a new file, so git has no copy of it.";
-                (title, said.to_owned(), "Move to Trash")
+                (title, said.to_owned(), "Move to trash")
             } else {
                 let title = format!("Discard the changes in {name}?");
                 let said = "The file goes back to how it is staged, or committed. This cannot \
@@ -67,7 +67,7 @@ fn words(changes: &[Change]) -> (String, String, &'static str) {
         _ if known == 0 => (
             format!("Move {new} new files to the trash?"),
             "Git has no copy of them.".to_owned(),
-            "Move to Trash",
+            "Move to trash",
         ),
         _ => (
             format!("Discard the changes in {} files?", changes.len()),
@@ -117,7 +117,7 @@ impl GitPage {
                 this.write(window, cx, Done::Staging, leave_out);
             });
         });
-        let stage = Choice::new("stage", "Stage Anyway", move |window, cx| {
+        let stage = Choice::new("stage", "Stage anyway", move |window, cx| {
             let all = all.clone();
             let _ = other.update(cx, |this, cx| this.stage_now(all, window, cx));
         });

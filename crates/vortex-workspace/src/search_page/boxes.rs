@@ -122,21 +122,21 @@ impl SearchPage {
         let ways = h_flex()
             .child(Self::way(
                 "search-match-case",
-                ["Aa", "Match Case"],
+                ["Aa", "Match case"],
                 boxes.how.match_case,
                 |how| &mut how.match_case,
                 cx,
             ))
             .child(Self::way(
                 "search-whole-word",
-                ["ab", "Match Whole Word"],
+                ["ab", "Match whole word"],
                 boxes.how.whole_word,
                 |how| &mut how.whole_word,
                 cx,
             ))
             .child(Self::way(
                 "search-pattern",
-                [".*", "Use Regular Expression"],
+                [".*", "Use regular expression"],
                 boxes.how.pattern,
                 |how| &mut how.pattern,
                 cx,
@@ -149,7 +149,7 @@ impl SearchPage {
             } else {
                 Lucide::ChevronRight
             })
-            .tooltip("Toggle Replace")
+            .tooltip("Toggle replace")
             .on_click(cx.listener(|this, _, _, cx| {
                 this.boxes.replacing ^= true;
                 cx.notify();
@@ -184,7 +184,7 @@ impl SearchPage {
         let all = Button::new("search-replace-all")
             .ghost()
             .control_icon(Lucide::ReplaceAll)
-            .tooltip(refused.unwrap_or("Replace All"))
+            .tooltip(refused.unwrap_or("Replace all"))
             .disabled(refused.is_some())
             .on_click(cx.listener(|this, _, window, cx| this.ask_to_replace(window, cx)));
         let with = Input::new(&self.boxes.with)

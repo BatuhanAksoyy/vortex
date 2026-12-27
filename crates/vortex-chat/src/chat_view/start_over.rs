@@ -27,12 +27,12 @@ impl ChatView {
         let (here, tab) = (view.clone(), view);
         let start_here = Choice::new(
             "start-over-stop",
-            "Stop and Start Over",
+            "Stop and start over",
             move |window, cx| {
                 let _ = here.update(cx, |this, cx| this.new_conversation(window, cx));
             },
         );
-        let in_new_tab = Choice::new("start-over-tab", "Start in New Tab", move |_, cx| {
+        let in_new_tab = Choice::new("start-over-tab", "Start in new tab", move |_, cx| {
             let _ = tab.update(cx, |_, cx| cx.emit(ChatEvent::NewTab));
         });
         let choices = vec![
@@ -40,12 +40,6 @@ impl ChatView {
             Choice::cancel("start-over-cancel"),
             in_new_tab.main(),
         ];
-        alert::ask(
-            "Start a new conversation?",
-            description,
-            choices,
-            window,
-            cx,
-        );
+        alert::ask("Start over?", description, choices, window, cx);
     }
 }

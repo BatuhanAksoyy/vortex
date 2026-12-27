@@ -72,7 +72,7 @@ impl ProcessesDialog {
         cx: &mut Context<Self>,
     ) -> Self {
         let search =
-            cx.new(|cx| InputState::new(window, cx).placeholder("Search commands, PIDs, chats"));
+            cx.new(|cx| InputState::new(window, cx).placeholder("Search commands, PIDs, sessions"));
         let subscriptions = [
             cx.observe(&processes, |_, _, cx| cx.notify()),
             cx.subscribe(&search, |_, _, event: &InputEvent, cx| {
@@ -306,7 +306,7 @@ impl ProcessesDialog {
         let query = self.search.read(cx).value();
         let empty = rows.is_empty().then(|| {
             let text = if query.trim().is_empty() {
-                "No agent is running. An agent starts when its chat sends a message.".to_owned()
+                "No agent is running. An agent starts when its session sends a message.".to_owned()
             } else {
                 format!("No process matches “{}”.", query.trim())
             };

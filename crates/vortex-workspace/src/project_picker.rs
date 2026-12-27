@@ -167,10 +167,10 @@ impl ProjectPicker {
                     .child("Choose a project folder"),
             )
             .children(self.default.clone().map(|folder| {
-                let tip = format!("Chat in {}", folder.display());
+                let tip = format!("Start a session in {}", folder.display());
                 Button::new("projects-default")
                     .ghost()
-                    .control_labelled(Lucide::MessageSquare, "Chat Without a Folder")
+                    .control_labelled(Lucide::MessageSquare, "Session without a folder")
                     .tooltip(tip)
                     .on_click(cx.listener(move |_, _, _, cx| {
                         cx.emit(ProjectPickerEvent::Pick(folder.clone()));
@@ -179,7 +179,7 @@ impl ProjectPicker {
             .child(
                 Button::new("projects-browse")
                     .primary()
-                    .control_labelled(Lucide::FolderOpen, "Open Folder…")
+                    .control_labelled(Lucide::FolderOpen, "Open folder…")
                     .on_click(cx.listener(|_, _, _, cx| cx.emit(ProjectPickerEvent::Browse))),
             )
             .children(close)
@@ -269,7 +269,7 @@ impl ProjectPicker {
 }
 
 fn remove_item(page: WeakEntity<ProjectPicker>, folder: PathBuf) -> PopupMenuItem {
-    PopupMenuItem::new("Remove from List").on_click(move |_, _, cx| {
+    PopupMenuItem::new("Remove from list").on_click(move |_, _, cx| {
         let _ = page.update(cx, |this, cx| this.forget(&folder, cx));
     })
 }

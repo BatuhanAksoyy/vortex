@@ -130,7 +130,7 @@ impl Browser {
                 Button::new("browser-storage-clear")
                     .ghost()
                     .small()
-                    .label("Clear Site Data")
+                    .label("Clear site data")
                     .tooltip("Remove the site's cookies, storage, databases and caches")
                     .on_click(cx.listener(|this, _, _, cx| this.clear_site(cx))),
             )
@@ -164,8 +164,8 @@ impl Browser {
     fn places(&self, cx: &Context<Self>) -> impl IntoElement + use<> {
         let places = [
             (Place::Cookies, "Cookies".to_owned()),
-            (Place::Local, "Local Storage".to_owned()),
-            (Place::Session, "Session Storage".to_owned()),
+            (Place::Local, "Local storage".to_owned()),
+            (Place::Session, "Session storage".to_owned()),
         ];
         let stores = self.storage.databases.iter().flat_map(|database| {
             database.stores.iter().map(|store| {

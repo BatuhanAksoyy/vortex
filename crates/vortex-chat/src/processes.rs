@@ -216,7 +216,7 @@ impl Render for ProcessMeter {
             (
                 "chat-processes",
                 usage,
-                "CPU and memory of this chat's processes",
+                "CPU and memory of this session's processes",
                 parts,
             )
         };

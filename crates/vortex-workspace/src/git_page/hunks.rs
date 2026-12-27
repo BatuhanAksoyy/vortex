@@ -100,7 +100,7 @@ impl GitPage {
                 verb.to_lowercase()
             )))
             .control()
-            .label(format!("{verb} Lines"))
+            .label(format!("{verb} lines"))
             .disabled(self.write.is_some())
             .on_click(cx.listener(move |this, _, window, cx| {
                 this.ask_part(part, *act, window, cx);
@@ -169,7 +169,7 @@ fn hunk_button(id: ElementId, area: Area, view: &Entity<GitPage>) -> impl IntoEl
         .dropdown_menu(move |menu, _, _| {
             acts(area).iter().fold(menu, |menu, (act, verb)| {
                 let view = view.clone();
-                let item = PopupMenuItem::new(format!("{verb} This Change"));
+                let item = PopupMenuItem::new(format!("{verb} this change"));
                 let ask =
                     move |this: &mut GitPage, window: &mut Window, cx: &mut Context<GitPage>| {
                         this.ask_part(Part::Hunk(at), *act, window, cx);

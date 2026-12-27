@@ -38,7 +38,7 @@ fn a_session_that_waits_unseen_is_told_of_and_a_click_leads_to_it(cx: &mut TestA
     let told = shown(cx);
     assert_eq!(told.len(), 1, "{told:?}");
     assert!(told[0].starts_with("ask:first: "), "{told:?}");
-    run(cx, window, "New Session");
+    run(cx, window, "New session");
     assert!(!asked(cx, window), "another session is shown");
     let tag = cx.shown_system_notifications()[0].tag.clone();
     cx.simulate_system_notification_response(SystemNotificationResponse {

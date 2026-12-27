@@ -103,7 +103,7 @@ impl ChatView {
         Some(
             Button::new("chat-limit-model")
                 .small()
-                .label("Choose Another Model")
+                .label("Choose another model")
                 .on_click(
                     cx.listener(|this, _, window, cx| this.set_models_open(true, window, cx)),
                 ),

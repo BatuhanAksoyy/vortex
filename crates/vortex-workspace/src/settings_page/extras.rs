@@ -40,7 +40,7 @@ impl SettingsPage {
                 Button::new("settings-commit-rules")
                     .outline()
                     .control()
-                    .label("Commit Rules and Writer…")
+                    .label("Commit rules and writer…")
                     .on_click(cx.listener(move |_, _, _, cx| {
                         cx.emit(SettingsPageEvent::OpenCommitSettings(scope));
                     })),
@@ -49,7 +49,7 @@ impl SettingsPage {
                 Button::new("settings-pair-phone")
                     .outline()
                     .control()
-                    .label("Set Up Remote Control…")
+                    .label("Set up remote control…")
                     .on_click(cx.listener(|_, _, _, cx| {
                         cx.emit(SettingsPageEvent::PairPhone);
                     })),
@@ -69,7 +69,7 @@ impl SettingsPage {
                     Button::new("settings-check-updates")
                         .outline()
                         .control()
-                        .label("Check Now")
+                        .label("Check now")
                         .on_click(cx.listener(|_, _, _, cx| {
                             cx.emit(SettingsPageEvent::CheckForUpdates);
                         })),

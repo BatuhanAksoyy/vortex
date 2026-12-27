@@ -40,7 +40,7 @@ impl ConversationPicker {
         }
         let harness = vortex_chat::agent_title(held.session.agent);
         let deletes = self.deletion(held).is_some();
-        (!deletes).then(|| format!("{harness} does not delete conversations."))
+        (!deletes).then(|| format!("{harness} does not delete sessions."))
     }
 
     pub(super) fn ask_delete(
@@ -62,7 +62,7 @@ impl ConversationPicker {
         let title = match &chosen[..] {
             [] => return,
             [one] => format!("Delete “{}”?", one.session.title),
-            _ => format!("Delete {} conversations?", chosen.len()),
+            _ => format!("Delete {} sessions?", chosen.len()),
         };
         let in_worktree = chosen.iter().any(|held| held.worktree.is_some());
         let (what, verb) = deleting::meaning(restored, chosen.len() - restored, in_worktree);

@@ -38,7 +38,7 @@ impl ChatView {
                 format!("{} tokens", tokens(spent.total())),
             )
             .text_color(cx.theme().muted_foreground)
-            .tooltip("Tokens spent in this conversation");
+            .tooltip("Tokens spent in this session");
         Some(
             Popover::new("chat-tokens-popover")
                 .anchor(Anchor::BottomRight)
@@ -104,6 +104,6 @@ fn panel(
             div()
                 .text_caption()
                 .text_color(theme.muted_foreground)
-                .child("Every request sends the whole prompt again: the agent's instructions, the tools and the conversation so far. Most of it is read from the cache, which API prices count at a tenth of new input. Subagents are added when the turn ends."),
+                .child("Every request sends the whole prompt again: the agent's instructions, the tools and the messages so far. Most of it is read from the cache, which API prices count at a tenth of new input. Subagents are added when the turn ends."),
         )
 }

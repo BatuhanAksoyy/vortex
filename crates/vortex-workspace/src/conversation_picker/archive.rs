@@ -111,7 +111,7 @@ impl ConversationPicker {
         let ids = [held.session.id.clone()];
         let back = (self.sessions).update(cx, |sessions, cx| sessions.archive(&ids, false, cx));
         if let Err(error) = back {
-            log::warn!("cannot take a conversation out of the archive: {error:#}");
+            log::warn!("cannot take a session out of the archive: {error:#}");
         }
     }
 }

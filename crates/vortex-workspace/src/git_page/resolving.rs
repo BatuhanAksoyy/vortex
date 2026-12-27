@@ -45,7 +45,7 @@ impl GitPage {
             let changes = changes.clone();
             let _ = view.update(cx, |this, cx| this.stage_now(changes, window, cx));
         };
-        let act = ("Mark as Resolved", stage);
+        let act = ("Mark as resolved", stage);
         alert::confirm("Mark as resolved?", marked, act, window, cx);
     }
 }

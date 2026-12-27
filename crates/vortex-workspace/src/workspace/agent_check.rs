@@ -85,7 +85,7 @@ impl Workspace {
                     .ghost()
                     .small()
                     .icon(Lucide::Keyboard)
-                    .label("Keyboard Shortcuts")
+                    .label("Keyboard shortcuts")
                     .on_click(cx.listener(|this, _, window, cx| {
                         this.open_shortcuts_page(window, cx);
                     })),
@@ -172,7 +172,7 @@ fn actions(
             Button::new(format!("start-choose-{agent}"))
                 .ghost()
                 .small()
-                .label("Choose Path…")
+                .label("Choose path…")
                 .on_click(cx.listener(move |_, _, window, cx| {
                     Workspace::choose_cli_path(agent, window, cx);
                 })),

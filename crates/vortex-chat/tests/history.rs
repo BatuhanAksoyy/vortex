@@ -113,7 +113,7 @@ mod history {
         assert!(shown(
             &harness,
             cx,
-            "Cannot open the conversation: no stored conversation"
+            "Cannot open the session: no stored conversation"
         ));
     }
 

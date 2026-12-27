@@ -30,7 +30,7 @@ pub fn announce(notes: String, window: &mut Window, cx: &mut App) {
         .action(move |_, _, _| {
             let notes = notes.clone();
             Button::new("whats-new-open")
-                .label("View Release Notes")
+                .label("View release notes")
                 .on_click(move |_, window, cx| {
                     window.remove_notification::<Announced>(cx);
                     show(notes.clone(), window, cx);
@@ -44,7 +44,7 @@ struct Announced;
 
 /// Shows `notes`, the changelog's Markdown, over the window.
 pub fn show(notes: String, window: &mut Window, cx: &mut App) {
-    let title = SharedString::from(format!("What's New in Vortex {}", vortex_update::CURRENT));
+    let title = SharedString::from(format!("What's new in Vortex {}", vortex_update::CURRENT));
     let notes = SharedString::from(notes);
     window.open_dialog(cx, move |dialog, _, _| {
         dialog

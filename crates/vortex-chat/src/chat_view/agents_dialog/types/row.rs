@@ -19,7 +19,7 @@ use vortex_agent::{AgentType, ModelOption};
 use super::super::AgentsDialog;
 use crate::scale::ScaledText as _;
 
-const SAME: &str = "Same as the chat";
+const SAME: &str = "Same as the session";
 
 pub(super) fn row(
     kind: &AgentType,

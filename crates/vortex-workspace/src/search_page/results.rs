@@ -99,14 +99,14 @@ impl SearchPage {
             Button::new("search-undo-replace")
                 .ghost()
                 .xsmall()
-                .label("Undo Replace")
+                .label("Undo replace")
                 .on_click(cx.listener(|this, _, window, cx| this.undo_replacing(window, cx)))
         });
         let add = (!self.found.hits.is_empty()).then(|| {
             Button::new("search-to-message")
                 .ghost()
                 .row_icon(Lucide::MessageSquarePlus)
-                .tooltip("Add Results to Message")
+                .tooltip("Add results to message")
                 .on_click(cx.listener(|this, _, _, cx| this.add_to_message(cx)))
         });
         h_flex()
@@ -154,7 +154,7 @@ impl SearchPage {
             Button::new(("search-replace-file", at))
                 .ghost()
                 .row_icon(Lucide::Replace)
-                .tooltip("Replace in This File")
+                .tooltip("Replace in this file")
                 .on_click(cx.listener(move |this, _, window, cx| {
                     cx.stop_propagation();
                     this.replace_in(vec![file.clone()], window, cx);

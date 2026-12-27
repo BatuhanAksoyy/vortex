@@ -149,7 +149,7 @@ impl GitPage {
             (false, true) => (format!("{ahead} to push"), "Push", "git-push"),
             (true, true) => (
                 format!("{behind} to pull, {} to push", status.ahead),
-                if pushes { "Pull, Then Push" } else { "Pull" },
+                if pushes { "Pull, then push" } else { "Pull" },
                 "git-sync",
             ),
         };

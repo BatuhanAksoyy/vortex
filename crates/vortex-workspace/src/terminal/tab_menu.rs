@@ -66,7 +66,7 @@ fn items(
         })
     };
     let alone = tabs.upgrade().is_none_or(|tabs| tabs.read(cx).count() <= 1);
-    menu.item(item("New Terminal", |tabs, _, window, cx| {
+    menu.item(item("New terminal", |tabs, _, window, cx| {
         tabs.new_tab(window, cx);
     }))
     .item(item("Rename…", |_, panel, window, cx| {
@@ -74,14 +74,14 @@ fn items(
     }))
     .separator()
     .item(item("Close", TerminalTabs::close))
-    .item(item("Close Others", TerminalTabs::remove_others).disabled(alone))
+    .item(item("Close others", TerminalTabs::remove_others).disabled(alone))
 }
 
 /// Asks what to call the terminal; an empty name goes back to what runs in
 /// it.
 fn rename(panel: &Entity<TerminalPanel>, window: &mut Window, cx: &mut Context<TerminalTabs>) {
     let question = Question {
-        title: format!("Name of Terminal {}", panel.read(cx).number()).into(),
+        title: format!("Name of terminal {}", panel.read(cx).number()).into(),
         action: "Rename",
         initial: panel.read(cx).work.name.clone().unwrap_or_default(),
     };

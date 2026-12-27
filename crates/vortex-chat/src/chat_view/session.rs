@@ -316,7 +316,7 @@ pub(super) fn write_kept(path: &std::path::Path, contents: &[u8]) {
         .and_then(|()| std::fs::write(path, contents));
     if let Err(error) = written {
         log::warn!(
-            "cannot keep the chat's notes in {}: {error}",
+            "cannot keep the session's notes in {}: {error}",
             path.display()
         );
     }

@@ -171,7 +171,7 @@ pub fn conversation_reset(trigger: &str) -> Vec<AgentEvent> {
     if trigger == "clear" {
         vec![AgentEvent::ConversationReset]
     } else {
-        log::warn!("conversation reset by {trigger:?} kept the transcript");
+        log::warn!("session reset by {trigger:?} kept the transcript");
         Vec::new()
     }
 }

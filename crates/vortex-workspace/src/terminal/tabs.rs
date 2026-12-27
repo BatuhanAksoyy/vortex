@@ -361,7 +361,7 @@ fn ask_to_end(
             "A program is still running in one of them. Closing the terminals ends it.",
         )
     };
-    let end = Choice::new("end-terminals", "Close Terminal", move |window, cx| {
+    let end = Choice::new("end-terminals", "Close terminal", move |window, cx| {
         let _ = tabs.update(cx, |tabs, cx| tabs.remove_all(&panels, window, cx));
     });
     let choices = vec![Choice::cancel("keep-terminals"), end.main().danger()];

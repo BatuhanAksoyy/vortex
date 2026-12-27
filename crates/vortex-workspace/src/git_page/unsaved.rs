@@ -78,7 +78,7 @@ impl GitPage {
                     Button::new("git-save-and-stage")
                         .ghost()
                         .control()
-                        .label("Save and Stage")
+                        .label("Save and stage")
                         .disabled(self.write.is_some())
                         .on_click(cx.listener(|this, _, window, cx| {
                             this.save_and_stage(window, cx);

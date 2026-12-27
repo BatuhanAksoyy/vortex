@@ -61,7 +61,7 @@ impl ChatView {
         let choose = Button::new("chat-choose-agent-path")
             .ghost()
             .small()
-            .label("Choose Path…")
+            .label("Choose path…")
             .on_click(cx.listener(move |_, _, _, cx| {
                 cx.emit(ChatEvent::ChooseAgentPath(agent));
             }));
@@ -80,7 +80,7 @@ impl ChatView {
             )
             .child(note(
                 format!(
-                    "Vortex runs {name} for this chat. Install it, or choose where it is if it \
+                    "Vortex runs {name} for this session. Install it, or choose where it is if it \
                      is installed somewhere Vortex does not look."
                 ),
                 cx,
@@ -140,7 +140,7 @@ pub(super) fn missing_row(
                     Button::new(format!("chat-account-choose-{agent}"))
                         .ghost()
                         .xsmall()
-                        .label("Choose Path…")
+                        .label("Choose path…")
                         .on_click(emit(ChatEvent::ChooseAgentPath(agent))),
                 ),
         )

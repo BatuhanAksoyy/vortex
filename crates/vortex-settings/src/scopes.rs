@@ -224,7 +224,7 @@ mod tests {
         assert_eq!(
             at(&layers, Scope::Project).1,
             Some(Scope::Project),
-            "only the chat's"
+            "only the session's"
         );
 
         layers.set(Scope::Project, &POLICY, None).unwrap();

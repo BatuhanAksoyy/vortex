@@ -162,7 +162,7 @@ fn limit_meter(name: &str, limit: PlanLimit, here: Option<u8>, now: SystemTime) 
     let used = limit.percent();
     let split = here.map(|here| here.min(used)).map(|here| {
         let elsewhere = used - here;
-        format!("About {here}% in this chat, {elsewhere}% elsewhere")
+        format!("About {here}% in this session, {elsewhere}% elsewhere")
     });
     let pace = limit.runs_out(now).map(|at| {
         format!(

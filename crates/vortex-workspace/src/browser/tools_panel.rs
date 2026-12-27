@@ -58,9 +58,9 @@ impl Browser {
     pub(super) fn tools_button(&self, cx: &Context<Self>) -> impl IntoElement + use<> {
         let errors = self.console.errors().count();
         let tooltip = match errors {
-            0 => "Developer Tools".to_owned(),
-            1 => "Developer Tools, 1 error".to_owned(),
-            count => format!("Developer Tools, {count} errors"),
+            0 => "Developer tools".to_owned(),
+            1 => "Developer tools, 1 error".to_owned(),
+            count => format!("Developer tools, {count} errors"),
         };
         Button::new("browser-console")
             .ghost()
@@ -155,6 +155,6 @@ fn close_button(cx: &Context<Browser>) -> impl IntoElement + use<> {
     Button::new("browser-tools-close")
         .ghost()
         .row_icon(IconName::Close)
-        .tooltip("Close Developer Tools")
+        .tooltip("Close developer tools")
         .on_click(cx.listener(|this, _, _, cx| this.set_tools_open(false, cx)))
 }

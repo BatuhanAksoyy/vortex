@@ -91,7 +91,7 @@ impl Workspace {
             .into_iter()
             .filter(|folder| folder.is_dir())
             .map(|folder| Destination {
-                label: format!("Open Project: {}", folder_name(&folder)).into(),
+                label: format!("Open project: {}", folder_name(&folder)).into(),
                 action: Box::new(OpenProject(folder)),
             });
         sessions.chain(folders).collect()

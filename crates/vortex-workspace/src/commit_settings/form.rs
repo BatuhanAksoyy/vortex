@@ -31,7 +31,7 @@ const LIMIT_WIDTH: f32 = 80.;
 
 fn scope_title(scope: Scope) -> &'static str {
     match scope {
-        Scope::Chat => "This chat",
+        Scope::Chat => "This session",
         Scope::Project => "This project",
         Scope::Global => "All projects",
     }
@@ -39,7 +39,7 @@ fn scope_title(scope: Scope) -> &'static str {
 
 fn scope_note(scope: Scope) -> &'static str {
     match scope {
-        Scope::Chat => "Kept with this chat, over the project's settings.",
+        Scope::Chat => "Kept with this session, over the project's settings.",
         Scope::Project => "Saved in the project's .vortex/settings.json, over yours.",
         Scope::Global => "Saved in ~/.config/vortex/settings.json, for every project.",
     }

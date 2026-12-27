@@ -48,7 +48,7 @@ pub(super) fn tab(
             Button::new(("terminal-close-tab", read.number()))
                 .ghost()
                 .row_icon(IconName::Close)
-                .tooltip("Close Terminal")
+                .tooltip("Close terminal")
                 .on_click(cx.listener(move |this, _, window, cx| {
                     cx.stop_propagation();
                     this.close(&closed, window, cx);

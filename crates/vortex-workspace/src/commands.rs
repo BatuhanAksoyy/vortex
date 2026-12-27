@@ -361,6 +361,28 @@ mod tests {
         assert_eq!(labels.len(), COMMANDS.len());
     }
 
+    /// Names that are written with a capital wherever they stand.
+    const NAMES: [&str; 2] = ["(JSON)", "Tab"];
+
+    #[test]
+    fn labels_are_in_sentence_case_and_speak_of_sessions() {
+        for command in COMMANDS {
+            let label = command.label;
+            // "Git: Commit settings": what follows a colon starts anew.
+            for part in label.split(": ") {
+                let rest = part.split(' ').skip(1);
+                let capital = |word: &&str| word.starts_with(char::is_uppercase);
+                let mut wrong = rest.filter(capital).filter(|word| !NAMES.contains(word));
+                assert_eq!(wrong.next(), None, "{label}");
+            }
+            let lower = label.to_lowercase();
+            let other = ["chat", "conversation"]
+                .iter()
+                .find(|it| lower.contains(*it));
+            assert_eq!(other, None, "{label}");
+        }
+    }
+
     #[test]
     fn every_default_keybinding_targets_a_known_command() {
         let keymap = vortex_keymap::resolve(None, vortex_keymap::Platform::Linux).unwrap();

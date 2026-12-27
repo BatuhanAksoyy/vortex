@@ -91,7 +91,7 @@ impl Browser {
                 Button::new("browser-console-errors")
                     .ghost()
                     .row_icon(Lucide::CircleAlert)
-                    .accessibility_label("Errors Only")
+                    .accessibility_label("Errors only")
                     .tooltip("Show errors only")
                     .selected(self.console.errors_only)
                     .on_click(cx.listener(|this, _, _, cx| {
@@ -103,7 +103,7 @@ impl Browser {
                 Button::new("browser-console-attach")
                     .ghost()
                     .row_icon(Lucide::Paperclip)
-                    .accessibility_label("Attach Errors")
+                    .accessibility_label("Attach errors")
                     .tooltip("Attach the errors to the message")
                     .disabled(no_errors)
                     .on_click(cx.listener(|this, _, _, cx| this.attach_errors(cx))),

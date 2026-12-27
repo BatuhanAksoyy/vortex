@@ -220,7 +220,7 @@ impl ChatPanel {
     fn name(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let project = self.project.read(cx).name();
         let title = self.chat.read(cx).title().map(str::to_owned);
-        let said = title.as_deref().unwrap_or("New conversation");
+        let said = title.as_deref().unwrap_or("New session");
         let narrow = self.tab.width.is_some_and(|width| width < px(NARROW));
         let front = self.tab.front != Front::No;
         let shows_project = !self.tab.among.one_project || (front && !narrow);
@@ -253,8 +253,8 @@ impl ChatPanel {
             Part::Conversation => (
                 "chat-title",
                 "chat-tab-conversation",
-                "Conversation",
-                "Switch conversation",
+                "Session",
+                "Switch session",
             ),
         };
         // Tabs not in front have ids of their own, so each id names one.

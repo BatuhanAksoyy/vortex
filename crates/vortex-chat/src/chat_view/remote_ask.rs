@@ -84,7 +84,7 @@ impl ChatView {
             title: format!("Let {who} use {site}?"),
             detail: format!(
                 "{who} wants to open and use pages on {site}. It would see \
-                 what you are signed in to there, until this chat is closed."
+                 what you are signed in to there, until this session is closed."
             ),
             ..Ask::default()
         })

@@ -70,9 +70,9 @@ impl TerminalPanel {
         let at = self.terminal()?.scroller().position();
         let label = match (at.up, at.new) {
             (0, _) => return None,
-            (_, 0) => "Newest Line".to_owned(),
-            (_, 1) => "1 New Line Below".to_owned(),
-            (_, new) => format!("{new} New Lines Below"),
+            (_, 0) => "Newest line".to_owned(),
+            (_, 1) => "1 new line below".to_owned(),
+            (_, new) => format!("{new} new lines below"),
         };
         let button = Button::new("terminal-new-lines")
             .control()

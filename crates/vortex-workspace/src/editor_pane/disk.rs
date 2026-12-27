@@ -133,16 +133,16 @@ impl Document {
                     AutoSave::Off => "",
                 };
                 let compare = if matches!(self.view, View::Clash(_)) {
-                    "Show My Text"
+                    "Show my text"
                 } else {
-                    "Show Changes"
+                    "Show changes"
                 };
                 let toggle: Act = |this, _, _, cx| this.toggle_clash(cx);
                 (
                     format!("{title} changed on disk while you were editing it.{waits}"),
                     vec![
                         ("disk-compare", compare, toggle),
-                        ("disk-merge", "Save and Merge", save),
+                        ("disk-merge", "Save and merge", save),
                     ],
                 )
             }
@@ -157,7 +157,7 @@ impl Document {
             ),
             Disk::Refused(why) => (
                 format!("{title} could not be saved: {why}"),
-                vec![("disk-again", "Try Again", save)],
+                vec![("disk-again", "Try again", save)],
             ),
         })
     }

@@ -170,12 +170,12 @@ impl Workspace {
 
     pub fn open_default_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let text = vortex_settings::DEFAULT_SETTINGS;
-        self.open_virtual("Default Settings", text, window, cx);
+        self.open_virtual("Default settings", text, window, cx);
     }
 
     pub fn open_default_keybindings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let text = vortex_keymap::DEFAULT_KEYBINDINGS;
-        self.open_virtual("Default Keybindings", text, window, cx);
+        self.open_virtual("Default keybindings", text, window, cx);
     }
 
     fn open_virtual(

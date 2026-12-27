@@ -58,7 +58,7 @@ pub(super) struct Fit {
 impl PageSize {
     fn name(self) -> String {
         let name = match self {
-            Self::Panel => return "Fit to Panel".to_owned(),
+            Self::Panel => return "Fit to panel".to_owned(),
             Self::Width(width) => return format!("{width} wide"),
             Self::Phone => "Phone",
             Self::Tablet => "Tablet",
@@ -218,7 +218,7 @@ impl Browser {
     fn ask_width(&self, window: &mut Window, cx: &mut Context<Self>) {
         let question = Question {
             title: "Width of the page in pixels".into(),
-            action: "Set Width",
+            action: "Set width",
             initial: self.viewport.width.to_string(),
         };
         let view = cx.weak_entity();
@@ -249,7 +249,7 @@ pub(super) fn menu(menu: PopupMenu, now: PageSize, view: &WeakEntity<Browser>) -
         .into_iter()
         .fold(menu, |menu, size| menu.item(item(size)));
     let view = view.clone();
-    let custom = PopupMenuItem::new("Other Width…")
+    let custom = PopupMenuItem::new("Other width…")
         .checked(matches!(now, PageSize::Width(_)))
         .on_click(move |_, window, cx| {
             let _ = view.update(cx, |this, cx| this.ask_width(window, cx));

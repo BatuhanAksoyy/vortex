@@ -63,7 +63,10 @@ pub(crate) const ENABLED: Field = Field::shared("enabled", &["git", "commit", "e
 pub(crate) const TRIGGER: Field = Field::new(
     "trigger",
     &["git", "commit", "trigger"],
-    ["When to commit", "Only while Vortex commits a chat's work."],
+    [
+        "When to commit",
+        "Only while Vortex commits a session's work.",
+    ],
 );
 pub(crate) const REVIEW: Field = Field::shared("review", &["git", "commit", "review"]);
 pub(crate) const PUSH: Field = Field::shared("push", &["git", "push", "policy"]);
