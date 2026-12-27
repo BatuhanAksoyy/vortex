@@ -6,11 +6,15 @@ use gpui_kit::prelude::*;
 use gpui_kit::{
     AnyElement, App, Context, Div, Focusable as _, MouseButton, MouseDownEvent, Pixels,
     SharedString, TestSupportExt as _, Window,
-    component::{ActiveTheme as _, ElementExt as _, Icon, Sizable as _, h_flex, tooltip::Tooltip},
+    component::{
+        ActiveTheme as _, ElementExt as _, Icon, Sizable as _, h_flex, menu::ContextMenuExt as _,
+        tooltip::Tooltip,
+    },
     div, px,
 };
 
-use super::{ChatPanel, ChatPanelEvent};
+use super::{ChatPanel, ChatPanelEvent, tab_menu};
+use crate::harness_mark::harness_mark;
 
 /// Tab titles past this many characters are cut, so a few tabs fit.
 const TITLE_CHARS: usize = 28;
@@ -37,6 +41,16 @@ pub(super) enum Front {
     Pressed,
 }
 
+/// What the mouse does with the tab.
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+enum Hold {
+    #[default]
+    No,
+    /// It went down on the tab and has not come up since.
+    Pressed,
+    Dragged,
+}
+
 /// How a chat's tab stands among the others.
 #[derive(Default)]
 pub(super) struct Tab {
@@ -48,6 +62,7 @@ pub(super) struct Tab {
     pub width: Option<Pixels>,
     /// How wide the chat is, as is the strip of tabs over it.
     chat_width: Pixels,
+    hold: Hold,
 }
 
 /// What a tab has in common with the others of its window.
@@ -91,6 +106,17 @@ impl ChatPanel {
         }
     }
 
+    /// Whether what is drawn is the tab at the pointer that drags it: a
+    /// small box of its own, with room for one name.
+    fn is_drag_image(&mut self, cx: &App) -> bool {
+        // The drag is set aside while its image is drawn, and only then.
+        let dragging = cx.has_active_drag();
+        if dragging && self.tab.hold == Hold::Pressed {
+            self.tab.hold = Hold::Dragged;
+        }
+        self.tab.hold == Hold::Dragged && !dragging
+    }
+
     /// How wide the chat was drawn last.
     pub fn width(&self) -> Pixels {
         self.tab.chat_width
@@ -131,14 +157,67 @@ impl ChatPanel {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.tab.hold = Hold::Pressed;
         if self.tab.front == Front::No {
             cx.emit(ChatPanelEvent::Activated);
             self.chat.read(cx).focus_handle(cx).focus(window, cx);
         }
     }
 
+    /// The tab: how the chat stands, its name, and what else marks it.
+    pub(super) fn render_tab(&mut self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let running = self.is_working(cx);
+        let terminals = self.has_terminals(cx);
+        let (panel, chat) = (cx.entity().downgrade(), self.chat.clone());
+        let image = self.is_drag_image(cx);
+        let name = if image {
+            let title = tab_title(self.chat.read(cx).title());
+            div().min_w_0().truncate().child(title).into_any_element()
+        } else {
+            self.name(cx).into_any_element()
+        };
+        let several = self.tab.among.several_harnesses;
+        let harness = several.then(|| harness_mark("chat-tab-harness", self.agent(cx), cx));
+        h_flex()
+            .id("chat-tab-title")
+            .test_support()
+            .on_mouse_down(MouseButton::Left, cx.listener(Self::go_to))
+            .on_mouse_up(
+                MouseButton::Middle,
+                cx.listener(|_, _, _, cx| cx.emit(ChatPanelEvent::Close)),
+            )
+            .on_mouse_up(
+                MouseButton::Left,
+                cx.listener(|this, _, _, _| this.tab.hold = Hold::No),
+            )
+            .on_mouse_up_out(
+                MouseButton::Left,
+                cx.listener(|this, _, _, _| this.tab.hold = Hold::No),
+            )
+            .gap_1p5()
+            .when_some(self.tab.width, gpui_kit::Styled::w)
+            .when(image, gpui_kit::Styled::max_w_full)
+            .children(self.mark(cx))
+            .children(harness)
+            .child(name)
+            .children(self.worktree_mark())
+            .when(terminals, |this| {
+                this.child(
+                    div()
+                        .id("chat-terminal-mark")
+                        .test_support()
+                        .child(Icon::new(gpui_kit::assets::IconName::SquareTerminal).small())
+                        .tooltip(|window, cx| Tooltip::new("Has terminals").build(window, cx)),
+                )
+            })
+            .when(self.tab.among.alone || running || terminals, |this| {
+                this.child(Self::close_button(cx))
+            })
+            .context_menu(move |menu, window, cx| tab_menu::build(menu, &panel, &chat, window, cx))
+    }
+
     /// The project, then the conversation.
-    pub(super) fn name(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    fn name(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let project = self.project.read(cx).name();
         let title = self.chat.read(cx).title().map(str::to_owned);
         let said = title.as_deref().unwrap_or("New conversation");

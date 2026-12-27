@@ -18,15 +18,13 @@ use std::rc::Rc;
 
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    App, Context, Entity, EventEmitter, FocusHandle, Focusable, MouseButton, Pixels, SharedString,
-    Subscription, TestSupportExt as _, Window,
+    App, Context, Entity, EventEmitter, FocusHandle, Focusable, Pixels, SharedString, Subscription,
+    TestSupportExt as _, Window,
     component::{
-        ActiveTheme, Icon, Sizable as _,
+        ActiveTheme, Icon,
         button::{Button, ButtonVariants as _},
         dock::{BasePanel, Panel, PanelEvent},
-        h_flex,
-        menu::{ContextMenuExt as _, PopupMenu},
-        tooltip::Tooltip,
+        menu::PopupMenu,
         v_flex,
     },
     div,
@@ -41,9 +39,8 @@ pub(crate) use title::{Among, tab_title};
 pub use turn_commit::others::Uncommitted;
 
 use crate::{
-    commit_review::CommitReview, conversation_picker::ConversationPicker,
-    harness_mark::harness_mark, project::Project, project_picker::ProjectPicker,
-    terminal::TerminalTabs,
+    commit_review::CommitReview, conversation_picker::ConversationPicker, project::Project,
+    project_picker::ProjectPicker, terminal::TerminalTabs,
 };
 
 pub struct ChatPanel {
@@ -222,39 +219,7 @@ impl Panel for ChatPanel {
     /// The project and conversation after the session's mark, and the close
     /// button where the dock draws none.
     fn title(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let running = self.is_working(cx);
-        let terminals = self.has_terminals(cx);
-        let (panel, chat) = (cx.entity().downgrade(), self.chat.clone());
-        let name = self.name(cx);
-        let several = self.tab.among.several_harnesses;
-        let harness = several.then(|| harness_mark("chat-tab-harness", self.agent(cx), cx));
-        h_flex()
-            .id("chat-tab-title")
-            .test_support()
-            .on_mouse_down(MouseButton::Left, cx.listener(Self::go_to))
-            .on_mouse_up(
-                MouseButton::Middle,
-                cx.listener(|_, _, _, cx| cx.emit(ChatPanelEvent::Close)),
-            )
-            .gap_1p5()
-            .when_some(self.tab.width, gpui_kit::Styled::w)
-            .children(self.mark(cx))
-            .children(harness)
-            .child(name)
-            .children(self.worktree_mark())
-            .when(terminals, |this| {
-                this.child(
-                    div()
-                        .id("chat-terminal-mark")
-                        .test_support()
-                        .child(Icon::new(gpui_kit::assets::IconName::SquareTerminal).small())
-                        .tooltip(|window, cx| Tooltip::new("Has terminals").build(window, cx)),
-                )
-            })
-            .when(self.tab.among.alone || running || terminals, |this| {
-                this.child(Self::close_button(cx))
-            })
-            .context_menu(move |menu, window, cx| tab_menu::build(menu, &panel, &chat, window, cx))
+        self.render_tab(cx)
     }
 
     /// None, so the tab draws [`Panel::title`], which holds the close button.

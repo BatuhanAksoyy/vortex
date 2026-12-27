@@ -12,7 +12,7 @@ use gpui_kit::{
     },
     div,
 };
-use vortex_chat::scale::ScaledButton as _;
+use vortex_chat::scale::{BAR_HEIGHT, ScaledButton as _};
 
 use super::{FilesChanged, FilesPage};
 use crate::missing_session::not_available;
@@ -36,7 +36,7 @@ impl FilesPage {
             .gap_0p5()
             .pl_3()
             .pr_1()
-            .py_1()
+            .h(BAR_HEIGHT)
             .border_b_1()
             .border_color(cx.theme().border)
             .child(

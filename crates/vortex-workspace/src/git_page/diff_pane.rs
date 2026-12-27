@@ -14,7 +14,7 @@ use gpui_kit::{
     },
     div,
 };
-use vortex_chat::scale::{ScaledButton as _, ScaledText as _};
+use vortex_chat::scale::{BAR_HEIGHT, ScaledButton as _, ScaledText as _};
 use vortex_git::{Area, Change};
 
 use super::{GitPage, changes::line_counts, pictures::is_picture};
@@ -95,9 +95,10 @@ impl GitPage {
             .aria_label(SharedString::from(format!("{path}: {state}")))
             .flex_none()
             .flex_wrap()
-            .gap_2()
+            .gap_x_2()
             .px_3()
-            .py_2()
+            .min_h(BAR_HEIGHT)
+            .py_0p5()
             .border_b_1()
             .border_color(theme.border)
             .child(

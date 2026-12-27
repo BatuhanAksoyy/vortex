@@ -121,6 +121,7 @@ impl SettingsPage {
             .gap_2()
             .border_r_1()
             .border_color(theme.border)
+            .rounded_bl(theme.radius_lg)
             .bg(theme.sidebar)
             .child(
                 h_flex()

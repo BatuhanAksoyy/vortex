@@ -229,6 +229,7 @@ impl Render for ShortcutsPage {
                 }
             }))
             .size_full()
+            .rounded(theme.radius_lg)
             .bg(theme.background)
             .child(self.render_header(cx))
             .when_some(self.error.clone(), |this, error| {

@@ -20,9 +20,14 @@ const SENDING_CHORD: &str = if cfg!(target_os = "macos") {
     "Ctrl+Enter"
 };
 
-/// What the empty composer shows, naming the agent as the chat does.
-fn placeholder(agent: &str) -> String {
-    format!("Ask {agent} to edit, explain or run something…")
+/// What the empty composer shows, naming the agent as the chat does; all of
+/// it fits in a narrow chat when `short`.
+fn placeholder(agent: &str, short: bool) -> String {
+    if short {
+        format!("Ask {agent}…")
+    } else {
+        format!("Ask {agent} to edit, explain or run something…")
+    }
 }
 
 pub(super) fn new_composer(
@@ -33,7 +38,7 @@ pub(super) fn new_composer(
     cx.new(|cx| {
         let mut state = TextareaState::new(window, cx)
             .auto_grow(1, MAX_ROWS)
-            .placeholder(placeholder(super::agent_switch::short_name(harness)));
+            .placeholder(placeholder(super::agent_switch::short_name(harness), false));
         state.set_submit_on_enter(true, cx);
         state
     })
@@ -47,6 +52,8 @@ pub(super) struct Typing {
     pub(super) suggestion: Option<String>,
     /// Enter breaks the line rather than send.
     breaks_lines: bool,
+    /// The placeholder is the one for a narrow chat.
+    short: bool,
 }
 
 impl ChatView {
@@ -131,10 +138,18 @@ impl ChatView {
 
     /// Puts back the placeholder that names the chat's agent.
     pub(super) fn name_agent_in_composer(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let shown = placeholder(self.agent_short_name());
+        self.typing.short = self.fit.is_compact();
+        let shown = placeholder(self.agent_short_name(), self.typing.short);
         self.composer.update(cx, |composer, cx| {
             composer.set_placeholder(shown, window, cx);
         });
+    }
+
+    /// Has the placeholder fit the chat's width.
+    pub(super) fn fit_placeholder(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.typing.short != self.fit.is_compact() && self.typing.suggestion.is_none() {
+            self.name_agent_in_composer(window, cx);
+        }
     }
 
     /// Puts the suggestion in the composer to send or change; `false` when

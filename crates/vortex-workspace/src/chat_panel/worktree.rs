@@ -150,7 +150,7 @@ impl ChatPanel {
         let mark = div()
             .id("chat-worktree-mark")
             .test_support()
-            .child(Icon::new(Lucide::GitBranch).in_row())
+            .child(Icon::new(Lucide::FolderGit2).in_row())
             .tooltip(move |window, cx| Tooltip::new(branch.clone()).build(window, cx));
         Some(mark)
     }
@@ -164,7 +164,7 @@ impl ChatPanel {
         let row = h_flex()
             .gap_2()
             .text_color(theme.muted_foreground)
-            .child(Icon::new(Lucide::GitBranch).in_row())
+            .child(Icon::new(Lucide::FolderGit2).in_row())
             .child(
                 div()
                     .min_w_0()

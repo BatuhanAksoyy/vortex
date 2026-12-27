@@ -298,6 +298,8 @@ impl Render for SettingsPage {
                 }
             }))
             .size_full()
+            // The dialog's corners do not cut what is drawn in them.
+            .rounded(cx.theme().radius_lg)
             .bg(cx.theme().background)
             .child(self.render_header(cx))
             .children(self.render_broken(cx))

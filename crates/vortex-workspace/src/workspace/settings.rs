@@ -23,6 +23,8 @@ use crate::settings_page::{SettingsPage, SettingsPageEvent};
 
 /// Wide enough for a setting's text beside its control.
 const DIALOG_WIDTH: f32 = 920.;
+/// No taller in a large window, where it would be mostly empty.
+const DIALOG_HEIGHT: f32 = 800.;
 const DIALOG_MARGIN: f32 = 24.;
 const DIM: f32 = 0.5;
 
@@ -135,7 +137,7 @@ impl Workspace {
             .test_support()
             .occlude()
             .w((size.width - px(DIALOG_MARGIN * 2.)).min(px(DIALOG_WIDTH)))
-            .h(height - px(DIALOG_MARGIN * 2.))
+            .h((height - px(DIALOG_MARGIN * 2.)).min(px(DIALOG_HEIGHT)))
             .overflow_hidden()
             .rounded(theme.radius_lg)
             .border_1()

@@ -25,7 +25,7 @@ const ACTIONS: [(&str, IconName, &str, Act); 5] = [
     }),
     (
         "chat-new-worktree",
-        IconName::GitBranch,
+        IconName::FolderGit2,
         "New session in a worktree",
         |_, _, cx| cx.emit(ChatPanelEvent::NewWorktree),
     ),

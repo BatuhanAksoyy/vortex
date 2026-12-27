@@ -90,6 +90,8 @@ impl GitPage {
             .tooltip("Switch Branch")
             .child(
                 h_flex()
+                    // The button is as wide as the row, and would center it.
+                    .w_full()
                     .gap_1()
                     .min_w_0()
                     .child(

@@ -21,6 +21,7 @@ use super::{ChatView, StripPanel};
 use crate::{
     edit_diff::is_edit,
     look::Spot,
+    scale::BAR_HEIGHT,
     transcript::{Entry, Status},
 };
 
@@ -35,7 +36,8 @@ impl ChatView {
             .justify_end()
             .pl_5()
             .pr_3()
-            .py_1p5()
+            .min_h(BAR_HEIGHT)
+            .py_0p5()
             .border_b_1()
             .border_color(theme.border)
             .child(self.render_spot(Spot::Top, cx))

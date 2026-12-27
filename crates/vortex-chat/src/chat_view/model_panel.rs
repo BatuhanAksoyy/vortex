@@ -204,13 +204,19 @@ fn model_row(
         .rounded(px(4.))
         .cursor_pointer()
         .hover(|row| row.bg(muted.opacity(0.15)))
+        // At the left, as in the menus for the mode and the effort.
+        .child(
+            div()
+                .flex_none()
+                .size_4()
+                .when(checked, |slot| slot.child(Icon::new(IconName::Check))),
+        )
         .child(div().flex_1().min_w_0().child(option_row(
             id,
             option.name.clone().into(),
             option.description.clone().into(),
             muted,
         )))
-        .when(checked, |row| row.child(Icon::new(IconName::Check)))
         .on_click(move |_, _, cx| {
             let _ = view.update(cx, |view, cx| {
                 view.show_panel(StripPanel::Models, false);

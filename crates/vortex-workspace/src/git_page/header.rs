@@ -16,7 +16,7 @@ use gpui_kit::{
     },
     div,
 };
-use vortex_chat::scale::{ScaledButton as _, ScaledIcon as _, ScaledText as _};
+use vortex_chat::scale::{BAR_HEIGHT, ScaledButton as _, ScaledIcon as _, ScaledText as _};
 use vortex_git::{Counts, Status};
 
 use super::{GitPage, GitPageEvent, changes::line_counts};
@@ -43,17 +43,21 @@ impl GitPage {
                 .on_click(cx.listener(|this, _, window, cx| this.fetch(window, cx)))
         });
         let repo = self.repo.clone();
+        let bar = || {
+            h_flex()
+                .gap_1()
+                .px_3()
+                .min_h(BAR_HEIGHT)
+                .border_b_1()
+                .border_color(theme.border)
+        };
         v_flex()
             .flex_none()
-            .gap_1()
-            .px_3()
-            .py_2()
-            .border_b_1()
-            .border_color(theme.border)
-            .children(self.render_repositories(cx))
+            .children(self.render_repositories(cx).map(|it| bar().child(it)))
             .child(
-                h_flex()
-                    .gap_1()
+                bar()
+                    .id("git-header")
+                    .test_support()
                     .child(Icon::new(Lucide::GitBranch).in_row())
                     .child(self.render_branch_menu(branch, cx))
                     .children(fetch)
@@ -72,10 +76,23 @@ impl GitPage {
                             .on_click(move |_, _, cx| repo.update(cx, RepoStatus::refresh)),
                     ),
             )
+            .children(status.map(|status| self.render_state(status, cx)))
+    }
+
+    /// Under the branch: how much changed, how far it is from its remote,
+    /// and what is under way.
+    fn render_state(&self, status: &Status, cx: &Context<Self>) -> impl IntoElement + use<> {
+        let theme = cx.theme();
+        v_flex()
+            .gap_1()
+            .px_3()
+            .py_1p5()
+            .border_b_1()
+            .border_color(theme.border)
             .children(self.render_new_branch(cx))
-            .children(status.map(|status| totals(status, theme)))
-            .children(status.and_then(|status| self.render_sync(status, cx)))
-            .children(status.and_then(|status| self.render_ongoing(status, cx)))
+            .child(totals(status, theme))
+            .children(self.render_sync(status, cx))
+            .children(self.render_ongoing(status, cx))
     }
 
     fn fetch_tip(&self) -> String {

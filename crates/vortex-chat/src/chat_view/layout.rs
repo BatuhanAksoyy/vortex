@@ -320,6 +320,7 @@ impl ChatView {
 impl Render for ChatView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.sync_scrollbar(window, cx);
+        self.fit_placeholder(window, cx);
         let prompt = self.prompt.as_ref().map(|prompt| prompt.view.clone());
         let composer = self
             .prompt

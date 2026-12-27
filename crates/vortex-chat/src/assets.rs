@@ -33,6 +33,7 @@ gpui_kit::assets::icon_assets!(
         FileDiff,
         FilePlus,
         FishingHook,
+        FolderGit2,
         FolderOpen,
         FolderPlus,
         FolderTree,
