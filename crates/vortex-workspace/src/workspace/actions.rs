@@ -104,7 +104,8 @@ impl Workspace {
     }
 
     pub fn show_commands(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let places = self.palette_places(cx);
+        let mut places = self.palette_layouts();
+        places.extend(self.palette_places(cx));
         let view = cx.new(|cx| CommandPalette::new(places, window, cx));
         self.show_picker(view.clone(), window, cx);
         view.update(cx, |view, cx| view.focus(window, cx));

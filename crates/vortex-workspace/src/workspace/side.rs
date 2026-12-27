@@ -1,6 +1,6 @@
 //! The panel on the chats' left: the active session's files or changes.
 
-use std::time::Duration;
+use std::{path::PathBuf, time::Duration};
 
 use gpui_kit::prelude::*;
 use gpui_kit::{
@@ -32,6 +32,13 @@ const MIN_LIST: f32 = 180.;
 const DEFAULT_LIST: f32 = 280.;
 /// What is left to a chat by a panel that the user has not sized.
 const COMFORTABLE_CHAT: f32 = 420.;
+
+/// The file the panel is kept in, and its next writing.
+#[derive(Default)]
+pub(super) struct Kept {
+    pub(super) file: Option<PathBuf>,
+    save: Option<Task<()>>,
+}
 
 fn least(wide: bool) -> f32 {
     if wide { MIN_WIDTH } else { MIN_LIST }
@@ -174,12 +181,12 @@ impl Workspace {
 
     /// Saved once it settles: a drag changes it with every move.
     pub(super) fn save_side_panel(&mut self, cx: &mut Context<Self>) {
-        let Some(path) = self.side_panel_file.clone() else {
+        let Some(path) = self.side_kept.file.clone() else {
             return;
         };
         let panel = self.side_panel;
         let settled = cx.background_executor().timer(SAVE_DELAY);
-        self.side_panel_save = Some(cx.background_spawn(async move {
+        self.side_kept.save = Some(cx.background_spawn(async move {
             settled.await;
             if let Err(error) = panel.save(&path) {
                 log::warn!("cannot keep the side panel: {error:#}");
@@ -271,7 +278,7 @@ impl Workspace {
             (false, true) => "side-and-chats",
             (false, false) => "list-and-chats",
         };
-        h_resizable(id)
+        h_resizable(format!("{id}-{}", self.arranging.turned))
             .child(first)
             .child(second)
             .on_resize(resized)

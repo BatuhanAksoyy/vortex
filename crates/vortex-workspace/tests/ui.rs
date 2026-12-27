@@ -14,6 +14,7 @@ mod workspace {
 
     use super::project::*;
 
+    mod arranging;
     mod beside_chat;
     mod browser_panel;
     mod editor_tab_menu;

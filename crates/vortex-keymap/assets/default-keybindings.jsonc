@@ -11,6 +11,10 @@
   { "key": "ctrl+b", "mac": "cmd+b", "command": "workbench.action.toggleSidebarVisibility" },
   { "key": "ctrl+`", "command": "workbench.action.terminal.toggleTerminal" },
   { "key": "ctrl+j", "mac": "cmd+j", "command": "workbench.action.terminal.toggleTerminal" },
+  // Not ctrl+alt, which is AltGr on Windows and types characters.
+  { "key": "ctrl+k 1", "mac": "cmd+k 1", "command": "vortex.layout.chat" },
+  { "key": "ctrl+k 2", "mac": "cmd+k 2", "command": "vortex.layout.review" },
+  { "key": "ctrl+k 3", "mac": "cmd+k 3", "command": "vortex.layout.web" },
   { "key": "ctrl+,", "mac": "cmd+,", "command": "workbench.action.openSettings" },
   { "key": "ctrl+k ctrl+s", "mac": "cmd+k cmd+s", "command": "workbench.action.openGlobalKeybindings" },
   { "key": "ctrl+k ctrl+o", "mac": "cmd+o", "command": "workbench.action.files.openFolder" },

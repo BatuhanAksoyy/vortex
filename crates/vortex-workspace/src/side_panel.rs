@@ -139,6 +139,16 @@ impl Default for SidePanel {
 }
 
 impl PutAway {
+    /// The same with both sides of the Git page shown.
+    #[must_use]
+    pub fn with_git_shown(self) -> Self {
+        Self {
+            git_list: false,
+            git_diff: false,
+            ..self
+        }
+    }
+
     /// Whether the Git page's list and its diff are put away. Never both,
     /// or the page would be empty, even from a file edited by hand.
     pub fn git(self) -> (bool, bool) {

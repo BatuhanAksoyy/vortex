@@ -9,12 +9,13 @@ use super::{
     AddSelectionToMessage, CheckForUpdates, CloseEditor, CloseOtherSessions, CloseSession,
     CommandSpec, CompareActiveFile, CopyLinesDown, CopyLinesUp, DeleteLines, FindInTerminal,
     FocusEditor, FocusNextGroup, FocusPreviousGroup, GoToLine, InsertLineAbove, InsertLineBelow,
-    MoveLinesDown, MoveLinesUp, MoveSessionToNewWindow, NewSession, NewWindow, NewWorktreeSession,
-    NextEditor, NextSession, NextWaitingSession, OpenCommitSettings, OpenDefaultKeybindings,
-    OpenDefaultSettings, OpenFolder, OpenKeybindings, OpenSettings, PreviousEditor,
-    PreviousSession, QuickOpen, Quit, ReopenClosedEditor, ReopenClosedSession, ResetGroupSizes,
-    Save, SelectLine, SelectNextSame, ShowChat, ShowCommands, ShowFiles, ShowGit, ShowSearch,
-    ShowSettings, ShowShortcuts, SplitEditor, SplitSessionDown, SplitSessionRight, TerminalZoomIn,
+    LayoutForChat, LayoutForReview, LayoutForWeb, MoveLinesDown, MoveLinesUp,
+    MoveSessionToNewWindow, NewSession, NewWindow, NewWorktreeSession, NextEditor, NextSession,
+    NextWaitingSession, OpenCommitSettings, OpenDefaultKeybindings, OpenDefaultSettings,
+    OpenFolder, OpenKeybindings, OpenSettings, PreviousEditor, PreviousSession, QuickOpen, Quit,
+    ReopenClosedEditor, ReopenClosedSession, ResetGroupSizes, Save, SaveLayoutAs, SelectLine,
+    SelectNextSame, ShowChat, ShowCommands, ShowFiles, ShowGit, ShowSearch, ShowSettings,
+    ShowShortcuts, SplitEditor, SplitSessionDown, SplitSessionRight, TerminalZoomIn,
     TerminalZoomOut, TerminalZoomReset, ToggleBrowser, ToggleChanges, ToggleComment,
     ToggleSidePanel, ToggleTabMovesFocus, ToggleTerminal, ZoomIn, ZoomOut, ZoomReset,
 };
@@ -49,6 +50,18 @@ pub const COMMANDS: &[CommandSpec] = &[
         "Toggle Terminal",
         || Box::new(ToggleTerminal),
     ),
+    spec("vortex.layout.chat", "Layout: Chat", || {
+        Box::new(LayoutForChat)
+    }),
+    spec("vortex.layout.review", "Layout: Review", || {
+        Box::new(LayoutForReview)
+    }),
+    spec("vortex.layout.web", "Layout: Web", || {
+        Box::new(LayoutForWeb)
+    }),
+    spec("vortex.layout.saveAs", "Save Layout As…", || {
+        Box::new(SaveLayoutAs)
+    }),
     spec("git.openChange", "Show File Changes", || {
         Box::new(ToggleChanges)
     }),

@@ -71,7 +71,7 @@ impl Workspace {
         let own = layouts.with_file_name(format!("side-panel-{key}.json"));
         let kept = if own.exists() { &own } else { &shared };
         self.side_panel = crate::side_panel::SidePanel::load(kept);
-        self.side_panel_file = Some(own.clone());
+        self.side_kept.file = Some(own.clone());
         own
     }
 }

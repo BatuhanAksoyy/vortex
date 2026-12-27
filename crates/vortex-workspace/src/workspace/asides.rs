@@ -125,7 +125,7 @@ impl Workspace {
                 this.save_side_panel(cx);
             });
         };
-        v_resizable("chats-over-asides")
+        v_resizable(format!("chats-over-asides-{}", self.arranging.turned))
             .child(
                 resizable_panel()
                     .size_range(px(MIN_HEIGHT)..Pixels::MAX)
@@ -173,7 +173,8 @@ impl Workspace {
         };
         // Named by which panels there are, so the sizes of another set do not
         // land on these.
-        let id = format!("chats-with-asides-{has_left}-{has_right}");
+        let turned = self.arranging.turned;
+        let id = format!("chats-with-asides-{has_left}-{has_right}-{turned}");
         // `children` would replace the panels added before it.
         h_resizable(id)
             .when_some(left, |group, left| group.child(fixed(left, widths.left)))

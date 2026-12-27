@@ -23,6 +23,7 @@ mod menus;
 mod missing_session;
 mod name_prompt;
 mod new_worktree;
+mod panel_layouts;
 mod pickers;
 mod programs;
 mod project;

@@ -34,6 +34,7 @@ mod actions;
 mod activity_bar;
 mod agent_check;
 mod agent_tools;
+mod arranging;
 mod asides;
 mod body;
 mod browser_shown;
@@ -119,8 +120,8 @@ pub struct Workspace {
     /// Whether the side panel fills the window while open; not kept across restarts.
     side_maximized: bool,
     /// Where the side panel's state is kept.
-    side_panel_file: Option<PathBuf>,
-    side_panel_save: Option<Task<()>>,
+    side_kept: side::Kept,
+    arranging: arranging::Arranging,
     /// The chats, as tabs in groups the user can split.
     dock: Entity<DockArea>,
     chats: Vec<chats::ChatTab>,
@@ -214,8 +215,8 @@ impl Workspace {
             default_folder: None,
             agent_tools: None,
             side_maximized: false,
-            side_panel_file: None,
-            side_panel_save: None,
+            side_kept: side::Kept::default(),
+            arranging: arranging::Arranging::default(),
             dock,
             chats: Vec::new(),
             tabs: reopening::Tabs::default(),
@@ -289,7 +290,7 @@ impl Workspace {
     pub fn keeping_data_beside(mut self, path: &Path) -> Self {
         let side_panel = path.with_file_name("side-panel.json");
         self.side_panel = SidePanel::load(&side_panel);
-        self.side_panel_file = Some(side_panel);
+        self.side_kept.file = Some(side_panel);
         self.data_dir = path.parent().map(Path::to_path_buf);
         self.agent_tools = path.parent().and_then(agent_tools::AgentTools::start);
         self.recent = RecentProjects::load(path.with_file_name("projects.json"), Vec::new);

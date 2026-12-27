@@ -86,6 +86,10 @@ actions!(
         SelectNextSame,
         AddSelectionToMessage,
         CompareActiveFile,
+        LayoutForChat,
+        LayoutForReview,
+        LayoutForWeb,
+        SaveLayoutAs,
     ]
 );
 
@@ -108,6 +112,15 @@ pub struct AddToMessage(pub Vec<std::path::PathBuf>);
 #[derive(Clone, Debug, PartialEq, Eq, Action)]
 #[action(namespace = vortex, no_json)]
 pub struct OpenTerminalIn(pub std::path::PathBuf);
+
+/// Arranges the panels as one of the user's own layouts, by its name.
+#[derive(Clone, Debug, PartialEq, Eq, Action)]
+#[action(namespace = vortex, no_json)]
+pub struct ApplyLayout(pub String);
+
+#[derive(Clone, Debug, PartialEq, Eq, Action)]
+#[action(namespace = vortex, no_json)]
+pub struct DeleteLayout(pub String);
 
 pub struct CommandSpec {
     /// VSCode command id where an equivalent exists, so VSCode keybindings apply.
@@ -140,6 +153,7 @@ pub fn register(cx: &mut App) {
     register_for_chat(cx);
     register_for_sessions(cx);
     register_for_text(cx);
+    register_for_layouts(cx);
     on::<QuickOpen>(cx, Workspace::quick_open);
     on::<ShowCommands>(cx, Workspace::show_commands);
     on::<ShowChat>(cx, Workspace::show_chat);
@@ -216,6 +230,25 @@ fn register_for_sessions(cx: &mut App) {
         let folder = action.0.clone();
         with_workspace(cx, move |workspace, window, cx| {
             workspace.open_folder(&folder, window, cx);
+        });
+    });
+}
+
+fn register_for_layouts(cx: &mut App) {
+    on::<LayoutForChat>(cx, Workspace::layout_for_chat);
+    on::<LayoutForReview>(cx, Workspace::layout_for_review);
+    on::<LayoutForWeb>(cx, Workspace::layout_for_web);
+    on::<SaveLayoutAs>(cx, Workspace::save_layout_as);
+    cx.on_action(|action: &ApplyLayout, cx: &mut App| {
+        let name = action.0.clone();
+        with_workspace(cx, move |workspace, window, cx| {
+            workspace.apply_layout(&name, window, cx);
+        });
+    });
+    cx.on_action(|action: &DeleteLayout, cx: &mut App| {
+        let name = action.0.clone();
+        with_workspace(cx, move |workspace, window, cx| {
+            workspace.delete_layout(&name, window, cx);
         });
     });
 }
