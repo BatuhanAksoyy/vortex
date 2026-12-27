@@ -125,6 +125,11 @@ impl Workspace {
             .collect()
     }
 
+    /// Whether `panel` is still one of the window's chats.
+    pub(crate) fn holds(&self, panel: &Entity<ChatPanel>) -> bool {
+        self.chats.iter().any(|tab| tab.panel == *panel)
+    }
+
     pub(crate) fn chat_showing(
         &self,
         session_id: &str,

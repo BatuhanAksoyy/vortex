@@ -252,7 +252,7 @@ impl Workspace {
             }),
             cx.observe_window_appearance(window, |_, window, cx| {
                 if config::settings(cx).theme.mode == vortex_settings::ThemeMode::System {
-                    gpui_kit::component::Theme::sync_system_appearance(Some(window), cx);
+                    crate::appearance::follow_system(window, cx);
                 }
             }),
         ]

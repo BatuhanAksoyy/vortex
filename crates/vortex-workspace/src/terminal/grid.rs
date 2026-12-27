@@ -13,7 +13,7 @@ use vortex_terminal::{
     Cursor, CursorShape, Decoration, Ink, Screen, Size, Span, Spot, Stretch, Style,
 };
 
-use super::{OwnFont, TerminalPanel, contrast};
+use super::{OwnFont, TerminalPanel, drawing};
 
 const LINE_HEIGHT: f32 = 1.3;
 /// Space between the panel's edges and the text.
@@ -285,9 +285,9 @@ impl Drawing {
         let mut color = self.palette.color(style.foreground);
         let named = !matches!(style.foreground, Ink::Rgb(..));
         let hidden = style.foreground == style.background;
-        if named && !hidden && !contrast::is_drawing(&span.text) {
+        if named && !hidden && !drawing::is_drawing(&span.text) {
             let under = self.palette.color(style.background);
-            color = contrast::readable(color, self.palette.background.blend(under));
+            color = vortex_chat::contrast::readable(color, self.palette.background.blend(under));
         }
         if style.faint {
             color.opacity(FAINT)

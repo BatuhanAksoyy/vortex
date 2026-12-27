@@ -44,8 +44,9 @@ impl ChatView {
     }
 
     fn next_spinner_frame(&mut self, cx: &mut Context<Self>) {
-        // Still while the agent only waits for an answer.
-        if !self.remote_asking() {
+        // Still while the agent only waits for an answer, and where the
+        // interface is to keep still.
+        if !self.remote_asking() && !cx.reduce_motion() {
             self.spinner_frame += 1;
             cx.notify();
         }

@@ -1,10 +1,11 @@
 //! Sessions among the windows: which one shows a session, and moving one
 //! to another.
 
-use gpui_kit::{AnyWindowHandle, App};
+use gpui_kit::{AnyWindowHandle, App, Entity};
 
 use super::{OpenWindows, Opening, Windows, open, workspaces};
 use crate::{
+    chat_panel::ChatPanel,
     kept_windows::KeptWindows,
     saved_layout::{LayoutFile, Pane, SavedChat},
 };
@@ -79,6 +80,22 @@ pub(crate) fn showing_elsewhere(
 /// Whether a tab of any window shows the conversation `session`.
 pub(crate) fn is_shown(session: &str, cx: &App) -> bool {
     workspaces(None, cx).any(|it| it.read(cx).chat_showing(session, cx).is_some())
+}
+
+/// Shows `panel`, a chat of `window`, which has come to the front.
+pub(crate) fn show_chat(panel: &Entity<ChatPanel>, window: AnyWindowHandle, cx: &mut App) {
+    let panel = panel.clone();
+    // Deferred: the window asking is still being updated.
+    cx.defer(move |cx| {
+        let Some(workspace) = workspaces(Some(window), cx).next() else {
+            return;
+        };
+        let _ = window.update(cx, |_, window, cx| {
+            if workspace.read(cx).holds(&panel) {
+                workspace.update(cx, |it, cx| it.show_chat_panel(&panel, window, cx));
+            }
+        });
+    });
 }
 
 /// Brings `window` to the front, on its tab with the conversation `session`.

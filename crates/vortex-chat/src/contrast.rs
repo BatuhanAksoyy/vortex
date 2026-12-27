@@ -1,19 +1,20 @@
-//! Keeps the terminal's text readable on what it is drawn on: a program
-//! names a color by its number and cannot know the theme's.
+//! Colors that can be read on each other, whatever theme, harness color or
+//! terminal program chose them.
 
-use gpui_kit::{Hsla, Rgba};
+use gpui_kit::{Hsla, Rgba, rgb};
 
 /// WCAG's least for body text, which VS Code's terminal holds to as well.
-const LEAST: f32 = 4.5;
+pub const LEAST: f32 = 4.5;
 /// Halvings of the way to black or white: past these the eye sees no
 /// difference.
 const STEPS: usize = 7;
 
 /// `color`, or the nearest to it on the way to black or white that can be
 /// read on `background`, an opaque color.
-pub(super) fn readable(color: Hsla, background: Hsla) -> Hsla {
+#[must_use]
+pub fn readable(color: Hsla, background: Hsla) -> Hsla {
     let (ink, paper) = (color.to_rgb(), background.to_rgb());
-    if contrast(ink, paper) >= LEAST {
+    if ratio(ink, paper) >= LEAST {
         return color;
     }
     let pole = |value| Rgba {
@@ -23,7 +24,7 @@ pub(super) fn readable(color: Hsla, background: Hsla) -> Hsla {
         a: ink.a,
     };
     let (black, white) = (pole(0.), pole(1.));
-    let end = if contrast(black, paper) > contrast(white, paper) {
+    let end = if ratio(black, paper) > ratio(white, paper) {
         black
     } else {
         white
@@ -31,7 +32,7 @@ pub(super) fn readable(color: Hsla, background: Hsla) -> Hsla {
     let (mut unreadable, mut enough) = (0., 1.);
     for _ in 0..STEPS {
         let half = f32::midpoint(unreadable, enough);
-        if contrast(mix(ink, end, half), paper) >= LEAST {
+        if ratio(mix(ink, end, half), paper) >= LEAST {
             enough = half;
         } else {
             unreadable = half;
@@ -40,11 +41,25 @@ pub(super) fn readable(color: Hsla, background: Hsla) -> Hsla {
     mix(ink, end, enough).into()
 }
 
-/// Whether `text` only draws, as progress bars and prompts' arrows do:
-/// their pieces are to match the cells beside them.
-pub(super) fn is_drawing(text: &str) -> bool {
-    let drawing = |c: char| matches!(c, '\u{2500}'..='\u{259f}' | '\u{e0a0}'..='\u{e0d7}');
-    text.chars().all(|c| c == ' ' || drawing(c))
+/// What is written on `background`: `usual` where it can be read, else near
+/// black or white.
+#[must_use]
+pub fn text_on(background: Hsla, usual: Hsla) -> Hsla {
+    if contrast(usual, background) >= LEAST {
+        return usual;
+    }
+    let (dark, light): (Hsla, Hsla) = (rgb(0x1f_1f_1f).into(), gpui_kit::white());
+    if contrast(dark, background) > contrast(light, background) {
+        dark
+    } else {
+        light
+    }
+}
+
+/// WCAG's contrast of two opaque colors.
+#[must_use]
+pub fn contrast(a: Hsla, b: Hsla) -> f32 {
+    ratio(a.to_rgb(), b.to_rgb())
 }
 
 fn mix(from: Rgba, to: Rgba, part: f32) -> Rgba {
@@ -57,8 +72,7 @@ fn mix(from: Rgba, to: Rgba, part: f32) -> Rgba {
     }
 }
 
-/// WCAG's contrast of two colors.
-fn contrast(a: Rgba, b: Rgba) -> f32 {
+fn ratio(a: Rgba, b: Rgba) -> f32 {
     let (a, b) = (luminance(a), luminance(b));
     (a.max(b) + 0.05) / (a.min(b) + 0.05)
 }
@@ -92,7 +106,7 @@ mod tests {
             (gray(0.4), gray(0.1)),
         ] {
             let read = readable(ink, paper);
-            let measured = contrast(read.to_rgb(), paper.to_rgb());
+            let measured = contrast(read, paper);
             assert!(measured >= LEAST - 0.05, "{measured}");
             assert!(measured < 6., "no further than needed: {measured}");
         }
@@ -100,8 +114,14 @@ mod tests {
     }
 
     #[test]
-    fn bars_and_arrows_only_draw() {
-        assert!(is_drawing("██▌  "));
-        assert!(!is_drawing("█ 40%"));
+    fn text_on_a_color_is_its_own_while_it_can_be_read() {
+        let (blue, orange) = (
+            gpui_kit::hsla(0.62, 0.7, 0.5, 1.),
+            gpui_kit::hsla(0.045, 0.63, 0.6, 1.),
+        );
+        assert_eq!(text_on(blue, gray(1.)), gray(1.));
+        let dark = text_on(orange, gray(1.));
+        assert!(dark.l < 0.2, "{dark:?}");
+        assert!(contrast(dark, orange) >= LEAST);
     }
 }

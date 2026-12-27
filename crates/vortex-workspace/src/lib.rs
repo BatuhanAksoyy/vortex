@@ -3,6 +3,7 @@
 
 mod appearance;
 mod browser;
+mod chat_news;
 mod chat_panel;
 mod cli_version;
 mod commands;

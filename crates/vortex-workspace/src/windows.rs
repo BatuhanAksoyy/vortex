@@ -28,7 +28,8 @@ use crate::{
 mod sessions;
 
 pub(crate) use sessions::{
-    give_session, is_shown, open_with_session, others, show_conversation, showing_elsewhere,
+    give_session, is_shown, open_with_session, others, show_chat, show_conversation,
+    showing_elsewhere,
 };
 
 /// What every window shares.

@@ -1,10 +1,11 @@
 use gpui_kit::{
-    App, SharedString,
+    App, SharedString, Window,
+    base::{ReduceMotionPreference, set_reduce_motion_preference},
     component::{Theme, ThemeMode, ThemeRegistry},
     px,
 };
-use vortex_chat::Brand;
-use vortex_settings::{Settings, ThemeMode as ModeSetting};
+use vortex_chat::{Brand, contrast::readable};
+use vortex_settings::{Motion, Settings, ThemeMode as ModeSetting};
 
 /// Vortex's own look, and a few of the looks people love in other editors,
 /// four dark and four light, to choose from in the settings.
@@ -61,7 +62,13 @@ pub fn apply(settings: &Settings, zoom: f32, defaults: &DefaultFonts, cx: &mut A
         ModeSetting::Light => Theme::change(ThemeMode::Light, None, cx),
         ModeSetting::Dark => Theme::change(ThemeMode::Dark, None, cx),
     }
-    apply_brand(cx);
+    settle(cx);
+    let motion = match settings.ui.motion {
+        Motion::System => ReduceMotionPreference::System,
+        Motion::Reduced => ReduceMotionPreference::Reduce,
+        Motion::Full => ReduceMotionPreference::Allow,
+    };
+    set_reduce_motion_preference(motion, cx);
     Theme::update(cx, |theme| {
         theme.font_size = px((settings.ui.font_size + zoom).max(6.0));
         theme.font_family = font_or_default(&settings.ui.font_family, &defaults.ui);
@@ -69,6 +76,58 @@ pub fn apply(settings: &Settings, zoom: f32, defaults: &DefaultFonts, cx: &mut A
         theme.mono_font_family = font_or_default(&settings.editor.font_family, &defaults.mono);
     });
     diagnostics
+}
+
+/// Takes on the system's light or dark look, which the system changed.
+pub fn follow_system(window: &mut Window, cx: &mut App) {
+    Theme::sync_system_appearance(Some(window), cx);
+    settle(cx);
+}
+
+/// What goes over a theme just loaded.
+fn settle(cx: &mut App) {
+    apply_brand(cx);
+    Theme::update(cx, keep_readable);
+}
+
+/// Brings what the theme draws its main buttons and warnings in to where it
+/// can be read: themes made for other editors do not all hold to that.
+fn keep_readable(theme: &mut Theme) {
+    // A warning is also read in panels and on buttons under the pointer.
+    let papers = [
+        theme.background,
+        theme.title_bar,
+        theme.popover,
+        theme.accent,
+        theme.secondary_active,
+    ];
+    let page = theme.background;
+    let colors = &mut theme.colors;
+    colors.warning = papers.into_iter().fold(colors.warning, |color, paper| {
+        readable(color, page.blend(paper))
+    });
+    for (text, papers) in [
+        (
+            colors.primary_foreground,
+            [
+                &mut colors.primary,
+                &mut colors.primary_hover,
+                &mut colors.primary_active,
+            ],
+        ),
+        (
+            colors.button_primary_foreground,
+            [
+                &mut colors.button_primary,
+                &mut colors.button_primary_hover,
+                &mut colors.button_primary_active,
+            ],
+        ),
+    ] {
+        for paper in papers {
+            *paper = readable(page.blend(*paper), text);
+        }
+    }
 }
 
 /// Puts the harness's color over the theme's own, which is Claude's. Codex's
@@ -85,6 +144,9 @@ fn apply_brand(cx: &mut App) {
         colors.primary_hover = color.opacity(0.85);
         colors.primary_active = color.opacity(0.7);
         colors.primary_foreground = on_it;
+        colors.button_primary = colors.primary;
+        colors.button_primary_hover = colors.primary_hover;
+        colors.button_primary_active = colors.primary_active;
         colors.button_primary_foreground = on_it;
         colors.ring = color.opacity(0.6);
         colors.sidebar_primary = color;
@@ -130,6 +192,8 @@ fn font_or_default(setting: &str, default: &SharedString) -> SharedString {
 
 #[cfg(test)]
 mod tests {
+    use vortex_chat::contrast::{LEAST, contrast};
+
     use super::*;
 
     #[gpui_kit::test]
@@ -170,17 +234,6 @@ mod tests {
         });
     }
 
-    /// WCAG's contrast of two opaque colors.
-    fn contrast(a: gpui_kit::Hsla, b: gpui_kit::Hsla) -> f32 {
-        let luminance = |color: gpui_kit::Hsla| {
-            let rgb = color.to_rgb();
-            let linear = |c: f32| ((c + 0.055) / 1.055).powf(2.4);
-            0.2126 * linear(rgb.r) + 0.7152 * linear(rgb.g) + 0.0722 * linear(rgb.b)
-        };
-        let (a, b) = (luminance(a), luminance(b));
-        (a.max(b) + 0.05) / (a.min(b) + 0.05)
-    }
-
     #[gpui_kit::test]
     fn what_is_selected_stands_out_in_every_theme(cx: &mut gpui_kit::TestAppContext) {
         cx.update(|cx| {
@@ -215,6 +268,42 @@ mod tests {
                 let theme = gpui_kit::component::Theme::global(cx);
                 let measured = contrast(theme.table_head_foreground, theme.background);
                 assert!(measured >= 4.5, "{name}: {measured}");
+            }
+        });
+    }
+
+    #[gpui_kit::test]
+    fn main_buttons_and_warnings_can_be_read_in_every_theme(cx: &mut gpui_kit::TestAppContext) {
+        cx.update(|cx| {
+            gpui_kit::init(cx);
+            register_themes(cx);
+            let themes = ThemeRegistry::global(cx).sorted_themes();
+            let themes: Vec<_> = themes.into_iter().cloned().collect();
+            let brands = Brand::HARNESSES.map(|(brand, _)| brand);
+            for config in themes {
+                for brand in brands.into_iter().chain([Brand::Vortex]) {
+                    cx.set_global(brand);
+                    Theme::update(cx, |theme| theme.apply_config(&config));
+                    settle(cx);
+                    let theme = Theme::global(cx);
+                    let on = theme.button_primary_foreground;
+                    for (what, text, paper) in [
+                        ("a button", on, theme.button_primary),
+                        ("one under the pointer", on, theme.button_primary_hover),
+                        ("one held", on, theme.button_primary_active),
+                        ("a mark", theme.primary_foreground, theme.primary),
+                        ("a warning", theme.warning, theme.background),
+                        ("one on a button", theme.warning, theme.accent),
+                    ] {
+                        // The way there is halved a few times, not solved.
+                        let measured = contrast(text, theme.background.blend(paper));
+                        let name = &config.name;
+                        assert!(
+                            measured >= LEAST - 0.05,
+                            "{what} in {name}, {brand:?}: {measured}"
+                        );
+                    }
+                }
             }
         });
     }

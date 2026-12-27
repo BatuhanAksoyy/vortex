@@ -175,9 +175,7 @@ pub struct ChatView {
     /// Whether the chat is narrow; see `fit`.
     fit: fit::Fit,
     composer: Entity<TextareaState>,
-    /// The message the agent predicts the user sends next, offered in the
-    /// empty composer.
-    suggestion: Option<String>,
+    typing: composer_box::Typing,
     recap: recap::RecapWatch,
     idle_compact: idle_compact::IdleCompact,
     kept: crate::kept_notes::KeptNotes,
@@ -265,7 +263,7 @@ impl ChatView {
             scroll: scroll::Scroll::default(),
             fit: fit::Fit::default(),
             composer,
-            suggestion: None,
+            typing: composer_box::Typing::default(),
             recap: recap::RecapWatch::default(),
             idle_compact: idle_compact::IdleCompact::default(),
             kept: crate::kept_notes::KeptNotes::default(),

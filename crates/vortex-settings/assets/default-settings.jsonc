@@ -10,7 +10,10 @@
   "ui": {
     // Base size of the interface; every UI element scales with it.
     "font_size": 14,
-    "font_family": ""
+    "font_family": "",
+    // Whether the interface moves: "system" does as the system's own setting
+    // for it says, "reduced" keeps still, "full" always moves.
+    "motion": "system"
   },
   "editor": {
     "font_size": 13,
@@ -48,6 +51,14 @@
     // start again on the same conversation with the next message; 0 keeps
     // it running. A turn, subagent or background task keeps it awake.
     "sleep_after_minutes": 30,
+    // Enter sends the message and Shift+Enter breaks the line. Off, Enter
+    // breaks the line and Ctrl+Enter (Cmd+Enter on macOS) sends.
+    "enter_sends": true,
+    // When the system shows a notification that an agent waits for an answer,
+    // and that it finished: "never", "in_background" while its chat is not in
+    // front of you, or "always".
+    "notify_waiting": "in_background",
+    "notify_finished": "in_background",
     // A paste of more lines than this becomes a card over the message box,
     // which opens to read or edit; 0 always pastes into the box.
     "longest_paste_lines": 30,

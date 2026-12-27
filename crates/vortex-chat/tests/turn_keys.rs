@@ -130,4 +130,20 @@ mod turn_keys {
         assert_eq!(shown(&harness, cx, "Interrupted"), 1);
         assert_eq!(harness.status(cx), Status::Idle);
     }
+
+    #[gpui_kit::test]
+    fn enter_breaks_the_line_where_it_does_not_send(cx: &mut TestAppContext) {
+        let harness = Harness::new(cx);
+        cx.update(|cx| {
+            let chat = harness.view.clone();
+            chat.update(cx, |chat, cx| chat.set_enter_sends(false, cx));
+        });
+        harness.with_window(cx, |window, cx| window.click("chat-composer", cx));
+        harness.with_window(cx, |window, cx| window.input("first", cx));
+        press(&harness, cx, "enter");
+        harness.with_window(cx, |window, cx| window.input("second", cx));
+        assert_eq!(sends(&harness), []);
+        press(&harness, cx, "secondary-enter");
+        assert_eq!(sends(&harness), [sent("first\nsecond")]);
+    }
 }

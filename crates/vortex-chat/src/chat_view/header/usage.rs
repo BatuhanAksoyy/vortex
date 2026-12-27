@@ -52,6 +52,9 @@ pub(super) fn usage_meter(
             h_flex()
                 .items_center()
                 .gap_1()
+                .when(limit.is_near(now) || limit.percent() >= 100, |reading| {
+                    reading.child(Icon::new(Lucide::TriangleAlert).in_row())
+                })
                 // The mark has the percent's own size, which keeps their
                 // lines level.
                 .child(

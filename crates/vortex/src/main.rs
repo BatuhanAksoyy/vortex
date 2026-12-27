@@ -34,6 +34,9 @@ fn main() {
     gpui_kit::application()
         .with_assets(vortex_workspace::Assets)
         .run(move |cx| {
+            // Notifications come under this name; the Windows setup gives its
+            // shortcuts the same identifier.
+            cx.set_app_identity("io.github.batuhanaksoyy.vortex", "Vortex");
             gpui_kit::init(cx);
             vortex_workspace::init(cx);
             vortex_workspace::watch_updates(cx);

@@ -36,8 +36,8 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 Source: "{#Binary}"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
-Name: "{autoprograms}\Vortex"; Filename: "{app}\vortex.exe"
-Name: "{autodesktop}\Vortex"; Filename: "{app}\vortex.exe"; Tasks: desktopicon
+Name: "{autoprograms}\Vortex"; Filename: "{app}\vortex.exe"; AppUserModelID: "io.github.batuhanaksoyy.vortex"
+Name: "{autodesktop}\Vortex"; Filename: "{app}\vortex.exe"; AppUserModelID: "io.github.batuhanaksoyy.vortex"; Tasks: desktopicon
 
 [Run]
 Filename: "{app}\vortex.exe"; Description: "{cm:LaunchProgram,Vortex}"; Flags: nowait postinstall skipifsilent

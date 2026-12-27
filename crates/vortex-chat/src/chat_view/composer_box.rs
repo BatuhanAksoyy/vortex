@@ -13,6 +13,13 @@ use vortex_agent::AgentEvent;
 use super::ChatView;
 
 const MAX_ROWS: usize = 10;
+/// The key that sends where Enter breaks the line.
+const SENDING_CHORD: &str = if cfg!(target_os = "macos") {
+    "⌘Enter"
+} else {
+    "Ctrl+Enter"
+};
+
 /// What the empty composer shows, naming the agent as the chat does.
 fn placeholder(agent: &str) -> String {
     format!("Ask {agent} to edit, explain or run something…")
@@ -32,14 +39,47 @@ pub(super) fn new_composer(
     })
 }
 
+/// What the box does as the user types and sends.
+#[derive(Default)]
+pub(super) struct Typing {
+    /// The message the agent predicts the user sends next, offered while
+    /// the box is empty.
+    pub(super) suggestion: Option<String>,
+    /// Enter breaks the line rather than send.
+    breaks_lines: bool,
+}
+
 impl ChatView {
+    /// Whether Enter sends the message; where it does not, it breaks the
+    /// line, and Ctrl or Cmd with it sends.
+    pub fn set_enter_sends(&mut self, sends: bool, cx: &mut Context<Self>) {
+        self.composer
+            .update(cx, |composer, cx| composer.set_submit_on_enter(sends, cx));
+        if self.typing.breaks_lines == sends {
+            self.typing.breaks_lines = !sends;
+            cx.notify();
+        }
+    }
+
+    /// The key that sends the message.
+    pub(super) const fn sending_key(&self) -> &'static str {
+        if self.typing.breaks_lines {
+            SENDING_CHORD
+        } else {
+            "Enter"
+        }
+    }
+
     pub(super) fn follow_composer(
         composer: &Entity<TextareaState>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Subscription {
         cx.subscribe_in(composer, window, |this, _, event, window, cx| match event {
-            InputEvent::PressEnter { shift: false, .. } => this.send(window, cx),
+            InputEvent::PressEnter {
+                shift: false,
+                secondary,
+            } if *secondary || !this.typing.breaks_lines => this.send(window, cx),
             InputEvent::Change => {
                 // Typing a message puts the picker away; the text box
                 // emptying as a command runs leaves it open.
@@ -80,11 +120,11 @@ impl ChatView {
         self.composer.update(cx, |composer, cx| {
             composer.set_placeholder(shown, window, cx);
         });
-        self.suggestion = Some(suggestion);
+        self.typing.suggestion = Some(suggestion);
     }
 
     pub(super) fn drop_suggestion(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.suggestion.take().is_some() {
+        if self.typing.suggestion.take().is_some() {
             self.name_agent_in_composer(window, cx);
         }
     }
@@ -103,7 +143,7 @@ impl ChatView {
         if !self.composer.read(cx).value().is_empty() {
             return false;
         }
-        let Some(suggestion) = self.suggestion.clone() else {
+        let Some(suggestion) = self.typing.suggestion.clone() else {
             return false;
         };
         self.drop_suggestion(window, cx);

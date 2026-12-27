@@ -4,7 +4,7 @@
 
 mod agent;
 mod asleep;
-mod contrast;
+mod drawing;
 mod finding;
 mod grid;
 mod input;

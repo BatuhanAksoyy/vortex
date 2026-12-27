@@ -1,4 +1,5 @@
-//! Telling the relay when a phone that has closed the app should be woken:
+//! When a chat has news for a person who is not looking at it, on this
+//! machine or on a phone that has closed the app:
 //! when an agent starts waiting for the person, and when a turn ends. What
 //! happened before Vortex looked, and what is only going on again, is not news.
 
@@ -12,6 +13,11 @@ pub(super) struct Seen {
 }
 
 impl Seen {
+    /// Whether the agent was asking something.
+    pub(super) const fn asks(&self) -> bool {
+        self.asking.is_some()
+    }
+
     /// The state a chat is in as it is first looked at.
     pub(super) fn of(asking: Option<String>, running: bool) -> Self {
         Self { asking, running }

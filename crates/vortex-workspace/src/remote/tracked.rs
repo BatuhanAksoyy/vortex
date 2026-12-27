@@ -51,9 +51,8 @@ fn asked(panel: &ChatPanel, cx: &App) -> Option<String> {
 impl Hub {
     /// A chat of a window, to be listed to the phone.
     pub fn register(&mut self, panel: &Entity<ChatPanel>, window: &Window, cx: &mut Context<Self>) {
-        let id = panel.entity_id();
-        let mut watch = vec![cx.observe(panel, move |this, panel, cx| {
-            this.wake_for(id, panel.read(cx), cx);
+        let mut watch = vec![cx.observe(panel, |this, panel, cx| {
+            this.wake_for(&panel, cx);
             this.changed(cx);
         })];
         let repo = panel.read(cx).project().read(cx).repo().clone();
@@ -80,20 +79,24 @@ impl Hub {
         self.changed(cx);
     }
 
-    /// Tells the relay when `panel` has something a sleeping phone should
-    /// hear of. This does not wait for a phone to be there: that is the point.
-    fn wake_for(&mut self, id: EntityId, panel: &ChatPanel, cx: &App) {
+    /// Tells the user, and the relay for a sleeping phone, when `panel` has
+    /// news. This does not wait for a phone to be there: that is the point.
+    fn wake_for(&mut self, panel: &Entity<ChatPanel>, cx: &mut Context<Self>) {
+        let id = panel.entity_id();
         let watched = self.phone && self.watching == Some(id);
         let Some(tracked) = self.chats.iter_mut().find(|t| t.panel.entity_id() == id) else {
             return;
         };
-        let shape = shape(panel, cx);
+        let shape = shape(panel.read(cx), cx);
         if shape != tracked.shape {
             tracked.shape = shape;
             self.clock += 1;
             tracked.active = self.clock;
         }
-        let wake = tracked.seen.change(asked(panel, cx), shape.2);
+        let asked_before = tracked.seen.asks();
+        let wake = tracked.seen.change(asked(panel.read(cx), cx), shape.2);
+        let answered = asked_before && !tracked.seen.asks();
+        let window = tracked.window;
         tracked.unseen = match wake {
             Some(Wake::Done) => !watched,
             _ => tracked.unseen && !shape.2,
@@ -101,6 +104,7 @@ impl Hub {
         if let (Some(wake), Some(connection), true) = (wake, &self.remote, self.online) {
             connection.remote.wake(wake);
         }
+        crate::chat_news::follow(wake, answered, panel, window, cx);
     }
 
     pub fn forget_chat(&mut self, id: EntityId, cx: &mut Context<Self>) {

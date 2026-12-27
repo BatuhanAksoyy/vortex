@@ -50,6 +50,7 @@ impl ChatPanel {
         let settings = self.settings(cx);
         let sleep_after = settings.chat.sleep_after();
         let longest_paste = settings.chat.longest_paste();
+        let enter_sends = settings.chat.enter_sends;
         let reading = vortex_chat::Reading {
             full_width: settings.chat.full_width,
             group_lookups: settings.chat.group_lookups,
@@ -58,6 +59,7 @@ impl ChatPanel {
         self.chat.update(cx, |chat, cx| {
             chat.set_sleep_after(sleep_after, cx);
             chat.set_longest_paste(longest_paste);
+            chat.set_enter_sends(enter_sends, cx);
             chat.set_reading(reading, cx);
             chat.set_commit_rules(commit.enabled, commit.instructions);
         });

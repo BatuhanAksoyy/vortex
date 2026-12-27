@@ -11,6 +11,7 @@ use gpui_kit::{
         h_flex,
         input::{OutdentInline, Textarea},
         menu::{DropdownMenu, PopupMenuItem},
+        tooltip::Tooltip,
         v_flex,
     },
     div, px,
@@ -142,20 +143,24 @@ impl ChatView {
 
     fn action_button(&self, cx: &mut Context<Self>) -> AnyElement {
         if self.can_stop(cx) {
+            let gray = cx.theme().muted_foreground;
+            round_button("chat-stop", IconName::Square, "Stop (Escape)", gray, cx)
+                .on_click(cx.listener(|this, _, window, cx| this.interrupt(window, cx)))
+                .into_any_element()
+        } else if self.is_limited() {
+            let gray = cx.theme().muted;
+            round_button("chat-send", IconName::ArrowUp, "Send", gray, cx).into_any_element()
+        } else {
+            let says = format!("Send ({})", self.sending_key());
             round_button(
-                "chat-stop",
-                IconName::Square,
-                cx.theme().muted_foreground,
+                "chat-send",
+                IconName::ArrowUp,
+                says,
+                spinner::accent(cx),
                 cx,
             )
-            .on_click(cx.listener(|this, _, window, cx| this.interrupt(window, cx)))
+            .on_click(cx.listener(|this, _, window, cx| this.send(window, cx)))
             .into_any_element()
-        } else if self.is_limited() {
-            round_button("chat-send", IconName::ArrowUp, cx.theme().muted, cx).into_any_element()
-        } else {
-            round_button("chat-send", IconName::ArrowUp, spinner::accent(cx), cx)
-                .on_click(cx.listener(|this, _, window, cx| this.send(window, cx)))
-                .into_any_element()
         }
     }
 }
@@ -203,12 +208,16 @@ pub(super) fn option_row(
 fn round_button(
     id: &'static str,
     icon: IconName,
+    says: impl Into<SharedString>,
     background: Hsla,
     cx: &Context<ChatView>,
 ) -> impl StatefulInteractiveElement + IntoElement {
+    let says = says.into();
     div()
         .id(id)
         .test_support()
+        .aria_label(says.clone())
+        .tooltip(move |window, cx| Tooltip::new(says.clone()).build(window, cx))
         .flex()
         .items_center()
         .justify_center()
@@ -219,6 +228,6 @@ fn round_button(
         .child(
             Icon::new(icon)
                 .in_control()
-                .text_color(crate::spinner::accent_foreground(cx)),
+                .text_color(crate::contrast::text_on(background, gpui_kit::white())),
         )
 }

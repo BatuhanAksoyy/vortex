@@ -9,9 +9,13 @@ use gpui_kit::{
     component::ActiveTheme as _, div, px, rgb, white,
 };
 
+use crate::contrast;
 use crate::entry_view::{EntryContext, timeline_row};
 
 pub const FRAME: Duration = Duration::from_millis(120);
+
+/// The one shown where the interface keeps still.
+const STILL: &str = "✻";
 
 /// Grows then shrinks, so the cycle reads as a pulse.
 const GLYPHS: &[&str] = &["·", "✢", "✳", "✶", "✻", "✽", "✻", "✶", "✳", "✢"];
@@ -97,24 +101,13 @@ impl Brand {
         crate::look::ChatLook::current(cx).color(self)
     }
 
-    /// What is drawn on the brand color.
-    #[must_use]
-    pub fn foreground(self, cx: &App) -> Hsla {
-        if self.chosen(cx).is_some() {
-            // Dark on a light color, light on a dark one.
-            return if self.color(cx).l > 0.6 {
-                gpui_kit::black()
-            } else {
-                white()
-            };
-        }
-        self.own_foreground(cx)
-    }
-
+    /// What is drawn on [`Self::own_color`].
     #[must_use]
     pub fn own_foreground(self, cx: &App) -> Hsla {
         match self {
-            Self::Claude | Self::OpenCode | Self::Antigravity => white(),
+            Self::Claude | Self::OpenCode | Self::Antigravity => {
+                contrast::text_on(self.own_color(cx), white())
+            }
             Self::Codex | Self::Vortex => cx.theme().background,
         }
     }
@@ -138,11 +131,6 @@ impl Brand {
 /// The brand color, used for the spinner and the send button.
 pub fn accent(cx: &App) -> Hsla {
     Brand::current(cx).color(cx)
-}
-
-/// The color of an icon or text on [`accent`].
-pub fn accent_foreground(cx: &App) -> Hsla {
-    Brand::current(cx).foreground(cx)
 }
 
 /// What the row says: the turn's verb, or what takes the agent so long.
@@ -182,6 +170,7 @@ impl Doing {
 pub fn render(frame: usize, doing: &Doing, context: &EntryContext, cx: &App) -> AnyElement {
     let glyph = match doing {
         Doing::Waiting => "•",
+        _ if cx.reduce_motion() => STILL,
         _ => GLYPHS[frame % GLYPHS.len()],
     };
     let verb = doing.words();

@@ -15,6 +15,7 @@ mod sessions {
     mod closing;
     mod keys;
     mod marks;
+    mod news;
     mod tabs;
 
     fn open(cx: &mut TestAppContext, backend: Stored) -> AnyWindowHandle {

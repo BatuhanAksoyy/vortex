@@ -7,7 +7,7 @@ use gpui_kit::{AnyWindowHandle, AppContext as _, TestAppContext};
 use super::open;
 use crate::common::{Stored, click};
 
-fn update(
+pub(super) fn update(
     cx: &mut TestAppContext,
     window: AnyWindowHandle,
     act: impl FnOnce(&mut gpui_kit::Window, &mut gpui_kit::App),
@@ -20,14 +20,14 @@ fn update(
     cx.run_until_parked();
 }
 
-fn send(cx: &mut TestAppContext, window: AnyWindowHandle, message: &str) {
+pub(super) fn send(cx: &mut TestAppContext, window: AnyWindowHandle, message: &str) {
     click(cx, window, "chat-composer");
     update(cx, window, |window, cx| window.input(message, cx));
     update(cx, window, |window, cx| window.press("enter", cx));
 }
 
 /// Runs the command named `label` from the palette.
-fn run(cx: &mut TestAppContext, window: AnyWindowHandle, label: &str) {
+pub(super) fn run(cx: &mut TestAppContext, window: AnyWindowHandle, label: &str) {
     update(cx, window, |window, cx| window.press("f1", cx));
     update(cx, window, |window, cx| window.input(label, cx));
     update(cx, window, |window, cx| window.press("enter", cx));
@@ -45,7 +45,7 @@ fn marks(cx: &mut TestAppContext, window: AnyWindowHandle) -> Vec<String> {
     marks
 }
 
-fn asked(cx: &mut TestAppContext, window: AnyWindowHandle) -> bool {
+pub(super) fn asked(cx: &mut TestAppContext, window: AnyWindowHandle) -> bool {
     let mut asked = false;
     update(cx, window, |window, _| {
         asked = window.try_find("permission-prompt").is_some();

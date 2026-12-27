@@ -301,6 +301,11 @@ impl ChatPanel {
         self.moving
     }
 
+    /// Whether its tab is the one shown of its group.
+    pub fn is_shown(&self) -> bool {
+        self.unseen.is_shown()
+    }
+
     /// Whether a turn runs, which ends with the tab.
     pub fn is_working(&self, cx: &App) -> bool {
         self.chat.read(cx).status() == Status::Running

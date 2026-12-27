@@ -10,6 +10,7 @@ mod browser_step;
 mod chat_view;
 mod clock;
 mod code_block;
+pub mod contrast;
 mod decided;
 mod drafts;
 mod edit_diff;
