@@ -36,6 +36,7 @@ import {
   matchCommands,
   phoneCommand,
   typedCommand,
+  CONTEXT_METER,
   contextPercent,
   meterParts,
   meterSummary,
@@ -94,6 +95,8 @@ const NEAR_END = 24;
 const SETTLE = 200;
 /** How often a running terminal's lines are asked for while its sheet is open (ms): each answer costs the relay a message. */
 const TERMINALS_EVERY = 3000;
+/** From this share of the context window on (%), the usage sheet offers to compact it, as the desktop does. */
+const NEARLY_FULL = 70;
 /** From here the sessions stand beside the chat, and a sheet at its side; style.css has the same width. */
 const WIDE = window.matchMedia('(min-width: 56.25rem)');
 const encoder = new TextEncoder();
@@ -290,6 +293,7 @@ const state = {
   /** The row the detail sheet shows, whose whole text is asked for. @type {Entry | null} */ detailEntry: null,
   /** The watched session's meters, from Vortex's `meters`. */
   /** @type {import('./state.js').Meter[]} */ meters: [],
+  /** The usage sheet was opened for the context window. */ contextFirst: false,
   /** The `/` commands each session's agent offers, from Vortex's `commands`. */
   /** @type {Map<string, import('./state.js').Command[]>} */ commands: new Map(),
   /** Which of the chat's settings the controls sheet shows: each chip opens its own. */
@@ -1923,9 +1927,25 @@ setInterval(() => {
   }
 }, TERMINALS_EVERY);
 
-function openUsage() {
+/** @param {boolean} context  the sheet is asked for the context window, which it then shows first */
+function openUsage(context) {
+  state.contextFirst = context;
   drawUsage();
   openSheet(ui.usageSheet);
+}
+
+/** The button under a context window that fills up, for an agent that takes `/compact`. */
+function compactButton() {
+  const session = state.watching;
+  const takes = session && (state.commands.get(session) ?? []).some((command) => command.name === 'compact');
+  if (!takes || (contextPercent(state.meters) ?? 0) < NEARLY_FULL) return [];
+  const compact = button('wide', 'Compact now');
+  compact.addEventListener('click', () => {
+    void send({ type: 'send', session, text: '/compact' });
+    ui.usageSheet.close();
+  });
+  compact.disabled = state.controls?.running ?? false;
+  return [compact, make('p', 'caption', 'Sums the messages up in place. The agent forgets their details.')];
 }
 
 /**
@@ -1944,14 +1964,16 @@ function openDetails(topic) {
 function drawUsage() {
   const all = usageMeters(state.meters);
   const limits = limitMeters(all);
+  const isContext = (/** @type {import('./state.js').Meter} */ meter) => meter.name === CONTEXT_METER;
   const others = all.filter((meter) => !limits.includes(meter));
   const titled = limits.length > 0 && others.length > 0;
-  ui.usageBody.replaceChildren(
-    ...(titled ? [make('h3', 'section-title', 'Plan limits')] : []),
-    ...limits.map((meter) => meterView(meter)),
+  const plan = [...(titled ? [make('h3', 'section-title', 'Plan limits')] : []), ...limits.map((meter) => meterView(meter))];
+  const session = [
     ...(titled ? [make('h3', 'section-title', 'This session')] : []),
-    ...others.map((meter) => meterView(meter)),
-  );
+    ...others.toSorted((a, b) => Number(isContext(b)) - Number(isContext(a)))
+      .flatMap((meter) => (isContext(meter) ? [meterView(meter), ...compactButton()] : [meterView(meter)])),
+  ];
+  ui.usageBody.replaceChildren(...(state.contextFirst ? [...session, ...plan] : [...plan, ...session]));
 }
 // How long a limit takes to open is counted here, so an open sheet goes on counting.
 setInterval(() => {
@@ -2255,12 +2277,12 @@ function reconnectIfStale(/** @type {boolean} */ netBack) {
 let hiddenAt = 0;
 const AWAY_FOR = 20000;
 ui.reconnect.addEventListener('click', reconnect);
-ui.usageChip.addEventListener('click', openUsage);
+ui.usageChip.addEventListener('click', () => openUsage(false));
 ui.agentsChip.addEventListener('click', () => openDetails('Subagents'));
 ui.processesChip.addEventListener('click', () => openDetails('Resources'));
 ui.terminalsChip.addEventListener('click', () => openDetails('Terminals'));
 ui.gitChip.addEventListener('click', () => openDetails('Git'));
-ui.contextChip.addEventListener('click', openUsage);
+ui.contextChip.addEventListener('click', () => openUsage(true));
 window.addEventListener('online', () => reconnectIfStale(true));
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'hidden') {
@@ -2651,7 +2673,7 @@ function runOnPhone(text) {
   growComposer();
   drawCommands();
   if (command === 'model') openControls('model');
-  else openUsage();
+  else openUsage(command === 'context');
   return true;
 }
 ui.composer.addEventListener('submit', (event) => {

@@ -1,22 +1,38 @@
 #!/usr/bin/env python3
 """A stand-in for the Messages API, for what a real server says only on a bad
 day. `serve(plan)` answers each streamed request with the next step of `plan`:
-a string is the reply's text, a dict {"status", "type", "message"} an error."""
+a string is the reply's text, a list the tools the model calls, each a
+(name, input) pair, a dict {"status", "type", "message"} an error."""
 
 import http.server
+import itertools
 import json
 import threading
 
+CALLS = itertools.count(1)
 
-def events(text):
+
+def blocks(step):
+    """The step's content blocks: how each starts, and what fills it."""
+    if isinstance(step, str):
+        yield {"type": "text", "text": ""}, {"type": "text_delta", "text": step}
+        return
+    for name, given in step:
+        started = {"type": "tool_use", "id": f"toolu_{next(CALLS):02}", "name": name, "input": {}}
+        yield started, {"type": "input_json_delta", "partial_json": json.dumps(given)}
+
+
+def events(step):
     yield {"type": "message_start", "message": {
-        "id": "msg_stand_in", "type": "message", "role": "assistant", "model": "claude-stand-in",
+        "id": f"msg_stand_in_{next(CALLS):02}", "type": "message", "role": "assistant", "model": "claude-stand-in",
         "content": [], "stop_reason": None, "stop_sequence": None,
         "usage": {"input_tokens": 12, "output_tokens": 1}}}
-    yield {"type": "content_block_start", "index": 0, "content_block": {"type": "text", "text": ""}}
-    yield {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": text}}
-    yield {"type": "content_block_stop", "index": 0}
-    yield {"type": "message_delta", "delta": {"stop_reason": "end_turn", "stop_sequence": None},
+    for index, (started, delta) in enumerate(blocks(step)):
+        yield {"type": "content_block_start", "index": index, "content_block": started}
+        yield {"type": "content_block_delta", "index": index, "delta": delta}
+        yield {"type": "content_block_stop", "index": index}
+    why = "end_turn" if isinstance(step, str) else "tool_use"
+    yield {"type": "message_delta", "delta": {"stop_reason": why, "stop_sequence": None},
            "usage": {"output_tokens": 3}}
     yield {"type": "message_stop"}
 

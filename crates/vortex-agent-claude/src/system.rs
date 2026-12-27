@@ -6,7 +6,7 @@ use std::time::{Duration, SystemTime};
 use vortex_agent::{AgentEvent, Compaction, Retry, RetryCause};
 
 use crate::{
-    control,
+    control, mcp,
     subagent::{Report, Start, Tasks},
     wire,
 };
@@ -74,7 +74,8 @@ fn started(init: wire::Init, missing: &mut Option<String>) -> Vec<AgentEvent> {
         cli_version: init.claude_code_version,
     };
     let told = told.map(AgentEvent::Warning);
-    [started].into_iter().chain(told).collect()
+    let servers = mcp::at_start(&init.mcp_servers);
+    [started, servers].into_iter().chain(told).collect()
 }
 
 fn said(content: String, level: &str) -> Option<AgentEvent> {

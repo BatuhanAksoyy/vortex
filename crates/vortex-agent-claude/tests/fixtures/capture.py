@@ -7,7 +7,8 @@ usage: capture.py <case> <out.jsonl>
         | settings
         | running | attach | followup | models | suggestion | thinking | recap
         | nested | stop | background | compact | advisor | queued | aside
-        | chrome | trouble | signed_out
+        | chrome | trouble | tasks | todos | mcp
+        | signed_out
 
 "background" has the model start a short shell command in the background and
 end its turn while it runs, to record how the CLI reports a backgrounded
@@ -116,6 +117,12 @@ usage and needs no account. It starts with an MCP server and a plugin that
 cannot load and a hook that has something to tell, and sends two messages: the
 server is overloaded once before it answers the first, and refuses the
 second's sign-in twice, with one retry allowed.
+"tasks" talks to the same stand-in, whose model writes its steps down with
+TaskCreate, ticks them off with TaskUpdate and drops the last one. "todos" does
+it with TodoWrite, which the CLI offers in place of the task tools when told so.
+"mcp" sends no prompt, in a config folder of its own: with one MCP server that
+answers and one that cannot start, it asks how they stand, turns the first off
+and on again, tries the second once more and asks again.
 "running" sends no prompt, so it spends no usage: it starts a process and
 copies the record the CLI keeps of it under `<config>/sessions/` while it
 runs, which tells other clients the conversation is open.
@@ -153,6 +160,8 @@ PROMPTS = {
     "chrome": "Open https://example.com with the mcp__claude-in-chrome__navigate tool, then reply with the single word done.",
     "advisor": "Consult the advisor tool once about whether a function named add should take two numbers or a list. Then reply with one sentence saying what it advised.",
     "trouble": "Reply with the single word ok.",
+    "tasks": "Add an offline queue.",
+    "todos": "Add an offline queue.",
     "plan": "Plan how to create the file vortex-plan.txt containing the word hi. Keep the plan to one sentence and present it right away without exploring, then carry it out.",
 }
 
@@ -162,6 +171,24 @@ QUEUED = "Also reply with the word extra on a line of its own when you are done.
 ASIDE = ("The user sent this while you work. Before your next step, hand the task below to a subagent with the Agent tool and run_in_background true, "
          "and do not wait for it; then carry on with your own task as before. The task:\n\n"
          "Read the file note.txt with the Read tool and report its first word.")
+
+NOTES_SERVER = r'''
+import json, sys
+for line in sys.stdin:
+    msg = json.loads(line)
+    method, ident = msg.get("method"), msg.get("id")
+    if ident is None:
+        continue
+    result = {}
+    if method == "initialize":
+        result = {"protocolVersion": msg["params"]["protocolVersion"],
+                  "capabilities": {"tools": {}}, "serverInfo": {"name": "notes", "version": "1"}}
+    elif method == "tools/list":
+        result = {"tools": [{"name": name, "description": f"To {name} a note.",
+                             "inputSchema": {"type": "object", "properties": {}}}
+                            for name in ("read", "write")]}
+    print(json.dumps({"jsonrpc": "2.0", "id": ident, "result": result}), flush=True)
+'''
 
 SECOND_SUGGESTION = "Now make it ignore values that are not numbers. Reply with only the code."
 
@@ -221,15 +248,48 @@ if case == "signed_out":
     env = {"PATH": env["PATH"], "HOME": os.path.abspath("home")}
 if case == "login":
     env["CLAUDE_SECURESTORAGE_CONFIG_DIR"] = os.path.abspath("credentials")
-if case == "trouble":
+STAND_IN = ("trouble", "tasks", "todos", "mcp")
+if case in STAND_IN:
     import stand_in
     refused = {"status": 401, "type": "authentication_error", "message": "invalid x-api-key"}
     overloaded = {"status": 529, "type": "overloaded_error", "message": "Overloaded"}
+
+    def todos(*states):
+        names = (("Add queue.js", "Adding queue.js"), ("Flush it when online", "Flushing it"))
+        listed = [{"content": name, "activeForm": doing, "status": state}
+                  for (name, doing), state in zip(names, states)]
+        return [("TodoWrite", {"todos": listed})]
+    plans = {
+        "trouble": [overloaded, "ok", refused, refused],
+        "tasks": [[("TaskCreate", {"subject": "Add queue.js", "description": "Keep what is unsent.",
+                                   "activeForm": "Adding queue.js"}),
+                   ("TaskCreate", {"subject": "Flush it when online", "description": "In order."}),
+                   ("TaskCreate", {"subject": "Say so in the README", "description": "One line."})],
+                  [("TaskUpdate", {"taskId": "1", "status": "in_progress"})],
+                  [("TaskUpdate", {"taskId": "1", "status": "completed"}),
+                   ("TaskUpdate", {"taskId": "2", "status": "in_progress"})],
+                  [("TaskUpdate", {"taskId": "9", "status": "completed"})],
+                  [("TaskUpdate", {"taskId": "3", "status": "deleted"}), ("TaskList", {})], "done"],
+        "mcp": [],
+        "todos": [todos("in_progress", "pending"), todos("completed", "in_progress"),
+                  todos("completed", "completed"), "done"],
+    }
     env = {k: v for k, v in env.items()
            if not k.startswith(("CLAUDE", "ANTHROPIC")) and "proxy" not in k.lower()}
-    env.update(ANTHROPIC_BASE_URL=stand_in.serve([overloaded, "ok", refused, refused]),
+    env.update(ANTHROPIC_BASE_URL=stand_in.serve(plans[case]),
                ANTHROPIC_API_KEY="stand-in", CLAUDE_CONFIG_DIR=os.path.abspath("config"),
                CLAUDE_CODE_MAX_RETRIES="1", CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC="1")
+if case in ("tasks", "todos"):
+    # The CLI leaves both out for the models that keep track by themselves.
+    env.update(CLAUDE_CODE_ENABLE_TODO_TOOLS="1", CLAUDE_CODE_ENABLE_TASKS="0" if case == "todos" else "1")
+if case == "mcp":
+    with open("notes_server.py", "w") as server:
+        server.write(NOTES_SERVER)
+    with open("mcp.json", "w") as servers:
+        json.dump({"mcpServers": {
+            "notes": {"command": sys.executable, "args": [os.path.abspath("notes_server.py")]},
+            "linear": {"command": "/nonexistent/linear"}}}, servers)
+if case == "trouble":
     os.makedirs(".claude", exist_ok=True)
     with open(".claude/settings.json", "w") as settings:
         hook = {"type": "command", "command": "echo '{\"systemMessage\": \"the disk is nearly full\"}'"}
@@ -348,8 +408,8 @@ proc = subprocess.Popen(
        if case == "advisor" else [])
     + (["--settings", json.dumps({"disableAllHooks": True})] if case == "settings" else [])
     + (["--chrome"] if case == "chrome" else [])
-    + (["--mcp-config", "mcp.json", "--plugin-dir", "/nonexistent/release-notes"]
-       if case == "trouble" else [])
+    + (["--mcp-config", "mcp.json"] if case in ("trouble", "mcp") else [])
+    + (["--plugin-dir", "/nonexistent/release-notes"] if case == "trouble" else [])
     + (["--resume", resumed] if resumed else []),
     stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
     env=env, text=True, bufsize=1,
@@ -382,7 +442,7 @@ def send(obj):
     proc.stdin.flush()
 
 
-send({"type": "control_request", "request_id": "initialize" if case in ("controls", "commands", "skills", "hooks", "effort", "login", "models", "settings", "signed_out") else "init-1",
+send({"type": "control_request", "request_id": "initialize" if case in ("controls", "commands", "skills", "hooks", "effort", "login", "models", "settings", "signed_out", "mcp") else "init-1",
       "request": {"subtype": "initialize", "hooks": None}})
 # Ids follow Vortex's own scheme (`Translator::request_id`), so a replay can
 # issue the same commands and match the replies.
@@ -401,6 +461,14 @@ EFFORT = [
     ("vortex-effort-4", {"subtype": "apply_flag_settings", "settings": {"effortLevel": "low"}}),
     ("vortex-settings-5", {"subtype": "get_settings"}),
 ]
+MCP = [
+    ("vortex-mcp-1", {"subtype": "mcp_status"}),
+    ("vortex-mcp-change-2", {"subtype": "mcp_toggle", "serverName": "notes", "enabled": False}),
+    ("vortex-mcp-3", {"subtype": "mcp_status"}),
+    ("vortex-mcp-change-4", {"subtype": "mcp_toggle", "serverName": "notes", "enabled": True}),
+    ("vortex-mcp-change-5", {"subtype": "mcp_reconnect", "serverName": "linear"}),
+    ("vortex-mcp-6", {"subtype": "mcp_status"}),
+]
 if case == "controls":
     for request_id, request in CONTROLS:
         send({"type": "control_request", "request_id": request_id, "request": request})
@@ -418,6 +486,11 @@ elif case == "settings":
           "request": {"subtype": "get_settings"}})
 elif case == "effort":
     request_id, request = EFFORT[0]
+    send({"type": "control_request", "request_id": request_id, "request": request})
+elif case == "mcp":
+    # Once the servers had the time to answer or fail.
+    time.sleep(5)
+    request_id, request = MCP[0]
     send({"type": "control_request", "request_id": request_id, "request": request})
 elif case == "signed_out":
     pass
@@ -510,12 +583,13 @@ for line in proc.stdout:
             break
         if case == "settings" and msg["response"].get("request_id") == "vortex-harness-settings":
             break
-        ids = [request_id for request_id, _ in EFFORT]
-        if case == "effort" and msg["response"].get("request_id") in ids:
+        in_order = {"effort": EFFORT, "mcp": MCP}.get(case, [])
+        ids = [request_id for request_id, _ in in_order]
+        if msg["response"].get("request_id") in ids:
             done = ids.index(msg["response"]["request_id"])
-            if done + 1 == len(EFFORT):
+            if done + 1 == len(in_order):
                 break
-            request_id, request = EFFORT[done + 1]
+            request_id, request = in_order[done + 1]
             send({"type": "control_request", "request_id": request_id, "request": request})
         if case == "hooks" and msg["response"].get("request_id") == "vortex-hooks-1":
             listed = msg["response"]["response"]["hooks"][0]

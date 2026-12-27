@@ -26,6 +26,8 @@ pub enum Asked {
     /// Read by the translator, which keeps the skills' other names.
     Skills,
     Hooks,
+    Mcp,
+    McpChange,
     /// To stop the subagent this call started.
     Stop(String),
 }
@@ -142,19 +144,7 @@ struct WireCategory {
 /// The event a successful reply means, if any.
 pub fn on_success(asked: &Asked, response: Value) -> Option<AgentEvent> {
     match asked {
-        Asked::Initialize => {
-            let init: Initialized = decode(response)?;
-            Some(AgentEvent::Ready(SessionInfo {
-                models: init.models.into_iter().map(model_option).collect(),
-                mode: parse_mode(&init.current_permission_mode).unwrap_or_default(),
-                signed_out: init
-                    .account
-                    .as_ref()
-                    .is_some_and(WireAccount::is_signed_out),
-                account: init.account.and_then(WireAccount::known),
-                commands: slash_commands(init.commands),
-            }))
-        }
+        Asked::Initialize => ready(response),
         Asked::Model => {
             let model = response.get("model")?.as_str()?.to_owned();
             Some(AgentEvent::ModelChanged(model))
@@ -166,12 +156,37 @@ pub fn on_success(asked: &Asked, response: Value) -> Option<AgentEvent> {
             Some(AgentEvent::ModeChanged(mode))
         }
         Asked::Skills | Asked::Stop(_) => None,
+        Asked::McpChange => Some(AgentEvent::McpChanged),
         Asked::Effort(effort) => Some(AgentEvent::EffortChanged(Some(*effort))),
         Asked::Settings => {
             let settings: Settings = decode(response)?;
             let effort = settings.applied.effort.as_deref().and_then(parse_effort);
             Some(AgentEvent::EffortChanged(effort))
         }
+        Asked::Hooks | Asked::Mcp | Asked::Models | Asked::Usage | Asked::Context => {
+            looked_up(asked, response)
+        }
+    }
+}
+
+fn ready(response: Value) -> Option<AgentEvent> {
+    let init: Initialized = decode(response)?;
+    Some(AgentEvent::Ready(SessionInfo {
+        models: init.models.into_iter().map(model_option).collect(),
+        mode: parse_mode(&init.current_permission_mode).unwrap_or_default(),
+        signed_out: init
+            .account
+            .as_ref()
+            .is_some_and(WireAccount::is_signed_out),
+        account: init.account.and_then(WireAccount::known),
+        commands: slash_commands(init.commands),
+    }))
+}
+
+/// What the reply to a request that only reads says.
+fn looked_up(asked: &Asked, response: Value) -> Option<AgentEvent> {
+    match asked {
+        Asked::Mcp => crate::mcp::from_reply(response),
         Asked::Hooks => crate::hooks::from_reply(response).map(AgentEvent::Hooks),
         Asked::Usage => crate::usage::from_reply(&response).map(AgentEvent::Usage),
         Asked::Models => {
@@ -188,6 +203,7 @@ pub fn on_success(asked: &Asked, response: Value) -> Option<AgentEvent> {
                 categories: context.categories.into_iter().map(category).collect(),
             }))
         }
+        _ => None,
     }
 }
 

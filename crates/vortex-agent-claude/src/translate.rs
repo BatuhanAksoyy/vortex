@@ -14,7 +14,9 @@ use crate::{
     control::{self, Asked},
     hooks, outgoing,
     recap::Recaps,
-    skills, stream, subagent, system,
+    skills,
+    steps::Steps,
+    stream, subagent, system,
     tool_events::{calls, tool_results},
     turn_end, usage,
     wire::{self, Line},
@@ -32,6 +34,7 @@ pub struct Translator {
     /// What the session started without, as last told; see `system`.
     missing: Option<String>,
     recaps: Recaps,
+    steps: Steps,
 }
 
 /// An open permission request: the tool input, echoed back on allow, and the
@@ -48,7 +51,10 @@ impl Translator {
 
     pub fn on_line(&mut self, line: &str) -> Vec<AgentEvent> {
         match Self::decode(line) {
-            Ok(line) => self.on_decoded(line),
+            Ok(line) => {
+                let events = self.on_decoded(line);
+                self.steps.told(events)
+            }
             Err(error) => {
                 log::warn!("unreadable claude output ({error}): {line}");
                 Vec::new()
@@ -72,6 +78,10 @@ impl Translator {
                 let id = self.ask("stop", Asked::Stop(call));
                 Some(outgoing::stop_task(&id, &task))
             }
+            SessionCommand::ChangeMcp { name, change } => {
+                let id = self.ask("mcp-change", Asked::McpChange);
+                Some(outgoing::change_mcp(&id, &name, change))
+            }
             SessionCommand::SetModel(_)
             | SessionCommand::SetMode(_)
             | SessionCommand::SetEffort(_) => self.change(command),
@@ -80,6 +90,7 @@ impl Translator {
             | SessionCommand::RefreshModels
             | SessionCommand::RefreshSkills
             | SessionCommand::RefreshHooks
+            | SessionCommand::RefreshMcp
             | SessionCommand::RefreshEffort => self.refresh(&command),
             // Not messages: the driver runs these edits (see `skill_edit`
             // and `hook_edit`).
@@ -136,6 +147,10 @@ impl Translator {
             SessionCommand::RefreshSkills => {
                 let id = self.ask("skills", Asked::Skills);
                 Some(outgoing::get_skills_dialog(&id))
+            }
+            SessionCommand::RefreshMcp => {
+                let id = self.ask("mcp", Asked::Mcp);
+                Some(outgoing::get_mcp_status(&id))
             }
             SessionCommand::RefreshHooks => {
                 let id = self.ask("hooks", Asked::Hooks);
@@ -225,6 +240,8 @@ impl Translator {
                 Asked::Model | Asked::Mode | Asked::Effort(_) => {
                     Some(AgentEvent::CommandFailed(error))
                 }
+                // The next list says why.
+                Asked::McpChange => Some(AgentEvent::McpChanged),
                 Asked::Stop(call) => Some(subagent::event(call, SubagentChange::StopFailed)),
                 asked => {
                     log::warn!("{asked:?} request failed: {error}");

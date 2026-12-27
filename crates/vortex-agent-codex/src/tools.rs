@@ -1,8 +1,19 @@
-//! Vortex's own MCP server, as a Codex thread takes it: in the thread's
-//! configuration, added to the user's own servers.
+//! What Vortex adds to a Codex thread's configuration: its own MCP server
+//! beside the user's, and the file it finds the project's rules in.
 
 use serde_json::{Map, Value, json};
 use vortex_agent::ToolServer;
+
+use crate::rules;
+
+/// What the thread is configured with over the user's own configuration.
+pub fn config(server: Option<&ToolServer>, claudes_rules: bool) -> Option<Value> {
+    let mut config = server.map_or_else(|| json!({}), servers);
+    if claudes_rules {
+        config[rules::SETTING] = json!([rules::CLAUDES]);
+    }
+    (config != json!({})).then_some(config)
+}
 
 /// The thread's configuration for `server`. Most of its tools run without
 /// Codex asking: Vortex asks the user itself about what matters, such as
@@ -10,7 +21,7 @@ use vortex_agent::ToolServer;
 /// about, as it asks before a command of its own; under the `never` policy
 /// it refuses them. The user's own servers keep their rules. The commit tool
 /// is left out unless Vortex commits for the agent.
-pub fn config(server: &ToolServer) -> Value {
+fn servers(server: &ToolServer) -> Value {
     let env: Map<String, Value> = (server.env.iter())
         .map(|(name, value)| (name.clone(), value.clone().into()))
         .collect();
@@ -56,8 +67,18 @@ mod tests {
     }
 
     #[test]
+    fn claudes_rules_are_read_beside_the_tools_or_without_them() {
+        let rules = json!({"project_doc_fallback_filenames": ["CLAUDE.md"]});
+        assert_eq!(config(None, true), Some(rules.clone()));
+        assert_eq!(config(None, false), None);
+        let both = config(Some(&server()), true).unwrap();
+        assert_eq!(both[rules::SETTING], rules[rules::SETTING]);
+        assert!(both["mcp_servers"]["vortex"].is_object());
+    }
+
+    #[test]
     fn the_server_runs_its_tools_unasked() {
-        let config = config(&server());
+        let config = servers(&server());
         let vortex = &config["mcp_servers"]["vortex"];
         assert_eq!(vortex["command"], "/Applications/Vortex");
         assert_eq!(vortex["args"], json!(["mcp"]));
@@ -72,7 +93,7 @@ mod tests {
             commits: false,
             ..server()
         };
-        let vortex = &super::config(&own_git)["mcp_servers"]["vortex"];
+        let vortex = &servers(&own_git)["mcp_servers"]["vortex"];
         assert_eq!(vortex["disabled_tools"], json!(["commit"]));
         assert!(
             !instructions(Some(&own_git), None)

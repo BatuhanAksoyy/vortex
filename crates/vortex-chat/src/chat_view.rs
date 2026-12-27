@@ -29,6 +29,7 @@ mod layout;
 mod limit_notice;
 mod limit_wait;
 mod lookups;
+mod mcp_panel;
 mod mention_menu;
 mod menu_keys;
 mod mode;
@@ -62,6 +63,7 @@ mod skills_panel;
 mod slash_menu;
 mod sleep;
 mod start_over;
+mod steps_strip;
 mod tokens_panel;
 mod trouble;
 mod turn_keys;
@@ -81,7 +83,6 @@ use vortex_agent::{AgentBackend, SessionCommand};
 
 use crate::{
     agent_state::AgentState,
-    skill_menu::SkillMenu,
     transcript::{Status, Transcript},
 };
 use accounts_state::AccountsPanel;
@@ -133,6 +134,7 @@ enum StripPanel {
     Cache,
     Skills,
     Hooks,
+    Mcp,
     Models,
     Look,
 }
@@ -190,9 +192,9 @@ pub struct ChatView {
     models: native::ModelChoice,
     open_panel: Option<StripPanel>,
     prompt: Option<ShownPrompt>,
-    skill_menu: SkillMenu,
-    /// Reads the skills again until a saved state shows up.
-    skill_check: Option<Task<()>>,
+    skills: skills::SkillsPanel,
+    /// The MCP server being turned on or off, until the agent lists it again.
+    mcp_changing: Option<String>,
     hooks: hooks::HooksPanel,
     /// A picture shown at full size over the chat.
     viewer: picture_viewer::PictureViewer,
@@ -202,8 +204,7 @@ pub struct ChatView {
     drafting: closed::Drafting,
     /// The subagents view, open over this chat only.
     agents: Option<Entity<agents_dialog::AgentsDialog>>,
-    spinner_frame: usize,
-    spinner: Option<Task<()>>,
+    spinner: rows::Spinner,
     limit: Limit,
     /// What the agent warned of before anything was said here.
     held_warnings: Vec<String>,
@@ -214,6 +215,7 @@ pub struct ChatView {
     cache_timer: Option<Task<()>>,
     usage_asks: usage_ask::UsageAsks,
     busy: while_running::Busy,
+    steps_strip: steps_strip::StepsStrip,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -276,22 +278,22 @@ impl ChatView {
             models: native::ModelChoice::default(),
             open_panel: None,
             prompt: None,
-            skill_menu: SkillMenu::default(),
-            skill_check: None,
+            skills: skills::SkillsPanel::new(window, cx),
+            mcp_changing: None,
             hooks: hooks::HooksPanel::new(window, cx),
             agents: None,
             attachments: Vec::new(),
             pasted: pasted::LongPastes::default(),
             drafting: closed::Drafting::default(),
             viewer: picture_viewer::PictureViewer::new(cx),
-            spinner_frame: 0,
-            spinner: None,
+            spinner: rows::Spinner::default(),
             limit: Limit::default(),
             held_warnings: Vec::new(),
             site_ask: None,
             cache_timer: None,
             usage_asks: usage_ask::UsageAsks::new(cx),
             busy: while_running::Busy::default(),
+            steps_strip: steps_strip::StepsStrip::default(),
             backend,
             _subscriptions: subscriptions.into_iter().chain(meter_opened).collect(),
         };

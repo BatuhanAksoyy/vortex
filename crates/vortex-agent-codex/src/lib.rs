@@ -20,6 +20,7 @@ pub mod protocol;
 mod questions;
 mod report;
 mod rpc;
+mod rules;
 mod session;
 mod sign_in;
 mod subagents;

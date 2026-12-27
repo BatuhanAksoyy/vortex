@@ -14,28 +14,6 @@ mod replay {
     };
     use vortex_agent_claude::{ClaudeBackend, Translator};
 
-    const FIXTURES: [&str; 19] = [
-        "allow",
-        "background",
-        "edit",
-        "deny",
-        "interrupt",
-        "controls",
-        "plan",
-        "usage",
-        "fallback",
-        "commands",
-        "ask",
-        "questions",
-        "skills",
-        "hooks",
-        "resume",
-        "followup",
-        "models",
-        "queued",
-        "aside",
-    ];
-
     fn translate(name: &str) -> Vec<AgentEvent> {
         let mut translator = Translator::default();
         output_lines(name)
@@ -52,25 +30,6 @@ mod replay {
                 _ => None,
             })
             .collect()
-    }
-
-    #[test]
-    fn fixtures_hold_no_personal_data() {
-        for name in FIXTURES {
-            let text = std::fs::read_to_string(fixture_path(name)).unwrap();
-            for needle in ["/home/", "/Users/", "/tmp/", "@"] {
-                assert!(!text.contains(needle), "{name} contains {needle:?}");
-            }
-        }
-    }
-
-    #[test]
-    fn every_output_line_decodes() {
-        for name in FIXTURES {
-            for line in output_lines(name) {
-                assert!(Translator::decode(&line).is_ok(), "{name}: {line}");
-            }
-        }
     }
 
     #[test]

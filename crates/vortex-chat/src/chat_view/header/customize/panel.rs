@@ -86,8 +86,8 @@ impl ChatView {
     fn lacking(&self) -> Vec<Item> {
         let features = self.backend.features();
         let mut lacking = Vec::new();
-        if !features.skills_and_hooks {
-            lacking.extend([Item::Skills, Item::Hooks]);
+        if !features.extensions {
+            lacking.extend([Item::Skills, Item::Hooks, Item::Mcp]);
         }
         if !features.prompt_cache {
             lacking.push(Item::Cache);

@@ -8,6 +8,8 @@ use std::{
 
 use gpui_kit::{AppContext as _, Context, EventEmitter, Focusable as _, Window};
 
+use vortex_agent::{AgentEvent, PastMessage};
+
 use super::{ChatView, accounts_state::SignIn};
 use crate::{
     entry_view::links::Answer,
@@ -303,12 +305,19 @@ impl ChatView {
 
     fn show_history(
         &mut self,
-        messages: Vec<vortex_agent::PastMessage>,
+        messages: Vec<PastMessage>,
         (id, kept): &(String, Vec<u8>),
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         self.kept.restore(id, kept);
+        let steps = messages.iter().rev().find_map(|message| match message {
+            PastMessage::Agent(event @ AgentEvent::Steps(_)) => Some(event.clone()),
+            _ => None,
+        });
+        if let Some(steps) = steps {
+            self.agent.apply(&steps);
+        }
         self.transcript.restore(self.kept.merge(messages));
         self.tell_unfinished();
         if self.conversation.as_ref().is_some_and(|stored| stored.fork) {

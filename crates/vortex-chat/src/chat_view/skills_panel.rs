@@ -2,13 +2,18 @@
 //! skill under its source, with its cost and a menu for how it is offered.
 //! Drawn like the context panel; the state menu is the mode menu's kind.
 
+mod words;
+
+use std::path::PathBuf;
+
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    Anchor, App, Context, Hsla, SharedString, TestSupportExt, WeakEntity,
+    Anchor, App, Context, Entity, Hsla, SharedString, TestSupportExt, WeakEntity,
     component::{
         ActiveTheme, Disableable, Icon, Sizable,
         button::{Button, ButtonVariants},
         h_flex,
+        input::{Input, InputState},
         menu::{DropdownMenu, PopupMenuItem},
         popover::Popover,
         tooltip::Tooltip,
@@ -18,19 +23,25 @@ use gpui_kit::{
 };
 use vortex_agent::{Skill, SkillLock, SkillState};
 
+use self::words::{from_plugin, lock_reason, source_label, state_label, state_meaning};
 use super::{ChatView, StripPanel, composer::option_row};
 use crate::{
     agent_state::tokens,
     scale::{ScaledButton as _, ScaledIcon as _, ScaledText as _},
 };
 
-const PANEL_WIDTH: f32 = 320.;
+const PANEL_WIDTH: f32 = 380.;
 const LIST_MAX_HEIGHT: f32 = 360.;
 const STATE_MENU_WIDTH: f32 = 260.;
 
 /// What the panel shows, copied out of the view each render.
 struct Shown {
+    /// The skills that match the search, by source.
     groups: Vec<(String, Vec<Skill>)>,
+    count: usize,
+    search: Entity<InputState>,
+    /// The skill shown in full, and its file where Vortex knows it.
+    opened: Option<(String, Option<PathBuf>)>,
     saving: Option<String>,
     error: Option<String>,
     notice: Option<String>,
@@ -40,13 +51,18 @@ struct Shown {
 impl ChatView {
     pub(super) fn skills_button(&self, cx: &Context<Self>) -> impl IntoElement + use<> {
         let view = cx.entity().downgrade();
-        let menu = &self.skill_menu;
+        let menu = &self.skills.menu;
+        let query = self.skills.search.read(cx).value();
+        let groups: Vec<(String, Vec<Skill>)> = menu
+            .by_source(&query)
+            .into_iter()
+            .map(|(source, skills)| (source.to_owned(), skills.into_iter().cloned().collect()))
+            .collect();
         let shown = Shown {
-            groups: menu
-                .by_source()
-                .into_iter()
-                .map(|(source, skills)| (source.to_owned(), skills.into_iter().cloned().collect()))
-                .collect(),
+            opened: self.opened_skill(&groups),
+            groups,
+            count: menu.count(),
+            search: self.skills.search.clone(),
             saving: menu.saving().map(str::to_owned),
             error: menu.error().map(str::to_owned),
             notice: menu.notice().map(str::to_owned),
@@ -66,16 +82,23 @@ impl ChatView {
             })
             .content(move |_, _, cx| panel(&shown, &view, cx))
     }
+
+    fn opened_skill(&self, groups: &[(String, Vec<Skill>)]) -> Option<(String, Option<PathBuf>)> {
+        let name = self.skills.opened.as_ref()?;
+        let mut skills = groups.iter().flat_map(|(_, skills)| skills);
+        let skill = skills.find(|skill| skill.name == *name)?;
+        Some((name.clone(), self.backend.skill_file(&self.cwd, skill)))
+    }
 }
 
 fn panel(shown: &Shown, view: &WeakEntity<ChatView>, cx: &App) -> impl IntoElement + use<> {
     let theme = cx.theme();
-    let count: usize = shown.groups.iter().map(|(_, skills)| skills.len()).sum();
+    let count = shown.count;
     let muted = theme.muted_foreground;
     let groups = shown
         .groups
         .iter()
-        .map(|(source, skills)| source_group(source, skills, shown.saving.as_deref(), view, cx));
+        .map(|(source, skills)| source_group(source, skills, shown, view, cx));
     v_flex()
         .id("chat-skills-panel")
         .test_support()
@@ -113,6 +136,12 @@ fn panel(shown: &Shown, view: &WeakEntity<ChatView>, cx: &App) -> impl IntoEleme
         .when(shown.loaded && count == 0, |this| {
             this.child(message("chat-skills-empty", "No skills found.", muted))
         })
+        .when(count > 0, |this| {
+            this.child(Input::new(&shown.search).small().cleanable(true))
+        })
+        .when(count > 0 && shown.groups.is_empty(), |this| {
+            this.child(message("chat-skills-none", "No skills match", muted))
+        })
         .child(
             v_flex()
                 .id("chat-skills-list")
@@ -137,7 +166,7 @@ fn message(id: &'static str, text: &str, color: Hsla) -> impl IntoElement + use<
 fn source_group(
     source: &str,
     skills: &[Skill],
-    saving: Option<&str>,
+    shown: &Shown,
     view: &WeakEntity<ChatView>,
     cx: &App,
 ) -> impl IntoElement + use<> {
@@ -154,52 +183,117 @@ fn source_group(
                 .text_color(cx.theme().muted_foreground)
                 .child(source_label(source)),
         )
-        .children(
-            skills
-                .iter()
-                .map(|skill| skill_row(skill, saving, view, cx)),
-        )
+        .children(skills.iter().map(|skill| skill_row(skill, shown, view, cx)))
 }
 
-/// The skill's name over its cost and description, and its state.
+/// The skill's name over its cost and description, and its state; more
+/// once clicked.
 fn skill_row(
     skill: &Skill,
-    saving: Option<&str>,
+    shown: &Shown,
     view: &WeakEntity<ChatView>,
     cx: &App,
 ) -> impl IntoElement + use<> {
     let theme = cx.theme();
+    let muted = theme.muted_foreground;
     let off = skill.state == SkillState::Off;
+    let file = match &shown.opened {
+        Some((name, file)) if *name == skill.name => Some(file.clone()),
+        _ => None,
+    };
+    let opened = file.is_some();
     let detail = if skill.description.is_empty() {
         format!("{} tokens", tokens(skill.tokens))
     } else {
         format!("{} tokens · {}", tokens(skill.tokens), skill.description)
     };
-    h_flex()
+    let (name, toggled) = (skill.name.clone(), view.clone());
+    let words = v_flex()
+        .id(SharedString::from(format!("skill-words-{}", skill.name)))
+        .test_support()
+        .flex_1()
+        .min_w_0()
+        .cursor_pointer()
+        .child(
+            div()
+                .truncate()
+                .when(off, |this| this.text_color(muted))
+                .child(skill.display_name.clone()),
+        )
+        .child(
+            div()
+                .when(!opened, Styled::truncate)
+                .text_caption()
+                .text_color(muted)
+                .child(detail),
+        )
+        .on_click(move |_, _, cx| {
+            let _ = toggled.update(cx, |view, cx| view.toggle_skill(&name, cx));
+        });
+    v_flex()
         .id(SharedString::from(format!("skill-{}", skill.name)))
         .test_support()
-        .gap_2()
         .px_1()
         .py_0p5()
         .child(
-            v_flex()
-                .flex_1()
-                .min_w_0()
-                .child(
-                    div()
-                        .truncate()
-                        .when(off, |this| this.text_color(theme.muted_foreground))
-                        .child(skill.display_name.clone()),
-                )
-                .child(
-                    div()
-                        .truncate()
-                        .text_caption()
-                        .text_color(theme.muted_foreground)
-                        .child(detail),
-                ),
+            h_flex()
+                .gap_2()
+                .when(opened, Styled::items_start)
+                .child(words)
+                .children(skill.advertised.then(|| use_button(skill, view)))
+                .child(state_control(skill, shown.saving.as_deref(), view, cx)),
         )
-        .child(state_control(skill, saving, view, cx))
+        .children(file.map(|file| more(skill, file, view, muted)))
+}
+
+fn use_button(skill: &Skill, view: &WeakEntity<ChatView>) -> Button {
+    let (view, command) = (view.clone(), skill.display_name.clone());
+    Button::new(SharedString::from(format!("skill-use-{}", skill.name)))
+        .ghost()
+        .small()
+        .flex_none()
+        .label("Use")
+        .tooltip("Write its command in the message box")
+        .on_click(move |_, window, cx| {
+            let _ = view.update(cx, |view, cx| view.use_skill(&command, window, cx));
+        })
+}
+
+/// What an opened row adds: the skill's file, or for a plugin's how to turn
+/// it off, which only its plugin can.
+fn more(
+    skill: &Skill,
+    file: Option<PathBuf>,
+    view: &WeakEntity<ChatView>,
+    muted: Hsla,
+) -> impl IntoElement + use<> {
+    let open = file.map(|path| {
+        let (view, name) = (view.clone(), path.file_name().unwrap_or_default());
+        let label = format!("Open {}", name.to_string_lossy());
+        Button::new(SharedString::from(format!("skill-open-{}", skill.name)))
+            .outline()
+            .small()
+            .label(label)
+            .on_click(move |_, window, cx| {
+                let path = path.clone();
+                let _ = view.update(cx, |view, cx| view.open_skill_file(path, window, cx));
+            })
+    });
+    let plugin = (skill.locked_by == Some(SkillLock::Plugin)).then(|| {
+        let said = from_plugin(&skill.name);
+        div()
+            .id(SharedString::from(format!("skill-plugin-{}", skill.name)))
+            .test_support()
+            .aria_label(SharedString::from(said.clone()))
+            .text_caption()
+            .text_color(muted)
+            .child(said)
+    });
+    v_flex()
+        .pt_1()
+        .gap_1()
+        .children(open.map(|open| h_flex().child(open)))
+        .children(plugin)
 }
 
 fn state_control(
@@ -268,42 +362,4 @@ fn state_item(
     .on_click(move |_, _, cx| {
         let _ = view.update(cx, |view, cx| view.set_skill_state(&name, state, cx));
     })
-}
-
-/// `project` reads `Project`.
-fn source_label(source: &str) -> String {
-    let mut chars = source.chars();
-    chars.next().map_or_else(String::new, |first| {
-        first.to_uppercase().chain(chars).collect()
-    })
-}
-
-fn state_label(state: SkillState) -> &'static str {
-    match state {
-        SkillState::On => "On",
-        SkillState::NameOnly => "Name only",
-        SkillState::UserOnly => "User only",
-        SkillState::Off => "Off",
-    }
-}
-
-fn state_meaning(state: SkillState) -> &'static str {
-    match state {
-        SkillState::On => "The agent sees it, and you can run it",
-        SkillState::NameOnly => "The agent sees its name only, not its description",
-        SkillState::UserOnly => "You can run it; the agent does not see it",
-        SkillState::Off => "Hidden from the agent and from the command list",
-    }
-}
-
-fn lock_reason(lock: SkillLock) -> &'static str {
-    match lock {
-        SkillLock::Plugin => "Managed with its plugin",
-        SkillLock::Author => "Set in the skill's own file",
-        SkillLock::Policy => "Set by a higher-priority configuration",
-        SkillLock::ReservedName => {
-            "Settings can't store an entry with this name; rename the skill's folder or file to \
-             configure it"
-        }
-    }
 }

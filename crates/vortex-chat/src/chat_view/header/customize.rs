@@ -56,9 +56,13 @@ impl ChatView {
             Item::Processes | Item::Account | Item::Usage | Item::NewChat => {
                 self.title_item(item, cx)
             }
-            Item::Attach | Item::Skills | Item::Hooks | Item::Mode | Item::Model | Item::Effort => {
-                self.choice_item(item, cx)
-            }
+            Item::Attach
+            | Item::Skills
+            | Item::Hooks
+            | Item::Mcp
+            | Item::Mode
+            | Item::Model
+            | Item::Effort => self.choice_item(item, cx),
             Item::Agents | Item::Tokens | Item::Cache | Item::Context => self.meter_item(item, cx),
         }
     }
@@ -78,13 +82,22 @@ impl ChatView {
         })
     }
 
+    /// What the user added to the agent.
+    fn extension_item(&self, item: Item, cx: &mut Context<Self>) -> Option<AnyElement> {
+        if !self.backend.features().extensions {
+            return None;
+        }
+        Some(match item {
+            Item::Skills => self.skills_button(cx).into_any_element(),
+            Item::Hooks => self.hooks_button(cx).into_any_element(),
+            _ => self.mcp_button(cx)?.into_any_element(),
+        })
+    }
+
     fn choice_item(&self, item: Item, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let skills_and_hooks = self.backend.features().skills_and_hooks;
         let view = cx.entity().downgrade();
         Some(match item {
-            Item::Skills if skills_and_hooks => self.skills_button(cx).into_any_element(),
-            Item::Hooks if skills_and_hooks => self.hooks_button(cx).into_any_element(),
-            Item::Skills | Item::Hooks => return None,
+            Item::Skills | Item::Hooks | Item::Mcp => return self.extension_item(item, cx),
             Item::Mode => self.mode_menu(&view).into_any_element(),
             Item::Model => self.model_menu(cx)?.into_any_element(),
             Item::Effort => self.effort_menu(&view)?.into_any_element(),

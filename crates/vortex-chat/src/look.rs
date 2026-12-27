@@ -31,6 +31,7 @@ pub enum Item {
     Attach,
     Skills,
     Hooks,
+    Mcp,
     Mode,
     Model,
     Effort,
@@ -41,7 +42,7 @@ pub enum Item {
 }
 
 impl Item {
-    pub const ALL: [Self; 14] = [
+    pub const ALL: [Self; 15] = [
         Self::Processes,
         Self::Account,
         Self::Usage,
@@ -49,6 +50,7 @@ impl Item {
         Self::Attach,
         Self::Skills,
         Self::Hooks,
+        Self::Mcp,
         Self::Mode,
         Self::Model,
         Self::Effort,
@@ -96,7 +98,7 @@ impl Item {
     }
 }
 
-const NAMES: [(Item, &str, &str); 14] = [
+const NAMES: [(Item, &str, &str); 15] = [
     (Item::Processes, "processes", "Processes"),
     (Item::Account, "account", "Account"),
     (Item::Usage, "usage", "Usage"),
@@ -104,6 +106,7 @@ const NAMES: [(Item, &str, &str); 14] = [
     (Item::Attach, "attach", "Attach"),
     (Item::Skills, "skills", "Skills"),
     (Item::Hooks, "hooks", "Hooks"),
+    (Item::Mcp, "mcp", "MCP Servers"),
     (Item::Mode, "mode", "Mode"),
     (Item::Model, "model", "Model"),
     (Item::Effort, "effort", "Effort"),
@@ -202,12 +205,12 @@ pub struct ChatLook {
 impl Default for ChatLook {
     fn default() -> Self {
         use Item::{
-            Account, Agents, Attach, Cache, Context, Effort, Hooks, Mode, Model, NewChat,
+            Account, Agents, Attach, Cache, Context, Effort, Hooks, Mcp, Mode, Model, NewChat,
             Processes, Skills, Tokens, Usage,
         };
         Self {
             top: vec![Processes, Account, Usage, NewChat],
-            bottom_start: vec![Attach, Skills, Hooks, Mode, Model, Effort],
+            bottom_start: vec![Attach, Skills, Hooks, Mcp, Mode, Model, Effort],
             bottom_end: vec![Agents, Tokens, Cache, Context],
             usage: UsageShown::Fuller,
             colors: BTreeMap::new(),

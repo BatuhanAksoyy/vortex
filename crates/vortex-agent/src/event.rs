@@ -5,9 +5,9 @@ use std::time::{Duration, SystemTime};
 use serde_json::Value;
 
 use crate::{
-    BlockKey, ContextUsage, Effort, Hooks, Hunk, ModelOption, PermissionMode, PermissionRequest,
-    Picture, PromptTokens, Retry, SessionInfo, Skill, SlashCommand, SpentTokens, SubagentEvent,
-    ToolCall, Usage,
+    BlockKey, ContextUsage, Effort, Hooks, Hunk, McpServer, ModelOption, PermissionMode,
+    PermissionRequest, Picture, PromptTokens, Retry, SessionInfo, Skill, SlashCommand, SpentTokens,
+    Step, SubagentEvent, ToolCall, Usage,
 };
 
 #[derive(Clone, Debug, PartialEq)]
@@ -113,6 +113,10 @@ pub enum AgentEvent {
         name: String,
         error: String,
     },
+    /// The MCP servers the session was given.
+    McpServers(Vec<McpServer>),
+    /// A server may stand otherwise now: the user changed it.
+    McpChanged,
     /// The hooks configured for the session, from every source.
     Hooks(Hooks),
     /// A hook edit was saved, or failed with the message given. The agent
@@ -142,6 +146,8 @@ pub enum AgentEvent {
     /// How many tasks the agent runs in the background now, such as shell
     /// commands it left running; they end with its process.
     BackgroundTasks(usize),
+    /// The steps the agent wrote down for its work, as they stand now.
+    Steps(Vec<Step>),
     /// The message the user is likely to send next, predicted after a turn
     /// ends. None comes when the next step is not obvious.
     PromptSuggestion(String),

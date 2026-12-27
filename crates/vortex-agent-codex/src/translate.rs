@@ -34,6 +34,8 @@ pub struct Start {
     pub instructions: Option<String>,
     /// Vortex's own MCP server, added to the user's.
     pub tools: Option<vortex_agent::ToolServer>,
+    /// Codex is to read `CLAUDE.md` in a folder without an `AGENTS.md`.
+    pub reads_claudes_rules: bool,
 }
 
 /// What a message leads to: events for the chat and messages to send back.
@@ -269,8 +271,9 @@ impl Translator {
         if let Some(instructions) = instructions {
             params["developerInstructions"] = json!(instructions);
         }
-        if let Some(server) = &self.start.tools {
-            params["config"] = crate::tools::config(server);
+        let (tools, claudes) = (self.start.tools.as_ref(), self.start.reads_claudes_rules);
+        if let Some(config) = crate::tools::config(tools, claudes) {
+            params["config"] = config;
         }
         match self.start.resume.clone() {
             Some(thread) => {

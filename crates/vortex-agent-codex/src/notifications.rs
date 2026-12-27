@@ -4,7 +4,7 @@
 use std::time::Duration;
 
 use serde_json::Value;
-use vortex_agent::{AgentEvent, BlockKey, Compaction, TurnOutcome};
+use vortex_agent::{AgentEvent, BlockKey, Compaction, Step as PlanStep, StepState, TurnOutcome};
 
 use crate::{
     items,
@@ -12,8 +12,8 @@ use crate::{
         AccountRateLimitsUpdatedNotification, AgentMessageDeltaNotification,
         CommandExecutionOutputDeltaNotification, ItemCompletedNotification,
         ItemStartedNotification, ModelReroutedNotification, ThreadItem,
-        ThreadTokenUsageUpdatedNotification, TurnCompletedNotification, TurnError,
-        TurnStartedNotification, TurnStatus,
+        ThreadTokenUsageUpdatedNotification, TurnCompletedNotification, TurnError, TurnPlanStep,
+        TurnPlanStepStatus, TurnPlanUpdatedNotification, TurnStartedNotification, TurnStatus,
     },
     report,
     translate::{Step, Translator, decode},
@@ -78,7 +78,7 @@ impl Translator {
                         false,
                     ))]
                 }),
-            _ => troubles(method, params),
+            _ => beside_the_turn(method, params),
         }
     }
 
@@ -205,6 +205,28 @@ pub fn why_failed(error: Option<&TurnError>) -> String {
         || "The turn failed.".to_owned(),
         |error| error.message.clone(),
     )
+}
+
+/// The steps, and what goes wrong.
+fn beside_the_turn(method: &str, params: Value) -> Vec<AgentEvent> {
+    if method != "turn/plan/updated" {
+        return troubles(method, params);
+    }
+    decode::<TurnPlanUpdatedNotification>(params)
+        .map_or_default(|updated| vec![AgentEvent::Steps(steps(updated.plan))])
+}
+
+/// The steps Codex wrote down with its plan tool.
+fn steps(plan: Vec<TurnPlanStep>) -> Vec<PlanStep> {
+    let steps = plan.into_iter().map(|step| PlanStep {
+        text: step.step,
+        state: match step.status {
+            TurnPlanStepStatus::InProgress => StepState::Running,
+            TurnPlanStepStatus::Completed => StepState::Done,
+            TurnPlanStepStatus::Pending | TurnPlanStepStatus::Unrecognized => StepState::Pending,
+        },
+    });
+    steps.collect()
 }
 
 /// What a running command printed since the last time.

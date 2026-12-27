@@ -60,7 +60,8 @@ mod composer {
                 SessionCommand::RefreshContext,
                 SessionCommand::RefreshUsage,
                 SessionCommand::RefreshEffort,
-                SessionCommand::RefreshModels
+                SessionCommand::RefreshModels,
+                SessionCommand::RefreshMcp
             ]
         );
         harness.emit(
@@ -85,7 +86,8 @@ mod composer {
                 SessionCommand::RefreshContext,
                 SessionCommand::RefreshUsage,
                 SessionCommand::RefreshEffort,
-                SessionCommand::RefreshModels
+                SessionCommand::RefreshModels,
+                SessionCommand::RefreshMcp
             ]
         );
     }

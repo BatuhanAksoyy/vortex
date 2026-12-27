@@ -9,7 +9,7 @@ use gpui_kit::{
     AnyElement, Context, SharedString, Task, TestSupportExt, Window,
     assets::IconName as Lucide,
     component::{
-        ActiveTheme, Disableable as _, Icon, WindowExt as _,
+        ActiveTheme, Disableable as _, Icon, IconName, WindowExt as _,
         button::{Button, ButtonVariants as _},
         h_flex,
         notification::Notification,
@@ -221,7 +221,7 @@ impl ChatPanel {
             .child(
                 Button::new("chat-turn-hide")
                     .ghost()
-                    .control_icon(Lucide::X)
+                    .control_icon(IconName::Close)
                     .tooltip("Hide")
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.changes.hidden = true;

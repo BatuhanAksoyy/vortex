@@ -6,7 +6,7 @@ usage: capture.py <case> <out.jsonl>
   case: controls | turn | command | deny | edit | interrupt | resume | history
         | picture | view | fast | thinking | subagent | mcp | mcp_approval | mcp_auto_review
         | question | steer | aside | login | slash | config
-        | trouble | changes | plan | grant | search | signed_out | stored
+        | trouble | changes | plan | todo | grant | search | signed_out | stored
 
 "controls" sends no prompt, so it spends no usage: it lists the models and
 reads the account and its rate limits, then starts a thread.
@@ -58,7 +58,7 @@ config as Vortex's settings page does, sets a key, a key in a table and
 takes the model out, then reads it again. Codex refuses a CODEX_HOME under
 /tmp, so run it in a directory under the home folder.
 
-The last six talk to `stand_in.py`, a stand-in for the model, in a CODEX_HOME
+The last seven talk to `stand_in.py`, a stand-in for the model, in a CODEX_HOME
 of their own, so they spend no usage and need no account; what the app-server
 says is Codex's own. Run them in a directory under the home folder too.
 "trouble" starts with an MCP server that cannot start and sends two messages:
@@ -68,6 +68,7 @@ refuses the sign-in of the second until Codex gives up.
 accepted, then ask for another, which is declined with a word on what to do
 instead, and then run a command that prints a line every half second.
 "plan" runs a turn in Codex's own plan mode, whose answer holds a plan.
+"todo" has the model write down its steps and tick them off as it works.
 "grant" has the model ask for leave to write in a folder outside its own,
 behind the feature the case turns on.
 "search" has the model search the web.
@@ -84,7 +85,7 @@ MODEL = "gpt-6-luna"
 
 case, out_path = sys.argv[1], sys.argv[2]
 env = {k: v for k, v in os.environ.items() if k not in STRIP}
-STAND_IN = ("trouble", "changes", "plan", "grant", "search", "stored")
+STAND_IN = ("trouble", "changes", "plan", "todo", "grant", "search", "stored")
 if case in ("login", "config", "signed_out") + STAND_IN:
     env["CODEX_HOME"] = os.path.abspath("codex-home")
     os.makedirs(env["CODEX_HOME"], exist_ok=True)
@@ -108,6 +109,11 @@ if case in STAND_IN:
             with open(prefix + name, "w") as file:
                 file.write(contents)
     refused = {"status": 401, "message": "invalid key"}
+
+    def ticked(first, second, call_id):
+        plan = [{"step": "Add queue.js", "status": first},
+                {"step": "Flush it when online", "status": second}]
+        return dict(stand_in.call("update_plan", plan=plan), call_id=call_id)
     plans = {
         "trouble": [{"status": 503, "message": "overloaded"}, None, "ok"] + [refused] * 9,
         "changes": [[stand_in.patch(PATCH.format(""))], "done",
@@ -116,6 +122,9 @@ if case in STAND_IN:
                     "ran"],
         "plan": ["Let me see.\n<proposed_plan>\n# Offline queue\n\n1. Add queue.js\n2. Flush it when "
                  "online\n</proposed_plan>", "on it"],
+        "todo": [[ticked("in_progress", "pending", "first")],
+                 [ticked("completed", "in_progress", "second")],
+                 [ticked("completed", "completed", "third")], "Both are done."],
         "grant": [[stand_in.call("request_permissions", reason="The shared folder holds the assets.",
                                  permissions={"file_system": {"write": ["/srv/shared"]}})], "granted"],
         "search": [[{"type": "web_search_call", "id": "ws_1", "status": "completed",
@@ -125,6 +134,7 @@ if case in STAND_IN:
         "stored": ["A lantern hangs over the door.", "Nothing yet."],
     }
     extra = {"trouble": '[mcp_servers.linear]\ncommand = "/nonexistent/linear"\n',
+             "todo": "[tools.update_plan]\nenabled = true\n",
              "grant": "[features]\nrequest_permissions_tool = true\n"}.get(case, "")
     env = {k: v for k, v in env.items()
            if not k.startswith(("CLAUDE", "OPENAI")) and "proxy" not in k.lower()}
@@ -405,6 +415,8 @@ def run():
             settings = {"model": MODEL, "reasoning_effort": None, "developer_instructions": None}
             turn(server, thread_id, text(words),
                  collaborationMode={"mode": mode, "settings": settings})
+    elif case == "todo":
+        turn(server, thread(server), text("Add a queue and flush it when online."))
     elif case == "grant":
         thread_id = thread(server, approvalPolicy="on-request", sandbox="workspace-write")
         turn(server, thread_id, text("Put the logo in the shared folder."),

@@ -27,7 +27,7 @@ fn an_item_moves_between_spots_and_hides() {
         "already first"
     );
     assert_eq!(look.shifted(Item::NewChat, true), look, "already last");
-    assert_eq!(look.place(Item::Mode), Some((Spot::BottomStart, 3)));
+    assert_eq!(look.place(Item::Mode), Some((Spot::BottomStart, 4)));
 }
 
 #[test]

@@ -2,7 +2,7 @@
 
 #[cfg(doc)]
 use crate::AgentEvent;
-use crate::{Decision, Effort, HookEdit, Message, SkillState};
+use crate::{Decision, Effort, HookEdit, McpChange, Message, SkillState};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SessionCommand {
@@ -42,6 +42,14 @@ pub enum SessionCommand {
     SetSkillState {
         name: String,
         state: SkillState,
+    },
+    /// Asks for a fresh [`AgentEvent::McpServers`].
+    RefreshMcp,
+    /// Changes how an MCP server stands; an [`AgentEvent::McpChanged`]
+    /// follows, also when it could not be done.
+    ChangeMcp {
+        name: String,
+        change: McpChange,
     },
     /// Asks for a fresh [`AgentEvent::Hooks`].
     RefreshHooks,

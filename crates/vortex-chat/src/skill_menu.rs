@@ -53,11 +53,22 @@ impl SkillMenu {
         self.skills.is_some()
     }
 
-    /// The skills in the agent's order, which keeps each source together,
-    /// as runs of one source each.
-    pub fn by_source(&self) -> Vec<(&str, Vec<&Skill>)> {
+    pub fn count(&self) -> usize {
+        self.skills.as_ref().map_or(0, Vec::len)
+    }
+
+    /// The skills whose name or description holds every word of `query`, in
+    /// the agent's order, which keeps each source together, as runs of one
+    /// source each.
+    pub fn by_source(&self, query: &str) -> Vec<(&str, Vec<&Skill>)> {
+        let words: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();
+        let asked_for = |skill: &&Skill| {
+            let text = format!("{} {}", skill.name, skill.description).to_lowercase();
+            words.iter().all(|word| text.contains(word))
+        };
         let mut groups: Vec<(&str, Vec<&Skill>)> = Vec::new();
-        for skill in self.skills.as_deref().unwrap_or_default() {
+        let skills = self.skills.as_deref().unwrap_or_default();
+        for skill in skills.iter().filter(asked_for) {
             match groups.last_mut() {
                 Some((source, skills)) if *source == skill.source => skills.push(skill),
                 _ => groups.push((&skill.source, vec![skill])),
@@ -158,7 +169,7 @@ mod tests {
     }
 
     fn shows(menu: &SkillMenu, name: &str, state: SkillState) -> bool {
-        menu.by_source()
+        menu.by_source("")
             .into_iter()
             .flat_map(|(_, skills)| skills)
             .find(|skill| skill.name == name)
@@ -173,11 +184,29 @@ mod tests {
             skill("c", "project", SkillState::On),
         ]);
         let groups: Vec<(&str, usize)> = menu
-            .by_source()
+            .by_source("")
             .into_iter()
             .map(|(source, skills)| (source, skills.len()))
             .collect();
         assert_eq!(groups, [("user", 2), ("project", 1)]);
+    }
+
+    #[test]
+    fn a_search_looks_in_names_and_descriptions() {
+        let mut deploy = skill("Deploy", "user", SkillState::On);
+        deploy.description = "Ships the web page".into();
+        let menu = loaded(vec![deploy, review(SkillState::On)]);
+        let found = |query: &str| -> Vec<String> {
+            let groups = menu.by_source(query).into_iter();
+            groups
+                .flat_map(|(_, it)| it)
+                .map(|it| it.name.clone())
+                .collect()
+        };
+        assert_eq!(found("SHIPS dep"), ["Deploy"]);
+        assert_eq!(found("rev"), ["review"]);
+        assert_eq!(found("ships rev"), Vec::<String>::new());
+        assert_eq!(menu.count(), 2);
     }
 
     #[test]

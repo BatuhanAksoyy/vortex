@@ -22,7 +22,7 @@ impl AgentBackend for Codex {
     fn features(&self) -> Features {
         Features {
             ultracode: false,
-            skills_and_hooks: false,
+            extensions: false,
             prompt_cache: false,
             steering: vortex_agent::Steering::Taken,
             refusals: vortex_agent::Refusals::Steered,

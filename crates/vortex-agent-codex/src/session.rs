@@ -1,4 +1,4 @@
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use anyhow::Context as _;
 use async_process::{Child, ChildStdin, Stdio};
@@ -12,7 +12,7 @@ use vortex_agent::{
 
 use crate::{
     client::{self, write},
-    config, history, one_shot, sign_in,
+    config, history, one_shot, rules, sign_in,
     translate::{Start, Step, Translator},
 };
 
@@ -33,6 +33,14 @@ fn service_tier(boosts: Boosts, resumed: bool) -> Option<&'static str> {
     }
 }
 
+/// Codex's own folder for a process with `env` over Vortex's variables.
+fn codex_home(env: &[(String, String)]) -> Option<PathBuf> {
+    let own = env.iter().find(|(name, _)| name == "CODEX_HOME");
+    own.map(|(_, home)| PathBuf::from(home))
+        .or_else(|| std::env::var_os("CODEX_HOME").map(PathBuf::from))
+        .or_else(|| std::env::home_dir().map(|home| home.join(".codex")))
+}
+
 impl CodexBackend {
     pub fn new(program: impl Into<vortex_agent::Program>) -> Self {
         Self {
@@ -51,6 +59,8 @@ impl AgentBackend for CodexBackend {
     }
 
     fn spawn(&self, spec: SessionSpec) -> anyhow::Result<Session> {
+        let home = codex_home(&spec.env);
+        let reads_claudes_rules = rules::are_unset(home.as_deref(), &spec.cwd);
         let mut command = client::command(&self.program.path(), spec.env);
         command.current_dir(&spec.cwd).stderr(Stdio::piped());
         let child = command
@@ -65,6 +75,7 @@ impl AgentBackend for CodexBackend {
             resume: spec.resume,
             instructions: spec.handoff,
             tools: spec.tools,
+            reads_claudes_rules,
         };
         let pid = child.id();
         let (event_tx, events) = async_channel::unbounded();
@@ -104,11 +115,11 @@ impl AgentBackend for CodexBackend {
     }
 
     fn features(&self) -> Features {
-        // Vortex does not read Codex's skills and hooks yet, and its prompt
+        // Vortex does not read Codex's skills, hooks and servers yet, and its prompt
         // cache is not one Vortex can time.
         Features {
             ultracode: false,
-            skills_and_hooks: false,
+            extensions: false,
             prompt_cache: false,
             steering: Steering::Taken,
             // Codex takes only a yes or a no.

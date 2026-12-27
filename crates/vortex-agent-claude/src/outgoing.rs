@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use vortex_agent::{Decision, Message, RuleScope};
+use vortex_agent::{Decision, McpChange, Message, RuleScope};
 
 use crate::{ask, picture};
 use serde_json::{Value, json};
@@ -90,6 +90,14 @@ pub fn claude_oauth_wait_for_completion(request_id: &str) -> Value {
 
 pub fn interrupt(request_id: &str) -> Value {
     control_request(request_id, &json!({ "subtype": "interrupt" }))
+}
+
+pub fn get_mcp_status(request_id: &str) -> Value {
+    control_request(request_id, &json!({ "subtype": "mcp_status" }))
+}
+
+pub fn change_mcp(request_id: &str, name: &str, change: McpChange) -> Value {
+    control_request(request_id, &crate::mcp::request(name, change))
 }
 
 pub fn stop_task(request_id: &str, task: &str) -> Value {

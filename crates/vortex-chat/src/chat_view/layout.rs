@@ -200,7 +200,7 @@ impl ChatView {
                 return div().into_any_element();
             }
             let context = self.row_context(0, view, Line::new(line_above, false), cx);
-            let row = spinner::render(self.spinner_frame, &self.doing(), &context, cx);
+            let row = spinner::render(self.spinner.frame, &self.doing(), &context, cx);
             return self.column().child(row).into_any_element();
         };
         let joined = entry_view::on_timeline(entry);
@@ -303,6 +303,7 @@ impl ChatView {
                         .flex_col()
                         .min_h_0()
                         .children(self.render_limit_notices(cx))
+                        .children(self.render_steps(cx))
                         .children(self.render_while_running(cx))
                         .children(self.render_unsaved_notice(cx))
                         .child(

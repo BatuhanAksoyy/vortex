@@ -165,7 +165,7 @@ impl AgentBackend for AcpBackend {
     fn features(&self) -> Features {
         Features {
             ultracode: false,
-            skills_and_hooks: false,
+            extensions: false,
             prompt_cache: false,
             steering: match self.agent {
                 Agent::OpenCode => Steering::Taken,

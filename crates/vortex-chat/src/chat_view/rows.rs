@@ -1,13 +1,22 @@
 //! Keeping the list's rows in step with the transcript, and the row under
 //! them that says the agent works.
 
-use gpui_kit::{AsyncApp, Context, WeakEntity, component::message_scroller::MessageScrollerState};
+use gpui_kit::{
+    AsyncApp, Context, Task, WeakEntity, component::message_scroller::MessageScrollerState,
+};
 
 use super::ChatView;
 use crate::{
     spinner,
     transcript::{Change, Status},
 };
+
+/// The row that says the agent works, as it turns.
+#[derive(Default)]
+pub(super) struct Spinner {
+    pub(super) frame: usize,
+    turning: Option<Task<()>>,
+}
 
 impl ChatView {
     /// Shows the pinned message in full, or in one line again.
@@ -47,7 +56,7 @@ impl ChatView {
         // Still while the agent only waits for an answer, and where the
         // interface is to keep still.
         if !self.remote_asking() && !cx.reduce_motion() {
-            self.spinner_frame += 1;
+            self.spinner.frame += 1;
             cx.notify();
         }
     }
@@ -55,14 +64,14 @@ impl ChatView {
     /// Runs the spinner's frame timer while a turn is in progress.
     pub(super) fn sync_spinner(&mut self, cx: &mut Context<Self>) {
         let running = self.status() == Status::Running;
-        if running == self.spinner.is_some() {
+        if running == self.spinner.turning.is_some() {
             return;
         }
         let tail = self.transcript.len();
         self.scroller.update(cx, |scroller, cx| {
             scroller.remeasure_items(tail..tail + 1, cx)
         });
-        self.spinner = running.then(|| cx.spawn(Self::animate_spinner));
+        self.spinner.turning = running.then(|| cx.spawn(Self::animate_spinner));
     }
 
     async fn animate_spinner(this: WeakEntity<Self>, cx: &mut AsyncApp) {

@@ -136,6 +136,39 @@ mod skills {
     }
 
     #[gpui_kit::test]
+    fn a_skill_is_searched_for_and_used(cx: &mut TestAppContext) {
+        let harness = opened(cx);
+        harness.with_window(cx, |window, cx| window.input("rev", cx));
+        assert!(shown(&harness, cx, "skill-review"));
+        assert!(!shown(&harness, cx, "skill-docs"));
+        assert!(!shown(&harness, cx, "skill-use-draft"), "it is off");
+        click(&harness, cx, "skill-use-review");
+        assert!(!shown(&harness, cx, "chat-skills-panel"));
+        harness.with_window(cx, |window, cx| window.input("the parser", cx));
+        harness.with_window(cx, |window, cx| window.press("enter", cx));
+        let sent = harness.commands();
+        let used = |command: &SessionCommand| matches!(command, SessionCommand::Send(message) if message.text == "/review the parser");
+        assert!(sent.iter().any(used), "{sent:?}");
+    }
+
+    #[gpui_kit::test]
+    fn an_opened_plugin_skill_says_how_to_turn_it_off(cx: &mut TestAppContext) {
+        let harness = opened(cx);
+        let mut docs = skill("office:docs", "plugin", SkillState::On);
+        docs.locked_by = Some(SkillLock::Plugin);
+        harness.emit(cx, AgentEvent::Skills(vec![docs]));
+        assert!(!shown(&harness, cx, "skill-plugin-office:docs"));
+        click(&harness, cx, "skill-words-office:docs");
+        assert!(shown(&harness, cx, "skill-plugin-office:docs"));
+        harness.with_window(cx, |window, _| {
+            window.find_by_label(
+                "Part of the plugin office. To turn it off, run claude plugin disable office in a \
+                 terminal and start a new session.",
+            );
+        });
+    }
+
+    #[gpui_kit::test]
     fn escape_closes_the_panel(cx: &mut TestAppContext) {
         let harness = opened(cx);
         harness.with_window(cx, |window, cx| window.press("escape", cx));

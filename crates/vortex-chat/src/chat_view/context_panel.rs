@@ -5,9 +5,9 @@
 
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    Anchor, Context, Hsla, TestSupportExt,
+    Anchor, AnyElement, Context, Hsla, TestSupportExt, WeakEntity, Window,
     component::{
-        ActiveTheme,
+        ActiveTheme, Disableable as _, Sizable as _,
         button::{Button, ButtonVariants},
         h_flex,
         popover::Popover,
@@ -21,9 +21,12 @@ use super::{ChatView, StripPanel};
 use crate::{
     agent_state::tokens,
     scale::{ScaledButton as _, ScaledText as _},
+    transcript::Status,
 };
 
 const PANEL_WIDTH: f32 = 300.;
+/// From this many percent on, the panel offers ways to make room.
+const NEARLY_FULL: u64 = 70;
 
 impl ChatView {
     pub(super) fn context_meter(&self, cx: &Context<Self>) -> Option<impl IntoElement + use<>> {
@@ -31,6 +34,7 @@ impl ChatView {
         let usage = self.agent.context()?.clone();
         let color = level_color(percent, cx);
         let view = cx.entity().downgrade();
+        let ways = (percent >= NEARLY_FULL).then(|| self.ways_on(cx));
         let trigger = Button::new("chat-context")
             .ghost()
             .control_valued(
@@ -48,14 +52,85 @@ impl ChatView {
                 .on_open_change(move |open, _, cx| {
                     let _ = view.update(cx, |view, cx| view.set_context_open(*open, cx));
                 })
-                .content(move |_, _, cx| context_panel(&usage, percent, cx)),
+                .content(move |_, _, cx| {
+                    let ways = ways.as_ref().map(|ways| ways.render(cx));
+                    context_panel(&usage, percent, ways, cx)
+                }),
         )
+    }
+
+    fn ways_on(&self, cx: &Context<Self>) -> WaysOn {
+        let commands = self.agent.commands();
+        WaysOn {
+            view: cx.entity().downgrade(),
+            compacts: commands.iter().any(|command| command.name == "compact"),
+            busy: self.status() == Status::Running,
+        }
+    }
+}
+
+/// What to do about a window that fills up.
+struct WaysOn {
+    view: WeakEntity<ChatView>,
+    /// The agent compacts when told to.
+    compacts: bool,
+    busy: bool,
+}
+
+impl WaysOn {
+    fn render(&self, cx: &gpui_kit::App) -> AnyElement {
+        let compact = self.button("chat-context-compact", "Compact now", |view, window, cx| {
+            view.submit("/compact".into(), window, cx);
+        });
+        let fresh = self.button(
+            "chat-context-fresh",
+            "Go on in a new session",
+            ChatView::start_fresh,
+        );
+        let muted = cx.theme().muted_foreground;
+        let costs = |said: &'static str| div().text_caption().text_color(muted).child(said);
+        v_flex()
+            .pt_1()
+            .gap_1()
+            .child(div().h_px().bg(cx.theme().border))
+            .when(self.compacts, |ways| {
+                ways.child(h_flex().pt_1().child(compact)).child(costs(
+                    "Sums the messages up in place. The agent forgets their details.",
+                ))
+            })
+            .child(h_flex().pt_1().child(fresh))
+            .child(costs(
+                "Takes the latest messages along. This one stays in the list as it is.",
+            ))
+            .into_any_element()
+    }
+
+    fn button(
+        &self,
+        id: &'static str,
+        label: &'static str,
+        act: fn(&mut ChatView, &mut Window, &mut Context<ChatView>),
+    ) -> Button {
+        let view = self.view.clone();
+        Button::new(id)
+            .outline()
+            .small()
+            .label(label)
+            .disabled(self.busy)
+            .when(self.busy, |button| button.tooltip("Once the turn ends"))
+            .on_click(move |_, window, cx| {
+                let _ = view.update(cx, |view, cx| {
+                    view.set_context_open(false, cx);
+                    act(view, window, cx);
+                });
+            })
     }
 }
 
 fn context_panel(
     usage: &ContextUsage,
     percent: u64,
+    ways: Option<AnyElement>,
     cx: &gpui_kit::App,
 ) -> impl IntoElement + use<> {
     let theme = cx.theme();
@@ -108,6 +183,7 @@ fn context_panel(
             )
             .children(deferred)
         })
+        .children(ways)
 }
 
 /// The window's fill, a segment per part in that part's color. Without a

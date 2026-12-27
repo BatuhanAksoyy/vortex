@@ -9,6 +9,7 @@ mod features;
 mod harness_settings;
 mod hooks;
 mod install;
+mod mcp;
 mod message;
 mod one_shot;
 mod past;
@@ -19,6 +20,7 @@ mod retry;
 mod running;
 mod setup;
 mod skills;
+mod steps;
 mod subagent;
 mod tool_call;
 mod tools;
@@ -31,6 +33,7 @@ pub use features::{Boosts, Features, Refusals, Steering};
 pub use harness_settings::{FieldKind, HarnessField, HarnessSettings, scalars, set_at, value_at};
 pub use hooks::{Hook, HookEdit, HookEvent, HookScope, Hooks, StoredHook};
 pub use install::{Cli, Install, Method, is_newer, parse_version};
+pub use mcp::{McpChange, McpServer, McpStatus};
 pub use message::{Message, Picture, aside};
 pub use one_shot::OneShot;
 pub use past::{Deletion, FoundSession, Lifespan, PastMessage, PastSession, snippet};
@@ -43,6 +46,7 @@ pub use retry::{Retry, RetryCause};
 pub use running::{Unreached, fetch, piped_script};
 pub use setup::{install, install_command, is_installed, on_path};
 pub use skills::{Skill, SkillLock, SkillState};
+pub use steps::{Step, StepState};
 pub use subagent::{SubagentChange, SubagentEnd, SubagentEvent, SubagentUsage};
 pub use tool_call::{Hunk, ToolCall};
 pub use tools::ToolServer;
@@ -120,6 +124,12 @@ pub trait AgentBackend {
     /// user or the agent; none for a harness that cannot be searched.
     fn search_sessions(&self, _cwd: &Path, _words: &str) -> Pending<Vec<FoundSession>> {
         Box::pin(async { Ok(Vec::new()) })
+    }
+
+    /// The file that holds `skill` for a session in `cwd`; `None` where
+    /// Vortex does not know it.
+    fn skill_file(&self, _cwd: &Path, _skill: &Skill) -> Option<PathBuf> {
+        None
     }
 
     /// Deletes stored conversation `session_id`; `None` for a harness that

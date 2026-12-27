@@ -225,6 +225,10 @@ impl AgentBackend for ClaudeBackend {
         Box::pin(async move { history::read(&dirs, &session_id) })
     }
 
+    fn skill_file(&self, cwd: &Path, skill: &vortex_agent::Skill) -> Option<PathBuf> {
+        crate::skill_file::find(cwd, self.config.as_deref(), skill)
+    }
+
     fn search_sessions(&self, cwd: &Path, words: &str) -> Pending<Vec<FoundSession>> {
         let (dirs, words) = (self.project_dirs(cwd), words.to_owned());
         Box::pin(async move { Ok(history::search(&dirs, &words).await) })

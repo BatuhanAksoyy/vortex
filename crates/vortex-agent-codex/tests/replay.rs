@@ -17,6 +17,7 @@ mod replay {
 
     const FIXTURES: &[&str] = &[
         "controls",
+        "todo",
         "turn",
         "command",
         "deny",
@@ -88,6 +89,7 @@ mod replay {
         match msg["method"].as_str() {
             Some("item/started") => reads::<protocol::ItemStartedNotification>(params),
             Some("item/completed") => reads::<protocol::ItemCompletedNotification>(params),
+            Some("turn/plan/updated") => reads::<protocol::TurnPlanUpdatedNotification>(params),
             Some("turn/completed") => reads::<protocol::TurnCompletedNotification>(params),
             Some("thread/tokenUsage/updated") => {
                 reads::<protocol::ThreadTokenUsageUpdatedNotification>(params)

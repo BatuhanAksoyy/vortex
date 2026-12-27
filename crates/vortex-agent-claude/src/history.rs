@@ -112,7 +112,8 @@ pub fn list(dirs: &[PathBuf]) -> anyhow::Result<Vec<PastSession>> {
 pub fn read(dirs: &[PathBuf], id: &str) -> anyhow::Result<Vec<PastMessage>> {
     let (dir, text) = stored(dirs, id)?;
     let agents = subagents::load(&dir.join(id).join("subagents"));
-    Ok(subagents::weave(messages(&text), agents))
+    let messages = subagents::weave(messages(&text), agents);
+    Ok(crate::steps::Steps::told_past(messages))
 }
 
 /// Everything the CLI keeps of conversation `id`: its file, and the folder of

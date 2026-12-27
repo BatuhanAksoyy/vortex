@@ -6,8 +6,8 @@
 use std::{collections::HashMap, time::SystemTime};
 
 use vortex_agent::{
-    Account, AgentEvent, ContextUsage, Effort, Limited, ModelOption, PermissionMode,
-    SessionCommand, SlashCommand, SpentTokens, ToolServer, TurnOutcome, Usage,
+    Account, AgentEvent, ContextUsage, Effort, Limited, McpServer, ModelOption, PermissionMode,
+    SessionCommand, SlashCommand, SpentTokens, Step, ToolServer, TurnOutcome, Usage,
 };
 
 use crate::{prompt_cache::PromptCache, spent::Spent};
@@ -51,6 +51,10 @@ pub struct AgentState {
     /// account id; `None` is the usual sign-in.
     left_accounts: HashMap<Option<String>, (Usage, Option<SystemTime>)>,
     commands: Vec<SlashCommand>,
+    /// As it last listed them, Vortex's own included.
+    mcp: Vec<McpServer>,
+    /// What the agent set out to do in this conversation, step by step.
+    steps: Vec<Step>,
     /// Vortex's tools, given to every process the chat starts.
     pub tools: Option<ToolServer>,
 }
@@ -86,10 +90,13 @@ impl AgentState {
         true
     }
 
-    /// A fresh list of the slash commands or models on offer.
+    /// A fresh list of the slash commands or models on offer, or of the
+    /// agent's steps.
     fn apply_list(&mut self, event: &AgentEvent) -> bool {
         match event {
             AgentEvent::CommandsChanged(commands) => self.commands.clone_from(commands),
+            AgentEvent::McpServers(servers) => self.take_mcp(servers),
+            AgentEvent::Steps(steps) => self.steps.clone_from(steps),
             AgentEvent::ModelsChanged(models) => self.models.clone_from(models),
             _ => return false,
         }
@@ -133,7 +140,9 @@ impl AgentState {
                 SessionCommand::RefreshUsage,
                 SessionCommand::RefreshEffort,
                 SessionCommand::RefreshModels,
+                SessionCommand::RefreshMcp,
             ],
+            AgentEvent::McpChanged => &[SessionCommand::RefreshMcp],
             // Each model has an effort of its own.
             AgentEvent::ModelChanged(_) => &[
                 SessionCommand::RefreshContext,
@@ -146,6 +155,28 @@ impl AgentState {
             }
             _ => &[],
         }
+    }
+
+    /// The user's MCP servers.
+    pub fn mcp(&self) -> impl Iterator<Item = &McpServer> {
+        let own = self.tools.as_ref().map(|own| own.name.as_str());
+        (self.mcp.iter()).filter(move |server| own != Some(server.name.as_str()))
+    }
+
+    /// A session names its servers in brief as it starts; what is known of
+    /// one that stands as before is kept.
+    fn take_mcp(&mut self, servers: &[McpServer]) {
+        let known = std::mem::take(&mut self.mcp);
+        let whole = |server: &McpServer| {
+            let same = |it: &&McpServer| it.name == server.name && it.status == server.status;
+            let known = known.iter().find(same).filter(|_| server.scope.is_empty());
+            known.unwrap_or(server).clone()
+        };
+        self.mcp = servers.iter().map(whole).collect();
+    }
+
+    pub fn steps(&self) -> &[Step] {
+        &self.steps
     }
 
     /// The slash commands the agent runs, as it last listed them.
@@ -201,6 +232,7 @@ impl AgentState {
     /// Forgets the conversation's usage; the models and choices stay.
     pub fn reset_context(&mut self) {
         self.context = None;
+        self.steps.clear();
         self.cache = PromptCache::default();
         self.spent = Spent::default();
     }

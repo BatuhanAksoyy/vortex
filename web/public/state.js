@@ -402,9 +402,11 @@ export function meterNotes(meter, now = Date.now()) {
   return notes.map((note) => (note.startsWith('Resets ') ? `Resets in ${waitWords(left)} (${note.slice('Resets '.length)})` : note));
 }
 
+export const CONTEXT_METER = 'Context window';
+
 /** The context window's fill, which the strip below keeps in sight; `undefined` while it is not known. */
 export function contextPercent(/** @type {Meter[] | undefined} */ meters) {
-  return meters?.find((meter) => meter.name === 'Context window')?.percent;
+  return meters?.find((meter) => meter.name === CONTEXT_METER)?.percent;
 }
 
 /**

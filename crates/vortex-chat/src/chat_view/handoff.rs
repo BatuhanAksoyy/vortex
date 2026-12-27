@@ -34,7 +34,7 @@ impl ChatView {
             return;
         }
         let from = self.backend.name();
-        let told = told(&self.transcript, title(from));
+        let told = told(&self.transcript, &format!("with {}", title(from)));
         let (mode, effort) = (self.agent.start_mode(), self.agent.start_effort());
         if !self.switch_to_account(agent, account, window, cx) {
             return;
@@ -47,7 +47,8 @@ impl ChatView {
         }
         let blank = self.is_blank();
         self.conversation = None;
-        self.handoff = (!blank).then_some(told);
+        let whole = told.whole;
+        self.handoff = (!blank).then_some(told.text);
         self.sync_limit_timer(cx);
         if !blank {
             let on = self.account.as_ref().map(|id| self.account_label(id, cx));
@@ -55,6 +56,7 @@ impl ChatView {
                 Some(email) => format!("Continued in {} with {email}", title(agent)),
                 None => format!("Continued in {}", title(agent)),
             };
+            let notice = told_notice(notice, whole);
             let change = self.transcript.push_notice(notice);
             self.apply_change(change, cx);
         }
@@ -64,6 +66,26 @@ impl ChatView {
         }
         self.after_limit(cx);
         cx.emit(ChatEvent::AccountChanged);
+        cx.notify();
+    }
+
+    /// Goes on in a new conversation of the same harness, told the latest of
+    /// what was said, which leaves room in its context. The old one stays as
+    /// it is in the history list. Not while a turn runs.
+    pub(super) fn start_fresh(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.status() == Status::Running || self.is_blank() {
+            return;
+        }
+        let told = told(&self.transcript, "in an earlier session");
+        self.session = None;
+        self.conversation = None;
+        self.handoff = Some(told.text);
+        self.agent.reset_context();
+        let notice = told_notice("Continued in a new session".to_owned(), told.whole);
+        let change = self.transcript.push_notice(notice);
+        self.apply_change(change, cx);
+        self.warm_session(window, cx);
+        cx.emit(ChatEvent::SessionChanged);
         cx.notify();
     }
 
@@ -105,30 +127,47 @@ impl ChatView {
     }
 }
 
-/// What the new harness is told: the conversation, oldest first, cut at
-/// its start to `MAX_CHARS`.
-pub(super) fn told(transcript: &Transcript, from: &str) -> String {
+/// `notice`, and that some was left behind unless the `whole` was told.
+fn told_notice(notice: String, whole: bool) -> String {
+    if whole {
+        return notice;
+    }
+    format!("{notice}. It was too long to take along whole, so the earliest messages stayed behind")
+}
+
+pub(super) struct Told {
+    pub text: String,
+    /// Nothing was left out for its length.
+    pub whole: bool,
+}
+
+/// What the new conversation is told: this one, which was held `before`,
+/// oldest first, cut at its start to `MAX_CHARS`.
+pub(super) fn told(transcript: &Transcript, before: &str) -> Told {
     let lines: Vec<String> = (0..transcript.len())
         .filter_map(|index| transcript.entry(index).and_then(|(_, entry)| line(entry)))
         .collect();
     let mut kept = Vec::new();
     let mut size = 0;
+    let mut whole = true;
     for line in lines.iter().rev() {
         size += line.len() + 2;
         if size > MAX_CHARS {
             kept.push("[Earlier messages left out.]");
+            whole = false;
             break;
         }
         kept.push(line.as_str());
     }
     kept.reverse();
-    format!(
-        "The user started this conversation with {from} and continues it with you, in the \
+    let text = format!(
+        "The user started this conversation {before} and continues it with you, in the \
          same folder. It is below, oldest first; tool calls show their input and the start of \
          their output. Carry on from where it ends, without repeating work already done or \
          mentioning the switch unless asked.\n\n<conversation>\n{}\n</conversation>",
         kept.join("\n\n")
-    )
+    );
+    Told { text, whole }
 }
 
 fn line(entry: &Entry) -> Option<String> {

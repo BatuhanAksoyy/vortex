@@ -2,8 +2,8 @@
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Features {
-    /// Skills and hooks the chat lists and changes.
-    pub skills_and_hooks: bool,
+    /// The skills, hooks and MCP servers the chat lists and changes.
+    pub extensions: bool,
     /// A prompt cache that expires, which the chat counts down.
     pub prompt_cache: bool,
     /// Ultracode: the highest effort short of max, with work spread over
@@ -38,7 +38,7 @@ pub enum Refusals {
 
 impl Features {
     pub const ALL: Self = Self {
-        skills_and_hooks: true,
+        extensions: true,
         prompt_cache: true,
         ultracode: true,
         steering: Steering::Taken,

@@ -238,6 +238,9 @@ impl ChatView {
         if self.agent.apply(event) {
             cx.notify();
         }
+        if matches!(event, AgentEvent::McpServers(_)) {
+            self.mcp_changing = None;
+        }
         if (self.agent.start_mode(), self.agent.start_effort()) != choices {
             cx.emit(super::ChatEvent::ChoicesChanged);
         }

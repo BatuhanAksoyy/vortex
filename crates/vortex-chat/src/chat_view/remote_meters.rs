@@ -36,6 +36,7 @@ impl ChatView {
         let usage = self.agent.usage();
         let share = crate::usage_share::share(cx, &self.share_key(), chat);
         let mut meters = limit_meters(&usage, share, now);
+        meters.extend(self.phone_steps());
         meters.extend(self.phone_context());
         meters.extend(self.phone_tokens());
         meters.extend(super::cache_panel::phone_meter(
