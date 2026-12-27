@@ -13,7 +13,7 @@ use serde::Deserialize;
 use serde_json::Value;
 use vortex_agent::{AgentEvent, BlockKey, Message, PastMessage, Picture, ToolCall};
 
-use super::typed::typed;
+use super::{parallel, typed::typed};
 use crate::{
     picture,
     wire::{ImageSource, ToolOutput, ToolUseResult},
@@ -176,20 +176,21 @@ pub fn said(line: &Value) -> Option<String> {
 /// The branch ending at the last message, oldest first. A compaction starts
 /// a new chain whose first line still names the one before it.
 fn conversation(lines: &[Value]) -> Vec<&Value> {
-    let by_id: HashMap<&str, &Value> = lines
-        .iter()
-        .filter_map(|line| Some((field(line, "uuid")?, line)))
+    let by_id: HashMap<&str, usize> = (0..)
+        .zip(lines)
+        .filter_map(|(at, line)| Some((field(line, "uuid")?, at)))
         .collect();
-    let mut next = lines.iter().rev().find(|line| ends_chain(line));
+    let mut next = lines.iter().rposition(ends_chain);
     let mut seen = HashSet::new();
     let mut chain = Vec::new();
-    while let Some(line) = next.filter(|line| seen.insert(field(line, "uuid"))) {
-        chain.push(line);
+    while let Some(at) = next.filter(|at| seen.insert(*at)) {
+        chain.push(at);
+        let line = &lines[at];
         let parent = field(line, "parentUuid").or_else(|| field(line, "logicalParentUuid"));
         next = parent.and_then(|parent| by_id.get(parent).copied());
     }
-    chain.reverse();
-    chain
+    let places = parallel::with_them(lines, &chain);
+    places.into_iter().map(|at| &lines[at]).collect()
 }
 
 /// A message, or a note the CLI adds after the last one.
@@ -202,7 +203,7 @@ fn is_main_message(line: &Value) -> bool {
         && line.get("isSidechain") != Some(&Value::Bool(true))
 }
 
-fn field<'a>(line: &'a Value, key: &str) -> Option<&'a str> {
+pub(super) fn field<'a>(line: &'a Value, key: &str) -> Option<&'a str> {
     line.get(key)?.as_str()
 }
 

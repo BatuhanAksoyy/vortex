@@ -133,6 +133,11 @@ pub fn accent(cx: &App) -> Hsla {
     Brand::current(cx).color(cx)
 }
 
+/// What is written on a surface of the [`accent`].
+pub fn on_accent(cx: &App) -> Hsla {
+    contrast::text_on(accent(cx), white())
+}
+
 /// What the row says: the turn's verb, or what takes the agent so long.
 pub enum Doing {
     Turn(usize),

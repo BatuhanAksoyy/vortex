@@ -7,9 +7,9 @@ use gpui_kit::{
     component::{
         IconName, Sizable as _, WindowExt as _,
         button::{Button, ButtonVariants as _},
+        h_flex,
         notification::Notification,
     },
-    div,
 };
 
 use super::{ConversationPicker, menu::Held};
@@ -73,7 +73,7 @@ impl ConversationPicker {
                 // What no longer shows must not be deleted unseen.
                 this.choose_none(cx);
             }));
-        let mut rows = vec![div().flex_none().pt_3().child(fold).into_any_element()];
+        let mut rows = vec![h_flex().flex_none().pt_3().child(fold).into_any_element()];
         if show {
             rows.extend(archived.iter().map(|held| self.row(held, window, cx)));
         }

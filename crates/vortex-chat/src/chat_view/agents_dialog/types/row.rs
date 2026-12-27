@@ -58,6 +58,7 @@ pub(super) fn row(
         .child(
             div()
                 .line_clamp(2)
+                .text_ellipsis()
                 .text_caption()
                 .text_color(muted)
                 .child(kind.description.clone()),

@@ -5,6 +5,7 @@
 mod cache;
 mod messages;
 mod notes;
+mod parallel;
 mod running;
 mod search;
 mod spent;

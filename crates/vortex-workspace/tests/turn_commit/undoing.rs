@@ -6,15 +6,17 @@ use gpui_kit::test::{TestAppContextExt as _, TestQueryExt as _, TestWindowExt as
 
 use super::{Chat, WAIT, WRITTEN, act, open, project, shown};
 
-/// Sends a message and ends its turn, with the agent's work done between.
-fn turn(cx: &mut TestAppContext, chat: &Chat, work: impl FnOnce()) {
+fn send(cx: &mut TestAppContext, chat: &Chat, said: &'static str) {
     act(cx, chat.window, |window, cx| {
         window.click("chat-composer", cx);
     });
-    act(cx, chat.window, |window, cx| {
-        window.input("write some notes", cx);
-    });
+    act(cx, chat.window, |window, cx| window.input(said, cx));
     act(cx, chat.window, |window, cx| window.press("enter", cx));
+}
+
+/// Sends a message and ends its turn, with the agent's work done between.
+fn turn(cx: &mut TestAppContext, chat: &Chat, work: impl FnOnce()) {
+    send(cx, chat, "write some notes");
     work();
     chat.end.send_blocking(()).expect("end the turn");
     cx.run_until_parked();
@@ -101,4 +103,21 @@ async fn a_file_changed_since_is_asked_about(cx: &mut TestAppContext) {
     act(cx, chat.window, |window, cx| window.click("ok", cx));
     labelled(cx, &chat, "Undid the changes to 1 file").await;
     assert!(!notes.exists());
+}
+
+/// A message that waited is sent as the turn ends, and its own turn may be
+/// over before the files were read.
+#[gpui_kit::test(iterations = 12)]
+async fn a_turn_is_told_of_though_the_next_one_ends_at_once(cx: &mut TestAppContext) {
+    let dir = project("{}");
+    let notes = dir.path().join("notes.txt");
+    let chat = open(cx, dir.path(), WRITTEN);
+    send(cx, &chat, "write some notes");
+    send(cx, &chat, "are they good?");
+    std::fs::write(&notes, "a\n").expect("write");
+    for _ in 0..2 {
+        chat.end.send_blocking(()).expect("end the turn");
+    }
+    cx.run_until_parked();
+    labelled(cx, &chat, "The turn changed 1 file").await;
 }

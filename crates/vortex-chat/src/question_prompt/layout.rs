@@ -150,7 +150,7 @@ impl QuestionPrompt {
             .py_1p5()
             .rounded(theme.radius)
             .bg(spinner::accent(cx))
-            .text_color(theme.primary_foreground)
+            .text_color(spinner::on_accent(cx))
             .font_weight(FontWeight::MEDIUM)
             .when(!ready, |this| this.opacity(0.5))
             .when(ready, |this| {
@@ -212,7 +212,7 @@ fn indicator(multi: bool, picked: bool, cx: &App) -> impl IntoElement + use<> {
             this.bg(spinner::accent(cx)).child(
                 Icon::new(IconName::Check)
                     .in_row()
-                    .text_color(theme.primary_foreground),
+                    .text_color(spinner::on_accent(cx)),
             )
         })
     } else {

@@ -8,7 +8,7 @@ usage: capture.py <case> <out.jsonl>
         | running | attach | followup | models | suggestion | thinking | recap
         | nested | stop | background | compact | advisor | queued | aside
         | chrome | trouble | tasks | todos | mcp
-        | types | refusal
+        | types | refusal | parallel
         | signed_out
 
 "background" has the model start a short shell command in the background and
@@ -120,6 +120,10 @@ server is overloaded once before it answers the first, and refuses the
 second's sign-in twice, with one retry allowed.
 "refusal" talks to the same stand-in, whose replies the model's safeguards
 stop twice, so the CLI has another model answer from then on.
+"parallel" talks to the same stand-in, whose model reads a text, a picture and
+another text in one reply. The picture takes the CLI longest, so the results
+come back in an order of their own. It keeps its session and copies it beside the output as
+`<out>-session.jsonl`.
 "tasks" talks to the same stand-in, whose model writes its steps down with
 TaskCreate, ticks them off with TaskUpdate and drops the last one. "todos" does
 it with TodoWrite, which the CLI offers in place of the task tools when told so.
@@ -166,6 +170,7 @@ PROMPTS = {
     "advisor": "Consult the advisor tool once about whether a function named add should take two numbers or a list. Then reply with one sentence saying what it advised.",
     "trouble": "Reply with the single word ok.",
     "refusal": "Add an offline queue.",
+    "parallel": "What is in the notes?",
     "tasks": "Add an offline queue.",
     "todos": "Add an offline queue.",
     "plan": "Plan how to create the file vortex-plan.txt containing the word hi. Keep the plan to one sentence and present it right away without exploring, then carry it out.",
@@ -219,6 +224,12 @@ if case == "attach":
         note.write("lantern\n")
     with open("picture.png", "wb") as picture:
         picture.write(square_png((0, 0, 255)))
+if case == "parallel":
+    for name in ("one", "two"):
+        with open(f"{name}.txt", "w") as note:
+            note.write(f"lantern {name}\n")
+    with open("picture.png", "wb") as picture:
+        picture.write(square_png((0, 0, 255)))
 if case == "edit":
     with open("lines.txt", "w") as lines:
         lines.write("".join(f"{word}\n" for word in
@@ -254,7 +265,7 @@ if case == "signed_out":
     env = {"PATH": env["PATH"], "HOME": os.path.abspath("home")}
 if case == "login":
     env["CLAUDE_SECURESTORAGE_CONFIG_DIR"] = os.path.abspath("credentials")
-STAND_IN = ("trouble", "tasks", "todos", "mcp", "types", "refusal")
+STAND_IN = ("trouble", "tasks", "todos", "mcp", "types", "refusal", "parallel")
 if case in STAND_IN:
     import stand_in
     refused = {"status": 401, "type": "authentication_error", "message": "invalid x-api-key"}
@@ -280,6 +291,8 @@ if case in STAND_IN:
         "types": [],
         # The CLI has the model try once more, then another take over.
         "refusal": [{"refused": "I will"}, {"refused": "I will"}, "Done."],
+        "parallel": [[("Read", {"file_path": os.path.abspath(name)})
+                      for name in ("one.txt", "picture.png", "two.txt")], "A lantern each."],
         "todos": [todos("in_progress", "pending"), todos("completed", "in_progress"),
                   todos("completed", "completed"), "done"],
     }
@@ -414,7 +427,7 @@ if case == "running":
     sys.exit(0)
 resumed = first_session() if case == "resume" else None
 proc = subprocess.Popen(
-    BASE + ([] if case in ("edit", "followup", "recap", "nested") else ["--no-session-persistence"])
+    BASE + ([] if case in ("edit", "followup", "recap", "nested", "parallel") else ["--no-session-persistence"])
     + (["--permission-mode", "plan"] if case == "plan" else [])
     + (["--forward-subagent-text"] if case in ("subagent", "followup", "nested", "stop") else [])
     + (["--prompt-suggestions"] if case == "suggestion" else [])
@@ -736,6 +749,6 @@ def copy_session():
     print(f"no session file for {session_id}")
 
 
-if case in ("edit", "followup", "recap", "nested"):
+if case in ("edit", "followup", "recap", "nested", "parallel"):
     copy_session()
 print(case, "exit", proc.returncode, "lines", sum(1 for _ in open(out_path)))

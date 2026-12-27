@@ -117,7 +117,13 @@ impl ChatPanel {
             return;
         };
         let read = cx.background_spawn(async move { read_turn(started.await?, &points) });
+        // A message that waited starts and may end a turn of its own while the
+        // last one's files are still read.
+        let earlier = self.changes.reading.take();
         self.changes.reading = Some(cx.spawn(async move |this, cx| {
+            if let Some(earlier) = earlier {
+                earlier.await;
+            }
             // Outside a repository there is nothing to tell apart.
             let turn = read.await.ok().flatten();
             let _ = this.update(cx, |this, cx| this.turn_read(turn, cx));

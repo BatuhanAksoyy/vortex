@@ -80,6 +80,10 @@ pub struct Among {
 /// Narrower, a tab names only the conversation.
 const NARROW: f32 = 180.;
 
+/// Shrunk along with a long name beside it, a project's name of so few
+/// characters would be nothing but dots.
+const SHORT_PROJECT: usize = 12;
+
 #[derive(Clone, Copy)]
 enum Part {
     Project,
@@ -216,12 +220,16 @@ impl ChatPanel {
             .context_menu(move |menu, window, cx| tab_menu::build(menu, &panel, &chat, window, cx))
     }
 
+    fn is_narrow(&self) -> bool {
+        self.tab.width.is_some_and(|width| width < px(NARROW))
+    }
+
     /// The project, then the conversation.
     fn name(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let project = self.project.read(cx).name();
         let title = self.chat.read(cx).title().map(str::to_owned);
         let said = title.as_deref().unwrap_or("New session");
-        let narrow = self.tab.width.is_some_and(|width| width < px(NARROW));
+        let narrow = self.is_narrow();
         let front = self.tab.front != Front::No;
         let shows_project = !self.tab.among.one_project || (front && !narrow);
         h_flex()
@@ -264,6 +272,8 @@ impl ChatPanel {
         } else {
             (other, cx.entity_id()).into()
         };
+        let short = shown.chars().count() <= SHORT_PROJECT;
+        let whole = matches!(part, Part::Project) && short && !self.is_narrow();
         let theme = cx.theme();
         div()
             .id(id)
@@ -271,6 +281,7 @@ impl ChatPanel {
             .aria_label(SharedString::from(format!("{label}: {said}")))
             .flex()
             .min_w_0()
+            .when(whole, gpui_kit::Styled::flex_none)
             .items_center()
             .gap_0p5()
             .px_0p5()

@@ -18,7 +18,7 @@ pub fn input(drawing: &ThreadItemImageGeneration) -> Value {
 pub fn result(drawing: &ThreadItemImageGeneration) -> AgentEvent {
     let picture = drawing.result.as_deref().and_then(picture);
     let said = match (&picture, &drawing.failure) {
-        (Some(_), _) => drawing.revised_prompt.clone().unwrap_or_default(),
+        (Some(_), _) => "Drew the picture".to_owned(),
         (None, Some(ImageGenerationFailure::UsageLimitExceeded(_))) => {
             "Not drawn: the usage limit for pictures is reached.".to_owned()
         }

@@ -170,7 +170,7 @@ impl PermissionPrompt {
         // Marked only while Enter would pick it, not while a draft has the keys.
         let selected = index == self.selected && self.focus.is_focused(window);
         let (background, foreground) = if selected {
-            (spinner::accent(cx), theme.primary_foreground)
+            (spinner::accent(cx), spinner::on_accent(cx))
         } else {
             (theme.background, theme.foreground)
         };

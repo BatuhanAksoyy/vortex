@@ -161,7 +161,8 @@ class Placeholders:
 # Request payloads (system prompt, memory, tools) and bookkeeping of the
 # capturing machine.
 SESSION_DROP = {"api-request", "api-request-blob", "api-request-shape", "atis-latch",
-                "tools-used", "cost-state", "file-history-snapshot", "file-history-delta"}
+                "api-request-route", "call-started", "tools-used", "cost-state",
+                "file-history-snapshot", "file-history-delta"}
 SESSION_KEEP = ("type", "subtype", "uuid", "parentUuid", "logicalParentUuid", "isSidechain",
                 "isMeta", "isCompactSummary", "sessionId", "timestamp", "message", "attachment",
                 "lastPrompt", "leafUuid", "operation", "content", "aiTitle", "customTitle",

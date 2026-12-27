@@ -103,7 +103,11 @@ pub fn arguments(input: &Value) -> String {
 /// browser, or its argument. `output` is what an ended call answered.
 pub fn told(call: &ToolCall, output: Option<&str>, root: &Path) -> String {
     let step = browser_step::said(&call.name, &call.input, output);
-    step.unwrap_or_else(|| detail(&call.input, root))
+    // Codex names the file of a picture it drew itself, by a number.
+    let asked = call.input.get("prompt").and_then(Value::as_str);
+    let drawn = asked.filter(|_| call.name == "Draw");
+    step.or_else(|| drawn.map(|asked| first_line(asked).to_owned()))
+        .unwrap_or_else(|| detail(&call.input, root))
 }
 
 /// The argument shown after the tool name, e.g. `npm test` for Bash. Paths
@@ -276,6 +280,17 @@ mod tests {
         );
         assert_eq!(title("Bash"), "Bash");
         assert_eq!(title("mcp__odd"), "mcp__odd");
+    }
+
+    #[test]
+    fn a_drawing_is_told_by_what_was_asked_for() {
+        let call = ToolCall {
+            id: "1".to_owned(),
+            parent: None,
+            name: "Draw".to_owned(),
+            input: json!({ "file_path": "/codex/exec-1.png", "prompt": "A lantern\nby night" }),
+        };
+        assert_eq!(told(&call, None, Path::new("/work")), "A lantern");
     }
 
     #[test]

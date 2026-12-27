@@ -60,7 +60,7 @@ mod view {
             })
             .collect();
         let (drawn, failed) = (results[0], results[1]);
-        assert_eq!((drawn.0, drawn.2), ("A red square on a white wall", false));
+        assert_eq!((drawn.0, drawn.2), ("Drew the picture", false));
         assert_eq!(drawn.1[0].media_type, "image/png");
         assert_eq!(failed, ("The picture could not be drawn.", &[][..], true));
     }
