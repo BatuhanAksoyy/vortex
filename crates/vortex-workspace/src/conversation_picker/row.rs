@@ -1,6 +1,6 @@
 //! A conversation's row: whose it is, its name and what was found in it.
 
-use std::{collections::HashSet, path::Path, time::SystemTime};
+use std::{collections::HashSet, time::SystemTime};
 
 use gpui_kit::prelude::*;
 use gpui_kit::{
@@ -11,7 +11,10 @@ use gpui_kit::{
 use vortex_agent::PastSession;
 use vortex_chat::scale::ScaledText as _;
 
-use super::{ConversationPicker, menu};
+use super::{
+    ConversationPicker,
+    menu::{self, Held},
+};
 use crate::{
     harness_mark::harness_mark,
     session_list::{Elsewhere, stamp},
@@ -26,32 +29,23 @@ impl ConversationPicker {
         agents.len() > 1
     }
 
-    /// One held in a `worktree`, given by its folder and branch, says which.
-    pub(super) fn row(
-        &self,
-        session: &PastSession,
-        worktree: Option<(&Path, &str)>,
-        window: &Window,
-        cx: &Context<Self>,
-    ) -> AnyElement {
+    /// One held in a worktree says in which, by its branch.
+    pub(super) fn row(&self, held: &Held, window: &Window, cx: &Context<Self>) -> AnyElement {
+        let session = &held.session;
         let theme = cx.theme();
         let now = SystemTime::now();
         let current = self.current.as_deref() == Some(session.id.as_str());
         let running = self.sessions.read(cx).is_running(&session.id);
         let hover = theme.secondary.opacity(0.5);
-        let held = menu::Held {
-            session: session.clone(),
-            folder: worktree.map(|(folder, _)| folder.to_path_buf()),
-        };
         let aside = |text: String| div().flex_none().text_caption().child(text);
-        let branch = worktree.map(|(_, branch)| branch.to_owned());
-        let branch = branch.map(|branch| aside(branch).text_color(theme.muted_foreground));
+        let branch = held.branch().map(|branch| aside(branch.to_owned()));
+        let branch = branch.map(|it| it.text_color(theme.muted_foreground));
         let leaving = self.leaving(session, now);
         let leaving = leaving.map(|said| aside(said).text_color(theme.warning));
         let line = h_flex()
             .w_full()
             .gap_2()
-            .children(self.chosen_box(&held, cx))
+            .children(self.chosen_box(held, cx))
             .children(
                 self.several
                     .then(|| harness_mark("conversation-harness", session.agent, cx)),
@@ -90,8 +84,8 @@ impl ConversationPicker {
                 cx.listener(move |this, event, window, cx| this.click(&held, event, window, cx))
             })
             .child(line)
-            .children(self.told_in(session, cx))
-            .context_menu(menu::of(cx.weak_entity(), held))
+            .children(self.told_in(session, cx).or_else(|| self.apart(held, cx)))
+            .context_menu(menu::of(cx.weak_entity(), held.clone()))
             .into_any_element()
     }
 }

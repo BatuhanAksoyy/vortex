@@ -22,6 +22,8 @@ pub enum ChatPanelEvent {
     SplitDown,
     /// The session is to go on in another window.
     MoveTo(Destination),
+    /// The tab is to close and its conversation to be deleted.
+    CloseAndDelete,
     /// The other tabs of its group are to close.
     CloseOthers,
     /// The tabs of its project are to close.

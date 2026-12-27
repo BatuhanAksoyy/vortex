@@ -82,6 +82,12 @@ impl Workspace {
         }
     }
 
+    /// Reopens the conversation `id` no more: it was deleted.
+    pub(super) fn forget_closed(&mut self, id: &str) {
+        let closed = &mut self.tabs.closed;
+        closed.retain(|it| it.saved.session.as_deref() != Some(id));
+    }
+
     /// Opens the session closed last again, where its tab was.
     pub fn reopen_closed_session(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         while let Some(ClosedSession { saved, place }) = self.tabs.closed.pop() {

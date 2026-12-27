@@ -4,6 +4,8 @@
 //! but not saved go back to what is
 //! on disk.
 
+mod deleting;
+
 use gpui_kit::{
     AnyWindowHandle, App, AppContext as _, Context, Entity, Window,
     component::{TitleBar, WindowExt as _},

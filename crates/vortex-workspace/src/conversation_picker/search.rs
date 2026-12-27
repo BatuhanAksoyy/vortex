@@ -11,7 +11,7 @@ use gpui_kit::{
 use vortex_agent::{FoundSession, PastSession};
 use vortex_chat::{Backends, scale::ScaledText as _};
 
-use super::ConversationPicker;
+use super::{ConversationPicker, menu::Held};
 
 /// How long nothing is typed before the texts are read.
 const PAUSE: Duration = Duration::from_millis(300);
@@ -38,11 +38,13 @@ impl ConversationPicker {
         self.search.read(cx).value().trim().to_lowercase()
     }
 
-    /// Whether `words` are all in what `session`'s row names, or were said
+    /// Whether `words` are all in what the row of `held` names, or were said
     /// in it.
-    pub(super) fn matches(&self, session: &PastSession, branch: Option<&str>, words: &str) -> bool {
+    pub(super) fn matches(&self, held: &Held, words: &str) -> bool {
+        let session = &held.session;
         let harness = vortex_chat::agent_title(session.agent);
-        let named = format!("{} {harness} {}", session.title, branch.unwrap_or_default());
+        let branch = held.branch().unwrap_or_default();
+        let named = format!("{} {harness} {branch}", session.title);
         let named = named.to_lowercase();
         words.split_whitespace().all(|word| named.contains(word))
             || self.told.found.contains_key(&session.id)
@@ -88,9 +90,10 @@ impl ConversationPicker {
     /// The project's folder and those of its worktrees.
     fn folders(&self) -> Vec<PathBuf> {
         let mut folders = vec![self.project.clone()];
-        for kept in &self.kept {
-            if !folders.contains(&kept.folder) {
-                folders.push(kept.folder.clone());
+        let trees = self.kept.iter().filter_map(|kept| kept.worktree.as_ref());
+        for tree in trees {
+            if !folders.contains(&tree.folder) {
+                folders.push(tree.folder.clone());
             }
         }
         folders

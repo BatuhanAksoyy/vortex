@@ -4,49 +4,34 @@
 //! them itself, so they hold for every harness and no stored conversation
 //! is edited.
 
-use std::{
-    collections::HashMap,
-    path::{Path, PathBuf},
-};
+use std::{collections::HashMap, path::Path};
 
-use anyhow::Context as _;
 use vortex_agent::PastSession;
+
+use crate::kept_file::KeptFile;
 
 const FILE: &str = "session-names.json";
 
 #[derive(Default)]
 pub struct SessionNames {
-    path: Option<PathBuf>,
+    file: KeptFile,
     names: HashMap<String, String>,
 }
 
 impl SessionNames {
     /// The names kept in `dir`; none are kept without one.
     pub fn in_dir(dir: Option<&Path>) -> Self {
-        let path = dir.map(|dir| dir.join(FILE));
-        let names = path.as_deref().map_or_default(read);
-        Self { path, names }
+        let file = KeptFile::in_dir(dir, FILE);
+        let names = file.read();
+        Self { file, names }
     }
 
-    /// Names conversation `id` `name`. Written over what the file holds
-    /// now, as another window may have named one too.
+    /// Names conversation `id` `name`.
     pub fn set(&mut self, id: &str, name: &str) -> anyhow::Result<()> {
         self.names.insert(id.to_owned(), name.to_owned());
-        let Some(path) = &self.path else {
-            return Ok(());
-        };
-        let mut kept = read(path);
-        kept.insert(id.to_owned(), name.to_owned());
-        let text = serde_json::to_string_pretty(&kept)?;
-        if let Some(dir) = path.parent() {
-            std::fs::create_dir_all(dir)
-                .with_context(|| format!("cannot create {}", dir.display()))?;
-        }
-        // Renamed into place, so a crash never leaves half a file.
-        let partial = path.with_extension("json.part");
-        std::fs::write(&partial, text)
-            .and_then(|()| std::fs::rename(&partial, path))
-            .with_context(|| format!("cannot write {}", path.display()))
+        self.file.change(|kept: &mut HashMap<String, String>| {
+            kept.insert(id.to_owned(), name.to_owned());
+        })
     }
 
     pub fn get(&self, id: &str) -> Option<&str> {
@@ -61,14 +46,6 @@ impl SessionNames {
             }
         }
     }
-}
-
-/// A missing or damaged file names nothing: the harnesses' titles show.
-fn read(path: &Path) -> HashMap<String, String> {
-    std::fs::read_to_string(path)
-        .ok()
-        .and_then(|text| serde_json::from_str(&text).ok())
-        .unwrap_or_default()
 }
 
 #[cfg(test)]

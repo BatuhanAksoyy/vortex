@@ -51,6 +51,7 @@ impl Workspace {
     ) {
         match event {
             ChatPanelEvent::Close => self.ask_to_close_chat(panel, window, cx),
+            ChatPanelEvent::CloseAndDelete => Self::ask_to_close_and_delete(panel, window, cx),
             ChatPanelEvent::CloseOthers => self.ask_to_close_others(panel, window, cx),
             ChatPanelEvent::CloseProject => self.ask_to_close_project(panel, window, cx),
             ChatPanelEvent::MoveTo(to) => self.ask_to_move(panel, *to, window, cx),

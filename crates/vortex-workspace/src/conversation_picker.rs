@@ -3,11 +3,13 @@
 //! headings, searchable by name and by what was said. A click switches to
 //! one.
 
+mod archive;
 mod choosing;
 mod deleting;
 mod lifespan;
 mod menu;
 mod row;
+mod same_name;
 mod search;
 mod worktrees;
 
@@ -56,12 +58,16 @@ pub struct ConversationPicker {
     /// The folder whose conversations these are, and who holds them.
     project: PathBuf,
     backends: Option<Backends>,
-    kept: Vec<worktrees::Kept>,
+    /// Those held in the worktrees.
+    kept: Vec<menu::Held>,
     kept_load: Option<Task<()>>,
     told: search::Told,
     lifespans: Vec<lifespan::Of>,
     /// Those chosen to be deleted together, the last chosen last.
     chosen: Vec<String>,
+    /// Whether the archived ones show.
+    archived_shown: bool,
+    said: same_name::Said,
     /// Whether the rows say whose each is: more than one harness has some.
     several: bool,
     _subscriptions: [Subscription; 2],
@@ -81,6 +87,7 @@ impl ConversationPicker {
         let subscriptions = [
             cx.observe(&sessions, |this, _, cx| {
                 this.name_kept(cx);
+                this.tell_apart(cx);
                 cx.notify();
             }),
             cx.subscribe(&search, |this, _, event: &InputEvent, cx| {
@@ -103,6 +110,8 @@ impl ConversationPicker {
             told: search::Told::default(),
             lifespans: Vec::new(),
             chosen: Vec::new(),
+            archived_shown: false,
+            said: same_name::Said::default(),
             several: false,
             _subscriptions: subscriptions,
         }
@@ -113,6 +122,7 @@ impl ConversationPicker {
         self.backends = backends;
         self.read_worktrees(cx);
         self.read_lifespans(cx);
+        self.tell_apart(cx);
         self
     }
 
@@ -139,12 +149,13 @@ impl ConversationPicker {
     }
 
     fn pick(&mut self, held: &menu::Held, cx: &mut Context<Self>) {
+        self.bring_back(held, cx);
         if self.current.as_deref() == Some(held.session.id.as_str()) {
             cx.emit(ConversationPickerEvent::Close);
         } else {
             cx.emit(ConversationPickerEvent::Pick {
                 session: held.session.clone(),
-                worktree: held.folder.clone(),
+                worktree: held.worktree.as_ref().map(|tree| tree.folder.clone()),
             });
         }
     }
@@ -179,22 +190,24 @@ impl ConversationPicker {
     }
 
     /// The conversations matching the search, under their day headings;
-    /// those in worktrees come first.
+    /// those in worktrees come first, the archived ones last.
     fn rows(&self, window: &Window, cx: &Context<Self>) -> Vec<AnyElement> {
-        let words = self.sought(cx);
         let today = jiff::Zoned::now().date();
-        let mut shown = self.kept_rows(&words, window, cx);
+        let (listed, archived) = self.matching(cx);
+        let mut shown = Vec::new();
         let mut last_group = None;
-        let sessions = self.sessions.read(cx).sessions();
-        let matching = sessions.iter();
-        for session in matching.filter(|session| self.matches(session, None, &words)) {
-            let group = day_group(session.updated_at, today);
+        for held in &listed {
+            let group = match held.worktree {
+                Some(_) => "In worktrees",
+                None => day_group(held.session.updated_at, today),
+            };
             if last_group != Some(group) {
                 last_group = Some(group);
                 shown.push(heading(group, cx).into_any_element());
             }
-            shown.push(self.row(session, None, window, cx));
+            shown.push(self.row(held, window, cx));
         }
+        shown.extend(self.archived_rows(&archived, window, cx));
         shown
     }
 

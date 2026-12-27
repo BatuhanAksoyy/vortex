@@ -21,7 +21,7 @@ mod naming;
 pub use listing::{Listing, merged};
 pub use naming::ask as ask_name;
 
-use crate::session_names::SessionNames;
+use crate::{session_archive::SessionArchive, session_names::SessionNames};
 use vortex_chat::scale::ScaledText as _;
 
 pub enum SessionListEvent {
@@ -41,6 +41,7 @@ pub struct SessionList {
     unread: Vec<&'static str>,
     load: Option<Task<()>>,
     names: SessionNames,
+    archive: SessionArchive,
 }
 
 impl EventEmitter<SessionListEvent> for SessionList {}
@@ -53,9 +54,28 @@ impl SessionList {
         }
     }
 
-    /// Keeps the names given to conversations in `dir`.
-    pub fn keep_names_in(&mut self, dir: Option<&std::path::Path>) {
+    /// Keeps the names given to conversations, and which are archived, in
+    /// `dir`.
+    pub fn keep_in(&mut self, dir: Option<&std::path::Path>) {
         self.names = SessionNames::in_dir(dir);
+        self.archive = SessionArchive::in_dir(dir);
+    }
+
+    /// Whether the user put conversation `id` away. It is listed still.
+    pub fn is_archived(&self, id: &str) -> bool {
+        self.archive.holds(id)
+    }
+
+    /// Puts the conversations `ids` away, or when `away` is off, back.
+    pub fn archive(
+        &mut self,
+        ids: &[String],
+        away: bool,
+        cx: &mut Context<Self>,
+    ) -> anyhow::Result<()> {
+        self.archive.put(ids, away)?;
+        cx.notify();
+        Ok(())
     }
 
     /// Names conversation `id`, which shows in place of what the harness

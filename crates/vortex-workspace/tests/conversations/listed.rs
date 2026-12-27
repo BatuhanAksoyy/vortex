@@ -13,8 +13,15 @@ use crate::common::{Stored, click, labels, no_accounts, open_with, pick};
 
 /// What a conversation's menu offers, by its place.
 const RENAME: usize = 1;
-const SELECT: usize = 2;
-const DELETE: usize = 4;
+const ARCHIVE: usize = 2;
+const SELECT: usize = 3;
+const DELETE: usize = 5;
+
+const REOPEN: &str = if cfg!(target_os = "macos") {
+    "cmd-shift-t"
+} else {
+    "ctrl-shift-t"
+};
 
 fn choose(cx: &mut TestAppContext, window: AnyWindowHandle, row: &'static str, item: usize) {
     cx.update_window(window, |_, window, cx| {
@@ -151,6 +158,73 @@ fn the_list_says_when_a_harness_deletes_and_has_it_keep_longer(cx: &mut TestAppC
     click(cx, window, "conversations-keep");
     assert_eq!(told(&backend), ["cleanupPeriodDays 365"]);
     assert_eq!(labels(cx, window, NOTE), 0);
+}
+
+#[gpui_kit::test]
+fn an_archived_conversation_leaves_the_list_until_it_is_opened(cx: &mut TestAppContext) {
+    let window = open(cx, Stored::default());
+    click(cx, window, "chat-title");
+    assert!(!has(cx, window, "conversations-archived"));
+    choose(cx, window, "conversation-s-old", ARCHIVE);
+    choose(cx, window, "conversation-s-named", SELECT);
+    click(cx, window, "conversations-archive");
+    assert_eq!(labels(cx, window, "Archived (2)"), 1);
+    assert!(!has(cx, window, "conversation-s-old"));
+    choose(cx, window, "conversation-s-busy", ARCHIVE);
+    assert!(has(cx, window, "conversation-s-busy"), "open elsewhere");
+
+    // Shown on asking, and found by a search.
+    click(cx, window, "conversations-archived");
+    assert!(has(cx, window, "conversation-s-old"));
+    choose(cx, window, "conversation-s-named", ARCHIVE);
+    assert_eq!(labels(cx, window, "Archived (1)"), 1, "back in the list");
+    click(cx, window, "conversations-archived");
+    click(cx, window, "conversations-search");
+    cx.update_window(window, |_, window, cx| window.input("plan", cx))
+        .expect("window");
+    cx.run_until_parked();
+    click(cx, window, "conversation-s-old");
+    click(cx, window, "chat-title");
+    assert!(has(cx, window, "conversation-s-old"), "opened, it is back");
+    assert!(!has(cx, window, "conversations-archived"));
+}
+
+#[gpui_kit::test]
+fn rows_of_the_same_name_say_what_was_said_last(cx: &mut TestAppContext) {
+    let window = open(cx, Stored::default());
+    click(cx, window, "chat-title");
+    assert_eq!(count(cx, window, "conversation-apart"), 0);
+    choose(cx, window, "conversation-s-old", RENAME);
+    cx.update_window(window, |_, window, cx| {
+        window.render_frame(cx);
+        window.input("Ship v2", cx);
+        window.press("enter", cx);
+    })
+    .expect("window");
+    cx.run_until_parked();
+    assert_eq!(count(cx, window, "conversation-apart"), 2);
+    assert_eq!(labels(cx, window, "1 message · Plan the release"), 1);
+}
+
+#[gpui_kit::test]
+fn a_tab_closes_and_its_conversation_is_deleted_in_one_step(cx: &mut TestAppContext) {
+    const CLOSE_AND_DELETE: usize = 13;
+    let backend = Stored::default();
+    let window = open(cx, backend.clone());
+    click(cx, window, "chat-title");
+    click(cx, window, "conversation-s-old");
+    choose(cx, window, "chat-tab-title", CLOSE_AND_DELETE);
+    assert!(told(&backend).is_empty(), "it asks");
+    click(cx, window, "ok");
+    assert_eq!(count(cx, window, "chat"), 0);
+    assert_eq!(told(&backend), ["delete s-old"]);
+    cx.update_window(window, |_, window, cx| {
+        window.render_frame(cx);
+        window.press(REOPEN, cx);
+    })
+    .expect("window");
+    cx.run_until_parked();
+    assert_eq!(count(cx, window, "chat"), 0, "nothing to reopen");
 }
 
 /// Another harness, with one conversation of its own.

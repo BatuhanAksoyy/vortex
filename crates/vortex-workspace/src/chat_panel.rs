@@ -302,6 +302,13 @@ impl ChatPanel {
         terminals.map_or(0, |(tabs, _)| tabs.read(cx).busy(cx))
     }
 
+    /// What would delete the conversation, once something was said in it.
+    pub fn deletion(&self, cx: &App) -> Option<vortex_agent::Deletion> {
+        let chat = self.chat.read(cx);
+        let id = chat.session_id().filter(|_| !chat.is_blank())?;
+        crate::deleting::deletion(chat.backends()?, chat.agent_name(), chat.cwd(), id)
+    }
+
     fn close_button(cx: &Context<Self>) -> Button {
         Button::new("chat-close")
             .ghost()

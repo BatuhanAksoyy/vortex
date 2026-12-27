@@ -1,4 +1,4 @@
-//! Choosing several conversations to delete at once: with a click while the
+//! Choosing several conversations to delete or archive at once: with a click while the
 //! platform's key or Shift is held, or "Select" in a row's menu.
 
 use gpui_kit::prelude::*;
@@ -35,13 +35,12 @@ impl ConversationPicker {
         }
     }
 
-    /// Chooses a conversation, or no longer; one that cannot be deleted says
-    /// why.
+    /// Chooses a conversation, or no longer; one in use says why not.
     pub(super) fn choose(&mut self, held: &Held, window: &mut Window, cx: &mut Context<Self>) {
         let id = &held.session.id;
         if let Some(at) = self.chosen.iter().position(|chosen| chosen == id) {
             self.chosen.remove(at);
-        } else if let Some(why) = self.kept_from_deleting(held, cx) {
+        } else if let Some(why) = self.in_use(held, cx) {
             window.push_notification(Notification::info(why), cx);
         } else {
             self.chosen.push(id.clone());
@@ -58,29 +57,11 @@ impl ConversationPicker {
         let from = from.unwrap_or(to);
         for held in &shown[from.min(to)..=from.max(to)] {
             let id = &held.session.id;
-            if !self.chosen.contains(id) && self.kept_from_deleting(held, cx).is_none() {
+            if !self.chosen.contains(id) && self.in_use(held, cx).is_none() {
                 self.chosen.push(id.clone());
             }
         }
         cx.notify();
-    }
-
-    /// The conversations that match the search, as listed.
-    fn shown(&self, cx: &App) -> Vec<Held> {
-        let words = self.sought(cx);
-        let kept = self.kept.iter();
-        let kept = kept.filter(|kept| self.matches(&kept.session, Some(&kept.branch), &words));
-        let kept = kept.map(|kept| Held {
-            session: kept.session.clone(),
-            folder: Some(kept.folder.clone()),
-        });
-        let own = self.sessions.read(cx).sessions().iter();
-        let own = own.filter(|session| self.matches(session, None, &words));
-        let own = own.map(|session| Held {
-            session: session.clone(),
-            folder: None,
-        });
-        kept.chain(own).collect()
     }
 
     pub(super) fn choose_none(&mut self, cx: &mut Context<Self>) {
@@ -95,13 +76,24 @@ impl ConversationPicker {
             // Without a handler of its own: the row takes the click.
             Checkbox::new(SharedString::from(format!("conversation-chosen-{id}")))
                 .checked(self.chosen.contains(id))
-                .disabled(self.kept_from_deleting(held, cx).is_some())
+                .disabled(self.in_use(held, cx).is_some())
         })
+    }
+
+    /// Those chosen, as listed.
+    fn all_chosen(&self, cx: &App) -> Vec<Held> {
+        let mut chosen = self.shown(cx);
+        chosen.retain(|held| self.chosen.contains(&held.session.id));
+        chosen
     }
 
     /// How many are chosen, and what can be done with them.
     pub(super) fn chosen_bar(&self, cx: &Context<Self>) -> Option<impl IntoElement + use<>> {
         let theme = cx.theme();
+        let archived = self
+            .all_chosen(cx)
+            .iter()
+            .all(|held| self.is_archived(held, cx));
         let count = match self.chosen.len() {
             0 => return None,
             1 => "1 conversation selected".to_owned(),
@@ -126,14 +118,21 @@ impl ConversationPicker {
                     .on_click(cx.listener(|this, _, _, cx| this.choose_none(cx))),
             )
             .child(
+                Button::new("conversations-archive")
+                    .outline()
+                    .small()
+                    .label(if archived { "Unarchive" } else { "Archive" })
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.archive(this.all_chosen(cx), !archived, window, cx);
+                    })),
+            )
+            .child(
                 Button::new("conversations-delete")
                     .danger()
                     .small()
                     .label("Delete…")
                     .on_click(cx.listener(|this, _, window, cx| {
-                        let mut chosen = this.shown(cx);
-                        chosen.retain(|held| this.chosen.contains(&held.session.id));
-                        this.ask_delete(chosen, window, cx);
+                        this.ask_delete(this.all_chosen(cx), window, cx);
                     })),
             );
         Some(bar)

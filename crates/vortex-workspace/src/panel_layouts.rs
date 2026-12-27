@@ -2,15 +2,14 @@
 //! which are open, on which page and how large. Where each panel sits stays
 //! as the settings say, and the sessions are not part of it.
 
-use std::{
-    collections::BTreeMap,
-    path::{Path, PathBuf},
-};
+use std::{collections::BTreeMap, path::Path};
 
-use anyhow::Context as _;
 use serde::{Deserialize, Serialize};
 
-use crate::side_panel::{Aside, Page, SidePanel};
+use crate::{
+    kept_file::KeptFile,
+    side_panel::{Aside, Page, SidePanel},
+};
 
 /// How much of the window a page to review takes.
 const REVIEW_SHARE: f32 = 0.62;
@@ -66,20 +65,18 @@ impl Ready {
 }
 
 /// The user's own layouts, by name.
-pub struct PanelLayouts(PathBuf);
+pub struct PanelLayouts(KeptFile);
 
 impl PanelLayouts {
     /// Kept in the data folder `dir`.
     pub fn in_folder(dir: &Path) -> Self {
-        Self(dir.join("panel-layouts.json"))
+        Self(KeptFile::in_dir(Some(dir), "panel-layouts.json"))
     }
 
     /// Read each time, as every window changes the same ones; a missing or
     /// damaged file has none.
     pub fn read(&self) -> BTreeMap<String, Arrangement> {
-        let text = std::fs::read_to_string(&self.0).ok();
-        let kept = text.and_then(|text| serde_json::from_str(&text).ok());
-        kept.unwrap_or_default()
+        self.0.read()
     }
 
     /// Keeps `arrangement` as `name`, in place of the one that had it.
@@ -92,20 +89,15 @@ impl PanelLayouts {
                 "{taken} is one of Vortex's own layouts."
             );
         }
-        let mut kept = self.read();
-        kept.insert(name.to_owned(), arrangement);
-        self.write(&kept)
+        self.0.change(|kept: &mut BTreeMap<String, Arrangement>| {
+            kept.insert(name.to_owned(), arrangement);
+        })
     }
 
     pub fn delete(&self, name: &str) -> anyhow::Result<()> {
-        let mut kept = self.read();
-        kept.remove(name);
-        self.write(&kept)
-    }
-
-    fn write(&self, kept: &BTreeMap<String, Arrangement>) -> anyhow::Result<()> {
-        std::fs::write(&self.0, serde_json::to_string_pretty(kept)?)
-            .with_context(|| format!("cannot write {}", self.0.display()))
+        self.0.change(|kept: &mut BTreeMap<String, Arrangement>| {
+            kept.remove(name);
+        })
     }
 }
 

@@ -47,7 +47,7 @@ impl Workspace {
         let data_dir = self.data_dir.clone();
         project.update(cx, |project, cx| {
             project.sessions().update(cx, |sessions, _| {
-                sessions.keep_names_in(data_dir.as_deref());
+                sessions.keep_in(data_dir.as_deref());
             });
             if let Some(data) = &data_dir {
                 project.keep_files_in(data, window, cx);

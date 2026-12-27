@@ -71,7 +71,15 @@ pub(super) fn build(
         Some(project) => menu.item(rename(id.clone(), project, chat.clone())),
         None => menu,
     };
-    menu.item(copy_id(id))
+    let menu = menu.item(copy_id(id));
+    if panel
+        .upgrade()
+        .is_some_and(|panel| panel.read(cx).deletion(cx).is_some())
+    {
+        menu.item(item("Close and Delete…", ChatPanelEvent::CloseAndDelete))
+    } else {
+        menu
+    }
 }
 
 fn close_all(panel: &WeakEntity<ChatPanel>, cx: &App) -> Option<PopupMenuItem> {
