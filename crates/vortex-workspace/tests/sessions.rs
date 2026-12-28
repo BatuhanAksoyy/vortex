@@ -17,6 +17,7 @@ mod sessions {
     mod marks;
     mod news;
     mod shown_by_agent;
+    mod tab_press;
     mod tabs;
 
     fn open(cx: &mut TestAppContext, backend: Stored) -> AnyWindowHandle {

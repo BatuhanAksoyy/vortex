@@ -166,8 +166,10 @@ impl Workspace {
         }
     }
 
-    /// Shows `panel`'s tab and focuses its chat.
-    pub(crate) fn show_chat_panel(
+    /// Makes `panel` the chat the user is in, with its tab the one shown.
+    /// Both at once: what else the window shows follows the chat, and may
+    /// move the tabs from under a click that was still to choose one.
+    pub(super) fn go_to_chat(
         &mut self,
         panel: &Entity<ChatPanel>,
         window: &mut Window,
@@ -177,6 +179,16 @@ impl Workspace {
         self.dock
             .update(cx, |dock, cx| dock.select_panel(id, window, cx));
         self.activate(Some(panel.clone()), window, cx);
+    }
+
+    /// Shows `panel`'s tab and focuses its chat.
+    pub(crate) fn show_chat_panel(
+        &mut self,
+        panel: &Entity<ChatPanel>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.go_to_chat(panel, window, cx);
         self.focus_active_chat(window, cx);
     }
 

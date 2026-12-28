@@ -269,10 +269,7 @@ impl Workspace {
         let number = number.unwrap_or_default();
         let sent = chat.update(cx, |chat, cx| chat.begin(message, window, cx));
         if let Some(before) = before {
-            let id = PanelId::from(before.entity_id());
-            self.dock
-                .update(cx, |dock, cx| dock.select_panel(id, window, cx));
-            self.activate(Some(before), window, cx);
+            self.go_to_chat(&before, window, cx);
         }
         let folder = project.read(cx).root().display();
         if sent {

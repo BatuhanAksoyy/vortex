@@ -19,10 +19,12 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.keep_from_chat_panel(panel, event, window, cx) {
+        if self.keep_from_chat_panel(panel, event, window, cx)
+            || self.on_leaving(panel, event, window, cx)
+        {
             return;
         }
-        self.activate(Some(panel.clone()), window, cx);
+        self.go_to_chat(panel, window, cx);
         if let Some(place) = place_of(event) {
             let chat = self.add_beside(panel, place, window, cx);
             focus(&chat, window, cx);
@@ -37,26 +39,29 @@ impl Workspace {
             ChatPanelEvent::BrowseProjects => self.prompt_open_folder(window, cx),
             ChatPanelEvent::NewWorktree => self.new_worktree_chat(panel, window, cx),
             ChatPanelEvent::NewWorktreeFrom => Self::ask_worktree(panel, window, cx),
-            _ => self.on_leaving(panel, event, window, cx),
+            _ => {}
         }
     }
 
-    /// The tabs that are to close, or to go on in another window.
+    /// The tabs that are to close, or to go on in another window; `false`
+    /// for what the user stays in this one for. They may be behind others,
+    /// and stay there while the user is asked.
     fn on_leaving(
         &mut self,
         panel: &Entity<ChatPanel>,
         event: &ChatPanelEvent,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) {
+    ) -> bool {
         match event {
             ChatPanelEvent::Close => self.ask_to_close_chat(panel, window, cx),
             ChatPanelEvent::CloseAndDelete => Self::ask_to_close_and_delete(panel, window, cx),
             ChatPanelEvent::CloseOthers => self.ask_to_close_others(panel, window, cx),
             ChatPanelEvent::CloseProject => self.ask_to_close_project(panel, window, cx),
             ChatPanelEvent::MoveTo(to) => self.ask_to_move(panel, *to, window, cx),
-            _ => {}
+            _ => return false,
         }
+        true
     }
 
     /// Takes in what a chat panel reports without being worked in; `false`
