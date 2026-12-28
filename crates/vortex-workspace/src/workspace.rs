@@ -66,8 +66,8 @@ mod side;
 mod side_view;
 mod splitting;
 mod starting;
+mod strips;
 mod switcher;
-mod tab_widths;
 mod tabs;
 mod terminals;
 mod title;
@@ -179,7 +179,7 @@ impl Workspace {
         crate::windows::track(window, cx);
         let processes = Processes::shared(cx);
         let meter = cx.new(|cx| ProcessMeter::all(processes.clone(), cx));
-        let dock = chats::new_dock(window, cx);
+        let dock = strips::new_dock(window, cx);
         let mut subscriptions = vec![
             Self::watch_meter(&meter, window, cx),
             Self::watch_dock(&dock, window, cx),

@@ -46,6 +46,7 @@ mod settings_page;
 mod shortcuts_page;
 mod side_panel;
 mod still;
+mod tab_strip;
 mod tab_width;
 mod terminal;
 mod updates;

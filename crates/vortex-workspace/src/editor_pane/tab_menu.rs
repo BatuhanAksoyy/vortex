@@ -4,10 +4,11 @@ use std::path::Path;
 
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    App, ClipboardItem, Context, Entity, MouseButton, MouseDownEvent, WeakEntity, Window,
+    AnyElement, App, ClipboardItem, Context, Entity, MouseButton, MouseDownEvent, WeakEntity,
+    Window,
     component::{
         menu::{ContextMenuExt as _, PopupMenu, PopupMenuItem},
-        tab::{Tab, TabBar},
+        tab::Tab,
     },
     div,
 };
@@ -29,7 +30,7 @@ pub(super) fn marking(tab: Tab, document: &Entity<Document>, cx: &Context<Editor
 
 /// `bar` with the menu of the tab right-clicked in it, and none beside the
 /// tabs.
-pub(super) fn strip(bar: TabBar, cx: &Context<EditorPane>) -> impl IntoElement + use<> {
+pub(super) fn strip(bar: AnyElement, cx: &Context<EditorPane>) -> impl IntoElement + use<> {
     let pane = cx.entity().downgrade();
     div()
         .id("editor-tab-strip")

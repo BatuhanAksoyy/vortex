@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    Anchor, App, Context, SharedString, TestSupportExt as _, WeakEntity,
+    Anchor, App, Context, Entity, WeakEntity,
     component::{
         ActiveTheme as _, Icon,
         button::{Button, ButtonVariants as _},
@@ -19,24 +19,16 @@ use vortex_chat::scale::{ScaledButton as _, ScaledIcon as _};
 
 use super::Workspace;
 use crate::{
-    chat_panel::{ChatPanel, Mark},
-    menu_label::truncated,
+    chat_panel::{ChatPanel, session_item},
+    menu_label::{listing, truncated},
     project::folder_name,
 };
 
 const MENU_WIDTH: f32 = 280.;
 /// Recent folders past this many are left to the projects page.
 const RECENT_SHOWN: usize = 8;
-/// Sessions and folders past this many make the menu scroll.
-const SCROLLED_PAST: usize = 14;
-
-/// A session as the menu lists it.
-struct Shown {
-    panel: WeakEntity<ChatPanel>,
-    label: SharedString,
-    active: bool,
-    mark: Option<Mark>,
-}
+/// The menu's rows beside the sessions and folders.
+const OTHER_ROWS: usize = 6;
 
 impl Workspace {
     /// The folders the switcher lists: the latest, and the one chats
@@ -50,27 +42,15 @@ impl Workspace {
     }
 
     /// Those that wait for the user first.
-    fn sessions_shown(&self, cx: &App) -> Vec<Shown> {
-        let mut sessions: Vec<Shown> = self
-            .chats
-            .iter()
-            .map(|tab| {
-                let panel = tab.panel.read(cx);
-                let title = panel.chat().read(cx).title().unwrap_or("New session");
-                Shown {
-                    panel: tab.panel.downgrade(),
-                    label: format!("{} · {title}", panel.project().read(cx).name()).into(),
-                    active: self.active_chat.as_ref() == Some(&tab.panel),
-                    mark: panel.mark_shown(cx),
-                }
-            })
-            .collect();
-        sessions.sort_by_key(|shown| shown.mark != Some(Mark::Waiting));
+    fn sessions_to_list(&self, cx: &App) -> Vec<Entity<ChatPanel>> {
+        let sessions = self.chats.iter().map(|tab| tab.panel.clone());
+        let mut sessions: Vec<_> = sessions.collect();
+        sessions.sort_by_key(|panel| !panel.read(cx).is_waiting(cx));
         sessions
     }
 
     pub(super) fn render_switcher(&self, name: String, cx: &Context<Self>) -> impl IntoElement {
-        let sessions = self.sessions_shown(cx);
+        let sessions = self.sessions_to_list(cx);
         let recent = self.switcher_folders();
         let view = cx.entity().downgrade();
         Button::new("window-switcher")
@@ -96,17 +76,11 @@ impl Workspace {
                     .child(div().min_w_0().truncate().child(name))
                     .child(Icon::new(gpui_kit::assets::IconName::ChevronDown).in_row()),
             )
-            .dropdown_menu_with_anchor(Anchor::TopLeft, move |menu, _, _| {
-                let menu = menu.min_w(px(MENU_WIDTH));
-                // Scrolled only when it cannot fit: a menu that fits, near
-                // the limit, would otherwise scroll by a few pixels.
-                let menu = if sessions.len() + recent.len() > SCROLLED_PAST {
-                    menu.max_h(px(560.)).scrollable(true)
-                } else {
-                    menu
-                };
-                let menu = sessions.iter().fold(menu.label("Sessions"), |menu, shown| {
-                    menu.item(session_item(shown, &view))
+            .dropdown_menu_with_anchor(Anchor::TopLeft, move |menu, _, cx| {
+                let rows = sessions.len() + recent.len() + OTHER_ROWS;
+                let menu = listing(menu.min_w(px(MENU_WIDTH)), rows);
+                let menu = sessions.iter().fold(menu.label("Sessions"), |menu, panel| {
+                    menu.item(session_item(panel, true, cx))
                 });
                 let menu = recent
                     .iter()
@@ -141,30 +115,6 @@ pub(super) fn waiting_button(count: usize, cx: &Context<Workspace>) -> Option<Bu
             .tooltip("Go to the next session waiting for you")
             .on_click(cx.listener(|this, _, window, cx| this.next_waiting_session(window, cx))),
     )
-}
-
-fn session_item(shown: &Shown, view: &WeakEntity<Workspace>) -> PopupMenuItem {
-    let (panel, view) = (shown.panel.clone(), view.clone());
-    let (label, mark) = (truncated(shown.label.clone()), shown.mark);
-    let row = move |window: &mut gpui_kit::Window, cx: &mut gpui_kit::App| {
-        let mark = mark.map(|mark| {
-            div()
-                .id(mark.says())
-                .test_support()
-                .aria_label(mark.says())
-                .child(mark.icon(cx))
-        });
-        let row = h_flex().w_full().gap_2().justify_between();
-        row.child(label(window, cx)).children(mark)
-    };
-    PopupMenuItem::element(row)
-        .checked(shown.active)
-        .on_click(move |_, window, cx| {
-            let Some(panel) = panel.upgrade() else {
-                return;
-            };
-            let _ = view.update(cx, |this, cx| this.show_chat_panel(&panel, window, cx));
-        })
 }
 
 fn folder_item(folder: &Path, view: &WeakEntity<Workspace>) -> PopupMenuItem {

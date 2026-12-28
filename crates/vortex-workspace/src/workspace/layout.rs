@@ -271,18 +271,16 @@ impl Workspace {
                     .collect(),
             },
             PaneRef::Tabs { panels, active_ix } => {
-                let displayed = panels
-                    .get(active_ix)
-                    .and_then(|id| self.saved_chat_in(*id, cx));
-                let chats: Vec<SavedChat> = panels
-                    .iter()
-                    .filter_map(|id| self.saved_chat_in(*id, cx))
-                    .collect();
-                let active = chats
-                    .iter()
-                    .position(|saved| Some(saved) == displayed.as_ref())
-                    .unwrap_or_default();
-                Pane::Tabs { active, chats }
+                let kept = panels.iter().enumerate();
+                let (places, chats): (Vec<usize>, Vec<SavedChat>) = kept
+                    .filter_map(|(ix, id)| Some((ix, self.saved_chat_in(*id, cx)?)))
+                    .unzip();
+                // By its place: new sessions all look the same.
+                let active = places.iter().position(|ix| *ix == active_ix);
+                Pane::Tabs {
+                    active: active.unwrap_or_default(),
+                    chats,
+                }
             }
         }
     }

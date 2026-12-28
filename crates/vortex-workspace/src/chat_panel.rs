@@ -6,6 +6,7 @@ mod event;
 mod mark;
 mod phone;
 mod pickers;
+mod session_item;
 mod settings;
 mod tab_actions;
 mod terminal_under;
@@ -36,7 +37,8 @@ mod tab_menu;
 
 pub use event::ChatPanelEvent;
 pub(crate) use mark::Mark;
-pub(crate) use title::{Among, tab_title};
+pub(crate) use session_item::session_item;
+pub(crate) use title::{Among, Strip, tab_title};
 pub use turn_commit::others::Uncommitted;
 
 use crate::{

@@ -19,6 +19,7 @@ mod replacing;
 mod room;
 mod saving;
 mod status;
+mod strip;
 mod tab_menu;
 mod tab_names;
 mod tabbing;
@@ -30,22 +31,13 @@ use std::path::{Path, PathBuf};
 
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    Context, Entity, EventEmitter, FocusHandle, Focusable, MouseButton, ScrollHandle, SharedString,
-    Subscription, TestSupportExt, Window,
-    assets::IconName as Lucide,
-    base::Selectable as _,
-    component::{
-        ActiveTheme, Disableable as _, IconName,
-        button::{Button, ButtonVariants},
-        h_flex,
-        tab::{Tab, TabBar},
-        v_flex,
-    },
+    Context, Entity, EventEmitter, FocusHandle, Focusable, Subscription, TestSupportExt, Window,
+    component::{ActiveTheme, v_flex},
     div,
 };
-use vortex_chat::scale::ScaledButton as _;
 
-use crate::file_icon;
+use crate::tab_strip::TabStrip;
+
 pub use document::Document;
 pub use kept_tabs::{KeptTabs, open_kept};
 pub use opening::{Request, Spot};
@@ -102,8 +94,7 @@ pub struct EditorPane {
     next_id: u64,
     /// The file whose tab was right-clicked, until its menu is built.
     menu_for: Option<Entity<Document>>,
-    /// Brings the active tab into view.
-    tab_scroll: ScrollHandle,
+    strip: TabStrip,
     focus_handle: FocusHandle,
     tabbing: tabbing::Tabbing,
     /// The files closed here, the latest last, each where its cursor was.
@@ -118,7 +109,7 @@ impl EditorPane {
             active: None,
             next_id: 0,
             menu_for: None,
-            tab_scroll: ScrollHandle::new(),
+            strip: TabStrip::default(),
             focus_handle: cx.focus_handle(),
             tabbing: tabbing::Tabbing::follow(cx),
             closed: Vec::new(),
@@ -169,7 +160,7 @@ impl EditorPane {
                 .update(cx, |document, cx| document.focus(window, cx));
         }
         self.active = Some(ix);
-        self.tab_scroll.scroll_to_item(ix);
+        self.strip.reveal(ix);
         cx.notify();
     }
 
@@ -253,65 +244,6 @@ impl EditorPane {
             document.update(cx, |document, cx| document.apply_settings(window, cx));
         }
     }
-
-    fn render_tabs(&self, cx: &mut Context<Self>) -> TabBar {
-        let folders = self.tab_folders(cx).into_iter();
-        let tabs = self.tabs.iter().zip(folders);
-        let tabs: Vec<Tab> = tabs
-            .map(|(tab, folder)| render_tab(tab, folder, cx))
-            .collect();
-        TabBar::new("editor-tabs")
-            .track_scroll(&self.tab_scroll)
-            .when_some(self.active, TabBar::selected_index)
-            .on_click(cx.listener(|this, ix: &usize, window, cx| this.activate(*ix, window, cx)))
-            .children(tabs)
-            .suffix(
-                h_flex()
-                    .px_2()
-                    .gap_1()
-                    .children(self.preview_button(cx))
-                    .child(self.changes_button(cx)),
-            )
-    }
-
-    fn preview_button(&self, cx: &Context<Self>) -> Option<impl IntoElement + use<>> {
-        let document = self.active_document()?.read(cx);
-        if !document.is_rendered() {
-            return None;
-        }
-        let shown = document.shows_preview();
-        let tooltip = if shown {
-            "Show the source"
-        } else {
-            "Open preview"
-        };
-        Some(
-            Button::new("editor-toggle-preview")
-                .ghost()
-                .control_icon(Lucide::BookOpen)
-                .selected(shown)
-                .tooltip(tooltip)
-                .on_click(cx.listener(|this, _, window, cx| this.toggle_preview(window, cx))),
-        )
-    }
-
-    fn changes_button(&self, cx: &Context<Self>) -> impl IntoElement + use<> {
-        let document = self.active_document().map(|document| document.read(cx));
-        let changed = document.is_some_and(Document::is_changed);
-        let shown = document.is_some_and(Document::shows_changes);
-        let tooltip = match (changed, shown) {
-            (false, _) => "No changes since the last commit",
-            (true, false) => "Show changes since the last commit",
-            (true, true) => "Show the file",
-        };
-        Button::new("editor-toggle-changes")
-            .ghost()
-            .control_icon(Lucide::FileDiff)
-            .selected(shown)
-            .disabled(!changed)
-            .tooltip(tooltip)
-            .on_click(cx.listener(|this, _, window, cx| this.toggle_changes(window, cx)))
-    }
 }
 
 /// Where `path` is after `from`, it or a folder above it, became `to`.
@@ -322,39 +254,6 @@ fn renamed_path(path: &Path, from: &Path, to: &Path) -> Option<PathBuf> {
         return Some(to.to_path_buf());
     }
     Some(to.join(inside))
-}
-
-fn render_tab(tab: &EditorTab, folder: Option<String>, cx: &Context<EditorPane>) -> Tab {
-    let read = tab.document.read(cx);
-    let mark = if read.is_dirty() { "● " } else { "" };
-    let gone = if read.is_gone() { " (deleted)" } else { "" };
-    let title = SharedString::from(format!("{mark}{}{gone}", read.title()));
-    let icon = file_icon::file(read.title(), cx);
-    let closed = tab.document.clone();
-    let middle = closed.clone();
-    tab_menu::marking(Tab::new(), &tab.document, cx)
-        .on_mouse_up(
-            MouseButton::Middle,
-            cx.listener(move |this, _, window, cx| this.close(&middle, window, cx)),
-        )
-        .label(title)
-        .children(folder.map(|folder| {
-            div()
-                .pl_1p5()
-                .text_xs()
-                .text_color(cx.theme().muted_foreground)
-                .child(folder)
-        }))
-        .prefix(div().pl_2().child(icon))
-        .suffix(
-            Button::new(("close-editor-tab", tab.id))
-                .ghost()
-                .row_icon(IconName::Close)
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    cx.stop_propagation();
-                    this.close(&closed, window, cx);
-                })),
-        )
 }
 
 impl Focusable for EditorPane {
@@ -383,7 +282,7 @@ impl Render for EditorPane {
             .size_full()
             .bg(cx.theme().background)
             .when(!self.tabs.is_empty(), |this| {
-                this.child(tab_menu::strip(self.render_tabs(cx), cx))
+                this.child(self.render_strip(cx))
             })
             .child(
                 div()

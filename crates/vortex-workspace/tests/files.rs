@@ -16,6 +16,7 @@ mod files {
     mod kept;
     mod keyboard;
     mod lines;
+    mod many_files;
     mod outside_changes;
     mod tree;
     mod unsaved;

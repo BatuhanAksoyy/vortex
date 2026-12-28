@@ -2,10 +2,12 @@
 //! the user is in, each is a button that changes it; on any other, a click
 //! only goes to the chat.
 
+use std::rc::Rc;
+
 use gpui_kit::prelude::*;
 use gpui_kit::{
     AnyElement, App, Context, Div, Focusable as _, MouseButton, MouseDownEvent, Pixels,
-    SharedString, TestSupportExt as _, Window,
+    SharedString, TestSupportExt as _, WeakEntity, Window,
     component::{
         ActiveTheme as _, ElementExt as _, Icon, Sizable as _, h_flex, menu::ContextMenuExt as _,
         tooltip::Tooltip,
@@ -41,28 +43,16 @@ pub(super) enum Front {
     Pressed,
 }
 
-/// What the mouse does with the tab.
-#[derive(Clone, Copy, Default, PartialEq, Eq)]
-enum Hold {
-    #[default]
-    No,
-    /// It went down on the tab and has not come up since.
-    Pressed,
-    Dragged,
-}
-
 /// How a chat's tab stands among the others.
 #[derive(Default)]
 pub(super) struct Tab {
     /// Whether this is the chat the user is in.
     pub front: Front,
     pub among: Among,
-    /// The same for every tab of its strip, so all of them fit while they
-    /// can; `None` until they are laid out.
-    pub width: Option<Pixels>,
+    /// The strip it stands in; `None` until it is laid out.
+    pub strip: Option<Strip>,
     /// How wide the chat is, as is the strip of tabs over it.
     chat_width: Pixels,
-    hold: Hold,
 }
 
 /// What a tab has in common with the others of its window.
@@ -77,8 +67,20 @@ pub struct Among {
     pub several_harnesses: bool,
 }
 
+/// The strip of tabs a chat's own stands in.
+#[derive(Clone, PartialEq)]
+pub struct Strip {
+    /// How wide each tab's name is: the same for all, so that they fit while
+    /// they can.
+    pub name: Pixels,
+    /// The strip's tabs in their order, once some are out of sight.
+    pub crowd: Option<Rc<[WeakEntity<ChatPanel>]>>,
+}
+
 /// Narrower, a tab names only the conversation.
 const NARROW: f32 = 180.;
+/// Narrower, a tab leaves the whole of its room to the name.
+const TIGHT: f32 = 120.;
 
 /// Shrunk along with a long name beside it, a project's name of so few
 /// characters would be nothing but dots.
@@ -103,22 +105,11 @@ impl ChatPanel {
         }
     }
 
-    pub fn set_tab_width(&mut self, width: Pixels, cx: &mut Context<Self>) {
-        if self.tab.width != Some(width) {
-            self.tab.width = Some(width);
+    pub fn set_strip(&mut self, strip: &Strip, cx: &mut Context<Self>) {
+        if self.tab.strip.as_ref() != Some(strip) {
+            self.tab.strip = Some(strip.clone());
             cx.notify();
         }
-    }
-
-    /// Whether what is drawn is the tab at the pointer that drags it: a
-    /// small box of its own, with room for one name.
-    fn is_drag_image(&mut self, cx: &App) -> bool {
-        // The drag is set aside while its image is drawn, and only then.
-        let dragging = cx.has_active_drag();
-        if dragging && self.tab.hold == Hold::Pressed {
-            self.tab.hold = Hold::Dragged;
-        }
-        self.tab.hold == Hold::Dragged && !dragging
     }
 
     /// How wide the chat was drawn last.
@@ -161,25 +152,23 @@ impl ChatPanel {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.tab.hold = Hold::Pressed;
         if self.tab.front == Front::No {
-            cx.emit(ChatPanelEvent::Activated);
-            self.chat.read(cx).focus_handle(cx).focus(window, cx);
+            self.come_forward(window, cx);
         }
     }
 
+    /// Makes this the chat the user is in, with the keyboard.
+    pub(crate) fn come_forward(&self, window: &mut Window, cx: &mut Context<Self>) {
+        cx.emit(ChatPanelEvent::Activated);
+        self.chat.read(cx).focus_handle(cx).focus(window, cx);
+    }
+
     /// The tab: how the chat stands, its name, and what else marks it.
-    pub(super) fn render_tab(&mut self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    pub(super) fn render_tab(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let running = self.is_working(cx);
         let terminals = self.has_terminals(cx);
         let (panel, chat) = (cx.entity().downgrade(), self.chat.clone());
-        let image = self.is_drag_image(cx);
-        let name = if image {
-            let title = tab_title(self.chat.read(cx).title());
-            div().min_w_0().truncate().child(title).into_any_element()
-        } else {
-            self.name(cx).into_any_element()
-        };
+        let name = self.name(cx);
         let several = self.tab.among.several_harnesses;
         let harness = several.then(|| harness_mark("chat-tab-harness", self.agent(cx), cx));
         h_flex()
@@ -190,17 +179,8 @@ impl ChatPanel {
                 MouseButton::Middle,
                 cx.listener(|_, _, _, cx| cx.emit(ChatPanelEvent::Close)),
             )
-            .on_mouse_up(
-                MouseButton::Left,
-                cx.listener(|this, _, _, _| this.tab.hold = Hold::No),
-            )
-            .on_mouse_up_out(
-                MouseButton::Left,
-                cx.listener(|this, _, _, _| this.tab.hold = Hold::No),
-            )
             .gap_1p5()
-            .when_some(self.tab.width, gpui_kit::Styled::w)
-            .when(image, gpui_kit::Styled::max_w_full)
+            .when_some(self.name_width(), gpui_kit::Styled::w)
             .children(self.mark(cx))
             .children(harness)
             .child(name)
@@ -220,8 +200,22 @@ impl ChatPanel {
             .context_menu(move |menu, window, cx| tab_menu::build(menu, &panel, &chat, window, cx))
     }
 
-    fn is_narrow(&self) -> bool {
-        self.tab.width.is_some_and(|width| width < px(NARROW))
+    pub fn name_width(&self) -> Option<Pixels> {
+        self.tab.strip.as_ref().map(|strip| strip.name)
+    }
+
+    fn is_under(&self, width: f32) -> bool {
+        self.name_width().is_some_and(|name| name < px(width))
+    }
+
+    /// Whether the tab says its project, which its tooltip and the lists of
+    /// tabs do where it has no room for both names.
+    fn names_project(&self) -> bool {
+        if self.tab.among.one_project {
+            self.tab.front != Front::No && !self.is_under(NARROW)
+        } else {
+            !self.is_under(TIGHT)
+        }
     }
 
     /// The project, then the conversation.
@@ -229,15 +223,12 @@ impl ChatPanel {
         let project = self.project.read(cx).name();
         let title = self.chat.read(cx).title().map(str::to_owned);
         let said = title.as_deref().unwrap_or("New session");
-        let narrow = self.is_narrow();
-        let front = self.tab.front != Front::No;
-        let shows_project = !self.tab.among.one_project || (front && !narrow);
         h_flex()
             .flex_1()
             .min_w_0()
             .overflow_hidden()
             .gap_1p5()
-            .when(shows_project, |name| {
+            .when(self.names_project(), |name| {
                 name.child(self.part(Part::Project, project.clone().into(), &project, cx))
                     .child("·")
             })
@@ -251,7 +242,7 @@ impl ChatPanel {
         said: &str,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let (id, other, label, tooltip) = match part {
+        let (id, other, label, does) = match part {
             Part::Project => (
                 "chat-project",
                 "chat-tab-project",
@@ -273,7 +264,12 @@ impl ChatPanel {
             (other, cx.entity_id()).into()
         };
         let short = shown.chars().count() <= SHORT_PROJECT;
-        let whole = matches!(part, Part::Project) && short && !self.is_narrow();
+        let whole = matches!(part, Part::Project) && short && !self.is_under(NARROW);
+        // Cut short on the tab, the names are told whole here.
+        let mut tooltip = self.full_name(true, cx);
+        if front {
+            tooltip = format!("{tooltip}\n{does}").into();
+        }
         let theme = cx.theme();
         div()
             .id(id)
@@ -287,10 +283,10 @@ impl ChatPanel {
             .px_0p5()
             .rounded(theme.radius)
             .child(div().min_w_0().truncate().child(shown))
-            .child(chevron(front, cx))
+            .when(!self.is_under(TIGHT), |this| this.child(chevron(front, cx)))
+            .tooltip(move |window, cx| Tooltip::new(tooltip.clone()).build(window, cx))
             .when(front, |this| {
                 this.hover(|style| style.bg(gpui_kit::black().opacity(0.08)))
-                    .tooltip(move |window, cx| Tooltip::new(tooltip).build(window, cx))
             })
             // The click that brings the chat to the front must not open
             // anything, so what the press found is what counts.

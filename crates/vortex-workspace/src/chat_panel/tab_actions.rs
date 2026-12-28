@@ -52,11 +52,11 @@ const ACTIONS: [(&str, IconName, &str, Act); 5] = [
 ];
 
 impl ChatPanel {
-    /// A button for each action; none in a narrow chat, whose bar has them
-    /// in its menu.
+    /// The list of the strip's tabs, and a button for each action; none of
+    /// those in a narrow chat, whose bar has them in its menu.
     pub(super) fn tab_actions(&self, cx: &Context<Self>) -> Option<AnyElement> {
         if self.chat.read(cx).is_compact() {
-            return None;
+            return self.all_tabs();
         }
         let buttons = ACTIONS.map(|(id, icon, words, act)| {
             Button::new(id)
@@ -65,7 +65,8 @@ impl ChatPanel {
                 .tooltip(words)
                 .on_click(cx.listener(move |this, _, window, cx| act(this, window, cx)))
         });
-        Some(h_flex().gap_1().children(buttons).into_any_element())
+        let bar = h_flex().gap_1().children(self.all_tabs());
+        Some(bar.children(buttons).into_any_element())
     }
 
     pub(super) fn in_menu(menu: PopupMenu, cx: &Context<Self>) -> PopupMenu {

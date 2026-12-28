@@ -44,7 +44,7 @@ pub use assets::Assets;
 pub use attachment::{Attachment, Quote, extent};
 pub use backends::{Backends, title as agent_title};
 pub use chat_view::{
-    ChatEvent, ChatView, Reading, Stored,
+    COMPACT_BELOW, ChatEvent, ChatView, Reading, Stored,
     accounts_state::SignIn,
     asking::Question,
     pasted::PasteAsText,

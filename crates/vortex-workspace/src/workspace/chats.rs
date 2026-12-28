@@ -5,10 +5,7 @@ use std::collections::HashSet;
 use gpui_kit::{
     AppContext as _, Context, Entity, Focusable as _, SharedString, Subscription, WeakEntity,
     Window,
-    component::dock::{
-        DockArea, DockEvent, DockPlacement, DockSkin, NodeId, PaneNode, PaneRef, PanelId,
-        PanelStyle,
-    },
+    component::dock::{DockArea, DockEvent, DockPlacement, NodeId, PaneNode, PaneRef, PanelId},
 };
 use vortex_chat::{ChatEvent, ChatView, Status};
 
@@ -30,13 +27,6 @@ pub enum Place {
     Tab,
     Right,
     Below,
-}
-
-pub(super) fn new_dock(window: &mut Window, cx: &mut gpui_kit::App) -> Entity<DockArea> {
-    let (area, skin) = DockSkin::dock_area("chats", None, window, cx);
-    skin.set_panel_style(PanelStyle::TabBar, cx);
-    skin.set_close_button_visible(true, cx);
-    area
 }
 
 impl Workspace {
@@ -199,13 +189,14 @@ impl Workspace {
         }
     }
 
-    /// An open chat in `project`.
+    /// An open chat in `project`, the one the user is in if it is of it.
     pub(super) fn chats_in(
         &self,
         project: &Entity<Project>,
         cx: &gpui_kit::App,
     ) -> Option<Entity<ChatPanel>> {
-        let mut panels = self.chats.iter().map(|tab| &tab.panel);
+        let all = self.chats.iter().map(|tab| &tab.panel);
+        let mut panels = self.active_chat.iter().chain(all);
         panels
             .find(|panel| panel.read(cx).project() == project)
             .cloned()

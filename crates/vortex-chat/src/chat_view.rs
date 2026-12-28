@@ -86,6 +86,7 @@ use crate::{
     transcript::{Status, Transcript},
 };
 use accounts_state::AccountsPanel;
+pub use fit::COMPACT_BELOW;
 use history::Conversation;
 pub use history::{ChatEvent, Stored};
 pub use lookups::Reading;

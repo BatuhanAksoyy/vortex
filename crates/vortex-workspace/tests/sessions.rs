@@ -14,6 +14,7 @@ mod sessions {
 
     mod closing;
     mod keys;
+    mod many_tabs;
     mod marks;
     mod news;
     mod shown_by_agent;
