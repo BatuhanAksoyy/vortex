@@ -1,5 +1,33 @@
 # Changelog
 
+## 1.16.0 — 2026-12-28
+
+### Added
+
+- A strip with more sessions than it has room for ends with a list of all
+  of them, and so does the strip of open files.
+- Pointing at a session's tab shows its whole name.
+
+### Changed
+
+- With many sessions open, a tab's name keeps enough room to be read.
+- The tab you are in stays in sight when the Browser opens, the window gets
+  narrower or Vortex starts again. Files too.
+- Opening a folder that has sessions goes to the one you used last there,
+  no longer to the first.
+- A tab can be dragged to the place past the last one.
+
+### Fixed
+
+- A click on a session's tab goes to that session also when a Browser opens
+  or closes with it. Before, only the Browser changed.
+- Closing a session behind the one you see, and then keeping it, no longer
+  leaves the window between the two.
+- Of new sessions that look alike, the one you were in is the one that comes
+  back at the next start.
+- On Linux, a message of a kind Vortex does not know can no longer stop its
+  notifications.
+
 ## 1.15.0 — 2026-12-27
 
 ### Added
