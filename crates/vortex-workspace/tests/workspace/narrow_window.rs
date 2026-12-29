@@ -1,5 +1,5 @@
 //! A window too narrow for all of a page: the page shows one of its sides at
-//! a time.
+//! a time, and what opens and closes things stays in reach.
 
 use std::time::Duration;
 
@@ -75,4 +75,23 @@ async fn the_results_are_put_away_and_a_search_brings_them_back(cx: &mut TestApp
     click(cx, window, "side-toggle-list");
     assert!(has(cx, window, "editor-pane"));
     assert!(!has(cx, window, HIT));
+}
+
+#[gpui_kit::test]
+fn the_status_bar_keeps_the_terminal_in_reach(cx: &mut TestAppContext) {
+    let dir = project();
+    let (window, _) = open_workspace(cx, dir.path().to_path_buf());
+    let window = window.into();
+    open_readme(cx, window);
+    for width in [1280., 800., 640.] {
+        resize(cx, window, width);
+        let toggle = cx
+            .update_window(window, |_, window, cx| {
+                window.render_frame(cx);
+                window.find("terminal-toggle").bounds()
+            })
+            .expect("window");
+        assert!(toggle.right() <= px(width), "{toggle:?} in {width}");
+        assert!(toggle.size.width >= px(14.), "{toggle:?} in {width}");
+    }
 }

@@ -7,6 +7,7 @@ use gpui_kit::{
 
 use super::Workspace;
 use crate::{
+    bar_commands::Room,
     commands::{ApplyLayout, DeleteLayout},
     name_prompt::{self, Question},
     panel_layouts::{Arrangement, Before, PanelLayouts, Ready},
@@ -20,6 +21,8 @@ pub(super) struct Arranging {
     /// Counts the layouts turned to. Panels already open keep the sizes they
     /// have under their names, so each layout names them anew.
     pub(super) turned: usize,
+    /// How wide the status bar is.
+    pub(super) status_bar: Room,
 }
 
 impl Workspace {
