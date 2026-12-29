@@ -1,5 +1,37 @@
 # Changelog
 
+## 1.17.0 — 2026-12-29
+
+### Added
+
+- The Files icon says how many files have unsaved changes.
+- Pointing at a button that opens a page or a panel also shows its shortcut.
+- The gear's menu opens the list of all commands.
+
+### Changed
+
+- What a narrow panel has no room for is in a "…" menu, so its bar stays one
+  line high. This goes for Files, Changes and the bar over a diff.
+- A panel too narrow for its list and the file or diff beside it shows one of
+  them at a time. Picking from the list goes to it, and the list button goes
+  back.
+- A diff too narrow for two columns shows in one, and in two again once there
+  is room.
+- A file with unsaved changes has its dot at the end of the tab, where
+  pointing shows the close button.
+- Going to a file by name lists the file's name first, then its folder.
+- A narrow window's status bar leaves out the folder first and then the file,
+  and keeps the rest whole.
+
+### Fixed
+
+- The history on the Changes page no longer covers the changed files and the
+  commit button.
+- The list button on the Search page puts the results away and brings them
+  back. Before, it did nothing.
+- The find box of a narrow terminal keeps room to type in.
+- The names of the activity bar's buttons no longer cover the next button.
+
 ## 1.16.0 — 2026-12-28
 
 ### Added
