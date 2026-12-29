@@ -16,8 +16,14 @@ use vortex_chat::scale::{ScaledButton as _, ScaledText as _};
 use vortex_terminal::{Found, Stretch, Terminal};
 
 use super::TerminalPanel;
+use crate::bar_commands::Room;
 
 const INPUT_WIDTH: f32 = 200.;
+/// The count of what was found shows from the first width on, and the
+/// buttons that step through it from the second. The box to type in goes
+/// before both, and Enter and Shift+Enter step too.
+const COUNT_REMS: f32 = 24.;
+const STEPS_REMS: f32 = 15.;
 
 pub(super) struct Finding {
     words: Entity<InputState>,
@@ -26,6 +32,7 @@ pub(super) struct Finding {
     /// Which of them is shown, counted from the newest, whose place among
     /// all stays as more output comes.
     back: usize,
+    room: Room,
     _typed: Subscription,
 }
 
@@ -56,6 +63,7 @@ impl TerminalPanel {
                 words,
                 found: Vec::new(),
                 back: 0,
+                room: Room::default(),
                 _typed: typed,
             });
         }
@@ -135,6 +143,8 @@ impl TerminalPanel {
         let bar = h_flex()
             .id("terminal-find")
             .test_support()
+            .relative()
+            .child(finding.room.measure(cx.entity_id()))
             .flex_none()
             .gap_1()
             .px_2()
@@ -149,21 +159,24 @@ impl TerminalPanel {
             }))
             .child(
                 div()
-                    .w(px(INPUT_WIDTH))
+                    .flex_1()
+                    .min_w_0()
+                    .max_w(px(INPUT_WIDTH))
                     .child(Input::new(&finding.words).aria_label("Find in the terminal")),
             )
-            .child(
+            .children((!finding.room.under(COUNT_REMS, cx)).then(|| {
                 div()
                     .id("terminal-found")
                     .test_support()
                     .aria_label(said.clone())
                     .text_caption()
                     .text_color(theme.muted_foreground)
-                    .child(said),
-            )
-            .child(div().flex_1())
-            .child(finding.step(1, cx))
-            .child(finding.step(-1, cx))
+                    .child(said)
+            }))
+            .child(div().ml_auto())
+            .when(!finding.room.under(STEPS_REMS, cx), |bar| {
+                bar.child(finding.step(1, cx)).child(finding.step(-1, cx))
+            })
             .child(
                 Button::new("terminal-find-close")
                     .ghost()
