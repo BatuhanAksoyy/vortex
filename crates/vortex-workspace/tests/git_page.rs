@@ -16,6 +16,7 @@ mod git_page {
     use super::project::*;
 
     mod layout;
+    mod narrow;
     mod outcomes;
     mod parts;
     mod remote;

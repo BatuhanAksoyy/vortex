@@ -15,8 +15,11 @@ use crate::side_panel::{Split, SplitMoved};
 const HISTORY_LEAST: f32 = 32.;
 /// Its heading and three commits.
 const HISTORY_ROOM_REMS: f32 = 10.;
-/// Changes are listed in at least this.
-const CHANGES_LEAST: f32 = 120.;
+/// The branch, the message box and a few changes: the history gives way to
+/// them down to its heading.
+const CHANGES_LEAST: f32 = 300.;
+/// How much sooner a long list of changes gives way than the history does.
+const CHANGES_YIELD: f32 = 100.;
 /// What of the line can be grabbed.
 const GRIP: f32 = 6.;
 
@@ -42,7 +45,7 @@ impl GitPage {
                 if folded || kept.is_some() {
                     side.flex_1()
                 } else {
-                    side.flex_initial()
+                    side.flex_initial().flex_shrink(CHANGES_YIELD)
                 }
             });
         let history = div()
@@ -58,8 +61,11 @@ impl GitPage {
                     .min_h(px(HISTORY_LEAST)),
                 (false, None) => side
                     .flex_grow_1()
-                    .flex_shrink_0()
-                    .flex_basis(rems(HISTORY_ROOM_REMS)),
+                    .flex_shrink_1()
+                    .flex_basis(rems(HISTORY_ROOM_REMS))
+                    // Not as tall as all its commits, which would push the
+                    // changes away.
+                    .min_h(px(HISTORY_LEAST)),
             })
             .when(!folded, |side| side.child(grip(cx)));
         div()
