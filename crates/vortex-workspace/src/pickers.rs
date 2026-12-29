@@ -17,7 +17,7 @@ use gpui_kit::{
 
 use crate::{
     commands::{COMMANDS, CommandSpec},
-    keys,
+    file_icon, keys,
     project::Project,
 };
 
@@ -138,9 +138,10 @@ impl QuickOpen {
 impl Render for QuickOpen {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let items = self.matches.iter().map(|&ix| {
-            CommandItem::new().label(SharedString::from(
-                self.files[ix].to_string_lossy().into_owned(),
-            ))
+            let path = vortex_sys::slashed(&self.files[ix]);
+            CommandItem::new()
+                .label(SharedString::from(path.clone()))
+                .child(move |_, cx| file_row(&path, cx))
         });
         let on_query = cx.entity().downgrade();
         let on_confirm = on_query.clone();
@@ -219,6 +220,32 @@ impl Render for CommandPalette {
             .max_h(rems(28.));
         div().id("command-palette").test_support().child(command)
     }
+}
+
+/// The file's name first, which is what one looks for, then its folder.
+fn file_row(path: &str, cx: &App) -> impl IntoElement + use<> {
+    let (folder, name) = path.rsplit_once('/').unwrap_or(("", path));
+    h_flex()
+        .w_full()
+        .min_w_0()
+        .gap_2()
+        .child(file_icon::file(name, cx))
+        .child(
+            div()
+                .flex_none()
+                .max_w_2_3()
+                .truncate()
+                .child(name.to_owned()),
+        )
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .truncate()
+                .text_xs()
+                .text_color(cx.theme().muted_foreground)
+                .child(folder.to_owned()),
+        )
 }
 
 fn command_row(spec: &CommandSpec, cx: &App) -> impl IntoElement + use<> {
