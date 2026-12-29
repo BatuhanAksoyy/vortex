@@ -10,7 +10,7 @@ use gpui_kit::{
     assets::IconName as Lucide,
     base::{InteractiveElementExt as _, Selectable as _},
     component::{
-        ActiveTheme, Icon, Sizable as _, Size, WindowExt as _,
+        ActiveTheme, Icon, Placement, Sizable as _, Size, WindowExt as _,
         button::{Button, ButtonVariants as _},
         notification::Notification,
         resizable::{HandleEdge, resize_handle},
@@ -24,6 +24,7 @@ use vortex_settings::{ActivityPage, Scope, Side};
 
 use super::Workspace;
 use crate::{
+    commands::{ShowFiles, ShowGit, ShowSearch, ToggleSidePanel},
     config, remote,
     side_panel::{DEFAULT_BAR, Page},
 };
@@ -95,7 +96,7 @@ impl Workspace {
         let toggle = Button::new("toggle-side-panel")
             .ghost()
             .control_icon(icon)
-            .tooltip(tooltip)
+            .tooltip_with_action(tooltip, &ToggleSidePanel, None)
             .on_click(cx.listener(|this, _, window, cx| this.toggle_side_panel(window, cx)));
         Some(toggle)
     }
@@ -262,7 +263,17 @@ impl Workspace {
             // As a child: the button sizes its own icon to itself.
             .child(Icon::new(icon).with_size(Size::Size(width * ICON_SHARE)))
             .selected(selected)
-            .tooltip(label)
+            .map(|button| match page {
+                Page::Files => button.tooltip_with_action(label, &ShowFiles, None),
+                Page::Search => button.tooltip_with_action(label, &ShowSearch, None),
+                Page::Git => button.tooltip_with_action(label, &ShowGit, None),
+            })
+            // Beside the bar, not over the button next to it.
+            .tooltip_placement(if right {
+                Placement::Left
+            } else {
+                Placement::Right
+            })
             .on_click(cx.listener(move |this, _, window, cx| {
                 this.press_activity(page, window, cx);
             }));

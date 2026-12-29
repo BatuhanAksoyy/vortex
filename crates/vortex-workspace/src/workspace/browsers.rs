@@ -22,6 +22,7 @@ use vortex_settings::BrowserPlace;
 use crate::{
     browser::{BrowserEvent, BrowserTabs},
     chat_panel::ChatPanel,
+    commands::{ToggleBrowser, ToggleTerminal},
     config,
     side_panel::Aside,
 };
@@ -173,7 +174,7 @@ impl Workspace {
         let button = slot
             .button(Button::new("toggle-terminal"), Lucide::SquareTerminal)
             .selected(shown)
-            .tooltip(tooltip)
+            .tooltip_with_action(tooltip, &ToggleTerminal, None)
             .on_click(cx.listener(|this, _, window, cx| this.toggle_terminal(window, cx)));
         let dot = cx.theme().primary;
         div()
@@ -196,11 +197,15 @@ impl Workspace {
     fn browser_toggle(shown: bool, slot: Slot, cx: &Context<Self>) -> impl IntoElement {
         slot.button(Button::new("toggle-browser"), Lucide::Globe)
             .selected(shown)
-            .tooltip(if shown {
-                "Hide browser"
-            } else {
-                "Show browser"
-            })
+            .tooltip_with_action(
+                if shown {
+                    "Hide browser"
+                } else {
+                    "Show browser"
+                },
+                &ToggleBrowser,
+                None,
+            )
             .on_click(cx.listener(|this, _, window, cx| this.toggle_browser(window, cx)))
     }
 

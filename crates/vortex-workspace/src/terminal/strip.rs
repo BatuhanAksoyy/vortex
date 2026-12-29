@@ -18,7 +18,7 @@ use gpui_kit::{
 use vortex_chat::scale::ScaledButton as _;
 
 use super::{TerminalTabs, TerminalTabsEvent, moving, tab};
-use crate::{chat_panel::tab_title, tab_width::tab_width};
+use crate::{chat_panel::tab_title, commands::FindInTerminal, tab_width::tab_width};
 
 /// The session's name stops here, leaving the tabs room.
 const SESSION_WIDTH: f32 = 180.;
@@ -82,7 +82,7 @@ impl TerminalTabs {
         let find = Button::new("terminal-search")
             .ghost()
             .control_icon(Lucide::Search)
-            .tooltip("Find in terminal")
+            .tooltip_with_action("Find in terminal", &FindInTerminal, None)
             .on_click(cx.listener(|this, _, window, cx| this.find(window, cx)));
         let close = Button::new("terminal-close")
             .ghost()
