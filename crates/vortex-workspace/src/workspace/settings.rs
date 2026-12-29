@@ -19,7 +19,10 @@ use serde_json::Value;
 use vortex_settings::{Scope, ThemeMode};
 
 use super::Workspace;
-use crate::settings_page::{SettingsPage, SettingsPageEvent};
+use crate::{
+    commands::{ShowCommands, ShowSettings},
+    settings_page::{SettingsPage, SettingsPageEvent},
+};
 
 /// Wide enough for a setting's text beside its control.
 const DIALOG_WIDTH: f32 = 920.;
@@ -229,7 +232,12 @@ impl Workspace {
             .dropdown_menu_with_anchor(Anchor::BottomLeft, move |menu, _, cx| {
                 let menu = menu.min_w(px(220.));
                 let menu = menu
-                    .item(item("Settings", &view, Workspace::open_settings_page))
+                    .menu("Show all commands", Box::new(ShowCommands))
+                    .separator()
+                    .item(
+                        item("Settings", &view, Workspace::open_settings_page)
+                            .action(Box::new(ShowSettings)),
+                    )
                     .item(item("Settings file", &view, Workspace::open_user_settings))
                     .item(item(
                         "Keyboard shortcuts",
