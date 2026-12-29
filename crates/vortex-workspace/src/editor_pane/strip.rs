@@ -3,7 +3,8 @@
 
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    Anchor, App, Context, Entity, MouseButton, SharedString, WeakEntity,
+    Anchor, App, Context, Div, Entity, MouseButton, SharedString, Stateful, TestSupportExt as _,
+    WeakEntity,
     assets::IconName as Lucide,
     base::Selectable as _,
     component::{
@@ -19,6 +20,7 @@ use vortex_chat::scale::ScaledButton as _;
 
 use super::{EditorPane, EditorTab, document::Document, tab_menu};
 use crate::{
+    commands::CloseEditor,
     file_icon,
     menu_label::{listing, truncated},
 };
@@ -118,9 +120,9 @@ impl EditorPane {
 
 fn render_tab(tab: &EditorTab, folder: Option<String>, cx: &Context<EditorPane>) -> Tab {
     let read = tab.document.read(cx);
-    let mark = if read.is_dirty() { "● " } else { "" };
     let gone = if read.is_gone() { " (deleted)" } else { "" };
-    let title = SharedString::from(format!("{mark}{}{gone}", read.title()));
+    let title = SharedString::from(format!("{}{gone}", read.title()));
+    let unsaved = read.is_dirty();
     let icon = file_icon::file(read.title(), cx);
     let closed = tab.document.clone();
     let middle = closed.clone();
@@ -139,14 +141,60 @@ fn render_tab(tab: &EditorTab, folder: Option<String>, cx: &Context<EditorPane>)
         }))
         .prefix(div().pl_2().child(icon))
         .suffix(
-            Button::new(("close-editor-tab", tab.id))
-                .ghost()
-                .row_icon(IconName::Close)
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    cx.stop_propagation();
-                    this.close(&closed, window, cx);
-                })),
+            closing(tab.id, unsaved, cx).child(
+                div().when(unsaved, shown_over).child(
+                    Button::new(("close-editor-tab", tab.id))
+                        .ghost()
+                        .row_icon(IconName::Close)
+                        .tooltip_with_action(
+                            if unsaved { "Close (unsaved)" } else { "Close" },
+                            &CloseEditor,
+                            None,
+                        )
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            cx.stop_propagation();
+                            this.close(&closed, window, cx);
+                        })),
+                ),
+            ),
         )
+}
+
+const CLOSING: &str = "editor-tab-closing";
+
+/// The close button's place, with a dot in it for an unsaved file until the
+/// pointer is there.
+fn closing(tab: u64, unsaved: bool, cx: &App) -> Stateful<Div> {
+    let place = div()
+        .id(("editor-tab-closing", tab))
+        .group(CLOSING)
+        .relative()
+        .flex_none();
+    if !unsaved {
+        return place;
+    }
+    let dot = div()
+        .id(("editor-tab-unsaved", tab))
+        .test_support()
+        .aria_label("Unsaved")
+        .size_2()
+        .rounded_full()
+        .bg(cx.theme().foreground);
+    place.child(
+        h_flex()
+            .absolute()
+            .inset_0()
+            .justify_center()
+            .group_hover(CLOSING, |style| style.opacity(0.))
+            .child(dot),
+    )
+}
+
+/// Seen while the pointer is in the close button's place.
+fn shown_over(button: Div) -> Div {
+    button
+        .opacity(0.)
+        .group_hover(CLOSING, |style| style.opacity(1.))
 }
 
 /// The line of the list that goes to `file`, told from others of its name.

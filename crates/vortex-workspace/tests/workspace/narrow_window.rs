@@ -95,3 +95,17 @@ fn the_status_bar_keeps_the_terminal_in_reach(cx: &mut TestAppContext) {
         assert!(toggle.size.width >= px(14.), "{toggle:?} in {width}");
     }
 }
+
+#[gpui_kit::test]
+fn an_edited_tab_says_so_until_it_is_saved(cx: &mut TestAppContext) {
+    let dir = project();
+    let (window, _) = open_workspace(cx, dir.path().to_path_buf());
+    let window = window.into();
+    open_readme(cx, window);
+    let mark = ("editor-tab-unsaved", 0_u64);
+    assert!(!has(cx, window, mark));
+    type_text(cx, window, "edit");
+    assert!(has(cx, window, mark));
+    press(cx, window, &primary("s"));
+    assert!(!has(cx, window, mark));
+}

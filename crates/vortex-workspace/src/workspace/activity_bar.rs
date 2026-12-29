@@ -11,6 +11,7 @@ use gpui_kit::{
     base::{InteractiveElementExt as _, Selectable as _},
     component::{
         ActiveTheme, Icon, Placement, Sizable as _, Size, WindowExt as _,
+        badge::Badge,
         button::{Button, ButtonVariants as _},
         notification::Notification,
         resizable::{HandleEdge, resize_handle},
@@ -277,6 +278,8 @@ impl Workspace {
             .on_click(cx.listener(move |this, _, window, cx| {
                 this.press_activity(page, window, cx);
             }));
+        let unsaved = (self.project(cx).filter(|_| page == Page::Files))
+            .map_or(0, |project| project.read(cx).unsaved(cx).len());
         div()
             .id(format!("{id}-slot"))
             .relative()
@@ -290,7 +293,12 @@ impl Workspace {
             .on_drop(cx.listener(move |this, dragged: &DraggedPage, window, cx| {
                 this.move_page(dragged.0, shown_page, window, cx);
             }))
-            .child(button)
+            .child(
+                Badge::new()
+                    .count(unsaved)
+                    .color(theme.primary)
+                    .child(button),
+            )
             .into_any_element()
     }
 }
