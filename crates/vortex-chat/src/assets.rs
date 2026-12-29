@@ -73,6 +73,7 @@ gpui_kit::assets::icon_assets!(
         Sparkles,
         SquareCode,
         Terminal,
+        TextWrap,
         Usb,
         Timer,
         Trash

@@ -16,7 +16,10 @@ use gpui_kit::{
 };
 
 use super::FilesPage;
-use crate::editor_pane::{EditorPane, Request};
+use crate::{
+    editor_pane::{EditorPane, Request},
+    one_side::Side,
+};
 
 pub(super) struct Split {
     aside: Entity<EditorPane>,
@@ -102,6 +105,7 @@ impl FilesPage {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.sides.bring(Side::Detail);
         let other = self.other_editor(cx).clone();
         let pane = if other.read(cx).shows(&request.path, cx) {
             self.split.aside_active = other == self.split.aside;

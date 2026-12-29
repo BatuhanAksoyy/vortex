@@ -114,6 +114,16 @@ struct OpenAsides {
 pub struct PutAway {
     /// The Files page's tree, leaving the editor.
     pub tree: bool,
+    /// The Search page's boxes and results, leaving the editor.
+    pub results: bool,
+    #[serde(flatten)]
+    git: GitAway,
+}
+
+/// Which side of the Git page the user put away.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+struct GitAway {
     /// The Git page's changes and history, leaving the diff.
     git_list: bool,
     /// The Git page's diff, leaving the changes and history.
@@ -143,8 +153,7 @@ impl PutAway {
     #[must_use]
     pub fn with_git_shown(self) -> Self {
         Self {
-            git_list: false,
-            git_diff: false,
+            git: GitAway::default(),
             ..self
         }
     }
@@ -152,23 +161,23 @@ impl PutAway {
     /// Whether the Git page's list and its diff are put away. Never both,
     /// or the page would be empty, even from a file edited by hand.
     pub fn git(self) -> (bool, bool) {
-        (self.git_list, self.git_diff && !self.git_list)
+        (self.git.git_list, self.git.git_diff && !self.git.git_list)
     }
 
     /// Puts the Git page's list away, or shows it again; the diff comes back
     /// if it was away too.
     pub fn toggle_git_list(&mut self) {
         let (list, diff) = self.git();
-        self.git_list = !list;
-        self.git_diff = diff && list;
+        self.git.git_list = !list;
+        self.git.git_diff = diff && list;
     }
 
     /// Puts the Git page's diff away, or shows it again; the list comes back
     /// if it was away too.
     pub fn toggle_git_diff(&mut self) {
         let (list, diff) = self.git();
-        self.git_diff = !diff;
-        self.git_list = list && diff;
+        self.git.git_diff = !diff;
+        self.git.git_list = list && diff;
     }
 }
 

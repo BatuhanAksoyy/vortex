@@ -18,6 +18,7 @@ use vortex_chat::scale::ScaledButton as _;
 use vortex_project::Query;
 
 use super::SearchPage;
+use crate::one_side::Side;
 
 pub(super) struct Boxes {
     query: Entity<InputState>,
@@ -90,7 +91,8 @@ type Way = fn(&mut Query) -> &mut bool;
 
 impl SearchPage {
     /// Puts the keyboard in the search box, with its text selected.
-    pub fn focus_query(&self, window: &mut Window, cx: &mut Context<Self>) {
+    pub fn focus_query(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.sides.bring(Side::List);
         self.boxes.query.update(cx, |query, cx| {
             query.focus(window, cx);
             query.select_all(window, cx);

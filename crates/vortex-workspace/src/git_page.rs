@@ -9,6 +9,7 @@ mod commit_card;
 mod committing;
 mod diff_pane;
 mod discarding;
+mod fitting;
 mod graph_lanes;
 mod header;
 mod history;
@@ -40,6 +41,7 @@ pub(crate) use changes::line_counts;
 
 use crate::{
     editor_pane::EditorPane,
+    one_side::Side,
     repo_status::{RepoStatus, StatusRead},
     side_panel::{SidePanel, Split, SplitMoved, Splits},
 };
@@ -87,6 +89,7 @@ pub struct GitPage {
     pictures: pictures::Pictures,
     /// Whether the diff wraps long lines; `None` as the settings say.
     wraps: Option<bool>,
+    fit: fitting::Fit,
     commits: Vec<Commit>,
     /// Where each of `commits` sits in the graph beside them.
     graph: Vec<vortex_git::GraphRow>,
@@ -145,6 +148,7 @@ impl GitPage {
             parts: None,
             pictures: pictures::Pictures::default(),
             wraps: None,
+            fit: fitting::Fit::default(),
             commits: Vec::new(),
             graph: Vec::new(),
             whole: None,
@@ -348,12 +352,20 @@ impl Render for GitPage {
         if let Some(note) = self.render_unread(cx) {
             return page.child(note);
         }
-        let list_hidden = self.list_hidden && self.shows_diff(cx);
-        let list = (!list_hidden).then(|| self.render_sides(cx));
-        if !self.shows_diff(cx) {
+        self.fit_diff_mode(cx);
+        let page = page
+            .relative()
+            .child(self.fit.sides.measure(cx.entity_id()));
+        let alone = self.fit.sides.alone(cx);
+        if !self.shows_diff(cx) || alone == Some(Side::List) {
             // Never both put away.
-            return page.children(list);
+            return page.child(self.render_sides(cx));
         }
+        if alone == Some(Side::Detail) {
+            return page.child(self.render_diff(cx));
+        }
+        let list_hidden = self.list_hidden;
+        let list = (!list_hidden).then(|| self.render_sides(cx));
         let width = self.kept_splits.get(Split::Changes);
         let width = width.map_or(window.rem_size() * LIST_WIDTH_REMS, px);
         page.child(

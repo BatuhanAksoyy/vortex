@@ -89,7 +89,10 @@ impl Workspace {
                     .pl_1()
                     .text_sm()
                     .text_color(theme.muted_foreground)
-                    .child(project.name()),
+                    // The tree has it over the files.
+                    .when(self.side_panel.page != Page::Files, |it| {
+                        it.child(project.name())
+                    }),
             )
             .when(has_diff, |this| {
                 this.child(

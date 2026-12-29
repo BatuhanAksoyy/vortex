@@ -17,18 +17,20 @@ use std::{
 
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    Context, Entity, EventEmitter, FocusHandle, ScrollStrategy, SharedString, Subscription, Task,
-    Window,
+    AnyElement, Context, Entity, EventEmitter, FocusHandle, ScrollStrategy, SharedString,
+    Subscription, Task, Window,
     component::{
         resizable::{ResizableState, h_resizable, resizable_panel},
         tree::{TreeEvent, TreeState},
     },
-    px,
+    div, px,
 };
 use vortex_project::TreeNode;
 
 use crate::{
+    bar_commands::Room,
     editor_pane::{self, EditorPane, Keyboard, Request},
+    one_side::{OneSide, Side},
     project::OpenFiles,
     repo_status::RepoStatus,
     side_panel::{SidePanel, Split, SplitMoved, Splits},
@@ -65,6 +67,9 @@ pub struct FilesPage {
     /// The file last selected because the editor showed it.
     followed: Option<PathBuf>,
     tree_hidden: bool,
+    sides: OneSide,
+    /// How wide the tree's header is.
+    room: Room,
     /// Opens what was open at the last start.
     opening: Option<Task<()>>,
     /// Held here, not by the window, so the split the user sized outlives
@@ -119,6 +124,8 @@ impl FilesPage {
             pending: None,
             followed: None,
             tree_hidden: false,
+            sides: OneSide::default(),
+            room: Room::default(),
             opening: None,
             tree_split: cx.new(|_| ResizableState::default()),
             split_right: cx.new(|_| ResizableState::default()),
@@ -211,6 +218,12 @@ impl FilesPage {
         }
     }
 
+    /// Goes between the tree and the editor; `false` when both show.
+    pub fn flip_sides(&mut self, cx: &mut Context<Self>) -> bool {
+        cx.notify();
+        self.sides.flip(cx)
+    }
+
     pub fn set_splits(&mut self, splits: Splits) {
         self.kept_splits = splits;
     }
@@ -283,6 +296,23 @@ impl Render for FilesPage {
         if !self.has_file(cx) {
             return self.side(cx).into_any_element();
         }
+        let alone = self.sides.alone(cx);
+        let shown = match alone {
+            Some(Side::List) => self.side(cx).into_any_element(),
+            Some(Side::Detail) => self.render_editors(cx),
+            None => self.render_both(window, cx),
+        };
+        div()
+            .relative()
+            .size_full()
+            .child(self.sides.measure(cx.entity_id()))
+            .child(shown)
+            .into_any_element()
+    }
+}
+
+impl FilesPage {
+    fn render_both(&self, window: &Window, cx: &Context<Self>) -> AnyElement {
         let editor = self.render_editors(cx);
         let side = (!self.tree_hidden).then(|| self.side(cx));
         let width = self.kept_splits.get(Split::Tree);

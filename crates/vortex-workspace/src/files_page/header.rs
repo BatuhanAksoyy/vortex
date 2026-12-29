@@ -3,19 +3,21 @@
 
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    App, Context, FontWeight, SharedString, TestSupportExt,
+    App, Context, FontWeight, SharedString, TestSupportExt, Window,
     assets::IconName as Lucide,
-    component::{
-        ActiveTheme,
-        button::{Button, ButtonVariants as _},
-        h_flex, v_flex,
-    },
+    component::{ActiveTheme, h_flex, v_flex},
     div,
 };
-use vortex_chat::scale::{BAR_HEIGHT, ScaledButton as _};
+use vortex_chat::scale::BAR_HEIGHT;
 
 use super::{FilesChanged, FilesPage};
-use crate::missing_session::not_available;
+use crate::{
+    bar_commands::{self, BarCommand},
+    missing_session::not_available,
+};
+
+/// What the folder's name needs beside the header's commands.
+const NAME_REMS: f32 = 5.;
 
 impl FilesPage {
     pub(super) fn tree_on_right(&self, cx: &App) -> bool {
@@ -25,13 +27,11 @@ impl FilesPage {
 
     fn header(&self, cx: &Context<Self>) -> impl IntoElement {
         let name = self.root.file_name().unwrap_or(self.root.as_os_str());
-        let button = |id, icon, tooltip| {
-            let button = Button::new(id).ghost();
-            button.control_icon(icon).tooltip(tooltip)
-        };
         h_flex()
             .id("files-header")
             .test_support()
+            .relative()
+            .child(self.room.measure(cx.entity_id()))
             .flex_none()
             .gap_0p5()
             .pl_3()
@@ -48,30 +48,46 @@ impl FilesPage {
                     .font_weight(FontWeight::SEMIBOLD)
                     .child(name.to_string_lossy().into_owned()),
             )
-            .child(
-                button("files-new-file", Lucide::FilePlus, "New file…").on_click(cx.listener(
-                    |this, _, window, cx| this.ask_new_file(&this.target(cx), window, cx),
-                )),
-            )
-            .child(
-                button("files-new-folder", Lucide::FolderPlus, "New folder…").on_click(
-                    cx.listener(|this, _, window, cx| {
-                        this.ask_new_folder(&this.target(cx), window, cx);
-                    }),
-                ),
-            )
-            .child(
-                button("files-refresh", Lucide::RefreshCw, "Refresh")
-                    .on_click(cx.listener(|_, _, _, cx| cx.emit(FilesChanged))),
-            )
-            .child(
-                button(
-                    "files-collapse-all",
-                    Lucide::CopyMinus,
-                    "Collapse all folders",
-                )
-                .on_click(cx.listener(|this, _, _, cx| this.collapse_all(cx))),
-            )
+            .child(bar_commands::render(
+                "files-more",
+                &self.room,
+                NAME_REMS,
+                Self::commands(cx),
+                cx,
+            ))
+    }
+
+    /// What acts on the whole tree, the most used first.
+    fn commands(cx: &Context<Self>) -> Vec<BarCommand> {
+        let command = |id, icon, label, act: fn(&mut Self, &mut Window, &mut Context<Self>)| {
+            let page = cx.entity().downgrade();
+            BarCommand::new(id, icon, label, move |window, cx| {
+                let _ = page.update(cx, |this, cx| act(this, window, cx));
+            })
+        };
+        vec![
+            command(
+                "files-new-file",
+                Lucide::FilePlus,
+                "New file…",
+                |this, window, cx| this.ask_new_file(&this.target(cx), window, cx),
+            ),
+            command(
+                "files-new-folder",
+                Lucide::FolderPlus,
+                "New folder…",
+                |this, window, cx| this.ask_new_folder(&this.target(cx), window, cx),
+            ),
+            command("files-refresh", Lucide::RefreshCw, "Refresh", |_, _, cx| {
+                cx.emit(FilesChanged);
+            }),
+            command(
+                "files-collapse-all",
+                Lucide::CopyMinus,
+                "Collapse all folders",
+                |this, _, cx| this.collapse_all(cx),
+            ),
+        ]
     }
 
     fn gone_note(&self, cx: &Context<Self>) -> impl IntoElement {

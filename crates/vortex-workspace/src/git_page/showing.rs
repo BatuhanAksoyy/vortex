@@ -16,7 +16,7 @@ impl GitPage {
         self.patch = None;
         self.diff_load = None;
         self.show_diff(patch, cx);
-        self.reveal_diff(cx);
+        self.go_to_diff(cx);
     }
 
     /// Shows what changed in the file at `path` in the project; as soon as
@@ -42,7 +42,7 @@ impl GitPage {
         self.collapsed.remove(&change.area);
         self.scroll_to(&change, cx);
         self.select(Some(change), cx);
-        self.reveal_diff(cx);
+        self.go_to_diff(cx);
         true
     }
 

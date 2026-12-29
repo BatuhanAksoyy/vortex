@@ -12,9 +12,10 @@ use gpui_kit::{
 use super::Workspace;
 use crate::{
     editor_pane,
-    files_page::TREE_WIDTH_REMS,
+    files_page::{FilesPage, TREE_WIDTH_REMS},
     git_page::GitPage,
     repo_status::RepoStatus,
+    search_page::SearchPage,
     side_panel::{MAX_BAR, Page},
 };
 
@@ -66,6 +67,9 @@ impl Workspace {
                 git.update(cx, |git, cx| git.focus(window, cx));
             }
             Page::Search => {
+                // The box to type in is among what was put away.
+                self.side_panel.put_away.results = false;
+                self.lay_out_pages(cx);
                 let search = project.read(cx).search_page().clone();
                 search.update(cx, |search, cx| search.focus_query(window, cx));
             }
@@ -84,8 +88,10 @@ impl Workspace {
             self.close_side(window, cx);
         } else {
             self.show_page(page, window, cx);
-            if page == Page::Files {
-                self.focus_tree(window, cx);
+            match page {
+                Page::Files => self.focus_tree(window, cx),
+                Page::Git => self.bring_changes(cx),
+                Page::Search => {}
             }
         }
     }
@@ -120,6 +126,15 @@ impl Workspace {
 
     pub fn show_git(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.show_page(Page::Git, window, cx);
+        self.bring_changes(cx);
+    }
+
+    /// Shows the list of changes when it does not fit beside the diff.
+    fn bring_changes(&self, cx: &mut Context<Self>) {
+        if let Some(project) = self.project(cx).cloned() {
+            let git = project.read(cx).git_page().clone();
+            git.update(cx, GitPage::bring_list);
+        }
     }
 
     pub fn show_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -195,19 +210,48 @@ impl Workspace {
     }
 
     pub(super) fn toggle_diff(&mut self, cx: &mut Context<Self>) {
+        if self.flip_sides(cx) {
+            return;
+        }
         self.side_panel.put_away.toggle_git_diff();
         self.save_side_panel(cx);
         self.lay_out_pages(cx);
     }
 
     pub(super) fn toggle_list(&mut self, cx: &mut Context<Self>) {
+        if self.flip_sides(cx) {
+            return;
+        }
         match self.side_panel.page {
             Page::Files => self.side_panel.put_away.tree ^= true,
             Page::Git => self.side_panel.put_away.toggle_git_list(),
-            Page::Search => return,
+            Page::Search => self.side_panel.put_away.results ^= true,
         }
         self.save_side_panel(cx);
         self.lay_out_pages(cx);
+    }
+
+    /// Goes to the other side of a page too narrow for both; `false` when
+    /// both have room.
+    fn flip_sides(&self, cx: &mut Context<Self>) -> bool {
+        let Some(project) = self.project(cx).cloned() else {
+            return false;
+        };
+        let project = project.read(cx);
+        match self.side_panel.page {
+            Page::Files => {
+                let files = project.files_page().clone();
+                files.update(cx, FilesPage::flip_sides)
+            }
+            Page::Git => {
+                let git = project.git_page().clone();
+                git.update(cx, GitPage::flip_sides)
+            }
+            Page::Search => {
+                let search = project.search_page().clone();
+                search.update(cx, SearchPage::flip_sides)
+            }
+        }
     }
 
     /// Puts away in every project's pages what the side panel keeps away,
@@ -227,7 +271,10 @@ impl Workspace {
                 page.hide_sides(git, cx);
                 page.set_splits(splits);
             });
-            search.update(cx, |page, _| page.set_splits(splits));
+            search.update(cx, |page, cx| {
+                page.hide_results(away.results, cx);
+                page.set_splits(splits);
+            });
         }
     }
 

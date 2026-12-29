@@ -21,6 +21,7 @@ mod workspace {
     mod menus;
     mod middle_click;
     mod narrow_tabs;
+    mod narrow_window;
     mod phone_pages;
     mod phone_session;
     mod picking;

@@ -9,6 +9,7 @@ use crate::editor_pane::Keyboard;
 impl FilesPage {
     /// Gives the tree the keyboard, on the file it shows as selected.
     pub fn focus_tree(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.sides.bring(crate::one_side::Side::List);
         self.tree.update(cx, |tree, cx| {
             if tree.selected_index().is_none() && tree.entry(0).is_some() {
                 tree.set_selected_index(Some(0), cx);

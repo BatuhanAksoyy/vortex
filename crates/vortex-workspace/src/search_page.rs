@@ -19,19 +19,20 @@ use std::{
 
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    Context, Entity, EventEmitter, FocusHandle, Focusable, ScrollStrategy, Task, TestSupportExt,
-    UniformListScrollHandle, Window,
+    AnyElement, Context, Entity, EventEmitter, FocusHandle, Focusable, ScrollStrategy, Task,
+    TestSupportExt, UniformListScrollHandle, Window,
     component::{
         resizable::{ResizableState, h_resizable, resizable_panel},
         v_flex,
     },
-    px,
+    div, px,
 };
 use vortex_chat::Quote;
 use vortex_project::{Finder, Found, Replaced};
 
 use crate::{
     editor_pane::{EditorPane, Spot},
+    one_side::{OneSide, Side},
     side_panel::{SidePanel, Split, SplitMoved, Splits},
 };
 use boxes::Boxes;
@@ -75,6 +76,8 @@ pub struct SearchPage {
     split: Entity<ResizableState>,
     /// The dividers as the last start left them.
     kept_splits: Splits,
+    results_hidden: bool,
+    sides: OneSide,
 }
 
 impl SearchPage {
@@ -103,6 +106,8 @@ impl SearchPage {
             focus: cx.focus_handle(),
             split: cx.new(|_| ResizableState::default()),
             kept_splits: Splits::default(),
+            results_hidden: false,
+            sides: OneSide::default(),
         }
     }
 
@@ -174,6 +179,7 @@ impl SearchPage {
             columns: found.column..found.column + length,
         };
         self.picked = Some(hit);
+        self.sides.bring(Side::Detail);
         self.editor.update(cx, |editor, cx| {
             editor.open_at(path, Some(spot), window, cx);
         });
@@ -242,6 +248,20 @@ impl SearchPage {
         self.kept_splits = splits;
     }
 
+    /// Goes between the results and the editor; `false` when both show.
+    pub fn flip_sides(&mut self, cx: &mut Context<Self>) -> bool {
+        cx.notify();
+        self.sides.flip(cx)
+    }
+
+    /// Puts away the results, leaving the editor, as the side panel keeps it.
+    pub fn hide_results(&mut self, hidden: bool, cx: &mut Context<Self>) {
+        if self.results_hidden != hidden {
+            self.results_hidden = hidden;
+            cx.notify();
+        }
+    }
+
     /// Whether a result is open beside the list.
     pub fn has_file(&self, cx: &gpui_kit::App) -> bool {
         !self.editor.read(cx).is_empty()
@@ -254,6 +274,31 @@ impl Render for SearchPage {
         if !self.has_file(cx) {
             return self.render_results(cx).into_any_element();
         }
+        let shown = match self.sides.alone(cx) {
+            Some(Side::List) => self.render_results(cx).into_any_element(),
+            Some(Side::Detail) => self.render_editor().into_any_element(),
+            None => self.render_both(window, cx),
+        };
+        div()
+            .relative()
+            .size_full()
+            .child(self.sides.measure(cx.entity_id()))
+            .child(shown)
+            .into_any_element()
+    }
+}
+
+impl SearchPage {
+    fn render_editor(&self) -> impl IntoElement + use<> {
+        v_flex()
+            .id("search-editor")
+            .test_support()
+            .size_full()
+            .child(self.editor.clone())
+    }
+
+    fn render_both(&self, window: &Window, cx: &Context<Self>) -> AnyElement {
+        let results = (!self.results_hidden).then(|| self.render_results(cx));
         let width = self.kept_splits.get(Split::Results);
         let width = width.map_or(window.rem_size() * LIST_WIDTH_REMS, px);
         h_resizable("search-page")
@@ -262,17 +307,10 @@ impl Render for SearchPage {
                 resizable_panel()
                     .size(width)
                     .fixed()
-                    .child(self.render_results(cx)),
+                    .visible(!self.results_hidden)
+                    .children(results),
             )
-            .child(
-                resizable_panel().child(
-                    v_flex()
-                        .id("search-editor")
-                        .test_support()
-                        .size_full()
-                        .child(self.editor.clone()),
-                ),
-            )
+            .child(resizable_panel().child(self.render_editor()))
             .on_resize(SidePanel::follow_split(Split::Results, 0, cx))
             .into_any_element()
     }

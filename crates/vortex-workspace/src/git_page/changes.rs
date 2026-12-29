@@ -214,7 +214,7 @@ impl GitPage {
                 if event.click_count() >= 2 {
                     this.open_change(&picked, cx);
                 } else {
-                    this.reveal_diff(cx);
+                    this.go_to_diff(cx);
                 }
             }))
             .context_menu(self.change_menu(change, cx))
@@ -257,7 +257,10 @@ fn letter(change: &Change, color: gpui_kit::Hsla, theme: &Theme) -> impl IntoEle
 }
 
 /// What the row's letter means, and the whole path.
-fn tip(change: &Change, path: &str) -> impl Fn(&mut Window, &mut App) -> AnyView + use<> + 'static {
+pub(super) fn tip(
+    change: &Change,
+    path: &str,
+) -> impl Fn(&mut Window, &mut App) -> AnyView + use<> + 'static {
     let kind = change.kind.label();
     let tip: SharedString = match &change.original {
         Some(original) => format!("{kind}: {} → {path}", original.display()),

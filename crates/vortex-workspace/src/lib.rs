@@ -2,6 +2,7 @@
 //! commands that drive them.
 
 mod appearance;
+mod bar_commands;
 mod browser;
 mod chat_news;
 mod chat_panel;
@@ -25,6 +26,7 @@ mod menus;
 mod missing_session;
 mod name_prompt;
 mod new_worktree;
+mod one_side;
 mod panel_layouts;
 mod pickers;
 mod programs;

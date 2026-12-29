@@ -1,5 +1,6 @@
 //! The Git page in less room than it wants: the history never lies over the
-//! changes.
+//! changes, the bar over the diff stays one line high, and a narrow page
+//! shows its list or its diff, not a slice of both.
 
 use std::time::Duration;
 
@@ -65,4 +66,60 @@ async fn a_long_history_leaves_the_changes_and_the_commit_box_their_room(cx: &mu
     );
     assert!(list.bottom() <= history.top(), "{list:?} {history:?}");
     assert!(history.bottom() <= px(800.), "{history:?}");
+}
+
+#[gpui_kit::test]
+async fn the_bar_over_the_diff_keeps_one_line_and_loses_nothing(cx: &mut TestAppContext) {
+    let dir = changed_project();
+    let (window, _) = open_workspace(cx, dir.path().to_path_buf());
+    let window = window.into();
+    click(cx, window, "activity-git");
+    shows(cx, window, "git-diff-toolbar").await;
+    click(cx, window, "side-maximize");
+    resize(cx, window, 1600.);
+    let wide = bounds(cx, window, "git-diff-toolbar").size.height;
+    assert!(!has(cx, window, "git-diff-more"), "all of it shows");
+    click(cx, window, "side-maximize");
+    for width in [1280., 900., 640.] {
+        resize(cx, window, width);
+        if !has(cx, window, "git-diff-toolbar") {
+            click(cx, window, "git-change-unstaged-README.md");
+        }
+        let bar = bounds(cx, window, "git-diff-toolbar");
+        assert_eq!(bar.size.height, wide, "at {width}");
+    }
+    let bar = bounds(cx, window, "git-diff-toolbar");
+    let more = bounds(cx, window, "git-diff-more");
+    assert!(more.right() <= bar.right(), "{more:?} {bar:?}");
+    click(cx, window, "git-diff-more");
+    click_label(cx, window, "Open in Files (Enter)");
+    assert!(has(cx, window, "editor-pane"), "the menu's item opens it");
+}
+
+#[gpui_kit::test]
+async fn a_narrow_page_goes_between_the_list_and_the_diff(cx: &mut TestAppContext) {
+    let dir = changed_project();
+    let (window, _) = open_workspace(cx, dir.path().to_path_buf());
+    let window = window.into();
+    click(cx, window, "activity-git");
+    shows(cx, window, "git-diff").await;
+    resize(cx, window, 640.);
+    let both =
+        |cx: &mut TestAppContext| (has(cx, window, "git-changes"), has(cx, window, "git-diff"));
+    let first = both(cx);
+    assert!(first.0 != first.1, "one of the two: {first:?}");
+    click(cx, window, "side-toggle-list");
+    assert_eq!(both(cx), (first.1, first.0), "the other one");
+    if !has(cx, window, "git-changes") {
+        click(cx, window, "side-toggle-list");
+    }
+    click(cx, window, "git-change-unstaged-README.md");
+    shows(cx, window, "git-diff").await;
+    assert!(!has(cx, window, "git-changes"), "picking goes to the diff");
+
+    click(cx, window, "side-toggle-diff");
+    assert_eq!(both(cx), (true, false), "the diff's button goes back too");
+
+    resize(cx, window, 1280.);
+    assert_eq!(both(cx), (true, true), "both once there is room");
 }

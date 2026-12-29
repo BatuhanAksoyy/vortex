@@ -8,7 +8,7 @@ use gpui_kit::{
     App, ClickEvent, Context, Entity, SharedString, TestSupportExt, Window,
     assets::IconName as Lucide,
     component::{
-        ActiveTheme, Disableable as _, Icon, Theme,
+        ActiveTheme, Icon, Theme,
         button::{Button, ButtonVariants as _},
         h_flex,
         menu::{DropdownMenu as _, PopupMenu, PopupMenuItem},
@@ -20,7 +20,14 @@ use vortex_chat::scale::{BAR_HEIGHT, ScaledButton as _, ScaledIcon as _, ScaledT
 use vortex_git::{Counts, Status};
 
 use super::{GitPage, GitPageEvent, changes::line_counts};
-use crate::{repo_status::RepoStatus, session_list::ago};
+use crate::{
+    bar_commands::{self, BarCommand},
+    repo_status::RepoStatus,
+    session_list::ago,
+};
+
+/// What the branch's name needs beside the header's commands.
+const BRANCH_REMS: f32 = 9.;
 
 impl GitPage {
     pub(super) fn render_header(
@@ -33,16 +40,6 @@ impl GitPage {
             Some(status) => status.branch.as_deref().unwrap_or("No branch"),
             None => "Git",
         };
-        let button = |id, icon, tooltip: SharedString| {
-            let button = Button::new(id).ghost();
-            button.control_icon(icon).tooltip(tooltip)
-        };
-        let fetch = self.about.has_remote.then(|| {
-            button("git-fetch", Lucide::CloudDownload, self.fetch_tip().into())
-                .disabled(self.write.is_some())
-                .on_click(cx.listener(|this, _, window, cx| this.fetch(window, cx)))
-        });
-        let repo = self.repo.clone();
         let bar = || {
             h_flex()
                 .gap_1()
@@ -58,25 +55,49 @@ impl GitPage {
                 bar()
                     .id("git-header")
                     .test_support()
+                    .relative()
+                    .child(self.fit.header.measure(cx.entity_id()))
                     .child(Icon::new(Lucide::GitBranch).in_row())
                     .child(self.render_branch_menu(branch, cx))
-                    .children(fetch)
-                    .child(
-                        button(
-                            "git-commit-settings",
-                            Lucide::Settings,
-                            "Commit rules".into(),
-                        )
-                        .on_click(cx.listener(|_, _, _, cx| {
-                            cx.emit(GitPageEvent::CommitSettings);
-                        })),
-                    )
-                    .child(
-                        button("git-refresh", Lucide::RefreshCw, "Refresh".into())
-                            .on_click(move |_, _, cx| repo.update(cx, RepoStatus::refresh)),
-                    ),
+                    .child(bar_commands::render(
+                        "git-more",
+                        &self.fit.header,
+                        BRANCH_REMS,
+                        self.header_commands(cx),
+                        cx,
+                    )),
             )
             .children(status.map(|status| self.render_state(status, cx)))
+    }
+
+    /// What acts on the repository, the most used first.
+    fn header_commands(&self, cx: &Context<Self>) -> Vec<BarCommand> {
+        let fetch = self.about.has_remote.then(|| {
+            let page = cx.entity().downgrade();
+            BarCommand::new(
+                "git-fetch",
+                Lucide::CloudDownload,
+                self.fetch_tip(),
+                move |window, cx| {
+                    let _ = page.update(cx, |this, cx| this.fetch(window, cx));
+                },
+            )
+            .disabled(self.write.is_some())
+        });
+        let repo = self.repo.clone();
+        let refresh = BarCommand::new("git-refresh", Lucide::RefreshCw, "Refresh", move |_, cx| {
+            repo.update(cx, RepoStatus::refresh);
+        });
+        let page = cx.entity().downgrade();
+        let rules = BarCommand::new(
+            "git-commit-settings",
+            Lucide::Settings,
+            "Commit rules",
+            move |_, cx| {
+                let _ = page.update(cx, |_, cx| cx.emit(GitPageEvent::CommitSettings));
+            },
+        );
+        fetch.into_iter().chain([refresh, rules]).collect()
     }
 
     /// Under the branch: how much changed, how far it is from its remote,
