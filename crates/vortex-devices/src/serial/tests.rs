@@ -45,6 +45,21 @@ fn a_port_is_read_and_written_as_the_page_asks() {
 }
 
 #[test]
+fn a_closed_port_opens_again_at_once() {
+    let (_device, other) = TTYPort::pair().unwrap();
+    let path = other.name().unwrap();
+    let open = || serialport::new(&path, 9600).open_native();
+    let port = open().unwrap();
+    let id = "serial:/dev/vortex-test";
+    let (events, _received) = async_channel::unbounded();
+    let serial = Serial::new(events);
+    serial.start(id, Box::new(port), 64).unwrap();
+    assert!(open().is_err(), "one at a time");
+    serial.call(id, "close", &json!({})).unwrap();
+    open().unwrap();
+}
+
+#[test]
 fn wrong_settings_are_refused() {
     let (events, _) = async_channel::unbounded();
     let serial = Serial::new(events);

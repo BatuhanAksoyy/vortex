@@ -310,11 +310,11 @@ impl Workspace {
         let side = resizable_panel()
             .size(widths.side)
             .fixed()
-            .size_range(px(least(wide))..widths.most(widths.side))
+            .size_range(widths.side_least..widths.most(widths.side))
             .child(side);
         // The panels beside the chats keep their widths of now.
         let chats = resizable_panel()
-            .size_range(px(MIN_WIDTH) + widths.left + widths.right..Pixels::MAX)
+            .size_range(widths.least + widths.left + widths.right..Pixels::MAX)
             .child(chats);
         let (first, second) = if right { (chats, side) } else { (side, chats) };
         // Named by side and by what it shows, so each starts its sizes

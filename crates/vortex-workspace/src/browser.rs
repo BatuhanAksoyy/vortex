@@ -21,6 +21,7 @@ mod network_panel;
 mod page_view;
 mod permission_prompt;
 mod picking;
+mod popups;
 mod recents;
 mod refused;
 mod requests;
@@ -128,8 +129,8 @@ pub struct Browser {
     picking: picking::Picking,
     agent: agent::AgentUse,
     activity: activity::Activity,
-    /// The length of the text an input method is composing.
-    marked: usize,
+    typing: keyboard::Typing,
+    popups: popups::Popups,
     /// Opens the page and follows it; dropping it lets go of both.
     follow: Task<()>,
     navigation: Task<()>,
@@ -199,7 +200,8 @@ impl Browser {
             picking: picking::Picking::default(),
             agent: agent::AgentUse::sharing(approved),
             activity: activity::Activity::default(),
-            marked: 0,
+            typing: keyboard::Typing::default(),
+            popups: popups::Popups::default(),
             follow: Task::ready(()),
             navigation: Task::ready(()),
             reading: Task::ready(()),

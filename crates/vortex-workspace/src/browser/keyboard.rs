@@ -7,9 +7,17 @@ use gpui_kit::{
     App, Bounds, ClipboardEntry, ClipboardItem, Context, EntityInputHandler, Focusable, KeyBinding,
     KeyDownEvent, KeyUpEvent, Keystroke, NoAction, Pixels, Point, UTF16Selection, Window,
 };
-use vortex_browser::Key;
+use vortex_browser::{Key, Modifiers};
 
 use super::{Browser, KEY_CONTEXT, page_view::modifiers};
+
+#[derive(Default)]
+pub(super) struct Typing {
+    /// The length of the text an input method is composing.
+    marked: usize,
+    /// Whether something was typed into the document shown.
+    pub typed: bool,
+}
 
 /// Leaves to the page the keys that elsewhere move the focus.
 pub fn bind_keys(cx: &mut App) {
@@ -35,11 +43,19 @@ impl Browser {
             self.set_picking(false, cx);
             return;
         }
-        if stroke.modifiers.secondary(cx) && self.command(&stroke.key, window, cx) {
+        let types = event.prefer_character_input;
+        if !types && stroke.modifiers.secondary(cx) && self.command(&stroke.key, window, cx) {
             return;
         }
+        let mut key = key(stroke, event.is_held);
+        if types {
+            // Windows tells `AltGr` as Ctrl and Alt, with which the page
+            // would take `@` for a shortcut.
+            key.modifiers = Modifiers::default().with(Modifiers::SHIFT, stroke.modifiers.shift);
+        }
+        self.typing.typed |= key.text.is_some();
         if let Some(page) = self.page() {
-            page.key_down(&key(stroke, event.is_held));
+            page.key_down(&key);
         }
     }
 
@@ -81,7 +97,7 @@ impl Browser {
                 let delete = Key {
                     name: "backspace".to_owned(),
                     text: None,
-                    modifiers: vortex_browser::Modifiers::default(),
+                    modifiers: Modifiers::default(),
                     repeated: false,
                 };
                 page.key_down(&delete);
@@ -91,10 +107,11 @@ impl Browser {
         .detach();
     }
 
-    pub(super) fn paste_clipboard(&self, cx: &Context<Self>) {
-        let (Some(page), Some(item)) = (self.page(), cx.read_from_clipboard()) else {
+    pub(super) fn paste_clipboard(&mut self, cx: &Context<Self>) {
+        let (Some(page), Some(item)) = (self.page().cloned(), cx.read_from_clipboard()) else {
             return;
         };
+        self.typing.typed = true;
         if let Some(text) = item.text() {
             page.insert(&text);
             return;
@@ -150,11 +167,11 @@ impl EntityInputHandler for Browser {
     }
 
     fn marked_text_range(&self, _: &mut Window, _: &mut Context<Self>) -> Option<Range<usize>> {
-        (self.marked > 0).then_some(0..self.marked)
+        (self.typing.marked > 0).then_some(0..self.typing.marked)
     }
 
     fn unmark_text(&mut self, _: &mut Window, _: &mut Context<Self>) {
-        self.marked = 0;
+        self.typing.marked = 0;
     }
 
     fn replace_text_in_range(
@@ -164,7 +181,8 @@ impl EntityInputHandler for Browser {
         _: &mut Window,
         _: &mut Context<Self>,
     ) {
-        self.marked = 0;
+        self.typing.marked = 0;
+        self.typing.typed = true;
         if let Some(page) = self.page() {
             page.insert(text);
         }
@@ -178,7 +196,7 @@ impl EntityInputHandler for Browser {
         _: &mut Window,
         _: &mut Context<Self>,
     ) {
-        self.marked = text.encode_utf16().count();
+        self.typing.marked = text.encode_utf16().count();
         if let Some(page) = self.page() {
             page.compose(text);
         }

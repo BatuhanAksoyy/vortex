@@ -36,6 +36,12 @@ enum Stage {
     Failed(String),
 }
 
+impl Download {
+    fn is_arriving(&self) -> bool {
+        matches!(self.stage, Stage::Arriving(_))
+    }
+}
+
 impl Browser {
     pub(super) fn download_started(&mut self, id: String, name: String, cx: &mut Context<Self>) {
         let stage = Stage::Arriving(None);
@@ -96,9 +102,20 @@ impl Browser {
         cx.notify();
     }
 
+    /// Whether a file is still coming.
+    pub(super) fn is_downloading(&self) -> bool {
+        self.downloads.iter().any(Download::is_arriving)
+    }
+
+    /// Nothing more comes from a browser that is gone.
+    pub(super) fn downloads_failed(&mut self) {
+        for download in self.downloads.iter_mut().filter(|it| it.is_arriving()) {
+            download.stage = Stage::Failed("Failed".to_owned());
+        }
+    }
+
     fn forget_download(&mut self, id: &str, cx: &mut Context<Self>) {
-        let running = |it: &Download| it.id == id && matches!(it.stage, Stage::Arriving(_));
-        if self.downloads.iter().any(running)
+        if (self.downloads.iter()).any(|it| it.id == id && it.is_arriving())
             && let Some(page) = self.page()
         {
             page.cancel_download(id);

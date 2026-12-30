@@ -15,6 +15,7 @@ use crate::{
     event::PageEvent,
     find::Installed,
     page::{Page, Viewport},
+    popup,
     profile::Profile,
     transport::Transport,
 };
@@ -70,11 +71,7 @@ impl Chrome {
         ];
         let (child, transport) =
             start(browser, &args).with_context(|| format!("cannot start {}", browser.name))?;
-        transport.send(
-            "Target.setDiscoverTargets",
-            &json!({"discover": true}),
-            None,
-        );
+        transport.send("Target.setAutoAttach", &popup::hold_new(), None);
         let received = empty_folder(&profile.join("vortex-downloads"))?;
         // Under names of the browser's making, until they are complete.
         let downloads = json!({
@@ -107,12 +104,17 @@ impl Chrome {
         self.scale
     }
 
+    pub(crate) fn parts(&self) -> (Arc<Transport>, Arc<Path>) {
+        (self.transport.clone(), self.received.clone())
+    }
+
     /// Opens a blank page, whose events end when it or the browser does.
     pub async fn open_page(
         &self,
         viewport: Viewport,
     ) -> anyhow::Result<(Page, Receiver<PageEvent>)> {
-        Page::open(self.transport.clone(), self.received.clone(), viewport).await
+        let (transport, received) = self.parts();
+        Page::open(transport, received, viewport).await
     }
 }
 

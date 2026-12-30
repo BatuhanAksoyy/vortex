@@ -10,7 +10,7 @@ use gpui_kit::{
 };
 use vortex_browser::{Chrome, Frame, History, Page, PageEvent};
 
-use super::{Browser, BrowserEvent, frame::at_home, host, recents};
+use super::{Browser, BrowserEvent, frame::at_home, host, popups::PageWindow, recents};
 
 /// How long a page nobody sees stays open after its last use.
 const KEEP_HIDDEN: Duration = Duration::from_mins(10);
@@ -28,9 +28,12 @@ pub(super) enum State {
 
 /// An open page, which keeps the browser running.
 pub(super) struct Open {
-    chrome: Arc<Chrome>,
+    pub chrome: Arc<Chrome>,
     pub page: Page,
 }
+
+/// A page and what it tells.
+pub(super) type Connected = (Open, Receiver<PageEvent>);
 
 impl Drop for Open {
     fn drop(&mut self) {
@@ -87,7 +90,7 @@ impl Browser {
                 return;
             }
             follow(&this, &events, cx).await;
-            let _ = this.update(cx, |this, cx| this.fail(CLOSED, cx));
+            let _ = this.update(cx, Self::ended);
         });
         cx.notify();
     }
@@ -96,12 +99,39 @@ impl Browser {
         if host::note_profile(cx) {
             window.push_notification(Notification::info(OTHER_PROFILE), cx);
         }
+        let page = open.page.clone();
+        self.hold(open, cx);
+        self.navigate(page, url, cx);
+    }
+
+    fn hold(&mut self, open: Open, cx: &mut Context<Self>) {
         // The panel may have been sized meanwhile.
         open.page.resize(self.viewport);
         self.restore_permissions(open.page.clone(), cx);
-        self.navigate(open.page.clone(), url, cx);
         self.state = State::Open(open);
         cx.notify();
+    }
+
+    /// Goes on with a window a page opened, whose document is there.
+    pub(super) fn adopt(&mut self, opened: Connected, window: &mut Window, cx: &mut Context<Self>) {
+        let (open, events) = opened;
+        self.hold(open, cx);
+        self.on_event(PageEvent::Opened, window, cx);
+        self.close_when_unused(window, cx);
+        self.follow = cx.spawn(async move |this, cx| {
+            follow(&this, &events, cx).await;
+            let _ = this.update(cx, Self::ended);
+        });
+    }
+
+    /// The page's events ended: it closed itself, or the browser is gone.
+    fn ended(&mut self, cx: &mut Context<Self>) {
+        match &self.state {
+            State::Open(open) if open.chrome.ended() => self.fail(CLOSED, cx),
+            State::Open(_) => cx.emit(PageWindow::Closed),
+            // Why is said already.
+            State::Blank | State::Opening | State::PutAway | State::Failed(_) => {}
+        }
     }
 
     fn fail(&mut self, message: &str, cx: &mut Context<Self>) {
@@ -115,6 +145,7 @@ impl Browser {
         self.picking.on = false;
         self.unpainted.clear();
         self.ahead = false;
+        self.downloads_failed();
         cx.notify();
     }
 
@@ -164,6 +195,11 @@ impl Browser {
         if self.page().is_none() {
             return;
         }
+        // Opened anew, it would have neither.
+        if self.is_downloading() || self.typing.typed {
+            self.close_when_unused(window, cx);
+            return;
+        }
         self.follow = Task::ready(());
         self.navigation = Task::ready(());
         self.state = State::PutAway;
@@ -185,6 +221,7 @@ impl Browser {
     fn on_event(&mut self, event: PageEvent, window: &mut Window, cx: &mut Context<Self>) {
         match event {
             PageEvent::Opened => {
+                self.typing.typed = false;
                 self.menu = None;
                 // The document that asked is gone.
                 self.drop_device_prompt();
@@ -207,7 +244,7 @@ impl Browser {
                 self.loading = loading;
                 cx.notify();
             }
-            PageEvent::Popup(url) => self.go_to(url, window, cx),
+            PageEvent::Popup(popup) => self.take_in(popup, cx),
             PageEvent::Crashed => self.fail("The page crashed.", cx),
             request => self.on_request(request, window, cx),
         }
@@ -272,7 +309,7 @@ async fn connect(
     this: &WeakEntity<Browser>,
     profile: &Path,
     cx: &mut AsyncApp,
-) -> anyhow::Result<(Open, Receiver<PageEvent>)> {
+) -> anyhow::Result<Connected> {
     for _ in 0..CONNECT_ATTEMPTS {
         let (scale, viewport) = this.read_with(cx, |this, _| (this.scale, this.viewport))?;
         let chrome = cx.update(|cx| host::chrome(profile, scale, cx))?;

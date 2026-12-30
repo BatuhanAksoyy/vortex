@@ -5,13 +5,13 @@ use gpui_kit::{
 };
 use vortex_bridge::{Browse, Content, Reply, TabAction, Tabs, View};
 
-use std::{cell::Cell, rc::Rc, sync::Arc, time::Duration};
+use std::{cell::Cell, rc::Rc, sync::Arc};
 
 use super::{BrowserEvent, BrowserTabs, KeptBrowser};
 use crate::browser::live::State;
 
 /// Tabs without a browser behind them: tests run none.
-fn tabs(cx: &mut TestAppContext) -> (AnyWindowHandle, Entity<BrowserTabs>) {
+pub(super) fn tabs(cx: &mut TestAppContext) -> (AnyWindowHandle, Entity<BrowserTabs>) {
     cx.update(gpui_kit::init);
     let (window, tabs) = cx.update(|cx| {
         let options = WindowOptions {
@@ -189,42 +189,6 @@ fn a_closed_tab_leaves_no_picture_in_the_windows(cx: &mut TestAppContext) {
     assert!(!held(cx));
 }
 
-/// Passes without checking anything where no browser is installed.
-#[gpui_kit::test]
-fn a_page_an_agent_opened_unseen_closes_when_unused(cx: &mut TestAppContext) {
-    if vortex_browser::find().is_none() {
-        return;
-    }
-    cx.executor().allow_parking();
-    let (window, tabs) = tabs(cx);
-    let dir = tempfile::tempdir().unwrap();
-    let browser = cx.read_entity(&tabs, |tabs, _| tabs.tabs[0].browser.clone());
-    let profile = Some(dir.path().join("profile"));
-    browser.update(cx, |browser, _| browser.profile = profile);
-    let (reply, _answer) = async_channel::unbounded();
-    let url = "about:blank".to_owned();
-    cx.update_window(window, |_, window, cx| {
-        tabs.update(cx, |tabs, cx| {
-            tabs.serve(Browse::Navigate { url }, reply, window, cx);
-        });
-    })
-    .expect("window");
-    let is = |cx: &TestAppContext, state: fn(&State) -> bool| {
-        cx.read_entity(&browser, |browser, _| state(&browser.state))
-    };
-    for _ in 0..200 {
-        cx.run_until_parked();
-        if is(cx, |state| matches!(state, State::Open(_))) {
-            break;
-        }
-        std::thread::sleep(Duration::from_millis(50));
-    }
-    assert!(is(cx, |state| matches!(state, State::Open(_))), "opened");
-    cx.executor().advance_clock(Duration::from_mins(11));
-    cx.run_until_parked();
-    assert!(is(cx, |state| matches!(state, State::PutAway)), "closed");
-}
-
 #[gpui_kit::test]
 fn tabs_come_back_and_only_the_one_in_front_opens(cx: &mut TestAppContext) {
     let (window, tabs) = tabs(cx);
@@ -266,3 +230,5 @@ fn the_agent_sets_the_size_of_the_next_page(cx: &mut TestAppContext) {
     let said = answer.try_recv().expect("answered");
     assert_eq!(text(&said), "The page is laid out as Phone, 390 x 844 now.");
 }
+
+mod installed;

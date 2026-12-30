@@ -79,22 +79,14 @@ impl Browser {
         self.read_storage(cx);
     }
 
-    fn remove_kept(&mut self, key: String, cx: &mut Context<Self>) {
+    fn remove_kept(&mut self, item: Removable, cx: &mut Context<Self>) {
         let Some(page) = self.page().cloned() else {
             return;
         };
-        let place = self.storage.place.clone();
-        let cookie = match &self.storage.kept {
-            Some(Ok(Kept::Cookies(cookies))) => cookies.iter().find(|it| it.name == key).cloned(),
-            _ => None,
-        };
         self.storage.reading = Some(cx.spawn(async move |this, cx| {
-            let removed = match (&place, cookie) {
-                (Place::Cookies, Some(cookie)) => page.delete_cookie(&cookie).await,
-                (Place::Local | Place::Session, _) => {
-                    page.remove_web_storage(place == Place::Local, &key).await
-                }
-                _ => Ok(()),
+            let removed = match item {
+                Removable::Cookie(cookie) => page.delete_cookie(&cookie).await,
+                Removable::Pair { local, key } => page.remove_web_storage(local, &key).await,
             };
             if let Err(error) = removed {
                 log::warn!("the page's storage was not changed: {error:#}");
@@ -234,27 +226,42 @@ impl Browser {
 
     fn kept_rows(&self, kept: &Kept, cx: &Context<Self>) -> Vec<AnyElement> {
         let theme = cx.theme();
-        let removable = !matches!(self.storage.place, Place::Store { .. });
-        let pairs: Vec<(String, String)> = match kept {
-            Kept::Cookies(cookies) => cookies
-                .iter()
-                .map(|it| (it.name.clone(), cookie_text(it)))
+        let local = self.storage.place == Place::Local;
+        let mut rows: Vec<AnyElement> = match kept {
+            Kept::Cookies(cookies) => (cookies.iter().enumerate())
+                .map(|(at, it)| {
+                    let removes = Some(Removable::Cookie(it.clone()));
+                    kept_row(at, &it.name, cookie_text(it), removes, cx)
+                })
                 .collect(),
-            Kept::Pairs(pairs) => pairs.clone(),
-            Kept::Entries(entries) => entries.entries.clone(),
+            Kept::Pairs(pairs) => (pairs.iter().enumerate())
+                .map(|(at, (key, value))| {
+                    let removes = Some(Removable::Pair {
+                        local,
+                        key: key.clone(),
+                    });
+                    kept_row(at, key, value.clone(), removes, cx)
+                })
+                .collect(),
+            Kept::Entries(entries) => (entries.entries.iter().enumerate())
+                .map(|(at, (key, value))| kept_row(at, key, value.clone(), None, cx))
+                .collect(),
         };
-        if pairs.is_empty() {
+        if rows.is_empty() {
             return vec![muted("Nothing kept here.", theme)];
         }
-        let mut rows: Vec<AnyElement> = pairs
-            .into_iter()
-            .map(|(key, value)| kept_row(&key, value, removable, cx))
-            .collect();
         if let Kept::Entries(StoreEntries { more: true, .. }) = kept {
             rows.push(muted("Only the first entries are shown.", theme));
         }
         rows
     }
+}
+
+/// What a row's button removes.
+#[derive(Clone)]
+enum Removable {
+    Cookie(Cookie),
+    Pair { local: bool, key: String },
 }
 
 async fn read(page: &Page, place: &Place, url: &str) -> anyhow::Result<Kept> {
@@ -285,11 +292,18 @@ fn cookie_text(cookie: &Cookie) -> String {
     parts.join(" · ")
 }
 
-fn kept_row(key: &str, value: String, removable: bool, cx: &Context<Browser>) -> AnyElement {
+/// Names are no ids: a site can have two cookies of one name, for different
+/// paths.
+fn kept_row(
+    at: usize,
+    key: &str,
+    value: String,
+    removes: Option<Removable>,
+    cx: &Context<Browser>,
+) -> AnyElement {
     let theme = cx.theme();
-    let removed = key.to_owned();
     h_flex()
-        .id(SharedString::from(format!("browser-kept-{key}")))
+        .id(("browser-kept", at))
         .test_support()
         .aria_label(SharedString::from(key.to_owned()))
         .items_start()
@@ -313,14 +327,14 @@ fn kept_row(key: &str, value: String, removable: bool, cx: &Context<Browser>) ->
                 .font_family(theme.mono_font_family.clone())
                 .child(value),
         )
-        .when(removable, |row| {
+        .when_some(removes, |row, item| {
             row.child(
-                Button::new(SharedString::from(format!("browser-kept-remove-{key}")))
+                Button::new(("browser-kept-remove", at))
                     .ghost()
                     .row_icon(IconName::Close)
                     .tooltip("Remove")
                     .on_click(
-                        cx.listener(move |this, _, _, cx| this.remove_kept(removed.clone(), cx)),
+                        cx.listener(move |this, _, _, cx| this.remove_kept(item.clone(), cx)),
                     ),
             )
         })

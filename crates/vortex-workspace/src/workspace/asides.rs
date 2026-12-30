@@ -15,7 +15,7 @@ use gpui_kit::{
 };
 use vortex_settings::BrowserPlace;
 
-use super::{Workspace, side::MIN_WIDTH};
+use super::Workspace;
 use crate::{config, side_panel::Aside};
 
 /// Lower, the panel's page or the chats cannot be used.
@@ -168,7 +168,7 @@ impl Workspace {
             resizable_panel()
                 .size(width)
                 .fixed()
-                .size_range(px(MIN_WIDTH)..widths.most(width))
+                .size_range(widths.least..widths.most(width))
                 .child(element)
         };
         // Named by which panels there are, so the sizes of another set do not
@@ -180,7 +180,7 @@ impl Workspace {
             .when_some(left, |group, left| group.child(fixed(left, widths.left)))
             .child(
                 resizable_panel()
-                    .size_range(px(MIN_WIDTH)..Pixels::MAX)
+                    .size_range(widths.least..Pixels::MAX)
                     .child(chats),
             )
             .when_some(right, |group, right| {

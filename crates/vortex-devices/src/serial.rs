@@ -7,6 +7,7 @@ use std::{
         Arc, Mutex, PoisonError,
         atomic::{AtomicBool, Ordering},
     },
+    thread::JoinHandle,
     time::Duration,
 };
 
@@ -30,8 +31,23 @@ pub(crate) struct Serial {
 }
 
 struct Port {
-    port: Mutex<Box<dyn SerialPort>>,
+    line: Mutex<Box<dyn SerialPort>>,
     closed: Arc<AtomicBool>,
+    /// Holds the port as well while it runs.
+    reader: Mutex<Option<JoinHandle<()>>>,
+}
+
+impl Port {
+    /// Waits until the port is let go of, so it can be opened again at once:
+    /// closing it is the only way to another speed.
+    fn close(&self) {
+        self.closed.store(true, Ordering::Relaxed);
+        let mut kept = self.reader.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(reader) = kept.take() {
+            // One that panicked holds it no longer either.
+            let _ = reader.join();
+        }
+    }
 }
 
 impl Drop for Port {
@@ -130,7 +146,9 @@ impl Serial {
         match method {
             "open" => self.open(device, args),
             "close" => {
-                self.opened.remove(device);
+                if let Some(port) = self.opened.remove(device) {
+                    port.close();
+                }
                 Ok(Value::Null)
             }
             "write" => self.write(device, &bytes(args, "data")?),
@@ -178,10 +196,11 @@ impl Serial {
             events: self.events.clone(),
             device: device.to_owned(),
         };
-        std::thread::spawn(move || reading.run(size));
+        let reader = std::thread::spawn(move || reading.run(size));
         let port = Port {
-            port: Mutex::new(port),
+            line: Mutex::new(port),
             closed,
+            reader: Mutex::new(Some(reader)),
         };
         self.opened.insert(device, port);
         Ok(Value::Null)
@@ -189,7 +208,7 @@ impl Serial {
 
     fn write(&self, device: &str, data: &[u8]) -> Done {
         let port = self.opened.get(device)?;
-        let mut port = port.port.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut port = port.line.lock().unwrap_or_else(PoisonError::into_inner);
         let written = port.write_all(data).and_then(|()| port.flush());
         written.map_err(|_| DomError::new("NetworkError", "The device has been lost."))?;
         Ok(Value::Null)
@@ -197,7 +216,7 @@ impl Serial {
 
     fn set_signals(&self, device: &str, args: &Value) -> Done {
         let port = self.opened.get(device)?;
-        let mut port = port.port.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut port = port.line.lock().unwrap_or_else(PoisonError::into_inner);
         let failed = |_| DomError::new("NetworkError", "Failed to set control signals.");
         if let Some(ready) = args["dataTerminalReady"].as_bool() {
             port.write_data_terminal_ready(ready).map_err(failed)?;
@@ -215,7 +234,7 @@ impl Serial {
 
     fn signals(&self, device: &str) -> Done {
         let port = self.opened.get(device)?;
-        let mut port = port.port.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut port = port.line.lock().unwrap_or_else(PoisonError::into_inner);
         let failed = |_| DomError::new("NetworkError", "Failed to get control signals.");
         Ok(json!({
             "dataCarrierDetect": port.read_carrier_detect().map_err(failed)?,

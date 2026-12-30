@@ -15,6 +15,9 @@ pub(super) const POLL: Duration = Duration::from_millis(100);
 /// For what a click or a key sets off to begin.
 const SETTLE: Duration = Duration::from_millis(400);
 
+/// The agent's calls follow a window its page opened, as the user does.
+const NEW_TAB: &str = " It opened a new tab, which is yours now; see browser_tabs.";
+
 async fn page(this: &WeakEntity<Browser>, cx: &mut AsyncWindowContext) -> anyhow::Result<Page> {
     let polls = PATIENCE.as_millis() / POLL.as_millis();
     for _ in 0..polls {
@@ -104,6 +107,7 @@ async fn act(
     cx: &mut AsyncWindowContext,
 ) -> anyhow::Result<Reply> {
     let page = page(this, cx).await?;
+    let windows = this.read_with(cx, |this, _| this.popups.opened)?;
     let done = match request {
         Browse::Snapshot => {
             let where_ = settled(&page, cx).await;
@@ -133,7 +137,10 @@ async fn act(
         on_element => used(this, &page, on_element, serial, cx).await?,
     };
     cx.background_executor().timer(SETTLE).await;
-    Ok(Reply::text(format!("{done} {}", settled(&page, cx).await)))
+    let where_ = settled(&page, cx).await;
+    let opened = this.read_with(cx, |this, _| this.popups.opened > windows)?;
+    let note = if opened { NEW_TAB } else { "" };
+    Ok(Reply::text(format!("{done} {where_}{note}")))
 }
 
 impl Browser {

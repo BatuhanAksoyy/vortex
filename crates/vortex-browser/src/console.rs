@@ -21,7 +21,7 @@ pub struct ConsoleEntry {
 const MAX_TEXT: usize = 2000;
 
 impl ConsoleEntry {
-    fn new(level: Level, text: &str, place: Option<String>) -> Self {
+    pub(crate) fn new(level: Level, text: &str, place: Option<String>) -> Self {
         Self {
             level,
             text: text.chars().take(MAX_TEXT).collect(),

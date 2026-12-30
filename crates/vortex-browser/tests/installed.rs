@@ -17,7 +17,7 @@ mod installed {
         height: 300,
         phone: false,
     };
-    const PAGE: &str = "<title>Vortex test</title><input autofocus><a href=/next target=_blank style='position:fixed;left:0;top:100px'>x</a><select style='position:fixed;left:0;top:140px' onchange='prompt(value)'><option value=one>One<optgroup label=More><option value=two>Two</select><input type=file style='position:fixed;left:0;top:180px' onchange='alert(files[0].name)'><script>console.log('ready', {a: 1});addEventListener('paste', e => alert(e.clipboardData.files[0].type))</script><p>hello</p>";
+    const PAGE: &str = "<title>Vortex test</title><input autofocus><select style='position:fixed;left:0;top:140px' onchange='prompt(value)'><option value=one>One<optgroup label=More><option value=two>Two</select><input type=file style='position:fixed;left:0;top:180px' onchange='alert(files[0].name)'><script>console.log('ready', {a: 1});addEventListener('paste', e => alert(e.clipboardData.files[0].type))</script><p>hello</p>";
 
     /// The browser ends with the test, and its events with it, so a hang is a
     /// failure within `limit`.
@@ -50,16 +50,6 @@ mod installed {
             modifiers,
             repeated: false,
         }
-    }
-
-    async fn open_popup(page: &Page, events: &Receiver<PageEvent>) {
-        click(page, 4., 108.);
-        let popup = loop {
-            if let PageEvent::Popup(url) = events.recv().await.unwrap() {
-                break url;
-            }
-        };
-        assert_eq!(popup, "file:///next");
     }
 
     async fn type_and_select(page: &Page) {
@@ -170,7 +160,6 @@ mod installed {
     }
 
     async fn exchange(page: &Page, events: &Receiver<PageEvent>, file: &Path) {
-        open_popup(page, events).await;
         choose_and_answer(page, events).await;
         hand_over(page, events, file).await;
         pick_and_read(page, events).await;

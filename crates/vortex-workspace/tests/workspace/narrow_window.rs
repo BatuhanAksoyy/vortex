@@ -109,3 +109,22 @@ fn an_edited_tab_says_so_until_it_is_saved(cx: &mut TestAppContext) {
     press(cx, window, &primary("s"));
     assert!(!has(cx, window, mark));
 }
+
+#[gpui_kit::test]
+fn three_panels_stay_inside_the_narrowest_window(cx: &mut TestAppContext) {
+    let dir = project();
+    let (window, _) = open_workspace(cx, dir.path().to_path_buf());
+    let window = window.into();
+    open_readme(cx, window);
+    click(cx, window, "toggle-browser");
+    for width in [1280., 880., 720., 640.] {
+        resize(cx, window, width);
+        let panels = ["side-panel", "chat", "browser"];
+        let [side, chat, browser] = super::bounds(cx, window, panels);
+        assert!(browser.right() <= px(width), "{browser:?} in {width}");
+        assert!(side.right() <= chat.left() && chat.right() <= browser.left());
+        for panel in [side, chat, browser] {
+            assert!(panel.size.width >= px(170.), "{panel:?} in {width}");
+        }
+    }
+}

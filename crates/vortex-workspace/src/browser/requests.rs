@@ -1,7 +1,7 @@
 //! What the page asks for, and the browser outside Vortex.
 
 use gpui_kit::{
-    Context, CursorStyle, PathPromptOptions, Window,
+    ClipboardItem, Context, CursorStyle, PathPromptOptions, Window,
     component::{WindowExt, notification::Notification},
 };
 use vortex_browser::PageEvent;
@@ -32,6 +32,7 @@ impl Browser {
             PageEvent::Picked(_) | PageEvent::Console(_) | PageEvent::Network(_) => {
                 self.on_inspection(event, window, cx);
             }
+            PageEvent::Copied(text) => cx.write_to_clipboard(ClipboardItem::new_string(text)),
             PageEvent::Cursor(name) => {
                 self.cursor = cursor(&name);
                 cx.notify();

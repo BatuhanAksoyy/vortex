@@ -16,6 +16,10 @@ pub(super) struct Widths {
     pub side: Pixels,
     pub left: Pixels,
     pub right: Pixels,
+    /// The least of the chats and of a panel beside them.
+    pub least: Pixels,
+    /// The least of the side panel, which a list alone can have less of.
+    pub side_least: Pixels,
     /// What is left over beside the chats' least width.
     spare: Pixels,
 }
@@ -30,7 +34,8 @@ impl Widths {
 
 impl Workspace {
     /// As wide as the user left each. Where the window has not the room,
-    /// each gives up its share of what is missing.
+    /// each gives up its share of what is missing, and in one too narrow for
+    /// all of them at their least, no one is pushed out of it.
     pub(super) fn widths(&self, window: &Window, cx: &App) -> Widths {
         let aside = |place, kept| {
             let there = self.open_in(place, cx).then(|| share(kept, px(0.), window));
@@ -41,12 +46,19 @@ impl Workspace {
             aside(BrowserPlace::Left, self.side_panel.aside_left),
             aside(BrowserPlace::Right, self.side_panel.aside_right),
         ];
-        let room = window.viewport_size().width - px(MIN_WIDTH + MAX_BAR);
+        let open = panels.iter().flatten().count();
+        let window = window.viewport_size().width - px(MAX_BAR);
+        let even = window / f32::from(u8::try_from(open + 1).unwrap_or(u8::MAX));
+        let panels = panels.map(|it| it.map(|(wanted, least)| (wanted, least.min(even))));
+        let least = px(MIN_WIDTH).min(even);
+        let room = window - least;
         let [side, left, right] = shared(panels, room);
         Widths {
             side,
             left,
             right,
+            least,
+            side_least: panels[0].map_or(least, |(_, least)| least),
             spare: (room - side - left - right).max(px(0.)),
         }
     }

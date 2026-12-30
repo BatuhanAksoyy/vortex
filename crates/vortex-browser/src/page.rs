@@ -13,12 +13,14 @@ use async_channel::Receiver;
 use serde_json::{Value, json};
 
 use crate::{
+    clipboard,
     event::{Frame, PageEvent},
     guest,
     identity::Identity,
     input::{MouseInput, Wheel},
     keys::Key,
     native, permission,
+    popup::Popup,
     transport::Transport,
 };
 
@@ -112,6 +114,18 @@ impl Page {
             .call("Target.attachToTarget", attach, None)
             .await?;
         let session = text(&attached, "sessionId")?;
+        Self::follow(transport, received, Popup { target, session }, viewport).await
+    }
+
+    /// Follows the page at the session of `held`, and lets it go on if it
+    /// waits for that.
+    pub(crate) async fn follow(
+        transport: Arc<Transport>,
+        received: Arc<Path>,
+        held: Popup,
+        viewport: Viewport,
+    ) -> anyhow::Result<(Self, Receiver<PageEvent>)> {
+        let Popup { target, session } = held;
         let version = transport.call("Browser.getVersion", json!({}), None);
         let identity = Identity::from_version(&version.await?)?;
         let (sender, events) = async_channel::unbounded();
@@ -124,37 +138,53 @@ impl Page {
             identity,
             phone: Arc::default(),
         };
-        page.send("Page.enable", &json!({}));
-        page.send("Inspector.enable", &json!({}));
+        let ready = page.set_up(viewport);
+        // A page that opens at once would be there before the browser tells
+        // of it, and what is told of it is all Vortex goes by.
+        for done in ready {
+            done.recv().await.context("The browser has ended.")??;
+        }
+        Ok((page, events))
+    }
+
+    /// What it answers once events and scripts are in place.
+    fn set_up(&self, viewport: Viewport) -> [Receiver<anyhow::Result<Value>>; 2] {
+        let session = Some(&*self.session);
+        let enabled = self.transport.ask("Page.enable", &json!({}), session);
+        self.send("Inspector.enable", &json!({}));
         // Elements are picked through the last two.
-        page.send("Network.enable", &json!({}));
+        self.send("Network.enable", &json!({}));
         for domain in ["Runtime", "Log", "DOM", "Overlay", "Performance"] {
-            page.send(&format!("{domain}.enable"), &json!({}));
+            self.send(&format!("{domain}.enable"), &json!({}));
         }
         let binding = json!({"name": guest::BINDING, "executionContextName": guest::WORLD});
-        page.send("Runtime.addBinding", &binding);
+        self.send("Runtime.addBinding", &binding);
         let script = json!({"source": guest::SOURCE, "worldName": guest::WORLD});
-        page.send("Page.addScriptToEvaluateOnNewDocument", &script);
-        // In the page's own world: that is where it calls what needs leave.
-        page.send("Runtime.addBinding", &json!({"name": permission::BINDING}));
-        let script = json!({"source": permission::SOURCE});
-        page.send("Page.addScriptToEvaluateOnNewDocument", &script);
-        page.send("Runtime.addBinding", &json!({"name": native::BINDING}));
-        let script = json!({"source": native::SOURCE});
-        page.send("Page.addScriptToEvaluateOnNewDocument", &script);
+        self.send("Page.addScriptToEvaluateOnNewDocument", &script);
+        // In the page's own world: that is where it calls what they stand in
+        // for.
+        for (binding, source) in [
+            (permission::BINDING, permission::SOURCE),
+            (native::BINDING, native::SOURCE),
+            (clipboard::BINDING, clipboard::SOURCE),
+        ] {
+            self.send("Runtime.addBinding", &json!({"name": binding}));
+            let script = json!({"source": source});
+            self.send("Page.addScriptToEvaluateOnNewDocument", &script);
+        }
         // A window without focus draws no caret and hides menus on hover.
-        page.send(
+        self.send(
             "Emulation.setFocusEmulationEnabled",
             &json!({"enabled": true}),
         );
-        page.send("DeviceAccess.enable", &json!({}));
+        self.send("DeviceAccess.enable", &json!({}));
+        self.resize(viewport);
         // The browser's own file dialog would not show without a window.
-        page.send(
-            "Page.setInterceptFileChooserDialog",
-            &json!({"enabled": true}),
-        );
-        page.resize(viewport);
-        Ok((page, events))
+        let intercept = json!({"enabled": true});
+        let method = "Page.setInterceptFileChooserDialog";
+        let last = self.transport.ask(method, &intercept, session);
+        self.send("Runtime.runIfWaitingForDebugger", &json!({}));
+        [enabled, last]
     }
 
     /// Goes to `url`, which `normalize` gave.
@@ -219,6 +249,9 @@ impl Page {
     /// Asks for frames from now on; each must be acknowledged. Refused for a
     /// moment after the page opened another document.
     pub async fn show(&self) -> anyhow::Result<()> {
+        // A window another page opened may be a tab in front of that one,
+        // and what is behind is not drawn.
+        self.send("Page.bringToFront", &json!({}));
         // Frames the last document still sends would have it refused too.
         self.hide();
         let cast = json!({

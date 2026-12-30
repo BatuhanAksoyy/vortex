@@ -4,6 +4,7 @@ use base64::Engine as _;
 use serde_json::Value;
 
 use crate::{
+    clipboard,
     console::{self, ConsoleEntry},
     device::{self, DeviceRequest},
     dialog::{self, Dialog},
@@ -12,6 +13,7 @@ use crate::{
     native::{self, NativeCall},
     network::{self, NetworkEvent},
     permission::{self, PermissionRequest},
+    popup::Popup,
 };
 
 /// A picture of the page.
@@ -30,8 +32,10 @@ pub enum PageEvent {
     /// The document's place or title may be another one.
     Navigated,
     Loading(bool),
-    /// The page wants a window of its own, for this URL.
-    Popup(String),
+    /// The page opened a window.
+    Popup(Popup),
+    /// The page copied this text.
+    Copied(String),
     /// The page waits for an answer.
     Dialog(Dialog),
     /// It waits no longer.
@@ -70,7 +74,6 @@ pub enum PageEvent {
 
 /// The event in a message about the page in frame `main`, if Vortex follows it.
 pub(crate) fn parse(method: &str, params: &Value, main: &str) -> Option<PageEvent> {
-    let text = |key: &str| params[key].as_str().unwrap_or_default().to_owned();
     let of_main = || params["frameId"] == main;
     match method {
         "Page.screencastFrame" => frame(params),
@@ -82,7 +85,6 @@ pub(crate) fn parse(method: &str, params: &Value, main: &str) -> Option<PageEven
         "Page.loadEventFired" | "Page.domContentEventFired" => Some(PageEvent::Navigated),
         "Page.frameStartedLoading" => of_main().then_some(PageEvent::Loading(true)),
         "Page.frameStoppedLoading" => of_main().then_some(PageEvent::Loading(false)),
-        "Page.windowOpen" => Some(PageEvent::Popup(text("url"))),
         "Inspector.targetCrashed" => Some(PageEvent::Crashed),
         _ => request(method, params),
     }
@@ -93,7 +95,8 @@ fn request(method: &str, params: &Value) -> Option<PageEvent> {
     match method {
         "Runtime.bindingCalled" => guest::parse(params)
             .or_else(|| permission::parse(params))
-            .or_else(|| native::parse(params)),
+            .or_else(|| native::parse(params))
+            .or_else(|| clipboard::parse(params)),
         "Page.javascriptDialogOpening" => Some(PageEvent::Dialog(dialog::parse(params))),
         "Page.javascriptDialogClosed" => Some(PageEvent::DialogClosed),
         "Page.fileChooserOpened" => Some(PageEvent::ChooseFiles {

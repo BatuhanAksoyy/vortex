@@ -12,10 +12,11 @@ use gpui_kit::{
 use vortex_bridge::{Browse, Reply, TabAction, Tabs};
 use vortex_chat::ChatView;
 
-use super::{Browser, BrowserEvent, frame::Frame};
+use super::{Browser, BrowserEvent, frame::Frame, popups::PageWindow};
 
 mod keeping;
 mod moving;
+mod opened;
 mod strip;
 
 pub use keeping::KeptBrowser;
@@ -26,7 +27,9 @@ struct BrowserTab {
     /// while the tab's session lives.
     number: u32,
     browser: Entity<Browser>,
-    _events: Subscription,
+    /// The tab whose page opened this one.
+    opener: Option<u32>,
+    _events: [Subscription; 3],
 }
 
 pub struct BrowserTabs {
@@ -97,21 +100,43 @@ impl BrowserTabs {
 
     /// Opens a tab and switches to it.
     pub fn open(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Entity<Browser> {
+        let browser = self.insert(self.tabs.len(), None, window, cx);
+        self.select(self.tabs.len() - 1, window, cx);
+        browser
+    }
+
+    /// Puts a tab at `at`, leaving the user where they are.
+    fn insert(
+        &mut self,
+        at: usize,
+        opener: Option<u32>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Entity<Browser> {
         let (profile, approved) = (self.profile.clone(), self.approved.clone());
         let browser = cx.new(|cx| Browser::new(profile, approved, window, cx));
-        let events = cx.subscribe(&browser, |_, _, event: &BrowserEvent, cx| {
-            cx.emit(event.clone());
-        });
-        // So the tab's name follows the address.
-        cx.observe(&browser, |_, _, cx| cx.notify()).detach();
         let number = self.next;
         self.next += 1;
-        self.tabs.push(BrowserTab {
+        let events = [
+            cx.subscribe(&browser, |_, _, event: &BrowserEvent, cx| {
+                cx.emit(event.clone());
+            }),
+            cx.subscribe(&browser, move |this, _, event: &PageWindow, cx| {
+                this.on_page_window(number, event, cx);
+            }),
+            // So the tab's name follows the address.
+            cx.observe(&browser, |_, _, cx| cx.notify()),
+        ];
+        let tab = BrowserTab {
             number,
             browser: browser.clone(),
+            opener,
             _events: events,
-        });
-        self.select(self.tabs.len() - 1, window, cx);
+        };
+        if at <= self.active && !self.tabs.is_empty() {
+            self.active += 1;
+        }
+        self.tabs.insert(at, tab);
         browser
     }
 
@@ -181,12 +206,20 @@ impl BrowserTabs {
             .read(cx)
             .focus_handle(cx)
             .contains_focused(window, cx);
-        self.tabs.remove(index);
+        let closed = self.tabs.remove(index);
         if self.tabs.is_empty() {
             self.open(window, cx);
             return;
         }
-        if index < self.active || self.active == self.tabs.len() {
+        let back = closed.opener.filter(|it| self.position(*it).is_some());
+        if self.agent_tab == Some(number) {
+            self.agent_tab = back;
+        }
+        if index == self.active
+            && let Some(opener) = back.and_then(|it| self.position(it))
+        {
+            self.active = opener;
+        } else if index < self.active || self.active == self.tabs.len() {
             self.active = self.active.saturating_sub(1);
         }
         self.select(self.active, window, cx);
