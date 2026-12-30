@@ -69,7 +69,7 @@ impl Workspace {
         if let Some(dir) = self.data_dir.clone() {
             remote::hub(cx).update(cx, |hub, cx| hub.use_data_dir(dir, cx));
         }
-        let folder = self.first_folder.clone();
+        let folder = self.first.folder.clone();
         let kept = self.layouts.as_ref();
         let pane = kept.and_then(|file| file.load(folder.as_deref()));
         let Some(pane) = pane else {

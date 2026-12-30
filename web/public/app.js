@@ -30,6 +30,8 @@ import {
   limitMeters,
   mayWrite,
   draftOwner,
+  goesOnAs,
+  lastingId,
   forgetDrafts,
   detailMeters,
   chipWord,
@@ -269,6 +271,14 @@ const state = {
   heard: false,
   /** Whether a connection ended, or could not be made, and Vortex has not been heard since. */
   lost: false,
+  /** Whether the relay said that Vortex is not there, and nothing came from it since. */
+  away: false,
+  /** Whether this Vortex says when it got a message. */
+  receipts: false,
+  /** The message Vortex has yet to say it got. */
+  /** @type {{ receipt: string, settle: (came: 'taken' | 'refused' | 'unknown') => void } | null} */ unanswered: null,
+  /** A message that may have come all the same: sent again, it goes under the same receipt. */
+  /** @type {{ receipt: string, what: string } | null} */ unsure: null,
   /** When this connection to the relay opened. */
   openedAt: 0,
   /** What a new session may be started on, from Vortex's `sessions`. */
@@ -283,6 +293,8 @@ const state = {
   /** The parts of a whole transcript still arriving, by session. */
   /** @type {Map<string, Entry[]>} */ incoming: new Map(),
   /** @type {string | null} */ watching: null,
+  /** The conversation of the watched session, by which it is found again once Vortex starts again. */
+  /** @type {string | undefined} */ conversation: undefined,
   /** @type {string | null} */ drawn: null,
   /** @type {Permission | null} */ asking: null,
   /** Every session's open request, the oldest first; `asking` is the one shown. */
@@ -355,6 +367,7 @@ function drawLink() {
     heard: state.heard,
     waited: state.openedAt > 0 && Date.now() - state.openedAt >= SILENT_AFTER,
     lost: state.lost,
+    away: state.away,
   });
   const good = note.phase === 'online' || note.phase === 'unpaired';
   if (linkGood && !good) {
@@ -477,7 +490,7 @@ function show() {
     count: state.sessions.length,
     unreachable: state.socket !== null && (mayReconnect(state.socket.readyState) || (state.lost && state.socket.readyState === WebSocket.CONNECTING)),
     heard: state.heard,
-    waited: state.openedAt > 0 && Date.now() - state.openedAt >= SILENT_AFTER,
+    waited: state.away || (state.openedAt > 0 && Date.now() - state.openedAt >= SILENT_AFTER),
   });
   // Waiting shows rows to come; the others say in a line why there are none.
   ui.loading.hidden = home_ !== 'loading';
@@ -1171,7 +1184,8 @@ function enter(/** @type {string} */ id) {
   state.meters = state.knownMeters.get(id) ?? [];
   state.chosen = {};
   const knownSession = sessionOf(id);
-  ui.message.value = knownSession ? readDraft(localStorage, id, draftOwner(knownSession)) : '';
+  state.conversation = knownSession?.conversation;
+  ui.message.value = knownSession ? readDraft(localStorage, lastingId(knownSession), draftOwner(knownSession)) : '';
   growComposer();
   drawSend();
   drawCommands();
@@ -1258,12 +1272,25 @@ function goTo(view) {
  * @param {() => void} [unsent]
  */
 function ofWatched(message, unsent) {
-  if (!state.watching || state.socket?.readyState !== WebSocket.OPEN) {
+  if (!state.watching || !act({ ...message, session: state.watching })) unsent?.();
+}
+
+/** Whether what is sent now has a way to Vortex, as far as this phone knows. */
+function reachable() {
+  return state.socket?.readyState === WebSocket.OPEN && !state.away;
+}
+
+/**
+ * Sends what the person asked for, or says that it cannot.
+ * @param {object} message
+ */
+function act(message) {
+  if (!reachable()) {
     toast('Not connected to Vortex. Try again once connected.');
-    unsent?.();
-    return;
+    return false;
   }
-  send({ ...message, session: state.watching });
+  send(message);
+  return true;
 }
 
 /** @param {object} message */
@@ -1279,9 +1306,13 @@ function receive(message) {
     case 'hello':
       // Vortex starts afresh: a transcript cut off by a lost connection is not waited for.
       state.incoming.clear();
+      state.receipts = message.receipts === true;
       ui.factVortex.textContent = `${message.vortex}, protocol ${message.protocol}`;
       // Vortex starts afresh for a phone that joins: it must be told what is watched.
       if (state.watching) send({ type: 'watch', session: state.watching });
+      break;
+    case 'received':
+      if (state.unanswered?.receipt === message.receipt) state.unanswered?.settle(message.taken ? 'taken' : 'refused');
       break;
     case 'theme':
       takeTheme(message);
@@ -1394,11 +1425,39 @@ function follow() {
   if (fresh) {
     state.before = null;
     openChat(fresh);
-  } else if (state.view === 'chat' && !sessionOf(state.watching)) {
-    closeChat();
+  } else if (state.view === 'chat') {
+    stay();
   }
   drawHome();
   show();
+}
+
+/** Keeps the open chat with its session, which Vortex calls by another id once it starts again, or leaves it when it is gone. */
+function stay() {
+  const watched = sessionOf(state.watching);
+  const same = watched && (!state.conversation || !watched.conversation || watched.conversation === state.conversation);
+  if (same) {
+    state.conversation = watched.conversation ?? state.conversation;
+    return;
+  }
+  // One that starts another conversation in its place, as `/clear` does, is the same chat.
+  const on = goesOnAs(state.sessions, state.conversation) ?? watched;
+  if (!on) {
+    closeChat();
+    return;
+  }
+  if (on.id === state.watching) {
+    state.conversation = on.conversation;
+    return;
+  }
+  const [written, attached] = [ui.message.value, state.attached];
+  history.replaceState({ chat: on.id }, '');
+  state.entries.delete(state.watching ?? '');
+  enter(on.id);
+  state.attached = attached;
+  ui.message.value = written;
+  growComposer();
+  drawAttachments();
 }
 
 /** Every harness's accounts, the usual sign-in first, each with its usage and whether a limit stops it. */
@@ -1466,7 +1525,7 @@ function drawWaiting() {
       drop.setAttribute('aria-label', `Do not send: ${message.name}`);
       drop.append(icon('x'));
       drop.addEventListener('click', () => {
-        if (session) send({ type: 'unqueue', session, message: message.id });
+        if (session) act({ type: 'unqueue', session, message: message.id });
       });
       item.append(make('span', 'name', message.name), make('span', 'caption', message.description || 'Waiting'), drop);
       return item;
@@ -1653,7 +1712,7 @@ const NEXT_ASK_AFTER = 500;
 function sendAnswer(message) {
   const asking = state.asking;
   if (!asking) return;
-  if (state.socket?.readyState !== WebSocket.OPEN) {
+  if (!reachable()) {
     drawUnsent(true);
     return;
   }
@@ -1727,8 +1786,7 @@ function continueIn(harness, account) {
   if (!session) return;
   const label = account ? (harness.accounts?.find((one) => one.id === account)?.name ?? account) : 'its usual sign-in';
   if (confirm(`Continue this session in ${harness.name} with ${label}? It starts a new one there, which is told what was said so far.`)) {
-    send({ type: 'set_account', session, harness: harness.id, account });
-    ui.controlsSheet.close();
+    if (act({ type: 'set_account', session, harness: harness.id, account })) ui.controlsSheet.close();
   } else {
     drawControls();
   }
@@ -1857,7 +1915,7 @@ function showChipRow() {
 }
 
 function stopTurn() {
-  if (state.watching) send({ type: 'stop', session: state.watching });
+  if (state.watching) act({ type: 'stop', session: state.watching });
 }
 
 /** The chips at the end of the row, by the detail meter each opens. */
@@ -1952,8 +2010,7 @@ function compactButton() {
   if (!takes || (contextPercent(state.meters) ?? 0) < NEARLY_FULL) return [];
   const compact = button('wide', 'Compact now');
   compact.addEventListener('click', () => {
-    void send({ type: 'send', session, text: '/compact' });
-    ui.usageSheet.close();
+    if (act({ type: 'send', session, text: '/compact' })) ui.usageSheet.close();
   });
   compact.disabled = state.controls?.running ?? false;
   return [compact, make('p', 'caption', 'Sums the messages up in place. The agent forgets their details.')];
@@ -2091,13 +2148,14 @@ function drawControls() {
 function choose(kind, id) {
   const session = state.watching;
   if (!session) return;
+  const asked = {
+    model: { type: 'set_model', session, model: id },
+    effort: { type: 'set_effort', session, effort: id },
+    mode: { type: 'set_mode', session, mode: id },
+    account: { type: 'set_account', session, account: id },
+  };
+  if (!act(asked[kind])) return;
   state.chosen = { ...state.chosen, [kind]: id };
-  switch (kind) {
-    case 'model': send({ type: 'set_model', session, model: id }); break;
-    case 'effort': send({ type: 'set_effort', session, effort: id }); break;
-    case 'mode': send({ type: 'set_mode', session, mode: id }); break;
-    case 'account': send({ type: 'set_account', session, account: id }); break;
-  }
   drawChips();
 }
 
@@ -2201,6 +2259,7 @@ function connect() {
     if (state.socket !== socket) return;
     state.retry = RETRY_FIRST;
     state.heard = false;
+    state.away = false;
     state.frames = { read: 0, unreadable: 0 };
     state.openedAt = Date.now();
     state.lastPong = Date.now();
@@ -2220,12 +2279,17 @@ function connect() {
       state.lastPong = Date.now();
       return;
     }
+    if (event.data === 'desktop-gone') {
+      vortexGone();
+      return;
+    }
     if (!(event.data instanceof ArrayBuffer) || !state.channel) return;
     try {
       const plain = await state.channel.open(new Uint8Array(event.data));
       const first = !state.heard;
       state.heard = true;
       state.lost = false;
+      state.away = false;
       state.frames.read += 1;
       if (first) show();
       receive(JSON.parse(decoder.decode(plain)));
@@ -2240,11 +2304,21 @@ function connect() {
     state.lost = true;
     // What was asked for last may or may not have been done; Vortex says which once it is there again.
     gitPage.settle(true);
+    state.unanswered?.settle('unknown');
     drawReconnect();
     state.retryTimer = setTimeout(connect, state.retry);
     state.retry = Math.min(state.retry * 2, RETRY_LAST);
   });
   drawReconnect();
+}
+
+/** The relay says that Vortex is not there: closed, asleep or offline. It is heard again as it comes back. */
+function vortexGone() {
+  state.heard = false;
+  state.away = true;
+  gitPage.settle(true);
+  state.unanswered?.settle('unknown');
+  show();
 }
 
 /** A WebSocket can stay open after its network path has gone away. Confirm the relay answers and replace a silent socket. */
@@ -2540,14 +2614,13 @@ ui.sessionMore.addEventListener('click', () => {
 });
 ui.sessionClose.addEventListener('click', () => {
   // The chat closes here once Vortex no longer lists it.
-  if (state.watching) send({ type: 'close_session', session: state.watching });
-  ui.sessionSheet.close();
+  if (state.watching && act({ type: 'close_session', session: state.watching })) ui.sessionSheet.close();
 });
 ui.startSession.addEventListener('click', () => {
   const from = state.newIn?.from;
   if (!from || !state.pick.harness) return;
+  if (!act({ type: 'new_session', from, harness: state.pick.harness, account: state.pick.account })) return;
   state.before = new Set(state.sessions.map((session) => session.id));
-  send({ type: 'new_session', from, harness: state.pick.harness, account: state.pick.account });
   ui.newSheet.close();
   // A session that never appears must not keep the phone waiting to follow it.
   const asked = state.before;
@@ -2642,7 +2715,7 @@ ui.message.addEventListener('click', drawCommands);
 
 function saveDraft() {
   const watched = sessionOf(state.watching);
-  if (watched) writeDraft(localStorage, watched.id, draftOwner(watched), ui.message.value);
+  if (watched) writeDraft(localStorage, lastingId(watched), draftOwner(watched), ui.message.value);
 }
 
 /**
@@ -2711,12 +2784,48 @@ ui.composer.addEventListener('submit', (event) => {
   sendWritten(false);
 });
 
+/** How long Vortex may take to say that it got a message. */
+const RECEIPT_WITHIN = 8000;
+
+/**
+ * Sends `message`, and says what became of it once Vortex told, or the way
+ * to it was lost. A Vortex that tells nothing is taken to have got it.
+ * @param {object} message
+ * @param {string} what  tells the message from another one, for one sent again
+ * @returns {Promise<'taken' | 'refused' | 'unknown'>}
+ */
+async function sendForReceipt(message, what) {
+  if (!state.receipts) {
+    await send(message);
+    return 'taken';
+  }
+  const receipt = state.unsure?.what === what ? state.unsure.receipt : uploadId();
+  /** @type {ReturnType<typeof setTimeout> | undefined} */
+  let timer;
+  /** @type {Promise<'taken' | 'refused' | 'unknown'>} */
+  const told = new Promise((settle) => {
+    state.unanswered = { receipt, settle };
+    timer = setTimeout(() => {
+      settle('unknown');
+      // Open, and leading nowhere.
+      reconnect();
+    }, RECEIPT_WITHIN);
+  });
+  await send({ ...message, receipt });
+  const came = await told;
+  clearTimeout(timer);
+  state.unanswered = null;
+  state.unsure = came === 'unknown' ? { receipt, what } : null;
+  return came;
+}
+
 /** Sends what is written with its files; one that `waits` goes to the agent once the usage limit opens. */
 async function sendWritten(/** @type {boolean} */ waits) {
   const text = ui.message.value.trim();
-  const session = state.watching;
-  if (!session || state.sending) return;
-  if (state.socket?.readyState !== WebSocket.OPEN) {
+  const watched = sessionOf(state.watching);
+  if (!watched || state.sending) return;
+  const [session, owner, draftOf] = [watched.id, lastingId(watched), draftOwner(watched)];
+  if (!reachable()) {
     toast('Not connected to Vortex. Your message is kept; send it again once connected.');
     return;
   }
@@ -2726,14 +2835,21 @@ async function sendWritten(/** @type {boolean} */ waits) {
     /** @type {string[]} */
     const attachments = [];
     for (const file of state.attached) attachments.push(await upload(session, file));
-    if (state.socket?.readyState !== WebSocket.OPEN) {
+    if (!reachable()) {
       toast('The connection dropped while sending. Your message is kept; send it again once connected.');
       return;
     }
-    await send({ type: 'send', session, text, ...(attachments.length ? { attachments } : {}), ...(waits ? { waits } : {}) });
+    const what = JSON.stringify([owner, text, state.attached.map((file) => [file.name, file.bytes.length])]);
+    const came = await sendForReceipt({ type: 'send', session, text, ...(attachments.length ? { attachments } : {}), ...(waits ? { waits } : {}) }, what);
+    if (came === 'unknown') toast('Vortex has not said that it got your message, so it is kept here. Send it again once connected.');
+    if (came !== 'taken') return;
+    if (readDraft(localStorage, owner, draftOf).trim() === text) writeDraft(localStorage, owner, '', '');
+    // The same chat still, though Vortex may have started again meanwhile.
+    const now = sessionOf(state.watching);
+    if (now?.id !== session && !(now && lastingId(now) === owner)) return;
     state.attached = [];
-    writeDraft(localStorage, session, '', '');
-    if (state.watching === session && ui.message.value.trim() === text) ui.message.value = '';
+    if (ui.message.value.trim() === text) ui.message.value = '';
+    saveDraft();
   } finally {
     state.sending = false;
     drawAttachments();
@@ -2803,6 +2919,10 @@ function forgetSessions() {
   state.socket = null;
   state.heard = false;
   state.lost = false;
+  state.away = false;
+  state.receipts = false;
+  state.unanswered?.settle('unknown');
+  state.unsure = null;
   drawReconnect();
   state.sessions = [];
   state.projects = [];

@@ -11,6 +11,8 @@ export const MAX_PER_SECOND = 100;
 export const PHONE_JOINED = 'phone-joined';
 /** Sent to the desktop when the last phone goes, so it stops sending what nobody reads. */
 export const PHONE_LEFT = 'phone-left';
+/** Sent to the phone when no desktop is there, as it goes or as the phone joins: nothing it sends would be read. */
+export const DESKTOP_GONE = 'desktop-gone';
 
 export const CLOSE_REPLACED = 4000;
 export const CLOSE_TOO_BIG = 1009;
@@ -62,7 +64,7 @@ function closeQuietly(peer, code, reason) {
  * A socket joins as `role`, and takes the place of the one already there.
  * Whichever of the two came second makes the desktop send the state: the
  * desktop is told of a phone that is there, as the phone arrives or as the
- * desktop does.
+ * desktop does. A phone that finds no desktop is told so.
  * @param {Role} role
  * @param {Peer} joined
  * @param {Peer[]} before  the sockets of `role` that were there
@@ -71,23 +73,25 @@ function closeQuietly(peer, code, reason) {
 export function join(role, joined, before, inRole) {
   for (const old of before) closeQuietly(old, CLOSE_REPLACED, 'replaced by a newer connection');
   if (role === 'phone') {
-    deliver(inRole('desktop'), PHONE_JOINED);
+    const desktops = inRole('desktop');
+    deliver(desktops, PHONE_JOINED);
+    if (desktops.length === 0) deliver([joined], DESKTOP_GONE);
   } else if (inRole('phone').length > 0) {
     deliver([joined], PHONE_JOINED);
   }
 }
 
 /**
- * A socket has gone. When it was the last phone, the desktops are told, so
- * they stop sending: each frame costs the relay a billed request.
+ * A socket has gone. When it was the last of its role, the other side is
+ * told: a desktop stops sending, as each frame costs the relay a billed
+ * request, and a phone says that nobody reads what it sends.
  * @param {Role} role
  * @param {Peer} closing
  * @param {(role: Role) => Peer[]} inRole
  */
 export function leave(role, closing, inRole) {
-  if (role !== 'phone') return;
-  if (inRole('phone').some((phone) => phone !== closing)) return;
-  deliver(inRole('desktop'), PHONE_LEFT);
+  if (inRole(role).some((peer) => peer !== closing)) return;
+  deliver(inRole(other(role)), role === 'phone' ? PHONE_LEFT : DESKTOP_GONE);
 }
 
 /** What a desktop may say in text, and what a phone may say of itself or its connection. */

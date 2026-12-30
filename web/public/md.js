@@ -13,17 +13,20 @@
  *   | { t: 'named', name: string, c: Inline[] }} Inline  `named` is a link that leads nowhere a browser may go: only its target's name
  * @typedef {{ type: 'paragraph', inline: Inline[] }
  *   | { type: 'heading', level: number, inline: Inline[] }
- *   | { type: 'list', ordered: boolean, items: { inline: Inline[], depth: number, number?: number }[] }
+ *   | { type: 'list', ordered: boolean, items: { inline: Inline[], depth: number, number?: number, done?: boolean }[] }
  *   | { type: 'quote', blocks: Block[] }
  *   | { type: 'rule' }
  *   | { type: 'table', align: ('left' | 'center' | 'right' | null)[], header: Inline[][], rows: Inline[][][] }
  *   | { type: 'code', lang: string, text: string }} Block
  */
 
-const FENCE = /^\s*```(.*)$/;
+/** A fence's indent, its marks and what follows. A backtick after backticks makes the line text with code in it. */
+const FENCE = /^(\s*)(`{3,}(?=[^`]*$)|~{3,})(.*)$/;
 const HEADING = /^(#{1,6})\s+(.*)$/;
 const BULLET = /^(\s*)[-*+]\s+(.*)$/;
 const NUMBERED = /^(\s*)(\d+)[.)]\s+(.*)$/;
+/** What a task in a list starts with. */
+const TASK = /^\[([ xX])\]\s+(.*)$/;
 const RULE = /^\s{0,3}([-*_])(?:\s*\1){2,}\s*$/;
 const QUOTE = /^\s{0,3}>\s?(.*)$/;
 const TABLE_RULE = /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/;
@@ -52,9 +55,10 @@ export function parseMarkdown(text) {
     if (fence) {
       endParagraph();
       const body = [];
+      const [, indent, marks, lang] = fence;
       // An unclosed fence is code to the end, as a message still arriving is.
-      for (at += 1; at < lines.length && !FENCE.test(lines[at]); at++) body.push(lines[at]);
-      blocks.push({ type: 'code', lang: fence[1].trim(), text: body.join('\n') });
+      for (at += 1; at < lines.length && !closes(lines[at], marks); at++) body.push(unindented(lines[at], indent.length));
+      blocks.push({ type: 'code', lang: lang.trim(), text: body.join('\n') });
       continue;
     }
     const heading = HEADING.exec(line);
@@ -91,9 +95,12 @@ export function parseMarkdown(text) {
       endParagraph();
       const numbered = NUMBERED.exec(line);
       const ordered = numbered !== null && !BULLET.test(line);
+      const said = numbered ? numbered[3] : item[2];
+      const task = TASK.exec(said);
       const entry = {
-        inline: parseInline(numbered ? numbered[3] : item[2]),
+        inline: parseInline(task ? task[2] : said),
         depth: depthOf(item[1]),
+        ...(task ? { done: task[1] !== ' ' } : {}),
         ...(numbered && ordered ? { number: Number(numbered[2]) } : {}),
       };
       const last = blocks[blocks.length - 1];
@@ -112,6 +119,21 @@ export function parseMarkdown(text) {
 }
 
 /**
+ * Whether `line` ends the code that `marks` opened: with as many of them or
+ * more and nothing else, so a block may hold a shorter fence.
+ */
+function closes(/** @type {string} */ line, /** @type {string} */ marks) {
+  const said = line.trim();
+  return said.length >= marks.length && [...said].every((mark) => mark === marks[0]);
+}
+
+/** `line` without up to `by` spaces before it, which its fence stands after too. */
+function unindented(/** @type {string} */ line, /** @type {number} */ by) {
+  const spaces = line.length - line.trimStart().length;
+  return line.slice(Math.min(spaces, by));
+}
+
+/**
  * The cells of one table row, with the outer pipes dropped. A pipe inside a
  * code span or after a backslash belongs to the cell.
  * @param {string} line
@@ -124,6 +146,9 @@ function splitCells(line) {
     const ch = line[at];
     if (ch === '\\' && line[at + 1] === '|') {
       cell += '|';
+      at += 1;
+    } else if (ch === '\\' && !code && at + 1 < line.length) {
+      cell += ch + line[at + 1];
       at += 1;
     } else if (ch === '`') {
       code = !code;
@@ -155,6 +180,90 @@ function alignOf(cell) {
   return right ? 'right' : left ? 'left' : null;
 }
 
+/** A mark after a backslash stands for itself. */
+const ESCAPED = /^\\([!-/:-@[-`{-~])/;
+/** Code between two runs of as many backticks. */
+const CODE = /^(`+)(?!`)(.*?[^`])\1(?!`)/s;
+
+/**
+ * Where the text that starts at `from` and ends with `mark` ends, outside
+ * code and escaped marks; -1 when it does not. Of a longer run the last
+ * ones close it, so what is open inside closes first.
+ * @param {string} text
+ * @param {number} from
+ * @param {string} mark
+ */
+function closing(text, from, mark) {
+  for (let at = from; at < text.length; ) {
+    const rest = text.slice(at);
+    const skipped = ESCAPED.exec(rest) ?? CODE.exec(rest);
+    if (skipped) {
+      at += skipped[0].length;
+      continue;
+    }
+    if (text[at] !== mark[0]) {
+      at += 1;
+      continue;
+    }
+    let end = at;
+    while (text[end] === mark[0]) end += 1;
+    const length = end - at;
+    // One mark apart from two: `*a **b** c*`.
+    const fits = mark.length === 1 ? length !== 2 : length >= mark.length;
+    if (fits && at > from && !/\s/.test(text[at - 1]) && (mark[0] !== '_' || !isWord(text[end]))) return end - mark.length;
+    at = end;
+  }
+  return -1;
+}
+
+function isWord(/** @type {string | undefined} */ mark) {
+  return mark !== undefined && /[\p{L}\p{N}]/u.test(mark);
+}
+
+/**
+ * What stands between `mark` at `at` and where it closes; none when it is
+ * no mark there.
+ * @param {string} text
+ * @param {number} at
+ * @param {string} mark
+ */
+function between(text, at, mark) {
+  const from = at + mark.length;
+  if (!text.startsWith(mark, at) || from >= text.length || /\s/.test(text[from])) return undefined;
+  const end = closing(text, from, mark);
+  return end < 0 ? undefined : text.slice(from, end);
+}
+
+/** The marks that set text off, the longer ones first. */
+const MARKS = /** @type {const} */ ([
+  ['**', 'strong'],
+  ['__', 'strong'],
+  ['~~', 'del'],
+  ['*', 'em'],
+  ['_', 'em'],
+]);
+
+/**
+ * The marked text at `at`, and how long it is with its marks.
+ * @param {string} text
+ * @param {number} at
+ * @returns {{ part: Inline, length: number } | undefined}
+ */
+function marked(text, at) {
+  for (const [mark, t] of MARKS) {
+    // Inside a word, as in snake_case, these are text.
+    if ((t === 'em' || mark === '__') && !emphasisStart(text, at)) continue;
+    const inner = between(text, at, mark);
+    if (inner) return { part: { t, c: parseInline(inner) }, length: inner.length + 2 * mark.length };
+  }
+  return undefined;
+}
+
+/** Code as it is written between its backticks: the space that keeps one apart from them goes. */
+function codeText(/** @type {string} */ text) {
+  return /^ .*[^ ].* $/s.test(text) ? text.slice(1, -1) : text;
+}
+
 /**
  * @param {string} text
  * @returns {Inline[]}
@@ -171,18 +280,20 @@ export function parseInline(text) {
   while (at < text.length) {
     const rest = text.slice(at);
     let match;
-    if ((match = /^`([^`\n]+)`/.exec(rest))) {
+    const set = marked(text, at);
+    if (set) {
       flush();
-      out.push({ t: 'code', v: match[1] });
-    } else if ((match = /^\*\*([^*\n]+)\*\*/.exec(rest))) {
+      out.push(set.part);
+      at += set.length;
+      continue;
+    }
+    if ((match = ESCAPED.exec(rest))) {
+      plain += match[1];
+    } else if ((match = CODE.exec(rest))) {
       flush();
-      out.push({ t: 'strong', c: parseInline(match[1]) });
-    } else if ((match = /^~~([^~\n]+)~~/.exec(rest))) {
-      flush();
-      out.push({ t: 'del', c: parseInline(match[1]) });
-    } else if ((match = /^(?:\*([^*\s][^*\n]*)\*|_([^_\s][^_\n]*)_)/.exec(rest)) && emphasisStart(text, at)) {
-      flush();
-      out.push({ t: 'em', c: parseInline(match[1] ?? match[2]) });
+      out.push({ t: 'code', v: codeText(match[2]) });
+    } else if ((match = /^`+/.exec(rest))) {
+      plain += match[0];
     } else if ((match = /^\[([^\]\n]+)\]\((<[^>\n]+>|[^)\s]+)\)/.exec(rest))) {
       flush();
       const label = parseInline(match[1]);
@@ -201,7 +312,7 @@ export function parseInline(text) {
 
 /** `_` inside a word (snake_case) is not emphasis. */
 function emphasisStart(/** @type {string} */ text, /** @type {number} */ at) {
-  return at === 0 || !/[\p{L}\p{N}]/u.test(text[at - 1]);
+  return at === 0 || !isWord(text[at - 1]);
 }
 
 /** @param {Inline[]} inline @returns {string} */
@@ -231,7 +342,10 @@ function blockText(block) {
       return [block.header, ...block.rows].map((row) => row.map(inlineText).join('\t')).join('\n');
     case 'list':
       return block.items
-        .map((item) => `${'  '.repeat(item.depth)}${item.number === undefined ? '-' : `${item.number}.`} ${inlineText(item.inline)}`)
+        .map((item) => {
+          const task = item.done === undefined ? '' : item.done ? '[x] ' : '[ ] ';
+          return `${'  '.repeat(item.depth)}${item.number === undefined ? '-' : `${item.number}.`} ${task}${inlineText(item.inline)}`;
+        })
         .join('\n');
     default:
       return inlineText(block.inline);

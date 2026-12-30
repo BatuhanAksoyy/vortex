@@ -18,6 +18,10 @@ pub enum FromPhone {
         /// Sent once the usage limit in force opens.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         waits: bool,
+        /// What Vortex says it got the message by, with `ToPhone::Received`;
+        /// a message sent again under the same one is the same message.
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        receipt: String,
     },
     /// One piece of a file to send with a message: `parts` pieces make it,
     /// each `data` the base64 of a piece, in order of `part`.

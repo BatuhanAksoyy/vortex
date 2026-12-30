@@ -1,5 +1,7 @@
 //! Building what the phone is told from the registered chats.
 
+use std::{sync::LazyLock, time::SystemTime};
+
 use gpui_kit::{AnyWindowHandle, Context, Entity, EntityId};
 use vortex_chat::{ChatView, RowKind, RowStatus};
 use vortex_remote::{
@@ -55,9 +57,14 @@ impl SessionTold {
     }
 }
 
-/// The name the phone calls a chat by.
+/// The name the phone calls a chat by. The number alone is another chat's
+/// once Vortex starts again, and a phone would go on writing to that one.
 pub(super) fn key(id: EntityId) -> String {
-    format!("c{}", id.as_u64())
+    static RUN: LazyLock<u128> = LazyLock::new(|| {
+        let since = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH);
+        since.map_or(0, |since| since.as_millis())
+    });
+    format!("c{:x}-{}", *RUN, id.as_u64())
 }
 
 fn entry_kind(kind: RowKind) -> EntryKind {
@@ -195,9 +202,11 @@ impl Hub {
                     SessionStatus::Idle
                 };
                 let facts = chat.remote_facts(cx);
+                let conversation = chat.session_id().filter(|_| !chat.is_blank());
                 let idle = status == SessionStatus::Idle;
                 Some(Session {
                     id: key(tracked.panel.entity_id()),
+                    conversation: conversation.unwrap_or_default().to_owned(),
                     harness: facts.harness,
                     model: facts.model,
                     account: facts.account,

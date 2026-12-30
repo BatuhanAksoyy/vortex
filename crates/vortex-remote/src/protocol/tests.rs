@@ -7,6 +7,7 @@ fn messages_have_the_shape_the_phone_reads() {
         text: "hi".into(),
         attachments: Vec::new(),
         waits: false,
+        receipt: String::new(),
     };
     let json = serde_json::to_string(&sent).unwrap();
     assert_eq!(json, r#"{"type":"send","session":"s1","text":"hi"}"#);

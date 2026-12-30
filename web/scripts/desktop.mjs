@@ -212,7 +212,7 @@ const socket = new WebSocket(`${origin.replace('http', 'ws')}/room/${room}?role=
 socket.binaryType = 'arraybuffer';
 socket.addEventListener('message', async (event) => {
   if (event.data === 'phone-joined') {
-    await send({ type: 'hello', protocol: 1, vortex: '1.4.0' });
+    await send({ type: 'hello', protocol: 1, vortex: '1.4.0', receipts: true });
     await send({ type: 'theme', name: 'Vortex Dark', light, dark });
     await send({ type: 'themes', themes: [{ name: 'Vortex Dark', look: 'dark', palette: dark }, { name: 'Dracula', look: 'dark', palette: { ...dark, background: '#282a36' } }, { name: 'One Light', look: 'light', palette: { ...light, background: '#fafafa' } }] });
     await send({ type: 'sessions', sessions, harnesses: controls.harnesses });
@@ -280,6 +280,7 @@ socket.addEventListener('message', async (event) => {
     const files = (message.attachments ?? []).map((/** @type {string} */ id) => `${uploads[id]?.name} (${Buffer.concat(uploads[id]?.parts ?? []).length} B)`);
     const row = { id: 1000 + Object.keys(uploads).length, kind: 'user', text: [message.text, files.length ? `Files: ${files.join(', ')}` : ''].filter(Boolean).join('\n') };
     (entries[message.session] ??= []).push(row);
+    if (message.receipt) await send({ type: 'received', receipt: message.receipt, taken: true });
     await send({ type: 'entries', session: message.session, replace: false, entries: [row] });
     return;
   }

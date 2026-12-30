@@ -110,11 +110,12 @@ mod tests {
         let hello = ToPhone::Hello {
             protocol: vortex_remote::PROTOCOL,
             vortex: "1.4.0".into(),
+            receipts: true,
         };
         let hello = serde_json::to_value(hello).unwrap();
         assert_eq!(
             hello,
-            serde_json::json!({ "type": "hello", "protocol": 1, "vortex": "1.4.0" })
+            serde_json::json!({ "type": "hello", "protocol": 1, "vortex": "1.4.0", "receipts": true })
         );
     }
 

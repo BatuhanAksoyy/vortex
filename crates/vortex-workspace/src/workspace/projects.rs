@@ -19,6 +19,18 @@ use crate::{
     project_picker::{ProjectPicker, ProjectPickerEvent},
 };
 
+/// What Vortex was started with, until the window has what it was left with.
+pub(super) struct First {
+    pub(super) folder: Option<PathBuf>,
+    file: Option<PathBuf>,
+}
+
+impl First {
+    pub(super) fn in_folder(folder: Option<PathBuf>) -> Self {
+        Self { folder, file: None }
+    }
+}
+
 impl Workspace {
     /// The project the active session works in.
     pub(super) fn project<'a>(&self, cx: &'a App) -> Option<&'a Entity<Project>> {
@@ -240,7 +252,7 @@ impl Workspace {
     /// Opens the folder named when Vortex was started, or shows the folders
     /// to choose from while no chat is open.
     pub(super) fn start_in_folder(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(folder) = self.first_folder.take() {
+        if let Some(folder) = self.first.folder.take() {
             let project = self.project_at(&folder, window, cx);
             let open = self.chats_in(&project, cx);
             match open {
@@ -250,6 +262,9 @@ impl Workspace {
         }
         if self.active_chat.is_none() && self.missing.is_empty() {
             self.show_start_page(window, cx);
+        }
+        if let Some(file) = self.first.file.take() {
+            self.open_absolute(file, window, cx);
         }
     }
 
@@ -303,17 +318,8 @@ impl Workspace {
 
     /// Opens `file`, if any, once the window has what it was left with.
     #[must_use]
-    pub fn showing_file(
-        self,
-        file: Option<PathBuf>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Self {
-        if let Some(file) = file {
-            cx.defer_in(window, move |this, window, cx| {
-                this.open_absolute(file, window, cx);
-            });
-        }
+    pub fn showing_file(mut self, file: Option<PathBuf>) -> Self {
+        self.first.file = file;
         self
     }
 

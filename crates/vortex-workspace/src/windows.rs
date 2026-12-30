@@ -251,7 +251,7 @@ fn open(opening: Opening, cx: &mut App) -> bool {
                 .showing_cli_version("codex", codex_version, window, cx)
                 .showing_cli_version("opencode", opencode_version, window, cx)
                 .showing_cli_version("antigravity", antigravity_version, window, cx)
-                .showing_file(start.file, window, cx);
+                .showing_file(start.file);
             if let Some(home) = std::env::home_dir() {
                 workspace = workspace.chatting_by_default_in(home.join("Vortex"));
             }

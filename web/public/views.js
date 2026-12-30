@@ -330,6 +330,15 @@ function listBlock(block, how) {
     const entry = make('li');
     entry.dataset.depth = String(item.depth);
     if (item.number !== undefined) entry.setAttribute('value', String(item.number));
+    if (item.done !== undefined) {
+      entry.className = 'task';
+      const box = document.createElement('input');
+      box.type = 'checkbox';
+      box.checked = item.done;
+      box.disabled = true;
+      box.setAttribute('aria-label', item.done ? 'Done' : 'To do');
+      entry.append(box, ' ');
+    }
     entry.append(...inlineNodes(item.inline, how));
     list.append(entry);
   }

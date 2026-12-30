@@ -83,7 +83,7 @@ const CONFIG_DEBOUNCE: Duration = Duration::from_millis(150);
 
 pub struct Workspace {
     /// The folder Vortex was started in, until its session opens.
-    first_folder: Option<PathBuf>,
+    first: projects::First,
     /// Every folder a session was opened in.
     projects: Vec<(Entity<Project>, Subscription)>,
     /// The folder the side panel shows: the active session's.
@@ -196,7 +196,7 @@ impl Workspace {
         // `keeping_layouts_in`.
         cx.defer_in(window, Self::start_chats);
         Self {
-            first_folder: folder,
+            first: projects::First::in_folder(folder),
             projects: Vec::new(),
             shown_root: None,
             recent: RecentProjects::default(),

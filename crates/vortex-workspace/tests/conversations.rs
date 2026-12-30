@@ -10,7 +10,7 @@ mod common;
 mod conversations {
     use gpui_kit::test::TestWindowExt;
     use gpui_kit::{AnyWindowHandle, AppContext as _, ElementId, TestAppContext};
-    use vortex_remote::FromPhone;
+    use vortex_remote::{FromPhone, ToPhone};
 
     use super::common::{Stored, chats, click, labels, no_accounts, open_in, pick, spawned};
 
@@ -273,6 +273,7 @@ mod conversations {
             text: text.to_owned(),
             attachments: Vec::new(),
             waits: false,
+            receipt: String::new(),
         }
     }
 
@@ -322,6 +323,37 @@ mod conversations {
         };
         hub.update(cx, |hub, cx| hub.handle(answer, cx));
         cx.run_until_parked();
+        assert_eq!(labels(cx, window, "from the phone"), 1);
+    }
+
+    /// A phone keeps its message until Vortex says it came, and sends it again
+    /// when that word was lost.
+    #[gpui_kit::test]
+    fn a_message_sent_twice_under_one_receipt_goes_on_once(cx: &mut TestAppContext) {
+        let folder = Some(env!("CARGO_MANIFEST_DIR").into());
+        let window = open_in(cx, Stored::default(), None, no_accounts(), folder);
+        let hub = cx.update(|cx| vortex_workspace::remote_hub(cx));
+        let told = hub.update(cx, |hub, _| hub.overhear());
+        let session = hub.read_with(cx, |hub, _| hub.session_ids()).remove(0);
+        for (session, receipt, taken) in [
+            ("gone", "r0", false),
+            (&session, "r1", true),
+            (&session, "r1", true),
+        ] {
+            let message = FromPhone::Send {
+                session: session.to_owned(),
+                text: "from the phone".to_owned(),
+                attachments: Vec::new(),
+                waits: false,
+                receipt: receipt.to_owned(),
+            };
+            hub.update(cx, |hub, cx| hub.handle(message, cx));
+            cx.run_until_parked();
+            let receipt = receipt.to_owned();
+            let received = ToPhone::Received { receipt, taken };
+            let mut heard = std::iter::from_fn(|| told.try_recv().ok());
+            assert!(heard.any(|message| message == received), "{received:?}");
+        }
         assert_eq!(labels(cx, window, "from the phone"), 1);
     }
 }

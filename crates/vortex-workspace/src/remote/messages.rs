@@ -8,6 +8,10 @@ use vortex_remote::{FromPhone, ToPhone, uploads::Piece};
 
 use super::{Hub, sessions, theme};
 
+/// Messages remembered as received: a phone sends one again soon or not at
+/// all.
+const MOST_RECEIVED: usize = 64;
+
 impl Hub {
     /// What the phone asked for, as the transport hands it over.
     pub fn handle(&mut self, message: FromPhone, cx: &mut Context<Self>) {
@@ -31,13 +35,14 @@ impl Hub {
                 text,
                 attachments,
                 waits,
+                receipt,
             } => {
                 let written = Written {
                     text,
                     attachments,
                     waits,
                 };
-                self.send_message(&session, written, cx);
+                self.receive_message(&session, written, receipt, cx);
             }
             FromPhone::Attach {
                 session,
@@ -117,6 +122,7 @@ impl Hub {
         self.tell(ToPhone::Hello {
             protocol: vortex_remote::PROTOCOL,
             vortex: vortex_remote::deploy::VERSION.to_owned(),
+            receipts: true,
         });
         self.tell(theme::current(cx));
         self.tell(theme::all(cx));
@@ -149,24 +155,58 @@ impl Hub {
         }
     }
 
-    fn send_message(&mut self, session: &str, written: Written, cx: &mut Context<Self>) {
+    /// Says that the message came, which the phone keeps until then. One
+    /// whose word was lost on the way comes again, and goes on once.
+    fn receive_message(
+        &mut self,
+        session: &str,
+        written: Written,
+        receipt: String,
+        cx: &mut Context<Self>,
+    ) {
+        if self.received.contains(&receipt) {
+            self.uploads.take(session, &written.attachments).ok();
+            return self.tell(ToPhone::Received {
+                receipt,
+                taken: true,
+            });
+        }
+        let refused = self.send_message(session, written, cx).err();
+        let taken = refused.is_none();
+        if let Some(text) = refused {
+            self.refuse(text);
+        }
+        if receipt.is_empty() {
+            return;
+        }
+        if taken {
+            self.received.push_back(receipt.clone());
+            let past = self.received.len().saturating_sub(MOST_RECEIVED);
+            self.received.drain(..past);
+        }
+        self.tell(ToPhone::Received { receipt, taken });
+    }
+
+    /// # Errors
+    /// What the phone is told when the message goes no further.
+    fn send_message(
+        &mut self,
+        session: &str,
+        written: Written,
+        cx: &mut Context<Self>,
+    ) -> Result<(), String> {
         let Some((chat, window)) = self.chat_of(session, cx) else {
             // Its files would otherwise be held until the phone goes.
             self.uploads.take(session, &written.attachments).ok();
-            return self.refuse("That session is no longer open in Vortex.".to_owned());
+            return Err("That session is no longer open in Vortex.".to_owned());
         };
-        let message = match self.attached(session, written.text, &written.attachments) {
-            Ok(message) => message,
-            Err(text) => return self.refuse(text),
-        };
+        let message = self.attached(session, written.text, &written.attachments)?;
         let refused = window.update(cx, |_, window, cx| {
             chat.update(cx, |chat, cx| {
                 deliver(chat, message, written.waits, window, cx)
             })
         });
-        if let Ok(Some(text)) = refused {
-            self.refuse(text);
-        }
+        refused.ok().flatten().map_or(Ok(()), Err)
     }
 
     /// `text` with the files the phone sent for it: a picture the agent is

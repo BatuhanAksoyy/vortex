@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { chipWord, closingNote, prependEarlier, wantsEarlier, detailMeters, usageMeters, DRAFT_LIFE, draftOwner, forgetDrafts, readDraft, writeDraft, MAX_ENTRIES, pinnedHidesText, linkFacts, accountParts, mayWrite, dragCloses, elapsedWords, sheetSnap, turnClock, gather, homeState, linkNote, mayReconnect, pulled, mergeEntries, stampWords, meterParts, parseFragment, readPairingInput } from '../public/state.js';
+import { goesOnAs, lastingId, chipWord, closingNote, prependEarlier, wantsEarlier, detailMeters, usageMeters, DRAFT_LIFE, draftOwner, forgetDrafts, readDraft, writeDraft, MAX_ENTRIES, pinnedHidesText, linkFacts, accountParts, mayWrite, dragCloses, elapsedWords, sheetSnap, turnClock, gather, homeState, linkNote, mayReconnect, pulled, mergeEntries, stampWords, meterParts, parseFragment, readPairingInput } from '../public/state.js';
 
 /** @param {number} id @param {string} text @returns {import('../public/state.js').Entry} */
 const entry = (id, text) => ({ id, kind: 'agent', text });
@@ -136,6 +136,7 @@ test('the way to Vortex is told in one line, and only a good one is silent', () 
   assert.equal(linkNote({ ...open, readyState: 0 }).phase, 'connecting');
   assert.deepEqual(linkNote({ ...open, readyState: 3 }), { phase: 'offline', text: 'Offline, retrying', retry: true });
   assert.equal(linkNote(open).phase, 'waiting');
+  assert.equal(linkNote({ ...open, away: true }).phase, 'silent', 'the relay says so at once');
   assert.equal(linkNote({ ...open, waited: true }).phase, 'silent');
   assert.equal(linkNote({ ...open, heard: true, waited: true }).phase, 'online');
   assert.equal(linkNote({ ...open, readyState: 3, heard: true }).retry, true, 'a lost connection is offline however it was before');
@@ -213,6 +214,18 @@ test('a draft nobody came back to expires, and unpairing forgets them all', () =
   forgetDrafts(store);
   assert.equal(store.getItem('unrelated'), 'kept');
   assert.equal(store.length, 1);
+});
+
+test('a session is known again by its conversation once Vortex starts again', () => {
+  const store = fakeStore();
+  const before = { id: 'c1-7', conversation: 'k1', project: 'kiln', harness: 'Claude Code', title: 'Fix', status: /** @type {const} */ ('idle') };
+  const after = { ...before, id: 'c2-3', title: 'Fix the build' };
+  const other = { ...before, conversation: 'k2' };
+  writeDraft(store, lastingId(before), draftOwner(before), 'half a thought');
+  assert.equal(readDraft(store, lastingId(after), draftOwner(after)), 'half a thought');
+  assert.equal(readDraft(store, lastingId(other), draftOwner(other)), '');
+  assert.equal(goesOnAs([other, after], before.conversation), after);
+  assert.equal(goesOnAs([other, after], undefined), undefined, 'nothing was said in it');
 });
 
 test('a damaged draft reads as none', () => {

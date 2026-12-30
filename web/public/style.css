@@ -325,6 +325,8 @@ main { position: relative; min-block-size: 0; overflow: clip; }
 .md li[data-depth="1"] { margin-inline-start: 1rem; }
 .md li[data-depth="2"] { margin-inline-start: 2rem; }
 .md li[data-depth="3"] { margin-inline-start: 3rem; }
+.md li.task { list-style: none; }
+.md li.task input { margin: 0 0.25rem 0 -1.25rem; vertical-align: -0.125rem; accent-color: var(--accent); }
 .md del { color: var(--muted); }
 .md hr { margin: 0.75rem 0; border: 0; border-block-start: 1px solid var(--border); }
 .md blockquote { margin: 0 0 0.5rem; padding-inline-start: 0.75rem; border-inline-start: 2px solid var(--border); color: var(--muted); }

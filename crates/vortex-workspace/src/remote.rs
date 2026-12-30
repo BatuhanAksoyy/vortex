@@ -73,6 +73,8 @@ pub struct Hub {
     clock: u64,
     /// Files the phone is sending with its next message.
     uploads: vortex_remote::uploads::Uploads,
+    /// The receipts of its last messages.
+    received: std::collections::VecDeque<String>,
     file_pictures: files::FilePictures,
     flushing: Option<Task<()>>,
     /// The invitation being used to pair a phone, and the pairing made for one allowed.

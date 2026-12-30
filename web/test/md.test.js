@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { parseInline, parseMarkdown } from '../public/md.js';
+import { parseInline, parseMarkdown, plainText } from '../public/md.js';
 
 test('paragraphs, headings and lists are read as blocks', () => {
   const blocks = parseMarkdown('# Title\n\nSome text\nover two lines.\n\n- one\n- two\n\n1. first\n2. second');
@@ -17,6 +17,37 @@ test('a fence is code, and one still open is code to the end', () => {
   assert.deepEqual(closed[1], { type: 'code', lang: 'sh', text: 'ls -la' });
   const open = parseMarkdown('```rust\nfn main() {');
   assert.deepEqual(open, [{ type: 'code', lang: 'rust', text: 'fn main() {' }]);
+});
+
+test('a fence is closed only by one of its own kind and length', () => {
+  const nested = '````markdown\n# Title\n\n```sh\nnpm start\n```\n\nMore text\n````\nAfter';
+  const blocks = parseMarkdown(nested);
+  assert.deepEqual(blocks.map((b) => b.type), ['code', 'paragraph']);
+  assert.deepEqual(blocks[0], { type: 'code', lang: 'markdown', text: '# Title\n\n```sh\nnpm start\n```\n\nMore text' });
+  assert.deepEqual(parseMarkdown('~~~py\nx = "```"\n```\n~~~'), [{ type: 'code', lang: 'py', text: 'x = "```"\n```' }]);
+  assert.deepEqual(parseMarkdown('  ```\n  a\n    b\n  ```'), [{ type: 'code', lang: '', text: 'a\n  b' }]);
+  assert.equal(parseMarkdown('```one``` line')[0].type, 'paragraph');
+});
+
+test('a mark in code or after a backslash closes nothing', () => {
+  assert.deepEqual(parseInline('**`a*b`**'), [{ t: 'strong', c: [{ t: 'code', v: 'a*b' }] }]);
+  assert.deepEqual(parseInline('\\*star\\* and C:\\dir'), [{ t: 'text', v: '*star* and C:\\dir' }]);
+  assert.deepEqual(parseInline('`` a`b ``'), [{ t: 'code', v: 'a`b' }]);
+  assert.deepEqual(parseInline('**a *b* c**'), [
+    { t: 'strong', c: [{ t: 'text', v: 'a ' }, { t: 'em', c: [{ t: 'text', v: 'b' }] }, { t: 'text', v: ' c' }] },
+  ]);
+  assert.deepEqual(parseInline('***both***'), [{ t: 'strong', c: [{ t: 'em', c: [{ t: 'text', v: 'both' }] }] }]);
+  for (const plain of ['2 * 3 * 4', '**open', 'a ** b', '`open', 'a_b_c', '~~', '****']) {
+    assert.deepEqual(parseInline(plain), [{ t: 'text', v: plain }]);
+  }
+});
+
+test('a task says whether it is done', () => {
+  const [list] = parseMarkdown('- [x] built\n- [ ] sent\n- [link](https://example.com)');
+  assert.ok(list.type === 'list');
+  assert.deepEqual(list.items.map((item) => item.done), [true, false, undefined]);
+  assert.deepEqual(list.items[0].inline, [{ t: 'text', v: 'built' }]);
+  assert.equal(plainText('- [x] built\n- [ ] sent'), '- [x] built\n- [ ] sent');
 });
 
 test('inline code, bold and italic nest as expected', () => {

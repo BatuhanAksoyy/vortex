@@ -9,7 +9,7 @@ mod common;
 mod layouts {
     use gpui_kit::TestAppContext;
 
-    use gpui_kit::{AnyWindowHandle, AppContext as _, test::TestWindowExt as _};
+    use gpui_kit::{AnyWindowHandle, App, AppContext as _, Window, test::TestWindowExt as _};
     use vortex_accounts::{Account, Accounts};
     use vortex_agent::{Effort, PermissionMode};
 
@@ -187,6 +187,27 @@ mod layouts {
         away.set(false);
         start(cx);
         assert_eq!(sessions(), [true, false]);
+    }
+
+    /// With tabs to bring back there is no project yet as the window opens.
+    #[gpui_kit::test]
+    fn the_file_vortex_is_started_with_opens_beside_the_kept_tabs(cx: &mut TestAppContext) {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let layouts = dir.path().join("layouts.json");
+        let root = env!("CARGO_MANIFEST_DIR");
+        let chats = serde_json::json!([{ "session": "s-old", "agent": "claude" }]);
+        let kept = serde_json::json!({ root: { "kind": "tabs", "active": 0, "chats": chats } });
+        std::fs::write(&layouts, kept.to_string()).expect("write layouts");
+        let file = std::path::Path::new(root).join("Cargo.toml");
+        let folder = Some(root.into());
+        let window = open_with(cx, Stored::default(), no_accounts(), folder, |it| {
+            it.showing_file(Some(file)).keeping_layouts_in(layouts)
+        });
+        let shown = |_, window: &mut Window, cx: &mut App| {
+            window.render_frame(cx);
+            window.try_find("editor-pane").is_some()
+        };
+        assert!(cx.update_window(window, shown).expect("window"));
     }
 
     /// Two added accounts kept in `dir`, and their ids.

@@ -44,7 +44,12 @@ pub enum Ended {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Session {
+    /// What Vortex calls it while it runs; another after it starts again.
     pub id: String,
+    /// What its harness stores it under, which stays; empty with nothing
+    /// said yet.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub conversation: String,
     pub title: String,
     pub project: String,
     pub status: SessionStatus,
@@ -229,7 +234,13 @@ pub enum ToPhone {
         protocol: u32,
         /// Vortex's version.
         vortex: String,
+        /// Whether a message with a `receipt` is answered by `Received`.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        receipts: bool,
     },
+    /// The message sent with `receipt` came. `taken` when it went on to the
+    /// session; why it did not comes as `Refused`.
+    Received { receipt: String, taken: bool },
     /// The user's Vortex theme, in both looks; the phone picks one.
     Theme {
         name: String,

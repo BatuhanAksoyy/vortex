@@ -7,6 +7,7 @@ import {
   MAX_FRAME,
   MAX_PER_SECOND,
   PHONE_JOINED,
+  DESKTOP_GONE,
   PHONE_LEFT,
   LOOKING_FOR,
   PUSH_GAP,
@@ -102,7 +103,7 @@ test('a socket that sends too fast is closed, and the next second is a fresh cou
   assert.deepEqual(later.closed, []);
 });
 
-test('the desktop is told when the last phone goes, and not when one is replaced or a desktop goes', () => {
+test('each side is told when the last of the other goes, and not when one is replaced', () => {
   const desktop = peer();
   const old = peer();
   const fresh = peer();
@@ -113,8 +114,20 @@ test('the desktop is told when the last phone goes, and not when one is replaced
   phones = [fresh];
   leave('phone', /** @type {any} */ (fresh), inRole);
   assert.deepEqual(desktop.sent, [PHONE_LEFT]);
+  leave('desktop', /** @type {any} */ (peer()), inRole);
+  assert.deepEqual(fresh.sent, [], 'another desktop took its place');
   leave('desktop', /** @type {any} */ (desktop), inRole);
-  assert.deepEqual(desktop.sent, [PHONE_LEFT], 'only a phone leaving is news');
+  assert.deepEqual(fresh.sent, [DESKTOP_GONE]);
+  assert.deepEqual(desktop.sent, [PHONE_LEFT]);
+});
+
+test('a phone that finds no desktop is told so', () => {
+  const phone = peer();
+  join('phone', /** @type {any} */ (phone), [], () => []);
+  assert.deepEqual(phone.sent, [DESKTOP_GONE]);
+  const met = peer();
+  join('phone', /** @type {any} */ (met), [], (role) => (role === 'desktop' ? [/** @type {any} */ (peer())] : []));
+  assert.deepEqual(met.sent, []);
 });
 
 test('a desktop may say what to wake the phone for, a phone whether it is looking, and nothing else is understood', () => {

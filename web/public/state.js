@@ -1,7 +1,7 @@
 // What the phone knows of Vortex, and how a message from it changes that.
 
 /**
- * @typedef {{ id: string, title: string, project: string, status: 'idle' | 'running' | 'asking', harness?: string, model?: string, account?: string, ended?: 'done' | 'failed' | 'limited' | 'signed_out', said?: string, at?: number, unasked?: boolean, starts_in?: string, starts_on?: StartsOn }} Session
+ * @typedef {{ id: string, conversation?: string, title: string, project: string, status: 'idle' | 'running' | 'asking', harness?: string, model?: string, account?: string, ended?: 'done' | 'failed' | 'limited' | 'signed_out', said?: string, at?: number, unasked?: boolean, starts_in?: string, starts_on?: StartsOn }} Session
  * @typedef {{ harness: string, account?: string }} StartsOn  what a session started there runs on by itself
  * @typedef {{ id: string, name: string, place: string, starts_on?: StartsOn }} ProjectChoice
  * @typedef {{ id: number, kind: 'user' | 'agent' | 'tool' | 'subagent' | 'thought' | 'notice', text: string, detail?: string, status?: 'pending' | 'ok' | 'error', pictures?: { media_type: string, bytes: number }[], at?: number, cut?: boolean, edit?: boolean, files?: string[], short?: boolean }} Entry  `short` is the phone's own: Vortex sends no more of it
@@ -25,7 +25,8 @@
  * @typedef {{ entry: number, depth: number, name: string, status: 'pending' | 'ok' | 'error', says: string, stops?: boolean }} AgentRow
  * @typedef {{ number: number, name: string, status?: 'pending' | 'ok' | 'error', says: string, lines: string }} TerminalRow
  * @typedef {
- *   | { type: 'hello', protocol: number, vortex: string }
+ *   | { type: 'hello', protocol: number, vortex: string, receipts?: boolean }
+ *   | { type: 'received', receipt: string, taken: boolean }
  *   | { type: 'theme', name: string, light: Record<string, unknown>, dark: Record<string, unknown> }
  *   | { type: 'sessions', sessions: Session[], harnesses?: Harness[], projects?: ProjectChoice[], closes?: boolean }
  *   | { type: 'entries', session: string, replace: boolean, entries: Entry[], more?: boolean }
@@ -639,8 +640,8 @@ export function sheetSnap(from, height, speed, mid, top) {
 export const SILENT_AFTER = 4000;
 
 /**
- * Which of home's states to draw. The relay says nothing of Vortex to a phone,
- * so the only evidence is whether a frame of Vortex's has come.
+ * Which of home's states to draw. A relay not updated yet says nothing of
+ * Vortex to a phone, so the evidence is whether a frame of Vortex's has come.
  * @param {{ known: boolean, count: number, unreachable: boolean, heard: boolean, waited: boolean }} facts
  * @returns {'full' | 'empty' | 'unreachable' | 'silent' | 'loading'}
  */
@@ -674,15 +675,15 @@ export const LINK_QUIET = 1000;
 
 /**
  * What the phone knows of the way to Vortex, and the one line to say about it.
- * @param {{ paired: boolean, readyState: number | undefined, heard: boolean, waited: boolean, lost?: boolean }} facts  `lost`: a connection ended or failed, and Vortex was not heard since
+ * @param {{ paired: boolean, readyState: number | undefined, heard: boolean, waited: boolean, lost?: boolean, away?: boolean }} facts  `lost`: a connection ended or failed, and Vortex was not heard since; `away`: the relay says that Vortex is not there
  * @returns {{ phase: 'unpaired' | 'connecting' | 'offline' | 'silent' | 'waiting' | 'online', text: string, retry: boolean }}
  */
-export function linkNote({ paired, readyState, heard, waited, lost = false }) {
+export function linkNote({ paired, readyState, heard, waited, lost = false, away = false }) {
   if (!paired) return { phase: 'unpaired', text: 'Not paired', retry: false };
   if (readyState === undefined || readyState === 0) return { phase: 'connecting', text: lost ? 'Reconnecting' : 'Connecting', retry: false };
   if (readyState >= 2) return { phase: 'offline', text: 'Offline, retrying', retry: true };
   if (heard) return { phase: 'online', text: 'Connected', retry: false };
-  if (waited) {
+  if (waited || away) {
     return { phase: 'silent', text: 'Vortex is not answering. Open it on your computer and check that remote control is on.', retry: false };
   }
   return { phase: 'waiting', text: 'Waiting for Vortex', retry: false };
@@ -774,13 +775,34 @@ export const DRAFT_LIFE = 30 * 24 * 60 * 60 * 1000;
  */
 
 /**
+ * What a session goes by for as long as there is one: its conversation. Its
+ * id is another once Vortex starts again, and all there is until something
+ * was said or with a Vortex that does not tell the conversation.
+ * @param {{ id: string, conversation?: string }} session
+ */
+export function lastingId(session) {
+  return session.conversation ? `conversation:${session.conversation}` : session.id;
+}
+
+/**
+ * Where the session called `id` before goes on, once it is not listed any
+ * more: under another id after Vortex started again.
+ * @param {Session[]} sessions
+ * @param {string | undefined} conversation
+ */
+export function goesOnAs(sessions, conversation) {
+  return conversation ? sessions.find((session) => session.conversation === conversation) : undefined;
+}
+
+/**
  * Who a draft was written for. A session's id is only Vortex's own count of
  * the chats it has open, so after Vortex restarts the same id can be another
  * chat; the draft is shown only to one that still has the same project,
- * harness and title.
- * @param {{ id: string, project: string, harness?: string, title: string }} session
+ * harness and title. A conversation is the same one whatever it is called.
+ * @param {{ id: string, conversation?: string, project: string, harness?: string, title: string }} session
  */
 export function draftOwner(session) {
+  if (session.conversation) return session.conversation;
   return [session.id, session.project, session.harness ?? '', session.title].join('\u0000');
 }
 
