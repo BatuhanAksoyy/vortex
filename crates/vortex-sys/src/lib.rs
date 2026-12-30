@@ -3,11 +3,13 @@
 //! platform code of their own. The one crate where `unsafe` may be written.
 //! No UI dependencies.
 
+mod login;
 mod path;
 #[cfg(windows)]
 mod pipes;
 mod process;
 
+pub use login::through_login_shell;
 pub use path::{canonical, find_program, native, slashed, tidied};
 #[cfg(windows)]
 pub use pipes::ChildPipes;

@@ -4,7 +4,7 @@ use std::{path::Path, process::Output, time::SystemTime};
 
 use anyhow::Context as _;
 
-use crate::{git, git_with, line};
+use crate::{git, git_with, line, line_of};
 
 /// There is no terminal to answer in, and git would wait for one forever
 /// where Vortex was started from a shell.
@@ -93,17 +93,22 @@ fn said(output: &Output) -> String {
     said.join("\n").trim().to_owned()
 }
 
-/// Pushes the checked-out branch to the branch it tracks, or, with none,
-/// to a branch of the same name on `remote`, which it then tracks.
+/// Pushes the checked-out branch to the branch it tracks, whatever that is
+/// called, or, with none, to a branch of the same name on `remote`, which it
+/// then tracks. Where the user has git push elsewhere than it pulls from, it
+/// goes there.
 ///
 /// # Errors
 /// When the remote refuses, or `git` cannot run or fails.
 pub fn push(root: &Path, branch: &str, upstream: Option<&str>, remote: &str) -> anyhow::Result<()> {
-    let args: &[&str] = match upstream {
-        Some(_) => &["push", "--quiet"],
-        None => &["push", "--quiet", "--set-upstream", remote, branch],
-    };
-    let pushed = git_with(root, args, &[0], &[NO_TERMINAL]);
+    let tracked = upstream.and_then(|_| tracked(root, branch));
+    let mut args = vec!["push", "--quiet"];
+    match (&tracked, upstream) {
+        (Some((remote, to)), _) => args.extend([remote.as_str(), to]),
+        (None, Some(_)) => {}
+        (None, None) => args.extend(["--set-upstream", remote, branch]),
+    }
+    let pushed = git_with(root, &args, &[0], &[NO_TERMINAL]);
     pushed.map(drop).map_err(|error| {
         let refused = error.to_string();
         // git's own names for the two ways a branch is behind its remote's.
@@ -114,6 +119,22 @@ pub fn push(root: &Path, branch: &str, upstream: Option<&str>, remote: &str) -> 
             error
         }
     })
+}
+
+/// The remote `branch` tracks a branch of, and the refspec that pushes to
+/// that one: on its own, git refuses once their names differ. `None` where
+/// git is told where to push, or the branch tracked is one here.
+fn tracked(root: &Path, branch: &str) -> Option<(String, String)> {
+    let told = |key: &str| {
+        let value = line_of(root, &["config", "--get", key]).ok()?;
+        (!value.is_empty()).then_some(value)
+    };
+    let of_branch = |key: &str| told(&format!("branch.{branch}.{key}"));
+    if of_branch("pushRemote").is_some() || told("remote.pushDefault").is_some() {
+        return None;
+    }
+    let remote = of_branch("remote").filter(|remote| remote != ".")?;
+    Some((remote, format!("HEAD:{}", of_branch("merge")?)))
 }
 
 #[cfg(test)]
@@ -171,6 +192,33 @@ mod tests {
         assert_eq!((after.behind, after.ahead), (0, 2));
         let text = fs::read_to_string(root.join("kept.txt")).expect("read");
         assert_eq!(text, "theirs\n");
+    }
+
+    #[test]
+    fn a_branch_is_pushed_to_the_one_it_tracks_by_another_name() {
+        let [ours, theirs, _remote] = shared();
+        let root = ours.path();
+        run(
+            root,
+            &["switch", "-q", "-c", "mine", "--track", "origin/main"],
+        );
+        write(&ours, "mine\n");
+        commit_paths(root, "Mine", &[]).expect("commit");
+        push(root, "mine", Some("origin/main"), "origin").expect("push");
+        assert_eq!(status(root).expect("status").ahead, 0);
+        pull(theirs.path(), "main").expect("pull");
+        let text = fs::read_to_string(theirs.path().join("kept.txt")).expect("read");
+        assert_eq!(text, "mine\n");
+        // Told to push to a fork, it leaves the branch it tracks alone.
+        let fork = tempfile::tempdir().expect("temp dir");
+        run(fork.path(), &["init", "-q", "--bare"]);
+        let url = fork.path().to_string_lossy().into_owned();
+        run(root, &["remote", "add", "fork", &url]);
+        run(root, &["config", "remote.pushDefault", "fork"]);
+        write(&ours, "for the fork\n");
+        commit_paths(root, "Fork", &[]).expect("commit");
+        push(root, "mine", Some("origin/main"), "origin").expect("push");
+        assert_eq!(status(root).expect("status").ahead, 1);
     }
 
     #[test]

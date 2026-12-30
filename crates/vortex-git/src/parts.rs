@@ -5,7 +5,7 @@ use std::path::Path;
 
 use anyhow::Context as _;
 
-use crate::{git, write::git_fed};
+use crate::write::{git_fed, git_on};
 
 /// The version of a file a line is in: before the change or after it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -53,6 +53,8 @@ pub struct FilePatch {
 struct Hunk {
     /// Lines of each version before the hunk.
     before: [usize; 2],
+    /// Lines of each version in it.
+    counts: [usize; 2],
     lines: Vec<Line>,
 }
 
@@ -270,6 +272,7 @@ impl Hunk {
         };
         Some(Self {
             before: [before('-')?, before('+')?],
+            counts: [0; 2],
             lines: Vec::new(),
         })
     }
@@ -287,9 +290,10 @@ impl Hunk {
         };
         let other = [LineKind::Added, LineKind::Removed];
         let numbers = [0, 1].map(|version| {
-            let of_it = self.lines.iter().filter(|it| it.kind != other[version]);
-            let count = of_it.count();
-            (kind != other[version]).then_some(self.before[version] + count + 1)
+            (kind != other[version]).then(|| {
+                self.counts[version] += 1;
+                self.before[version] + self.counts[version]
+            })
         });
         self.lines.push(Line {
             kind,
@@ -350,10 +354,11 @@ pub fn apply_part(root: &Path, patch: &FilePatch, part: Part, act: PartAct) -> a
 /// # Errors
 /// When `git` cannot run or fails.
 pub fn discard(root: &Path, changes: &[crate::Change]) -> anyhow::Result<()> {
-    let paths = crate::write::paths(changes);
-    let mut args = vec!["checkout", "--quiet", "--"];
-    args.extend(paths.iter().map(String::as_str));
-    git(root, &args, &[0]).map(drop)
+    git_on(
+        root,
+        &["checkout", "--quiet"],
+        &crate::write::paths(changes),
+    )
 }
 
 #[cfg(test)]

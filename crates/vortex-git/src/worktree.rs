@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::bail;
 
-use crate::{checkouts::common_dir, git, line};
+use crate::{Ongoing, checkouts::common_dir, git, line};
 
 /// Before each worktree's branch name.
 const BRANCH_PREFIX: &str = "vortex/";
@@ -146,7 +146,8 @@ pub fn worktree_of(folder: &Path) -> anyhow::Result<Option<Worktree>> {
 ///
 /// # Errors
 /// When the worktree has changes not committed, the main checkout is on
-/// another branch, the merge conflicts (and is undone), or `git` fails.
+/// another branch or in the middle of something, the merge conflicts (and
+/// is undone), or `git` fails.
 pub fn merge_worktree(worktree: &Worktree) -> anyhow::Result<()> {
     if !crate::status(&worktree.path)?.changes.is_empty() {
         bail!("Commit or discard the worktree's changes first.");
@@ -157,6 +158,15 @@ pub fn merge_worktree(worktree: &Worktree) -> anyhow::Result<()> {
         bail!(
             "{} has {on} checked out; check out {base} there to merge into it.",
             worktree.main.display(),
+        );
+    }
+    // Taking this merge back would take back the user's own as well.
+    let git_dir = vortex_sys::native(&line(&worktree.main, "--absolute-git-dir")?);
+    if let Some(ongoing) = Ongoing::of(&git_dir) {
+        let doing = ongoing.command();
+        bail!(
+            "A {doing} is under way in {}. Finish or cancel it first.",
+            worktree.main.display()
         );
     }
     let merged = git(

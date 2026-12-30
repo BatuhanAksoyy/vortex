@@ -237,10 +237,11 @@ fn stages_unstages_and_commits() {
     super::unstage(root, &[new]).expect("unstage");
     assert!(areas().contains(&("new.txt".to_owned(), Area::Untracked)));
 
-    let id = super::commit(root, "Trim kept\n\n# a comment git strips\n").expect("commit");
+    let id = super::commit(root, "Trim kept\n\n# Why\nBecause.\n").expect("commit");
     let log = super::log(root, 1).expect("log");
     assert_eq!(log[0].id, id);
     assert_eq!(log[0].subject, "Trim kept");
+    assert_eq!(log[0].body, "# Why\nBecause.", "as it was written");
     assert_eq!(areas(), [("new.txt".to_owned(), Area::Untracked)]);
 }
 

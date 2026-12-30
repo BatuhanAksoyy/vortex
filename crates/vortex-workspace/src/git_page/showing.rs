@@ -14,8 +14,7 @@ impl GitPage {
         self.selected = None;
         self.whole = Some(Whole::Turn);
         self.patch = None;
-        self.diff_load = None;
-        self.show_diff(patch, cx);
+        self.load_diff(move || patch, cx);
         self.go_to_diff(cx);
     }
 

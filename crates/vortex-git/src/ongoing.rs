@@ -31,7 +31,7 @@ impl Ongoing {
         }
     }
 
-    const fn command(self) -> &'static str {
+    pub(crate) const fn command(self) -> &'static str {
         match self {
             Self::Merge => "merge",
             Self::Rebase => "rebase",

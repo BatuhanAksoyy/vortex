@@ -140,9 +140,12 @@ impl ChatPanel {
 
     fn read_before(&mut self, cx: &mut Context<Self>) {
         let project = self.project.read(cx).root().to_path_buf();
-        let read = cx.background_spawn(async move { checkouts::read(&project) });
+        let read = cx.background_spawn(async move {
+            let statuses = checkouts::read(&project).ok()?;
+            Some(Snapshot::of(&statuses))
+        });
         self.turn.work = Some(cx.spawn(async move |this, cx| {
-            let before = read.await.ok().map(|statuses| Snapshot::of(&statuses));
+            let before = read.await;
             let _ = this.update(cx, |this, cx| this.started_from(before, cx));
         }));
     }

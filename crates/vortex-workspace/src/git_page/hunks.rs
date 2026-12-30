@@ -18,7 +18,7 @@ use vortex_chat::{
     alert::{self, Choice},
     scale::{ScaledButton as _, ScaledText as _},
 };
-use vortex_git::{Area, FilePatch, Part, PartAct, Spot, Version};
+use vortex_git::{Area, Part, PartAct, Spot, Version};
 
 use super::{GitPage, committing::Done};
 
@@ -34,14 +34,12 @@ fn acts(area: Area) -> &'static [(PartAct, &'static str)] {
     }
 }
 
-impl GitPage {
-    /// Reads `patch`, the picked change's, to be taken apart.
-    pub(super) fn read_parts(&mut self, patch: &str) {
-        let area = self.selected.as_ref().map(|change| change.area);
-        let can = area.is_some_and(|area| !acts(area).is_empty());
-        self.parts = can.then(|| FilePatch::parse(patch)).flatten();
-    }
+/// Whether a change in `area` can be taken apart.
+pub(super) fn can_part(area: Area) -> bool {
+    !acts(area).is_empty()
+}
 
+impl GitPage {
     /// `diff` with a button at the start of each hunk.
     pub(super) fn with_hunk_buttons(
         &self,

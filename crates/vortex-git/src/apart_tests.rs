@@ -76,3 +76,60 @@ fn a_renamed_file_is_committed_with_its_old_name() {
     let left: Vec<_> = left.iter().map(|change| change.path.as_path()).collect();
     assert_eq!(left, [std::path::Path::new("kept.txt")]);
 }
+
+#[test]
+fn a_merge_under_way_in_the_main_folder_is_left_alone() {
+    let dir = repository();
+    let root = dir.path();
+    let into = tempfile::tempdir().expect("temp dir");
+    let path = into.path().join("work");
+    let (worktree, _) = crate::create_worktree(root, &path, "work", None).expect("create");
+    run(root, &["switch", "-q", "-c", "side"]);
+    fs::write(root.join("kept.txt"), "side\n").expect("write");
+    crate::commit_paths(root, "Side", &[]).expect("commit");
+    run(root, &["switch", "-q", "main"]);
+    run(root, &["merge", "-q", "--no-ff", "--no-commit", "side"]);
+    fs::write(root.join("kept.txt"), "resolved by hand\n").expect("write");
+    let error = crate::merge_worktree(&worktree).expect_err("a merge is under way");
+    assert!(error.to_string().starts_with("A merge is under way"));
+    let status = crate::status(root).expect("status");
+    assert_eq!(status.ongoing, Some(crate::Ongoing::Merge));
+    let text = fs::read_to_string(root.join("kept.txt")).expect("read");
+    assert_eq!(text, "resolved by hand\n");
+}
+
+#[test]
+fn thousands_of_files_go_in_one_step() {
+    let dir = repository();
+    let root = dir.path();
+    // Together longer than a command line may be.
+    let folder = root.join("generated").join("long-".repeat(40));
+    fs::create_dir_all(&folder).expect("create");
+    for at in 0..12_000 {
+        fs::write(folder.join(format!("{at}.txt")), "").expect("write");
+    }
+    let changes = || crate::status(root).expect("status").changes;
+    let names = |changes: &[crate::Change]| -> Vec<String> {
+        let names = changes
+            .iter()
+            .map(|change| vortex_sys::slashed(&change.path));
+        names.collect()
+    };
+    crate::stage(root, &changes()).expect("stage");
+    let staged = changes();
+    assert!(
+        staged
+            .iter()
+            .all(|change| change.area == crate::Area::Staged)
+    );
+    crate::unstage(root, &staged).expect("unstage");
+    crate::commit_paths(root, "All", &names(&changes())).expect("commit");
+    fs::remove_dir_all(&folder).expect("remove");
+    let gone = changes();
+    assert_eq!(gone.len(), 12_000);
+    crate::discard(root, &gone).expect("discard");
+    assert_eq!(changes(), []);
+    fs::remove_dir_all(&folder).expect("remove");
+    crate::commit_paths(root, "None", &names(&changes())).expect("commit");
+    assert_eq!(changes(), []);
+}

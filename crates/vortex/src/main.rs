@@ -65,15 +65,10 @@ fn take_login_environment() {
     let Ok(program) = std::env::current_exe() else {
         return;
     };
-    // macOS's own login shell, should the app be given none.
-    let shell = std::env::var_os("SHELL").unwrap_or_else(|| "/bin/zsh".into());
-    let error = std::process::Command::new(shell)
-        .args(["-l", "-i", "-c", "exec \"$0\" \"$@\""])
-        .arg(program)
+    let shell = std::env::var_os("SHELL");
+    let error = vortex_sys::through_login_shell(shell.as_deref(), &program)
         .args(std::env::args_os().skip(1))
         .env(THROUGH_SHELL, "1")
-        // An interactive shell must not wait on the keyboard.
-        .stdin(std::process::Stdio::null())
         .exec();
     log::warn!("Vortex runs without the login shell's environment: {error}");
 }

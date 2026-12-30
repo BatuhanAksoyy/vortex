@@ -49,6 +49,8 @@ pub fn log(root: &Path, most: usize) -> anyhow::Result<Vec<Commit>> {
     let args = [
         "log",
         "--no-color",
+        // `log.showSignature` would put gpg's words among the fields.
+        "--no-show-signature",
         // Git for Windows' strftime has no `%-d`; the zero goes in `day`.
         "--date=format-local:%b %d, %Y, %H:%M",
         // Children before parents, which the graph's lanes need.
@@ -92,6 +94,7 @@ pub fn show(root: &Path, id: &str) -> anyhow::Result<String> {
         "show",
         "--format=",
         "--no-color",
+        "--no-show-signature",
         "--no-ext-diff",
         "--no-textconv",
         "--find-renames",
@@ -123,6 +126,7 @@ pub fn stat(root: &Path, id: &str) -> anyhow::Result<Stat> {
         "show",
         "--numstat",
         "--format=",
+        "--no-show-signature",
         "--no-ext-diff",
         "--find-renames",
         "--diff-merges=first-parent",

@@ -17,10 +17,7 @@ use crate::{Area, Change, git};
 /// # Errors
 /// When `git` cannot run or fails.
 pub fn stage(root: &Path, changes: &[Change]) -> anyhow::Result<()> {
-    let mut args = vec!["add", "--all", "--"];
-    let paths = paths(changes);
-    args.extend(paths.iter().map(String::as_str));
-    git(root, &args, &[0]).map(drop)
+    git_on(root, &["add", "--all"], &paths(changes))
 }
 
 /// Takes `changes` out of the index, keeping them in the working tree.
@@ -30,10 +27,7 @@ pub fn stage(root: &Path, changes: &[Change]) -> anyhow::Result<()> {
 pub fn unstage(root: &Path, changes: &[Change]) -> anyhow::Result<()> {
     // `reset` also works before the first commit, where `restore` has no
     // HEAD to restore from.
-    let mut args = vec!["reset", "--quiet", "--"];
-    let paths = paths(changes);
-    args.extend(paths.iter().map(String::as_str));
-    git(root, &args, &[0]).map(drop)
+    git_on(root, &["reset", "--quiet"], &paths(changes))
 }
 
 /// Commits what is staged with `message`, returning the new commit's id.
@@ -53,40 +47,41 @@ pub fn commit(root: &Path, message: &str) -> anyhow::Result<String> {
 pub fn commit_paths(project: &Path, message: &str, paths: &[String]) -> anyhow::Result<String> {
     // Without paths, `add --all` takes the whole repository, not only what
     // is below `project`.
-    let mut add = vec!["add", "--all"];
+    let add = ["add", "--all"];
     if paths.is_empty() {
         git(project, &add, &[0])?;
         return commit_with(project, message, &[]);
     }
-    let paths: Vec<&str> = paths.iter().map(String::as_str).collect();
-    let mut known: Vec<&str> = Vec::new();
-    for path in &paths {
-        if !is_gone(project, path)? {
-            known.push(path);
-        }
+    // `git add` refuses a path that is neither on disk nor in the index, as
+    // a renamed file's old name; the commit takes a removal by itself.
+    let on_disk = |path: &&String| project.join(path).symlink_metadata().is_ok();
+    let there: Vec<&String> = paths.iter().filter(on_disk).collect();
+    if !there.is_empty() {
+        git_on(project, &add, &there)?;
     }
-    if !known.is_empty() {
-        add.push("--");
-        add.extend(known);
-        git(project, &add, &[0])?;
-    }
-    let mut only = vec!["--"];
-    only.extend(paths);
-    commit_with(project, message, &only)
+    // The message goes over the one standard input there is.
+    let mut only = tempfile::NamedTempFile::new()?;
+    only.write_all(paths.join("\0").as_bytes())?;
+    let from = format!("--pathspec-from-file={}", only.path().display());
+    commit_with(project, message, &[&from, "--pathspec-file-nul"])
 }
 
-/// Whether `path` is on disk no more and its removal is staged, as with a
-/// renamed file's old name. `git add` refuses such a path.
-fn is_gone(project: &Path, path: &str) -> anyhow::Result<bool> {
-    if project.join(path).symlink_metadata().is_ok() {
-        return Ok(false);
-    }
-    let staged = git(project, &["ls-files", "--", path], &[0])?;
-    Ok(staged.stdout.is_empty())
+/// Runs a `git` command on `paths`, which it reads: a command line has room
+/// for only so many.
+pub(crate) fn git_on(
+    root: &Path,
+    args: &[&str],
+    paths: &[impl std::borrow::Borrow<String>],
+) -> anyhow::Result<()> {
+    let args = [args, &["--pathspec-from-file=-", "--pathspec-file-nul"]].concat();
+    let paths: Vec<&str> = paths.iter().map(|path| path.borrow().as_str()).collect();
+    git_fed(root, &args, paths.join("\0").as_bytes()).map(drop)
 }
 
 fn commit_with(root: &Path, message: &str, extra: &[&str]) -> anyhow::Result<String> {
-    let mut args = vec!["commit", "--quiet", "--file=-", "--cleanup=strip"];
+    // A line that starts with `#` is the user's own: no editor put comments
+    // in here.
+    let mut args = vec!["commit", "--quiet", "--file=-", "--cleanup=whitespace"];
     args.extend(extra);
     git_fed(root, &args, message.as_bytes())?;
     let head = git(root, &["rev-parse", "HEAD"], &[0])?;
@@ -117,11 +112,12 @@ pub(crate) fn git_fed_with(
         .stderr(Stdio::piped())
         .spawn()
         .context("cannot run git")?;
-    if let Some(mut stdin) = child.stdin.take() {
-        stdin.write_all(input).context("cannot write to git")?;
-    }
+    let mut stdin = child.stdin.take().context("cannot write to git")?;
+    let written = stdin.write_all(input);
+    drop(stdin);
     let output = child.wait_with_output().context("cannot run git")?;
     if output.status.success() {
+        written.context("cannot write to git")?;
         return Ok(output);
     }
     // Hooks often explain a refusal on stdout.

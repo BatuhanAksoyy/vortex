@@ -96,6 +96,9 @@ impl Finder {
         let regex = RegexBuilder::new(&text)
             .case_insensitive(!query.match_case)
             .multi_line(true)
+            // The whole text is looked through before its lines are, and
+            // there `$` would else not match before `\r\n`.
+            .crlf(true)
             .build()
             .map_err(|error| anyhow!("Not a valid pattern: {}", reason(&error)))?;
         Ok(Some(Self {

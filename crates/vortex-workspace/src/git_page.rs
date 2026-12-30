@@ -15,6 +15,7 @@ mod header;
 mod history;
 mod hunks;
 mod pictures;
+mod reading;
 mod resolving;
 mod showing;
 mod sides;
@@ -29,7 +30,7 @@ use gpui_kit::{
     Context, Entity, EventEmitter, FocusHandle, KeyDownEvent, ScrollHandle, SharedString,
     Subscription, Task, TestSupportExt, Window,
     component::{
-        diff::{DiffFile, DiffState},
+        diff::DiffState,
         input::TextareaState,
         resizable::{ResizableState, h_resizable, resizable_panel},
     },
@@ -235,35 +236,8 @@ impl GitPage {
             .status()
             .map(|status| status.root.clone());
         if let (Some(change), Some(root)) = (change, root) {
-            let read = cx.background_spawn(async move { vortex_git::diff(&root, &change) });
-            self.diff_load = Some(cx.spawn(async move |this, cx| {
-                let patch = read.await;
-                let _ = this.update(cx, |this, cx| this.show_diff(patch, cx));
-            }));
+            self.load_diff(move || vortex_git::diff(&root, &change), cx);
         }
-        cx.notify();
-    }
-
-    fn show_diff(&mut self, patch: anyhow::Result<String>, cx: &mut Context<Self>) {
-        let patch = patch.map_err(|error| format!("Cannot read the diff: {error:#}"));
-        if self.patch.as_ref() == Some(&patch) {
-            return;
-        }
-        let parsed = patch.and_then(|patch| match DiffFile::parse(&patch) {
-            Ok(files) => Ok((patch, files)),
-            Err(error) => Err(format!("Cannot show the diff: {error}")),
-        });
-        self.patch = Some(parsed.map(|(patch, files)| {
-            self.diff.update(cx, |diff, cx| {
-                diff.set_selected_lines(None, cx);
-                diff.set_files(files, cx);
-            });
-            patch
-        }));
-        let patch = self.patch.as_ref().and_then(|patch| patch.as_ref().ok());
-        let patch = patch.cloned().unwrap_or_default();
-        self.read_parts(&patch);
-        self.read_pictures(cx);
         cx.notify();
     }
 

@@ -139,3 +139,25 @@ fn a_long_line_is_shown_around_the_match() {
     assert!(hit.text.len() <= MAX_SHOWN + 10);
     assert_eq!(&hit.text[hit.matches[0].clone()], "needle");
 }
+
+#[test]
+fn the_end_of_a_line_is_found_in_a_file_with_windows_line_ends() {
+    let (dir, files) = project(&[
+        ("a.cs", "using System;\r\nint a;\r\n"),
+        ("b.cs", "x;\r\n\n"),
+    ]);
+    let ends = finder(&Query {
+        text: "a;$|x;$".into(),
+        pattern: true,
+        ..Query::default()
+    });
+    let never = AtomicBool::new(false);
+    let found = search(dir.path(), &files, &ends, &never);
+    let at: Vec<_> = found.hits.iter().map(|hit| hit.text.as_str()).collect();
+    assert_eq!(at, ["int a;", "x;"]);
+    let (done, written) = replace(dir.path(), &files, &ends, "z");
+    written.unwrap();
+    assert_eq!(done.len(), 2);
+    let text = std::fs::read_to_string(dir.path().join("a.cs")).unwrap();
+    assert_eq!(text, "using System;\r\nint z\r\n");
+}

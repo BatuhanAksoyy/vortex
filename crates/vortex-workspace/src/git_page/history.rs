@@ -78,11 +78,7 @@ impl GitPage {
         self.selected = None;
         self.patch = None;
         self.whole = Some(Whole::Commit(id.clone()));
-        let read = cx.background_spawn(async move { vortex_git::show(&root, &id) });
-        self.diff_load = Some(cx.spawn(async move |this, cx| {
-            let patch = read.await;
-            let _ = this.update(cx, |this, cx| this.show_diff(patch, cx));
-        }));
+        self.load_diff(move || vortex_git::show(&root, &id), cx);
         cx.notify();
     }
 

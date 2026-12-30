@@ -1,7 +1,7 @@
 use std::fs;
 
 use super::*;
-use crate::{Area, diff, stage, status, tests::repository};
+use crate::{Area, diff, git, stage, status, tests::repository};
 
 const OLD: &str = "a\nb\nc\nd\ne\nf\ng\nh\ni\nj\nk\nl\n";
 const NEW: &str = "A\nb\nnew\nc\nd\ne\nf\ng\nh\ni\nj\nL\n";
@@ -126,4 +126,15 @@ fn a_change_of_the_whole_file_is_not_taken_apart() {
     assert_eq!(left.len(), 1, "{left:?}");
     assert_eq!(on_disk(root), "one\ntwo\n");
     stage(root, &left).expect("stage");
+}
+
+#[test]
+fn a_long_change_is_read_in_a_moment() {
+    let lines = "+line\n".repeat(200_000);
+    let patch = format!("--- a/a\n+++ b/a\n@@ -0,0 +1,200000 @@\n{lines}");
+    let begun = std::time::Instant::now();
+    let read = FilePatch::parse(&patch).expect("read");
+    assert!(begun.elapsed() < std::time::Duration::from_secs(10));
+    let whole = Part::Lines(spot(Version::New, 1), spot(Version::New, 200_000));
+    assert_eq!(read.count(whole), 200_000);
 }
