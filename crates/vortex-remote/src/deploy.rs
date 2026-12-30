@@ -62,10 +62,27 @@ pub fn write_files(dir: &Path) -> anyhow::Result<()> {
 #[must_use]
 pub fn command(dir: &Path) -> String {
     let output = dir.join(OUTPUT_FILE);
+    let (dir, output) = (dir.to_string_lossy(), output.to_string_lossy());
+    if cfg!(windows) {
+        for_powershell(&dir, &output)
+    } else {
+        format!(
+            "cd {} && env WRANGLER_OUTPUT_FILE_PATH={} npx --yes {WRANGLER} deploy",
+            quote(&dir),
+            quote(&output),
+        )
+    }
+}
+
+/// Windows' own PowerShell has no `&&`, and may not run the script that
+/// `npx` alone is there.
+fn for_powershell(dir: &str, output: &str) -> String {
+    let quote = |text: &str| format!("'{}'", text.replace('\'', "''"));
     format!(
-        "cd {} && env WRANGLER_OUTPUT_FILE_PATH={} npx --yes {WRANGLER} deploy",
-        quote(&dir.to_string_lossy()),
-        quote(&output.to_string_lossy()),
+        "Set-Location -LiteralPath {}; $env:WRANGLER_OUTPUT_FILE_PATH={}; npx.cmd --yes \
+         {WRANGLER} deploy",
+        quote(dir),
+        quote(output),
     )
 }
 
@@ -138,6 +155,16 @@ mod tests {
             "{command}"
         );
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn powershell_gets_a_command_of_its_own() {
+        assert_eq!(
+            for_powershell(r"C:\Ali's\relay", r"C:\Ali's\relay\out"),
+            format!(
+                r"Set-Location -LiteralPath 'C:\Ali''s\relay'; $env:WRANGLER_OUTPUT_FILE_PATH='C:\Ali''s\relay\out'; npx.cmd --yes {WRANGLER} deploy"
+            )
+        );
     }
 
     #[test]

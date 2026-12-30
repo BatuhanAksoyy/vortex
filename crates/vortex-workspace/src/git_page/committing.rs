@@ -55,10 +55,11 @@ pub(super) fn follow_message(
 }
 
 /// What a write did, once it ends.
-#[derive(Clone, Copy)]
 pub(super) enum Done {
     Staging,
-    Committed,
+    /// With the text in the message box as it began, which goes. One typed
+    /// meanwhile, as a hook can take long, is for the next commit.
+    Committed(SharedString),
     /// A branch was created, so its name box closes.
     Branched,
 }
@@ -104,9 +105,9 @@ impl GitPage {
             return;
         }
         let commit = self.settings(cx).git.commit;
-        let message = crate::commit_review::message_rules(&commit).and_then(|rules| {
-            crate::commit_review::checked(&self.message.read(cx).value(), &rules)
-        });
+        let written = self.message.read(cx).value();
+        let message = crate::commit_review::message_rules(&commit)
+            .and_then(|rules| crate::commit_review::checked(&written, &rules));
         let message = match message {
             Ok(message) => message,
             Err(problems) => {
@@ -115,7 +116,7 @@ impl GitPage {
                 return;
             }
         };
-        self.write(window, cx, Done::Committed, move |root| {
+        self.write(window, cx, Done::Committed(written), move |root| {
             vortex_git::commit(root, &message).map(drop)
         });
     }
@@ -167,9 +168,7 @@ impl GitPage {
         let ok = result.is_ok();
         self.write_error = result.err().map(SharedString::from);
         match done {
-            Done::Committed if ok => self
-                .message
-                .update(cx, |message, cx| message.set_value("", window, cx)),
+            Done::Committed(written) if ok => self.take_out(&written, window, cx),
             Done::Branched if ok => self.new_branch = None,
             _ => {}
         }

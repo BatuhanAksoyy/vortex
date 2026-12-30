@@ -115,9 +115,10 @@ impl Controls {
                     cx.notify();
                 }
             }),
-            cx.subscribe_in(&subject_max, window, |this, _, event, window, cx| {
+            cx.subscribe_in(&subject_max, window, |this, input, event, window, cx| {
                 if matches!(event, InputEvent::Blur | InputEvent::PressEnter { .. }) {
-                    this.save_subject_max(window, cx);
+                    let text = input.read(cx).value();
+                    this.save_subject_max(&text, window, cx);
                 }
             }),
         ];
@@ -210,6 +211,23 @@ impl Field {
 }
 
 impl CommitSettingsPage {
+    /// Saves what is typed and not left yet, as the page closes.
+    pub(super) fn save_typed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let controls = &self.controls;
+        let boxes = [
+            (&DIRECTIVES, &controls.directives),
+            (&REQUIRE, &controls.require),
+            (&FORBID, &controls.forbid),
+        ];
+        // All at once: saving one shows what the others are saved as.
+        let typed = boxes.map(|(field, input)| (field, input.read(cx).value()));
+        let limit = controls.subject_max.read(cx).value();
+        for (field, text) in typed {
+            self.save_lines(field, &text, window, cx);
+        }
+        self.save_subject_max(&limit, window, cx);
+    }
+
     fn save_lines(
         &mut self,
         field: &Field,
@@ -230,8 +248,7 @@ impl CommitSettingsPage {
         self.save_changed(field, Value::from(lines), window, cx);
     }
 
-    fn save_subject_max(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let text = self.controls.subject_max.read(cx).value();
+    fn save_subject_max(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
         let Ok(limit) = text.trim().parse::<u64>() else {
             self.refuse(
                 "Enter a whole number for the first line's limit.".to_owned(),

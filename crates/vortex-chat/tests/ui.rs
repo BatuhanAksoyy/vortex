@@ -114,6 +114,18 @@ mod chat {
     }
 
     #[gpui_kit::test]
+    fn a_shortcut_answers_no_permission_prompt(cx: &mut TestAppContext) {
+        let harness = Harness::new(cx);
+        harness.type_and_send(cx, "make a file");
+        harness.commands();
+        harness.emit(cx, permission());
+        for shortcut in ["ctrl-1", "cmd-2", "alt-1", "ctrl-enter"] {
+            harness.with_window(cx, |window, cx| window.press(shortcut, cx));
+        }
+        assert_eq!(harness.commands(), []);
+    }
+
+    #[gpui_kit::test]
     fn a_permission_prompt_never_takes_keys_typed_elsewhere(cx: &mut TestAppContext) {
         let harness = Harness::new(cx);
         harness.type_and_send(cx, "make a file");

@@ -2,6 +2,8 @@
 //! resume what the first stored, so it is told the conversation as Vortex
 //! shows it, and continues it as a conversation of its own.
 
+use std::borrow::Cow;
+
 use gpui_kit::{Context, Window};
 
 use super::{ChatEvent, ChatView};
@@ -16,6 +18,9 @@ pub(super) const CARRY_ON: &str = "Continue where you left off.";
 /// How much of the conversation the new harness is told, from its end;
 /// enough for the recent work without crowding its context.
 const MAX_CHARS: usize = 60_000;
+/// The most of one message, and of what a tool was called with.
+const MAX_MESSAGE: usize = 20_000;
+const MAX_INPUT: usize = 2_000;
 /// How much of each tool's output it is told.
 const MAX_OUTPUT_CHARS: usize = 600;
 
@@ -47,7 +52,7 @@ impl ChatView {
         }
         let blank = self.is_blank();
         self.conversation = None;
-        let whole = told.whole;
+        let left = told.left;
         self.handoff = (!blank).then_some(told.text);
         self.sync_limit_timer(cx);
         if !blank {
@@ -56,7 +61,7 @@ impl ChatView {
                 Some(email) => format!("Continued in {} with {email}", title(agent)),
                 None => format!("Continued in {}", title(agent)),
             };
-            let notice = told_notice(notice, whole);
+            let notice = told_notice(notice, left);
             let change = self.transcript.push_notice(notice);
             self.apply_change(change, cx);
         }
@@ -81,7 +86,7 @@ impl ChatView {
         self.conversation = None;
         self.handoff = Some(told.text);
         self.agent.reset_context();
-        let notice = told_notice("Continued in a new session".to_owned(), told.whole);
+        let notice = told_notice("Continued in a new session".to_owned(), told.left);
         let change = self.transcript.push_notice(notice);
         self.apply_change(change, cx);
         self.warm_session(window, cx);
@@ -127,47 +132,70 @@ impl ChatView {
     }
 }
 
-/// `notice`, and that some was left behind unless the `whole` was told.
-fn told_notice(notice: String, whole: bool) -> String {
-    if whole {
-        return notice;
-    }
-    format!("{notice}. It was too long to take along whole, so the earliest messages stayed behind")
+/// `notice`, and what of the conversation did not come along.
+fn told_notice(notice: String, left: Left) -> String {
+    let what = match (left.earliest, left.shortened) {
+        (false, false) => return notice,
+        (true, false) => "the earliest messages stayed behind",
+        (false, true) => "long messages were shortened",
+        (true, true) => "long messages were shortened and the earliest ones stayed behind",
+    };
+    format!("{notice}. It was too long to take along whole, so {what}")
 }
 
 pub(super) struct Told {
     pub text: String,
-    /// Nothing was left out for its length.
-    pub whole: bool,
+    pub left: Left,
+}
+
+/// What a new conversation is not told, for its length.
+#[derive(Clone, Copy, Default)]
+pub(super) struct Left {
+    earliest: bool,
+    shortened: bool,
 }
 
 /// What the new conversation is told: this one, which was held `before`,
-/// oldest first, cut at its start to `MAX_CHARS`.
+/// oldest first, cut at its start to `MAX_CHARS`. One long message leaves
+/// room for those before it.
 pub(super) fn told(transcript: &Transcript, before: &str) -> Told {
     let lines: Vec<String> = (0..transcript.len())
         .filter_map(|index| transcript.entry(index).and_then(|(_, entry)| line(entry)))
         .collect();
     let mut kept = Vec::new();
     let mut size = 0;
-    let mut whole = true;
+    let mut left = Left::default();
     for line in lines.iter().rev() {
+        let line = shortened(line, MAX_MESSAGE);
         size += line.len() + 2;
         if size > MAX_CHARS {
-            kept.push("[Earlier messages left out.]");
-            whole = false;
+            kept.push("[Earlier messages left out.]".into());
+            left.earliest = true;
             break;
         }
-        kept.push(line.as_str());
+        left.shortened |= matches!(line, Cow::Owned(_));
+        kept.push(line);
     }
     kept.reverse();
     let text = format!(
         "The user started this conversation {before} and continues it with you, in the \
-         same folder. It is below, oldest first; tool calls show their input and the start of \
-         their output. Carry on from where it ends, without repeating work already done or \
-         mentioning the switch unless asked.\n\n<conversation>\n{}\n</conversation>",
+         same folder. It is below, oldest first; tool calls show the start and the end of their \
+         input and the start of their output. Carry on from where it ends, without repeating \
+         work already done or mentioning the switch unless asked.\n\n<conversation>\n{}\n\
+         </conversation>",
         kept.join("\n\n")
     );
-    Told { text, whole }
+    Told { text, left }
+}
+
+/// `text` without its middle where it is longer than `most`.
+fn shortened(text: &str, most: usize) -> Cow<'_, str> {
+    if text.len() <= most {
+        return text.into();
+    }
+    let start = &text[..text.floor_char_boundary(most / 4 * 3)];
+    let end = &text[text.ceil_char_boundary(text.len() - most / 4)..];
+    format!("{start}\n[Cut here.]\n{end}").into()
 }
 
 fn line(entry: &Entry) -> Option<String> {
@@ -179,7 +207,9 @@ fn line(entry: &Entry) -> Option<String> {
                 let cut: String = result.output.chars().take(MAX_OUTPUT_CHARS).collect();
                 format!("\n{cut}")
             });
-            Some(format!("[{}: {}]{output}", call.name, call.input))
+            let input = call.input.to_string();
+            let input = shortened(&input, MAX_INPUT);
+            Some(format!("[{}: {input}]{output}", call.name))
         }
         Entry::Thinking { .. } | Entry::Subagent | Entry::Notice { .. } => None,
     }

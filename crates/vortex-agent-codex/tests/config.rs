@@ -78,6 +78,13 @@ mod config {
             ])
         );
         assert_eq!(sandbox.value, Value::Null, "unset");
+        let set = fields.iter().filter(|field| field.set);
+        let set: Vec<&str> = set.map(|field| field.key.as_str()).collect();
+        assert_eq!(
+            set,
+            ["model", "tui.notifications"],
+            "the others hold Codex's own defaults"
+        );
         // A union of named values and an object offers the named values.
         let approval = named(&fields, "approval_policy");
         assert!(

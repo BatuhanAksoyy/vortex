@@ -15,6 +15,7 @@ mod git_page {
 
     use super::project::*;
 
+    mod drafts;
     mod layout;
     mod narrow;
     mod outcomes;

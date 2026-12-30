@@ -168,7 +168,11 @@ pub fn open(opened: Opened, window: &mut Window, cx: &mut App) {
     };
     let page = cx.new(|cx| CommitSettingsPage::new(layers, opened, window, cx));
     window.open_sheet(cx, move |sheet, _, _| {
+        let closing = page.clone();
         sheet
+            .on_close(move |_, window, cx| {
+                closing.update(cx, |page, cx| page.save_typed(window, cx));
+            })
             .title("Commit settings")
             .size(px(WIDTH))
             .child(page.clone())

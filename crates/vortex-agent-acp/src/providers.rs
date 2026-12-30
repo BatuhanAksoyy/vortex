@@ -11,6 +11,7 @@ use anyhow::{Context as _, bail};
 use async_process::{Command, Stdio};
 use serde_json::{Value, json};
 use vortex_agent::{Account, Pending, Provider, SignIn};
+use vortex_sys::NoConsole as _;
 
 const POLL: Duration = Duration::from_secs(1);
 
@@ -94,6 +95,7 @@ impl Drop for Attempt {
             return;
         }
         let cancel = std::process::Command::new(&self.program)
+            .no_console()
             .args(["api", "DELETE", &self.path])
             .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::null())
@@ -135,6 +137,7 @@ async fn api(
     body: Option<&str>,
 ) -> anyhow::Result<Value> {
     let mut command = Command::new(program);
+    command.no_console();
     command.arg("api").arg(method).arg(path);
     if let Some(body) = body {
         command.args(["-H", "content-type:application/json", "-d", body]);

@@ -105,7 +105,9 @@ pub fn settings(read: &Value, schema: &Map<String, Value>) -> HarnessSettings {
     }
     for field in &mut fields {
         field.value = value_at(config, &field.key).cloned().unwrap_or(Value::Null);
-        field.set_elsewhere = elsewhere(&read["origins"][&field.key]);
+        let origin = &read["origins"][&field.key];
+        field.set = !origin.is_null();
+        field.set_elsewhere = elsewhere(origin);
     }
     fields.sort_by(|a, b| a.key.cmp(&b.key));
     HarnessSettings {
@@ -143,6 +145,7 @@ fn field(key: String, kind: FieldKind, about: Option<String>) -> HarnessField {
         about,
         kind,
         value: Value::Null,
+        set: false,
         set_elsewhere: None,
     }
 }

@@ -85,6 +85,7 @@ pub fn settings(reply: &Value) -> HarnessSettings {
                 about: None,
                 kind,
                 value,
+                set: true,
             })
         })
         .collect();

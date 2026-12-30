@@ -54,6 +54,7 @@ impl AgentBackend for Harness {
                 about: Some("The model new threads use.".into()),
                 kind: FieldKind::Text,
                 value: value("model"),
+                set: !value("model").is_null(),
                 set_elsewhere: None,
             },
             HarnessField {
@@ -61,6 +62,7 @@ impl AgentBackend for Harness {
                 about: None,
                 kind: FieldKind::Choice(vec!["read-only".into()]),
                 value: json!("read-only"),
+                set: true,
                 set_elsewhere: Some(".codex/config.toml".into()),
             },
         ];
@@ -149,6 +151,13 @@ fn a_harness_has_a_page_of_its_own_settings_and_a_change_is_written(cx: &mut Tes
         page.harnesses[0].field("model").map(|f| f.value.clone())
     });
     assert_eq!(value, Some(json!("gpt-6-luna")));
+    entity.update(cx, |page, cx| {
+        page.read_harness(0, cx);
+        let shown = page.harnesses[0].field("model");
+        assert!(shown.is_some(), "read again, the rows stay");
+    });
+    cx.run_until_parked();
+    *harness.reads.borrow_mut() -= 1;
 
     entity.update(cx, |page, cx| {
         page.save_harness(0, "model", Some(json!("gpt-6-luna")), cx);

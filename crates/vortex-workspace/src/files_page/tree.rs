@@ -25,6 +25,7 @@ use crate::{
     file_icon,
     menu_label::REVEAL,
     repo_status::kind_color,
+    row_tip::beside_menu,
 };
 
 /// How far each level of the tree is indented.
@@ -162,34 +163,37 @@ fn row(entry: &TreeEntry, kind: RowKind, mark: Option<Kind>, cx: &App) -> ListIt
     let muted = cx.theme().muted_foreground;
     let depth = f32::from(u16::try_from(entry.depth()).unwrap_or(u16::MAX));
     let path = item.id.clone();
-    ListItem::new(SharedString::from(format!("file-{}", item.id)))
-        // Whole, as a deep one is cut where the tree ends.
-        .tooltip(move |window, cx| Tooltip::new(path.clone()).build(window, cx))
-        .pl(px(depth * INDENT + 4.))
-        .py_0p5()
-        .text_sm()
-        .child(
-            h_flex()
-                .gap_1p5()
-                .child(
-                    div().flex_none().size_4().children(
-                        chevron.map(|chevron| Icon::new(chevron).in_row().text_color(muted)),
-                    ),
-                )
-                .children(icon)
-                .child(
-                    div()
-                        .min_w_0()
-                        .truncate()
-                        .when(ignored, |this| this.text_color(muted))
-                        .when_some(color, Styled::text_color)
-                        .child(item.label.clone()),
-                ),
-        )
-        .when_some(mark.zip(color), |row, (kind, color)| {
-            let id = format!("file-mark-{}", item.id);
-            row.suffix(move |_, _| mark_view(&id, kind, folder).text_color(color))
-        })
+    let row = ListItem::new(SharedString::from(format!("file-{}", item.id)));
+    // Whole, as a deep one is cut where the tree ends.
+    beside_menu(row, move |window, cx| {
+        Tooltip::new(path.clone()).build(window, cx)
+    })
+    .pl(px(depth * INDENT + 4.))
+    .py_0p5()
+    .text_sm()
+    .child(
+        h_flex()
+            .gap_1p5()
+            .child(
+                div()
+                    .flex_none()
+                    .size_4()
+                    .children(chevron.map(|chevron| Icon::new(chevron).in_row().text_color(muted))),
+            )
+            .children(icon)
+            .child(
+                div()
+                    .min_w_0()
+                    .truncate()
+                    .when(ignored, |this| this.text_color(muted))
+                    .when_some(color, Styled::text_color)
+                    .child(item.label.clone()),
+            ),
+    )
+    .when_some(mark.zip(color), |row, (kind, color)| {
+        let id = format!("file-mark-{}", item.id);
+        row.suffix(move |_, _| mark_view(&id, kind, folder).text_color(color))
+    })
 }
 
 /// A changed file's letter, or a dot on a folder that holds changes.

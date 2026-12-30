@@ -15,15 +15,34 @@ use gpui_kit::{
     div,
 };
 
+use vortex_agent::AgentEvent;
+
 use super::{ChatEvent, ChatView};
 use crate::{
-    agent_setup::{AgentSetup, Setup},
+    agent_setup::{AgentSetup, Setup, is_not_found},
     backends::title,
 };
 
 impl ChatView {
+    /// Says why the agent's process did not start.
+    pub(super) fn not_started(&mut self, error: &anyhow::Error, cx: &mut Context<Self>) {
+        // The system says the same of a folder that is not there as of a
+        // program.
+        let error = if !self.cwd.is_dir() {
+            let folder = self.cwd.display();
+            format!("the folder {folder} is not there. It was moved, renamed or deleted")
+        } else if is_not_found(error) {
+            return self.cli_missing(cx);
+        } else {
+            format!("{error:#}")
+        };
+        let ended = AgentEvent::Exited { error: Some(error) };
+        let change = self.transcript.apply(ended);
+        self.apply_change(change, cx);
+    }
+
     /// Marks the chat's CLI missing, as starting it found.
-    pub(super) fn cli_missing(&mut self, cx: &mut Context<Self>) {
+    fn cli_missing(&mut self, cx: &mut Context<Self>) {
         let agent = self.backend.name();
         // A running installation, or why the last one failed, stays shown.
         if !AgentSetup::is_missing(agent, cx) {

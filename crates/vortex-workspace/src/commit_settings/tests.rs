@@ -1,7 +1,7 @@
 use std::path::Path;
 
 use gpui_kit::prelude::*;
-use gpui_kit::test::{TestAppContextExt as _, TestWindowExt as _};
+use gpui_kit::test::{TestAppContextExt as _, TestQueryExt as _, TestWindowExt as _};
 use gpui_kit::{
     AnyWindowHandle, Bounds, Context, TestAppContext, Window, WindowBounds, WindowOptions, div, px,
     size,
@@ -28,7 +28,7 @@ fn page(cx: &mut TestAppContext, root: &Path) -> AnyWindowHandle {
         let options = WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(Bounds::new(
                 gpui_kit::Point::default(),
-                size(px(1000.), px(800.)),
+                size(px(1000.), px(1600.)),
             ))),
             ..Default::default()
         };
@@ -86,6 +86,30 @@ async fn the_project_tab_writes_the_projects_file(cx: &mut TestAppContext) {
 
     click(cx, window, "commit-settings-reset-enabled");
     assert_eq!(written(root)["git"]["commit"].get("enabled"), None);
+}
+
+#[gpui_kit::test]
+fn what_is_typed_is_saved_however_the_page_closes(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let root = dir.path();
+    let window = page(cx, root);
+    cx.update_window(window, |_, window, cx| {
+        window.render_frame(cx);
+        let at = window.find_by_label("Instructions").bounds().center();
+        window.drag(at, at, cx);
+    })
+    .expect("window");
+    cx.run_until_parked();
+    cx.update_window(window, |_, window, cx| window.input("Write in English", cx))
+        .expect("window");
+    cx.run_until_parked();
+    cx.update_window(window, |_, window, cx| window.press("escape", cx))
+        .expect("window");
+    cx.run_until_parked();
+    assert_eq!(
+        written(root)["git"]["commit"]["instructions"],
+        json!(["Write in English"])
+    );
 }
 
 #[gpui_kit::test]

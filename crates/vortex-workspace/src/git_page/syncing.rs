@@ -8,12 +8,11 @@ use std::{
 
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    Context, Entity, SharedString, TestSupportExt, Window,
+    Context, SharedString, TestSupportExt, Window,
     component::{
         ActiveTheme, Disableable as _,
         button::{Button, ButtonVariants as _},
         h_flex,
-        input::TextareaState,
     },
     div,
 };
@@ -84,9 +83,7 @@ impl GitPage {
             self.about = about;
             cx.notify();
         }
-        if let Some(message) = message {
-            offer(&self.message, message, window, cx);
-        }
+        self.offer(message, window, cx);
     }
 
     pub(super) fn fetch(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -309,18 +306,6 @@ impl GitPage {
                 .children(go_on)
                 .child(abort),
         )
-    }
-}
-
-/// Puts git's own message for a merge in the box, unless the user wrote one.
-fn offer(
-    message: &Entity<TextareaState>,
-    text: String,
-    window: &mut Window,
-    cx: &mut Context<GitPage>,
-) {
-    if message.read(cx).value().trim().is_empty() {
-        message.update(cx, |message, cx| message.set_value(text, window, cx));
     }
 }
 

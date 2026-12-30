@@ -3,13 +3,17 @@
 
 use vortex_agent::{AgentEvent, ToolCall};
 
+use crate::escape_codes;
+
 use super::{Change, Entry, Holder, Place, ToolResult, Transcript};
 
 impl Transcript {
     pub(super) fn apply_tool_event(&mut self, event: AgentEvent) -> Change {
         match event {
             AgentEvent::ToolCall(call) => self.push_tool(call),
-            AgentEvent::ToolOutput { id, text } => self.tool_printed(&id, &text),
+            AgentEvent::ToolOutput { id, text } => {
+                self.tool_printed(&id, &escape_codes::without(&text))
+            }
             AgentEvent::ToolInput { id, input } => self.tool_was_given(&id, input),
             AgentEvent::ToolResult {
                 id,
@@ -20,7 +24,7 @@ impl Transcript {
             } => self.finish_tool(
                 &id,
                 ToolResult {
-                    output,
+                    output: escape_codes::without(&output).into_owned(),
                     pictures,
                     is_error,
                     patch,

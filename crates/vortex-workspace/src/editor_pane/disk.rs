@@ -35,16 +35,17 @@ pub(super) enum Disk {
     /// It holds this now, while the user had changes of their own.
     Changed(String),
     Gone,
+    /// It holds something now that Vortex cannot read as text.
+    Unreadable,
     /// It could not be written, for this reason.
     Refused(String),
 }
 
-/// What reading the file again found; `None` for a file that is there and
-/// cannot be read as text.
-fn look(path: &Path) -> Option<Result<String, io::ErrorKind>> {
+/// What the file holds now, or how it stands when that is no text.
+fn look(path: &Path) -> Result<String, Disk> {
     match std::fs::symlink_metadata(path) {
-        Err(error) if error.kind() == io::ErrorKind::NotFound => Some(Err(error.kind())),
-        _ => read_text(path).ok().map(Ok),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Err(Disk::Gone),
+        _ => read_text(path).map_err(|_| Disk::Unreadable),
     }
 }
 
@@ -68,9 +69,8 @@ impl Document {
         self.reload = Some(cx.spawn_in(window, async move |this, cx| {
             let found = read.await;
             let _ = this.update_in(cx, |this, window, cx| match found {
-                Some(Ok(text)) => this.follow(text, window, cx),
-                Some(Err(_)) => this.set_disk(Disk::Gone, cx),
-                None => {}
+                Ok(text) => this.follow(text, window, cx),
+                Err(disk) => this.set_disk(disk, cx),
             });
         }));
     }
@@ -152,6 +152,13 @@ impl Document {
                     ("disk-restore", "Restore", |this, _, window, cx| {
                         this.write_back(window, cx);
                     }),
+                    ("disk-close", "Close", |_, _, _, cx| cx.emit(AskClose)),
+                ],
+            ),
+            Disk::Unreadable => (
+                format!("{title} changed on disk to something Vortex cannot read as text."),
+                vec![
+                    ("disk-over", "Save my text", save),
                     ("disk-close", "Close", |_, _, _, cx| cx.emit(AskClose)),
                 ],
             ),

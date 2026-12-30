@@ -22,6 +22,9 @@ pub struct HarnessField {
     pub kind: FieldKind,
     /// The value in effect; `Null` while unset.
     pub value: Value,
+    /// Whether a settings file sets it. Otherwise the value is the
+    /// harness's own default.
+    pub set: bool,
     /// Where a value set elsewhere than the user's own settings file comes
     /// from; Vortex changes only that file, so such a setting is not
     /// changed here.

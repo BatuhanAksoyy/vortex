@@ -83,15 +83,8 @@ impl ChatView {
                     self.cli.version = None;
                     self.session = Some(session);
                 }
-                Err(error) if crate::agent_setup::is_not_found(&error) => {
-                    self.cli_missing(cx);
-                    return None;
-                }
                 Err(error) => {
-                    let change = self.transcript.apply(AgentEvent::Exited {
-                        error: Some(format!("{error:#}")),
-                    });
-                    self.apply_change(change, cx);
+                    self.not_started(&error, cx);
                     return None;
                 }
             }

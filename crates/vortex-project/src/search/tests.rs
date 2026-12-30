@@ -44,6 +44,20 @@ fn lines_with_the_text_are_found_in_text_files_only() {
     assert_eq!(exact.hits, []);
 }
 
+#[cfg(unix)]
+#[test]
+fn a_pipe_is_not_waited_for() {
+    let (dir, mut files) = project(&[("a.txt", "vortex\n")]);
+    let made = std::process::Command::new("mkfifo")
+        .arg(dir.path().join("a.pipe"))
+        .status();
+    assert!(made.unwrap().success());
+    files.insert(0, "a.pipe".into());
+    let never = AtomicBool::new(false);
+    let found = search(dir.path(), &files, &plain("vortex", false), &never);
+    assert_eq!(found.hits.len(), 1);
+}
+
 #[test]
 fn every_match_counts_and_a_file_not_looked_through_is_named() {
     let big = "id\n".repeat(1024 * 1024);

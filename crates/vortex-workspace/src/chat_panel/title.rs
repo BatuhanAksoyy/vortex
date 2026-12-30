@@ -16,7 +16,7 @@ use gpui_kit::{
 };
 
 use super::{ChatPanel, ChatPanelEvent, tab_menu};
-use crate::harness_mark::harness_mark;
+use crate::{harness_mark::harness_mark, row_tip::beside_menu};
 
 /// Tab titles past this many characters are cut, so a few tabs fit.
 const TITLE_CHARS: usize = 28;
@@ -271,41 +271,41 @@ impl ChatPanel {
             tooltip = format!("{tooltip}\n{does}").into();
         }
         let theme = cx.theme();
-        div()
-            .id(id)
-            .test_support()
-            .aria_label(SharedString::from(format!("{label}: {said}")))
-            .flex()
-            .min_w_0()
-            .when(whole, gpui_kit::Styled::flex_none)
-            .items_center()
-            .gap_0p5()
-            .px_0p5()
-            .rounded(theme.radius)
-            .child(div().min_w_0().truncate().child(shown))
-            .when(!self.is_under(TIGHT), |this| this.child(chevron(front, cx)))
-            .tooltip(move |window, cx| Tooltip::new(tooltip.clone()).build(window, cx))
-            .when(front, |this| {
-                this.hover(|style| style.bg(gpui_kit::black().opacity(0.08)))
-            })
-            // The click that brings the chat to the front must not open
-            // anything, so what the press found is what counts.
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(|this, _, _, _| {
-                    if this.tab.front == Front::Yes {
-                        this.tab.front = Front::Pressed;
-                    }
-                }),
-            )
-            .on_click(cx.listener(move |this, _, window, cx| {
-                if this.tab.front == Front::Pressed {
-                    this.tab.front = Front::Yes;
-                    cx.stop_propagation();
-                    Self::change(part, window, cx);
+        let name = div().id(id).test_support();
+        beside_menu(name, move |window, cx| {
+            Tooltip::new(tooltip.clone()).build(window, cx)
+        })
+        .aria_label(SharedString::from(format!("{label}: {said}")))
+        .flex()
+        .min_w_0()
+        .when(whole, gpui_kit::Styled::flex_none)
+        .items_center()
+        .gap_0p5()
+        .px_0p5()
+        .rounded(theme.radius)
+        .child(div().min_w_0().truncate().child(shown))
+        .when(!self.is_under(TIGHT), |this| this.child(chevron(front, cx)))
+        .when(front, |this| {
+            this.hover(|style| style.bg(gpui_kit::black().opacity(0.08)))
+        })
+        // The click that brings the chat to the front must not open
+        // anything, so what the press found is what counts.
+        .on_mouse_down(
+            MouseButton::Left,
+            cx.listener(|this, _, _, _| {
+                if this.tab.front == Front::Yes {
+                    this.tab.front = Front::Pressed;
                 }
-            }))
-            .into_any_element()
+            }),
+        )
+        .on_click(cx.listener(move |this, _, window, cx| {
+            if this.tab.front == Front::Pressed {
+                this.tab.front = Front::Yes;
+                cx.stop_propagation();
+                Self::change(part, window, cx);
+            }
+        }))
+        .into_any_element()
     }
 
     fn change(part: Part, window: &mut Window, cx: &mut Context<Self>) {

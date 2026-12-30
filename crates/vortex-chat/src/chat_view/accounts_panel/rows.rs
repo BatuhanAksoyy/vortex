@@ -66,10 +66,11 @@ pub(super) fn groups(view: &ChatView, cx: &App) -> Vec<Group> {
                 id: usual_id(agent),
                 account: None,
                 agent,
-                name: usual.map_or_else(
-                    || format!("Default {} sign-in", title(agent)),
-                    |usual| usual.email.clone(),
-                ),
+                // An API key has no email address.
+                name: usual
+                    .map(|usual| usual.email.clone())
+                    .filter(|email| !email.is_empty())
+                    .unwrap_or_else(|| format!("Default {} sign-in", title(agent))),
                 detail: usual_detail(usual),
                 usage: usage_of(agent, None, &usual_id(agent)),
             };

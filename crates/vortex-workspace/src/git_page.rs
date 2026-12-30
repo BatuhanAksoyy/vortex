@@ -9,6 +9,7 @@ mod commit_card;
 mod committing;
 mod diff_pane;
 mod discarding;
+mod drafts;
 mod fitting;
 mod graph_lanes;
 mod header;
@@ -98,6 +99,7 @@ pub struct GitPage {
     whole: Option<Whole>,
     log_load: Option<Task<()>>,
     message: Entity<TextareaState>,
+    drafts: drafts::Drafts,
     /// The staging or commit running; the others wait for it.
     write: Option<Task<()>>,
     write_error: Option<SharedString>,
@@ -155,6 +157,7 @@ impl GitPage {
             whole: None,
             log_load: None,
             message,
+            drafts: drafts::Drafts::default(),
             write: None,
             write_error: None,
             about: syncing::About::default(),
@@ -177,6 +180,7 @@ impl GitPage {
     /// Keeps the change picked after a new reading: the same one, or the
     /// same file in another area, as after staging it.
     fn follow(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.follow_drafts(window, cx);
         self.look_for_left_out(cx);
         self.read_log(cx);
         self.read_about(window, cx);

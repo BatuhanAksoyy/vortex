@@ -12,13 +12,14 @@ mod common;
 mod agents {
     use std::{cell::RefCell, rc::Rc};
 
-    use gpui_kit::TestAppContext;
     use gpui_kit::test::{TestQueryExt as _, TestWindowExt as _};
+    use gpui_kit::{AppContext as _, TestAppContext};
+    use vortex_accounts::Accounts;
     use vortex_agent::{AgentEvent, PastMessage, PermissionMode, TurnOutcome};
     use vortex_chat::{Status, Stored};
 
     use super::codex::{agent, click, offering_codex, shown};
-    use super::common::Harness;
+    use super::common::{FakeBackend, Harness};
 
     #[gpui_kit::test]
     fn a_chat_with_one_agent_offers_no_other(cx: &mut TestAppContext) {
@@ -261,6 +262,27 @@ mod agents {
         assert!(shown(&harness, cx, "chat-account-missing-codex"));
         click(&harness, cx, "chat-account-choose-codex");
         assert_eq!(*asked.borrow(), ["codex"]);
+    }
+
+    #[gpui_kit::test]
+    fn a_folder_that_is_gone_is_no_missing_agent(cx: &mut TestAppContext) {
+        let harness = Harness::new(cx);
+        harness.script.borrow_mut().missing = true;
+        let backend = Rc::new(FakeBackend(harness.script.clone()));
+        let accounts = cx.update(|cx| cx.new(|_| Accounts::empty(std::env::temp_dir())));
+        let gone = std::env::temp_dir().join("vortex-folder-that-is-gone");
+        let opened = cx.update(|cx| {
+            gpui_kit::open_window(gpui_kit::WindowOptions::default(), cx, |window, cx| {
+                cx.new(|cx| vortex_chat::ChatView::new(backend, accounts, gone, window, cx))
+            })
+        });
+        let (_, view) = opened.expect("window");
+        cx.run_until_parked();
+        assert!(!cx.update(|cx| vortex_chat::AgentSetup::is_missing("claude", cx)));
+        assert_eq!(
+            cx.update(|cx| view.read(cx).status()),
+            vortex_chat::Status::Ended
+        );
     }
 
     #[gpui_kit::test]

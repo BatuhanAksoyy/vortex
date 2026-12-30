@@ -133,7 +133,9 @@ impl PermissionPrompt {
         }
         let options = self.options();
         let key = event.keystroke.key.as_str();
-        if let Some(answer) = self.chosen_by(key) {
+        if !is_shortcut(event)
+            && let Some(answer) = self.chosen_by(key)
+        {
             cx.emit(answer);
         } else if key == "up" {
             self.selected = self.selected.saturating_sub(1);
@@ -202,11 +204,19 @@ impl PermissionPrompt {
     }
 }
 
+/// Whether a key is pressed with others that make it a shortcut, as those
+/// that go to a tab by its number.
+pub(crate) const fn is_shortcut(event: &KeyDownEvent) -> bool {
+    let held = event.keystroke.modifiers;
+    held.control || held.alt || held.platform
+}
+
 /// The text a key would have written in a text box, when it is the start of
 /// words and not a shortcut.
 pub(crate) fn typed_text(event: &KeyDownEvent) -> Option<String> {
     let modifiers = event.keystroke.modifiers;
-    if modifiers.control || modifiers.platform {
+    // `AltGr` on Windows comes as Ctrl and Alt.
+    if (modifiers.control || modifiers.platform) && !event.prefer_character_input {
         return None;
     }
     let text = event.keystroke.key_char.as_ref()?;

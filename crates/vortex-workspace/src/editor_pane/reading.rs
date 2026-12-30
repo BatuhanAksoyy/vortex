@@ -45,8 +45,12 @@ pub(super) fn read_text(path: &Path) -> anyhow::Result<String> {
 }
 
 fn read(path: &Path) -> anyhow::Result<Vec<u8>> {
-    let size = std::fs::metadata(path).context("It cannot be read")?.len();
-    if size > MAX_FILE_BYTES {
+    let about = std::fs::metadata(path).context("It cannot be read")?;
+    // Reading a pipe waits for someone to write to it.
+    if !about.is_file() {
+        anyhow::bail!("It is not a file with contents of its own.");
+    }
+    if about.len() > MAX_FILE_BYTES {
         anyhow::bail!(
             "It is larger than the {} MB Vortex opens.",
             MAX_FILE_BYTES / 1024 / 1024

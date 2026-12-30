@@ -1,7 +1,7 @@
 //! Writing an edited file, without losing what an agent or another program
 //! wrote to it since it was read.
 
-use std::path::Path;
+use std::{borrow::Cow, path::Path};
 
 use gpui_kit::{
     App, AppContext as _, Context, Task, Window,
@@ -24,28 +24,76 @@ enum OnDisk {
     Merged(String),
     /// Changed where the text was too. Holds what is there.
     Clashes(String),
+    /// Something that is no text, or too much of it, is there now.
+    Unreadable,
 }
 
 /// Compares the file at `path`, read as `known`, with the `text` to write.
 fn on_disk(path: &Path, known: &str, text: &str) -> OnDisk {
     let Ok(disk) = read_text(path) else {
         return if path.exists() {
-            OnDisk::AsKnown
+            OnDisk::Unreadable
         } else {
             OnDisk::Gone
         };
     };
-    if same_lines(&disk, known) || same_lines(&disk, text) {
-        return OnDisk::AsKnown;
+    // Lines that only end otherwise now are not changed, and are to go on
+    // ending as they do on disk.
+    let ends = Ending::of(&disk).filter(|ends| Some(*ends) != Ending::of(known));
+    let [known, text] = [known, text].map(|it| match ends {
+        Some(ends) => ends.given_to(it),
+        None => it.into(),
+    });
+    if same_lines(&disk, &known) || same_lines(&disk, &text) {
+        return match ends {
+            Some(_) => OnDisk::Merged(text.into_owned()),
+            None => OnDisk::AsKnown,
+        };
     }
-    match vortex_git::merge_texts(known, text, &disk) {
+    match vortex_git::merge_texts(&known, &text, &disk) {
         Some(merged) => OnDisk::Merged(merged),
         None => OnDisk::Clashes(disk),
     }
 }
 
+/// How the lines of a text end.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Ending {
+    Unix,
+    Windows,
+}
+
+impl Ending {
+    /// `None` for a text with both, and for one of a single line.
+    fn of(text: &str) -> Option<Self> {
+        let all = text.matches('\n').count();
+        match text.matches("\r\n").count() {
+            _ if all == 0 => None,
+            0 => Some(Self::Unix),
+            windows if windows == all => Some(Self::Windows),
+            _ => None,
+        }
+    }
+
+    fn given_to(self, text: &str) -> Cow<'_, str> {
+        let unix = text.replace("\r\n", "\n");
+        match self {
+            Self::Unix => unix.into(),
+            Self::Windows => unix.replace('\n', "\r\n").into(),
+        }
+    }
+}
+
 pub(super) fn same_lines(one: &str, other: &str) -> bool {
     one.lines().eq(other.lines())
+}
+
+/// What the user is asked before the text is written, and the button that
+/// has it written.
+struct Question {
+    title: String,
+    detail: &'static str,
+    save: &'static str,
 }
 
 /// Who has a file saved.
@@ -87,7 +135,8 @@ impl Document {
                 // Typed on meanwhile, which the merged text does not have.
                 OnDisk::Merged(_) if this.text(cx) != text => this.save_by(by, window, cx),
                 OnDisk::Merged(merged) => this.save_merged(&merged, by, window, cx),
-                OnDisk::Gone => this.gone_when_saving(by, window, cx),
+                OnDisk::Gone => this.lost_when_saving(Disk::Gone, by, window, cx),
+                OnDisk::Unreadable => this.lost_when_saving(Disk::Unreadable, by, window, cx),
                 OnDisk::Clashes(disk) => this.clashed_when_saving(disk, by, window, cx),
             });
             match write {
@@ -141,18 +190,35 @@ impl Document {
         })
     }
 
-    fn gone_when_saving(
+    /// The file is gone or no text any more: `disk`, which the user may not
+    /// know. A save would bring back what an agent deleted or renamed, or
+    /// write over what it made.
+    fn lost_when_saving(
         &mut self,
+        disk: Disk,
         by: By,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Task<bool> {
-        match by {
-            By::User => self.ask_to_restore(window, cx),
-            By::Itself => {
-                self.set_disk(Disk::Gone, cx);
-                Task::ready(false)
+        let title = self.title();
+        let question = if disk == Disk::Gone {
+            Question {
+                title: format!("{title} is no longer on disk"),
+                detail: "It was deleted or renamed since you opened it. Saving creates it again.",
+                save: "Save it again",
             }
+        } else {
+            Question {
+                title: format!("{title} is no longer text on disk"),
+                detail: "An agent or another program wrote something there that Vortex cannot \
+                         read as text. Saving puts your text in its place.",
+                save: "Write over it",
+            }
+        };
+        self.set_disk(disk, cx);
+        match by {
+            By::User => Self::ask_to_write(question, window, cx),
+            By::Itself => Task::ready(false),
         }
     }
 
@@ -178,17 +244,15 @@ impl Document {
         self.set_disk(Disk::Refused(why.to_owned()), cx);
     }
 
-    /// The file is gone, which the user may not know: a save would bring back
-    /// what an agent deleted or renamed.
-    fn ask_to_restore(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Task<bool> {
-        self.set_disk(Disk::Gone, cx);
+    /// Writes the text once the user agrees to.
+    fn ask_to_write(question: Question, window: &mut Window, cx: &mut Context<Self>) -> Task<bool> {
         let (said, answer) = async_channel::bounded(1);
-        let save = Choice::new("restore-file", "Save it again", move |_, _| {
+        let save = Choice::new("restore-file", question.save, move |_, _| {
             let _ = said.try_send(());
         });
         alert::ask(
-            format!("{} is no longer on disk", self.title()),
-            "It was deleted or renamed since you opened it. Saving creates it again.",
+            question.title,
+            question.detail,
             vec![Choice::cancel("cancel-save"), save.main()],
             window,
             cx,
@@ -251,5 +315,45 @@ impl Document {
                 Err(_) => false,
             }
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn after(disk: &[u8], text: &str) -> OnDisk {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a.txt");
+        std::fs::write(&path, disk).unwrap();
+        on_disk(&path, "a\nb\nc\n", text)
+    }
+
+    #[test]
+    fn lines_go_on_ending_as_they_do_on_disk() {
+        let merged = |disk: &str, text| match after(disk.as_bytes(), text) {
+            OnDisk::Merged(merged) => Some(merged),
+            _ => None,
+        };
+        assert_eq!(
+            merged("a\r\nb\r\nc\r\n", "a\nb\nc\nZ").as_deref(),
+            Some("a\r\nb\r\nc\r\nZ")
+        );
+        assert_eq!(
+            merged("0\r\na\r\nb\r\nc\r\n", "a\nb\nC\n").as_deref(),
+            Some("0\r\na\r\nb\r\nC\r\n"),
+            "with lines changed on either side"
+        );
+        assert!(matches!(after(b"a\nb\nc\n", "x\n"), OnDisk::AsKnown));
+        assert!(
+            matches!(after(b"a\r\nb\nc\n", "x\n"), OnDisk::AsKnown),
+            "a file with both has no way of its own"
+        );
+    }
+
+    #[test]
+    fn what_is_no_text_any_more_is_not_written_over_unasked() {
+        assert!(matches!(after(b"\xfeifre\n", "x\n"), OnDisk::Unreadable));
+        assert!(matches!(after(b"\0\0", "x\n"), OnDisk::Unreadable));
     }
 }

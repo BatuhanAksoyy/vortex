@@ -15,6 +15,7 @@ mod decided;
 mod drafts;
 mod edit_diff;
 mod entry_view;
+mod escape_codes;
 mod failure;
 mod hook_list;
 mod kept_notes;

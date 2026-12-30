@@ -111,9 +111,12 @@ mod context {
 
     #[gpui_kit::test]
     fn what_was_too_long_to_take_along_is_said(cx: &mut TestAppContext) {
-        let notice = "Continued in a new session. It was too long to take along whole, so the \
-                      earliest messages stayed behind";
-        let told = told(cx, &"word ".repeat(11_998), notice);
-        assert!(!told.contains("write the parser"));
+        let notice = "Continued in a new session. It was too long to take along whole, so long \
+                      messages were shortened";
+        let long = format!("first {}last", "ş ".repeat(40_000));
+        let told = told(cx, &long, notice);
+        assert!(told.contains("User: write the parser"), "what was asked");
+        assert!(told.contains("Assistant: first ") && told.contains("last\n"));
+        assert!(told.len() < 25_000);
     }
 }

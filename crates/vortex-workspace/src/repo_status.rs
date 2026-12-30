@@ -54,10 +54,22 @@ pub struct RepoStatus {
     project: PathBuf,
     /// `None` until the first reading. Never empty when it succeeded.
     reading: Option<Result<Vec<Repository>, Unread>>,
-    /// The folder of the repository the user picked among several.
+    /// The folder of the repository shown among several: the user picked it,
+    /// or it was the first with work in it.
     picked: Option<PathBuf>,
     marks: HashMap<PathBuf, Kind>,
+    /// The reading under way, and what is to be read once it ends: one on
+    /// top of it would only slow it down.
     load: Option<Task<()>>,
+    next: Option<Next>,
+}
+
+/// A reading asked for while another was under way.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Next {
+    /// Which tells nobody when nothing is different.
+    Poll,
+    Refresh,
 }
 
 impl EventEmitter<StatusRead> for RepoStatus {}
@@ -70,27 +82,48 @@ impl RepoStatus {
             picked: None,
             marks: HashMap::new(),
             load: None,
+            next: None,
         }
     }
 
     pub fn refresh(&mut self, cx: &mut Context<Self>) {
-        self.read(false, cx);
+        self.read(Next::Refresh, cx);
     }
 
     /// Reads again as `refresh` does, but tells nobody when nothing is
     /// different: for reading on a timer, which must not reload the diff and
     /// the history every time.
     pub fn poll(&mut self, cx: &mut Context<Self>) {
-        self.read(true, cx);
+        self.read(Next::Poll, cx);
     }
 
-    fn read(&mut self, only_changes: bool, cx: &mut Context<Self>) {
+    fn read(&mut self, what: Next, cx: &mut Context<Self>) {
+        if self.load.is_some() {
+            // The one under way tells a poll all there is to know.
+            if what == Next::Refresh {
+                self.next = Some(what);
+            }
+            return;
+        }
         let project = self.project.clone();
         let read = cx.background_spawn(async move { read(&project) });
         self.load = Some(cx.spawn(async move |this, cx| {
             let reading = read.await;
-            let _ = this.update(cx, |this, cx| this.show(reading, only_changes, cx));
+            let _ = this.update(cx, |this, cx| this.was_read(reading, what, cx));
         }));
+    }
+
+    fn was_read(
+        &mut self,
+        reading: Result<Vec<Repository>, Unread>,
+        what: Next,
+        cx: &mut Context<Self>,
+    ) {
+        self.load = None;
+        self.show(reading, what == Next::Poll, cx);
+        if let Some(next) = self.next.take() {
+            self.read(next, cx);
+        }
     }
 
     fn show(
@@ -105,8 +138,23 @@ impl RepoStatus {
         let found = reading.iter().flatten();
         self.marks = found.flat_map(Repository::marks).collect();
         self.reading = Some(reading);
+        self.stay();
         cx.emit(StatusRead);
         cx.notify();
+    }
+
+    /// Goes on showing the repository shown, once there is work in it, also
+    /// when there comes to be some in one before it: what the user writes
+    /// and presses is for the one they look at.
+    fn stay(&mut self) {
+        let Some(Ok(found)) = &self.reading else {
+            return;
+        };
+        let is_there = |folder: &PathBuf| found.iter().any(|it| it.below == *folder);
+        if !self.picked.as_ref().is_some_and(is_there) {
+            let first = found.iter().find(|it| !it.status.changes.is_empty());
+            self.picked = first.map(|it| it.below.clone());
+        }
     }
 
     /// The project folder it reads.
@@ -122,9 +170,7 @@ impl RepoStatus {
         };
         let picked = self.picked.as_ref();
         let picked = picked.and_then(|picked| found.iter().find(|it| it.below == *picked));
-        // Until the user picks one, the first with work in it.
-        let changed = || found.iter().find(|it| !it.status.changes.is_empty());
-        let shown = picked.or_else(changed).or_else(|| found.first())?;
+        let shown = picked.or_else(|| found.first())?;
         Some(Ok(&shown.status))
     }
 

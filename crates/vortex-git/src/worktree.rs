@@ -191,10 +191,11 @@ pub fn merge_worktree(worktree: &Worktree) -> anyhow::Result<()> {
 
 /// The files a merge under way in `folder` left in conflict, as a list.
 fn conflicted(folder: &Path) -> String {
-    let args = ["diff", "--name-only", "--diff-filter=U"];
+    let args = ["diff", "--name-only", "--diff-filter=U", "-z"];
     let names = git(folder, &args, &[0]).map_or_default(|output| output.stdout);
     let names = String::from_utf8_lossy(&names).into_owned();
-    names.lines().collect::<Vec<_>>().join(", ")
+    let names = names.split('\0').filter(|name| !name.is_empty());
+    names.collect::<Vec<_>>().join(", ")
 }
 
 /// Takes the worktree and its branch away, with whatever is on them.

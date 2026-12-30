@@ -9,17 +9,18 @@ use crate::tests::{repository, run};
 fn a_merge_that_clashes_names_the_file() {
     let dir = repository();
     let root = dir.path();
-    fs::write(root.join("a.txt"), "one\n").expect("write");
+    fs::write(root.join("Türkçe ışık.txt"), "one\n").expect("write");
     crate::commit_paths(root, "Add a", &[]).expect("commit");
     let into = tempfile::tempdir().expect("temp dir");
     let path = into.path().join("clash");
     let (worktree, _) = crate::create_worktree(root, &path, "clash", None).expect("create");
     for (folder, text) in [(root, "main\n"), (path.as_path(), "work\n")] {
-        fs::write(folder.join("a.txt"), text).expect("write");
+        fs::write(folder.join("Türkçe ışık.txt"), text).expect("write");
         crate::commit_paths(folder, "Change a", &[]).expect("commit");
     }
     let error = crate::merge_worktree(&worktree).expect_err("both changed it");
-    assert!(error.to_string().contains("a.txt"), "{error}");
+    let said = error.to_string();
+    assert!(said.contains(" in Türkçe ışık.txt, so"), "{said}");
     let status = crate::status(root).expect("status");
     assert!(status.changes.is_empty(), "undone: {status:?}");
 }

@@ -3,6 +3,7 @@
 use std::time::SystemTime;
 
 use super::{Change, Status, Transcript};
+use crate::escape_codes;
 use vortex_agent::AgentEvent;
 
 impl Transcript {
@@ -21,7 +22,9 @@ impl Transcript {
                 self.status = Status::Idle;
                 Change::default()
             }
-            AgentEvent::Exited { error } => self.exit(error),
+            AgentEvent::Exited { error } => {
+                self.exit(error.map(|error| escape_codes::without(&error).into_owned()))
+            }
             _ => Change::default(),
         }
     }

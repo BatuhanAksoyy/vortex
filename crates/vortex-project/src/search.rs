@@ -307,8 +307,13 @@ fn read_text(path: &Path) -> Contents {
 }
 
 fn read(path: &Path) -> std::io::Result<Contents> {
+    // Opening a pipe waits for someone to write to it.
+    let about = std::fs::metadata(path)?;
+    if !about.is_file() {
+        return Ok(Contents::Other);
+    }
     let mut file = std::fs::File::open(path)?;
-    let large = file.metadata()?.len() > MAX_FILE_BYTES;
+    let large = about.len() > MAX_FILE_BYTES;
     let mut bytes = Vec::new();
     file.by_ref().take(SNIFF_BYTES).read_to_end(&mut bytes)?;
     if bytes.contains(&0) {

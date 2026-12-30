@@ -21,7 +21,7 @@ use vortex_agent::{Decision, PermissionRequest};
 mod layout;
 
 use crate::{
-    permission_prompt::{CardEvent, typed_text},
+    permission_prompt::{CardEvent, is_shortcut, typed_text},
     question_form::{Picked, QuestionForm},
     scale::ScaledText as _,
     spinner,
@@ -157,7 +157,7 @@ impl QuestionPrompt {
             }
             return;
         }
-        if !self.on_form_key(key, window, cx) {
+        if is_shortcut(event) || !self.on_form_key(key, window, cx) {
             let Some(text) = typed_text(event) else {
                 return;
             };

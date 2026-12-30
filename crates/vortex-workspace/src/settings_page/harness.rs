@@ -70,7 +70,10 @@ impl SettingsPage {
             return;
         };
         let reading = page.backend.harness_settings(&self.harness_folder);
-        page.state = State::Reading;
+        // Read again, the page stays as it is until it knows better.
+        if !matches!(page.state, State::Read(_)) {
+            page.state = State::Reading;
+        }
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             let read = cx.background_spawn(reading).await;
             let _ = this.update(cx, |this, cx| this.harness_read(index, read, cx));
@@ -113,6 +116,7 @@ impl SettingsPage {
             if value.as_ref().unwrap_or(&Value::Null) == &field.value {
                 return;
             }
+            field.set = value.is_some();
             field.value = value.clone().unwrap_or(Value::Null);
         }
         let writing = page
@@ -253,7 +257,7 @@ fn row(index: usize, harness: &str, field: &HarnessField) -> Row {
         value: field.value.clone(),
         default: None,
         // Set, so taking it out lets the harness's own default apply.
-        set_here: field.editable() && !field.value.is_null(),
+        set_here: field.editable() && field.set,
         editable: field.editable(),
     }
 }
