@@ -140,8 +140,8 @@ pub struct Workspace {
     processes: Entity<Processes>,
     /// Reads the agents' processes while the window is open.
     _process_watch: Task<()>,
-    /// Reads the repository while the Git page is in view.
-    _git_watch: Task<()>,
+    /// Looks at the files and the repository while a page shows them.
+    _disk_watch: Task<()>,
     /// Every agent's processes over the whole window, while open.
     processes_page: Option<(Entity<ProcessesDialog>, Subscription)>,
     /// The settings page, shown over the panels and chats while open.
@@ -228,7 +228,7 @@ impl Workspace {
             pending_layout: None,
             processes,
             _process_watch: Self::watch_processes(cx),
-            _git_watch: Self::watch_git(cx),
+            _disk_watch: Self::watch_disk(window, cx),
             processes_page: None,
             settings_page: None,
             dialog_focus: cx.focus_handle(),

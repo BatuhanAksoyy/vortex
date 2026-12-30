@@ -197,9 +197,10 @@ impl ConversationPicker {
         let mut shown = Vec::new();
         let mut last_group = None;
         for held in &listed {
-            let group = match held.worktree {
-                Some(_) => "In worktrees",
-                None => day_group(held.session.updated_at, today),
+            let group = if held.in_worktree() {
+                "In worktrees"
+            } else {
+                day_group(held.session.updated_at, today)
             };
             if last_group != Some(group) {
                 last_group = Some(group);

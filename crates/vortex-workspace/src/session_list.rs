@@ -21,7 +21,11 @@ mod naming;
 pub use listing::{Listing, merged};
 pub use naming::ask as ask_name;
 
-use crate::{session_archive::SessionArchive, session_names::SessionNames};
+use crate::{
+    ended_worktrees::{Ended, EndedWorktrees},
+    session_archive::SessionArchive,
+    session_names::SessionNames,
+};
 use vortex_chat::scale::ScaledText as _;
 
 pub enum SessionListEvent {
@@ -45,6 +49,7 @@ pub struct SessionList {
     load: Option<Task<()>>,
     names: SessionNames,
     archive: SessionArchive,
+    ended: EndedWorktrees,
 }
 
 impl EventEmitter<SessionListEvent> for SessionList {}
@@ -57,11 +62,26 @@ impl SessionList {
         }
     }
 
-    /// Keeps the names given to conversations, and which are archived, in
-    /// `dir`.
+    /// Keeps the names given to conversations, which are archived, and which
+    /// lost their worktree, in `dir`.
     pub fn keep_in(&mut self, dir: Option<&std::path::Path>) {
         self.names = SessionNames::in_dir(dir);
         self.archive = SessionArchive::in_dir(dir);
+        self.ended = EndedWorktrees::in_dir(dir);
+    }
+
+    /// The conversations whose worktree was taken away.
+    pub fn ended(&self) -> &EndedWorktrees {
+        &self.ended
+    }
+
+    /// The worktrees of these conversations went.
+    pub fn worktrees_ended(&self, ended: impl IntoIterator<Item = Ended>) {
+        for ended in ended {
+            if let Err(error) = self.ended.add(ended) {
+                log::warn!("a session of a worktree is lost from the list: {error:#}");
+            }
+        }
     }
 
     /// Whether the user put conversation `id` away. It is listed still.
@@ -94,6 +114,9 @@ impl SessionList {
     /// Lists the conversations `gone` no longer: they were deleted.
     pub fn remove(&mut self, gone: &[String], cx: &mut Context<Self>) {
         self.sessions.retain(|session| !gone.contains(&session.id));
+        if let Err(error) = self.ended.forget(gone) {
+            log::warn!("a deleted session of a worktree stays listed: {error:#}");
+        }
         cx.emit(SessionListEvent::Loaded);
         cx.notify();
     }

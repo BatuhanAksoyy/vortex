@@ -44,8 +44,9 @@ pub use opening::{Request, Spot};
 pub use room::readable_width;
 
 /// A file was written.
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub struct Saved {
+    pub path: PathBuf,
     /// It was not there before.
     pub anew: bool,
 }
@@ -58,6 +59,8 @@ pub struct OpenLink {
     pub path: PathBuf,
     /// From 0.
     pub line: Option<u32>,
+    /// The heading to show, as links name it.
+    pub heading: Option<String>,
 }
 
 /// Whether the file shown gets the keyboard.
@@ -210,6 +213,12 @@ impl EditorPane {
         for document in self.documents() {
             document.update(cx, |document, cx| document.refresh(window, cx));
         }
+    }
+
+    /// The files that are open.
+    pub fn open_paths(&self, cx: &gpui_kit::App) -> Vec<PathBuf> {
+        let paths = self.documents().map(|document| document.read(cx).path());
+        paths.flatten().map(Path::to_owned).collect()
     }
 
     /// Follows the files in `from` to `to`, which it was renamed to.

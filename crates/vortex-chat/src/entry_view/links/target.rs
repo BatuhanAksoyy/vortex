@@ -20,9 +20,16 @@ pub struct FileLink {
     path: PathBuf,
     /// The line after a `#L`, from 1.
     line: Option<u32>,
+    heading: Option<String>,
 }
 
 impl FileLink {
+    /// The heading after a `#`, as links name it.
+    #[must_use]
+    pub fn heading(&self) -> Option<&str> {
+        self.heading.as_deref()
+    }
+
     /// The file, relative to `root` unless it names one whole, and the line
     /// to show, from 0.
     #[must_use]
@@ -69,6 +76,13 @@ pub fn link_target(target: &str) -> LinkTarget {
     }
 }
 
+/// `anchor` as it reads: a browser's address bar gives letters such as `ı`
+/// as percent codes.
+#[must_use]
+pub fn decoded(anchor: &str) -> String {
+    percent_decode_str(anchor).decode_utf8_lossy().into_owned()
+}
+
 fn local_file(target: &str) -> Option<FileLink> {
     let path = if let Some(uri) = target.strip_prefix("file://") {
         let path = uri.strip_prefix("localhost").unwrap_or(uri);
@@ -84,6 +98,7 @@ fn local_file(target: &str) -> Option<FileLink> {
     };
     let (path, anchor) = path.split_once('#').unwrap_or((path, ""));
     let line = line_of(anchor);
+    let heading = (line.is_none() && !anchor.is_empty()).then(|| decoded(anchor));
     let path = percent_decode_str(path).decode_utf8().ok()?;
     if path.is_empty() {
         return None;
@@ -97,6 +112,7 @@ fn local_file(target: &str) -> Option<FileLink> {
     Some(FileLink {
         path: PathBuf::from(path),
         line,
+        heading,
     })
 }
 
@@ -123,6 +139,7 @@ mod tests {
         FileLink {
             path: path.into(),
             line,
+            heading: None,
         }
     }
 

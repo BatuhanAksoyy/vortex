@@ -3,8 +3,11 @@
 // their log. `vortex mcp` still has the pipes its agent starts it with.
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
-use std::path::PathBuf;
+mod arguments;
 
+use std::io::Write as _;
+
+use arguments::Asked;
 use gpui_kit::AppContext as _;
 use vortex_accounts::Accounts;
 use vortex_bridge::{Claim, Instance, Start};
@@ -21,11 +24,21 @@ fn main() {
         }
         return;
     }
+    let start = match arguments::read(std::env::args_os().nth(1)) {
+        Asked::Open(start) => start,
+        Asked::Say(text) => {
+            let _ = writeln!(std::io::stdout(), "{text}");
+            return;
+        }
+        Asked::Refuse(why) => {
+            let _ = writeln!(std::io::stderr(), "vortex: {why}");
+            std::process::exit(2);
+        }
+    };
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("warn")).init();
     take_login_environment();
     vortex_update::tidy();
-    let folder = project_folder();
-    let instance = match claim(folder.clone()) {
+    let instance = match claim(&start) {
         Some(Claim::Told) => return,
         Some(Claim::First(instance, starts)) => Some((instance, starts)),
         None => None,
@@ -45,7 +58,7 @@ fn main() {
             }
 
             let accounts = cx.new(|_| load_accounts());
-            vortex_workspace::open_first_window(folder, accounts, vortex_accounts::data_dir(), cx);
+            vortex_workspace::open_first_window(start, accounts, vortex_accounts::data_dir(), cx);
         });
 }
 
@@ -89,17 +102,9 @@ fn load_accounts() -> Accounts {
 /// Whether this is the Vortex to run, or another one was told to show itself.
 /// Without an answer Vortex opens as if alone: a second window is better than
 /// none.
-fn claim(folder: Option<PathBuf>) -> Option<Claim> {
+fn claim(start: &Start) -> Option<Claim> {
     let dir = vortex_accounts::data_dir()?;
-    Instance::claim(&dir, &Start { folder })
+    Instance::claim(&dir, start)
         .inspect_err(|error| log::warn!("cannot look for a running Vortex: {error:#}"))
         .ok()
-}
-
-/// The folder given as the first argument; without one, Vortex opens what it
-/// had open or asks for a folder.
-fn project_folder() -> Option<PathBuf> {
-    let path = PathBuf::from(std::env::args_os().nth(1)?);
-    let found = vortex_sys::canonical(&path).or_else(|_| std::path::absolute(&path));
-    Some(found.unwrap_or(path))
 }

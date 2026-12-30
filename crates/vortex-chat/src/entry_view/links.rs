@@ -7,7 +7,7 @@ mod answer;
 mod target;
 
 pub(crate) use answer::{Answer, Answers, find_file};
-pub use target::{FileLink, LinkTarget, link_target};
+pub use target::{FileLink, LinkTarget, decoded, link_target};
 
 use crate::{chat_view::ChatView, scale::ScaledText as _};
 use gpui_kit::prelude::*;

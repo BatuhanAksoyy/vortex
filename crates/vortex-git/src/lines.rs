@@ -29,12 +29,14 @@ pub struct LineChange {
 }
 
 /// The text of the file at `path` in the last commit; `None` when it is not
-/// in it.
+/// in it. As in the editor, a byte order mark is none of the text.
 #[must_use]
 pub fn base_text(path: &Path) -> Option<String> {
     let name = path.file_name()?.to_str()?;
     let output = git(path.parent()?, &["show", &format!("HEAD:./{name}")], &[0]).ok()?;
-    String::from_utf8(output.stdout).ok()
+    let text = output.stdout;
+    let text = text.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&text);
+    String::from_utf8(text.to_vec()).ok()
 }
 
 /// What changed from `base` to `text`, in order.

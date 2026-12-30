@@ -2,8 +2,10 @@
 //! status. Sessions in one folder share it, so a file is open, and edited,
 //! once.
 
+mod edits;
 mod finding;
 mod open_files;
+mod watching;
 
 use std::{
     path::{Path, PathBuf},
@@ -18,7 +20,10 @@ use gpui_kit::{
 use vortex_chat::Quote;
 use vortex_project::ListOptions;
 
+pub use edits::{Edits, Hand};
 pub use open_files::OpenFiles;
+
+use watching::Scan;
 
 use crate::{
     config,
@@ -32,10 +37,6 @@ use crate::{
 };
 
 pub(crate) const MAX_ENTRIES: usize = 100_000;
-
-/// The files, then with the folders, and as a tree, and whether the listing hit the
-/// entry limit.
-type Scan = ([Arc<[PathBuf]>; 2], Vec<vortex_project::TreeNode>, bool);
 
 pub enum ProjectEvent {
     /// Its conversations were listed, or could not be.
@@ -71,6 +72,8 @@ pub struct Project {
     /// land after it.
     scan: Option<Task<()>>,
     keeping: Option<open_files::Keeping>,
+    edits: Edits,
+    watching: watching::Watching,
     _subscriptions: [Subscription; 10],
 }
 
@@ -91,12 +94,8 @@ impl Project {
                 SessionListEvent::Loaded => cx.emit(ProjectEvent::SessionsListed),
                 SessionListEvent::AskedAgain => cx.emit(ProjectEvent::SessionsAskedAgain),
             }),
-            cx.subscribe_in(&editor, window, |this, _, saved, window, cx| {
-                this.on_saved(*saved, window, cx);
-            }),
-            cx.subscribe_in(&aside, window, |this, _, saved, window, cx| {
-                this.on_saved(*saved, window, cx);
-            }),
+            follow_saves(&editor, window, cx),
+            follow_saves(&aside, window, cx),
             // Read together: what a file is compared with may have changed.
             cx.subscribe_in(&repo, window, |this, _, _: &StatusRead, window, cx| {
                 this.follow_renames(cx);
@@ -138,11 +137,14 @@ impl Project {
             excluded: Vec::new(),
             scan: None,
             keeping: None,
+            edits: Edits::default(),
+            watching: watching::Watching::default(),
             _subscriptions: subscriptions,
         }
     }
 
-    fn on_saved(&mut self, saved: Saved, window: &mut Window, cx: &mut Context<Self>) {
+    fn on_saved(&mut self, saved: &Saved, window: &mut Window, cx: &mut Context<Self>) {
+        self.edits.add(saved.path.clone(), Hand::User);
         self.repo.update(cx, RepoStatus::refresh);
         if saved.anew {
             self.scan_files(window, cx);
@@ -277,15 +279,7 @@ impl Project {
         };
         let scan = cx.background_spawn(async move {
             anyhow::ensure!(root.is_dir(), "the folder is gone");
-            vortex_project::list_files(&root, &options).map(|list| {
-                let files = list.files().map(Path::to_path_buf).collect();
-                let places = finding::places(&list).into();
-                (
-                    [files, places],
-                    vortex_project::build_tree(&list),
-                    list.truncated,
-                )
-            })
+            vortex_project::list_files(&root, &options).map(|list| Scan::of(&root, &list))
         });
         self.scan = Some(cx.spawn_in(window, async move |this, cx| {
             let result = scan.await;
@@ -300,8 +294,15 @@ impl Project {
         cx: &mut Context<Self>,
     ) {
         match result {
-            Ok(([files, places], tree, truncated)) => {
+            Ok(Scan {
+                files,
+                places,
+                tree,
+                folders,
+                truncated,
+            }) => {
                 self.places = places;
+                self.listed(folders);
                 let first = self.files.is_empty();
                 self.files = files.clone();
                 self.search_page.update(cx, |page, _| page.set_files(files));
@@ -366,6 +367,16 @@ impl Project {
                 .contains_focused(window, cx)
             || self.git_page.read(cx).has_keyboard(window, cx)
     }
+}
+
+fn follow_saves(
+    editor: &Entity<EditorPane>,
+    window: &mut Window,
+    cx: &mut Context<Project>,
+) -> Subscription {
+    cx.subscribe_in(editor, window, |this, _, saved, window, cx| {
+        this.on_saved(saved, window, cx);
+    })
 }
 
 fn follow_splits<P: EventEmitter<SplitMoved>>(

@@ -32,7 +32,9 @@ use anyhow::{Context as _, bail};
 use vortex_sys::NoConsole as _;
 
 pub use branches::{Branch, branches, create_branch, remote_branches, switch};
-pub use checkouts::{kept_worktrees, nested_checkouts, other_checkouts, same_repository};
+pub use checkouts::{
+    kept_worktrees, main_folder, nested_checkouts, other_checkouts, same_repository,
+};
 pub use checkpoint::{ChangedFile, Checkpoint, Checkpoints, Undone};
 pub use contents::{Versions, versions, versions_in};
 pub use counts::Counts;
@@ -50,7 +52,7 @@ pub use status::{Area, Change, Kind, Status};
 pub use trouble::{Trouble, repositories_below, trust};
 pub use worktree::{
     Worktree, create_worktree, discard_worktree, main_checkout_of, merge_worktree,
-    remove_unused_worktree, worktree_of,
+    remove_unused_worktree, restore_worktree, worktree_of,
 };
 pub use write::{commit, commit_paths, stage, unstage};
 

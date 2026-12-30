@@ -2,8 +2,9 @@
 """A stand-in for the Messages API, for what a real server says only on a bad
 day. `serve(plan)` answers each streamed request with the next step of `plan`:
 a string is the reply's text, a list the tools the model calls, each a
-(name, input) pair, a dict {"status", "type", "message"} an error, and a dict
-{"refused"} the start of a reply that the model's safeguards then stop."""
+(name, input) pair, a dict {"status", "type", "message"} an error, a dict
+{"refused"} the start of a reply that the model's safeguards then stop, and a
+function makes any of these of the request."""
 
 import http.server
 import itertools
@@ -60,6 +61,7 @@ def serve(plan):
                 self.answer(404, {"type": "error", "error": {"type": "not_found_error", "message": "none"}})
                 return
             step = steps.pop(0) if steps and body.get("stream") else "ok"
+            step = step(body) if callable(step) else step
             if isinstance(step, dict) and "status" in step:
                 self.answer(step["status"], {"type": "error", "error": {
                     "type": step["type"], "message": step["message"]}})

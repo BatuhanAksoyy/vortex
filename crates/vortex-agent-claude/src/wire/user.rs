@@ -53,6 +53,24 @@ pub enum ToolUseResult {
 pub struct ToolUseFields {
     #[serde(default)]
     structured_patch: Vec<PatchHunk>,
+    /// The job's, for the tools that schedule.
+    pub id: Option<String>,
+    pub recurring: Option<bool>,
+    /// Milliseconds since 1970, a part of one at times.
+    pub next_fire_at: Option<f64>,
+    /// The same for a wakeup.
+    pub scheduled_for: Option<f64>,
+    /// All jobs, when the agent looked at them.
+    pub jobs: Option<Vec<ScheduledJob>>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ScheduledJob {
+    pub id: String,
+    #[serde(default)]
+    pub recurring: bool,
+    pub next_fire_at: Option<f64>,
 }
 
 #[derive(Debug, Deserialize)]

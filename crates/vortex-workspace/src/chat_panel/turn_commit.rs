@@ -27,6 +27,7 @@ use vortex_settings::{CommitTrigger, PushPolicy, PushSettings, Settings};
 use super::ChatPanel;
 use crate::{
     commit_review::{self, Pending},
+    project::Hand,
     repo_status::{RepoStatus, StatusRead},
 };
 use checkouts::{Snapshot, Work, first_work};
@@ -75,6 +76,11 @@ impl ChatPanel {
             ChatEvent::TurnEnded { completed } => {
                 self.collect(*completed, window, cx);
                 self.turn_ends(cx);
+            }
+            ChatEvent::FileEdited(path) => {
+                let by = Hand::Agent(self.chat.entity_id());
+                self.project
+                    .update(cx, |project, _| project.edited(path, by));
             }
             _ => {}
         }

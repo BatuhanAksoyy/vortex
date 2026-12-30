@@ -292,13 +292,29 @@ impl Workspace {
     }
 
     /// Opens `path` in the active session's editor and shows it there.
-    pub(super) fn open_absolute(
+    pub(crate) fn open_absolute(
         &mut self,
         path: PathBuf,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         self.open_absolute_at(path, None, window, cx);
+    }
+
+    /// Opens `file`, if any, once the window has what it was left with.
+    #[must_use]
+    pub fn showing_file(
+        self,
+        file: Option<PathBuf>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        if let Some(file) = file {
+            cx.defer_in(window, move |this, window, cx| {
+                this.open_absolute(file, window, cx);
+            });
+        }
+        self
     }
 
     /// Opens `path` in the editor, at `line` counted from 0.

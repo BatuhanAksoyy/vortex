@@ -50,6 +50,8 @@ pub struct Request {
     pub keyboard: Keyboard,
     /// A Markdown file shows as it reads.
     pub preview: bool,
+    /// The heading to show of it then, as links name it.
+    pub heading: Option<String>,
 }
 
 impl Request {
@@ -60,6 +62,7 @@ impl Request {
             spot: line.map(Spot::from),
             keyboard: Keyboard::Taken,
             preview: false,
+            heading: None,
         }
     }
 }
@@ -152,7 +155,7 @@ impl EditorPane {
         let left = left.filter(|_| request.keyboard == Keyboard::LeftWhereItIs);
         document.update(cx, |document, cx| {
             if request.preview {
-                document.set_preview(true, cx);
+                document.preview_at(request.heading.as_deref(), cx);
             } else if let Some(spot) = &request.spot {
                 document.go_to(spot, window, cx);
             }

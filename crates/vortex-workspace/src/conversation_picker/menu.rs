@@ -22,9 +22,15 @@ pub(super) struct Held {
 pub(super) struct Worktree {
     pub folder: PathBuf,
     pub branch: String,
+    /// It was taken away, and is made again to open the conversation.
+    pub ended: bool,
 }
 
 impl Held {
+    pub fn in_worktree(&self) -> bool {
+        self.worktree.as_ref().is_some_and(|tree| !tree.ended)
+    }
+
     pub fn branch(&self) -> Option<&str> {
         self.worktree.as_ref().map(|tree| tree.branch.as_str())
     }

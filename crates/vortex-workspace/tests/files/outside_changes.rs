@@ -2,8 +2,8 @@
 
 use std::time::Duration;
 
-use gpui_kit::TestAppContext;
-use gpui_kit::test::TestAppContextExt as _;
+use gpui_kit::test::{TestAppContextExt as _, TestQueryExt as _, TestWindowExt as _};
+use gpui_kit::{AnyWindowHandle, AppContext as _, TestAppContext};
 
 use super::super::project::*;
 use super::{WAIT, open_readme};
@@ -45,6 +45,46 @@ async fn a_file_written_by_an_agent_keeps_the_cursor_and_undo(cx: &mut TestAppCo
         read(&saved) == "zero\none\ntwo\nmy own three\n"
     })
     .await;
+}
+
+fn is_listed(cx: &mut TestAppContext, window: AnyWindowHandle, name: &str) -> bool {
+    cx.update_window(window, |_, window, cx| {
+        window.render_frame(cx);
+        !window.find_all_by_label(name).is_empty()
+    })
+    .expect("window")
+}
+
+/// Passes the time to the next look, and lets it be read.
+fn next_look(cx: &mut TestAppContext) {
+    for _ in 0..2 {
+        cx.executor().advance_clock(Duration::from_secs(4));
+        cx.run_until_parked();
+    }
+}
+
+#[gpui_kit::test]
+fn what_a_command_changes_shows_without_leaving_the_window(cx: &mut TestAppContext) {
+    let dir = project();
+    let (window, _) = open_workspace(cx, dir.path().to_path_buf());
+    let window = window.into();
+    open_readme(cx, window);
+    next_look(cx);
+    std::fs::write(dir.path().join("made.txt"), "").expect("write");
+    std::fs::write(dir.path().join("README.md"), "from a command\n").expect("write");
+    next_look(cx);
+    assert!(is_listed(cx, window, "made.txt"));
+    click_label(cx, window, "Editor README.md");
+    let text = |cx: &mut TestAppContext| {
+        press(cx, window, &primary("a"));
+        press(cx, window, &primary("c"));
+        cx.read_from_clipboard().and_then(|item| item.text())
+    };
+    assert_eq!(text(cx).as_deref(), Some("from a command\n"));
+
+    std::fs::remove_file(dir.path().join("made.txt")).expect("remove");
+    next_look(cx);
+    assert!(!is_listed(cx, window, "made.txt"));
 }
 
 #[gpui_kit::test]

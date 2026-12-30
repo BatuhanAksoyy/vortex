@@ -61,7 +61,7 @@ pub use chat_view::{
     scroll::{GoToEnd, GoToStart, NextMessage, PageDown, PageUp, PreviousMessage},
 };
 pub use drafts::Drafts;
-pub use entry_view::links::{FileLink, LinkTarget, link_target};
+pub use entry_view::links::{FileLink, LinkTarget, decoded, link_target};
 pub use last_models::LastModels;
 pub use look::{ChatLook, HARNESS_COLORS, Item as ChatItem, Spot as ChatSpot, UsageShown};
 pub use permission_prompt::allows as rule_allows;

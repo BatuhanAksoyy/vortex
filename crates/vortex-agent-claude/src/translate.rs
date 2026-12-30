@@ -14,6 +14,7 @@ use crate::{
     control::{self, Asked},
     hooks, outgoing,
     recap::Recaps,
+    schedule::Schedule,
     skills,
     steps::Steps,
     stream, subagent, system,
@@ -35,6 +36,7 @@ pub struct Translator {
     missing: Option<String>,
     recaps: Recaps,
     steps: Steps,
+    schedule: Schedule,
 }
 
 /// An open permission request: the tool input, echoed back on allow, and the
@@ -196,7 +198,10 @@ impl Translator {
                 Some(recap) => vec![recap],
                 None => assistant_events(message),
             },
-            Line::User(message) => tool_results(message),
+            Line::User(message) => {
+                let scheduled = self.schedule.follow(message.tool_use_result.as_ref());
+                tool_results(message).into_iter().chain(scheduled).collect()
+            }
             Line::ConversationReset { trigger } => system::conversation_reset(&trigger),
             Line::TurnResult(result) => turn_end::events(result, self.recaps.ends()),
             line => self.on_single(line).into_iter().collect(),

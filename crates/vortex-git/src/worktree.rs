@@ -67,8 +67,7 @@ pub fn create_worktree(
         ],
         &[0],
     )?;
-    let key = format!("branch.{branch}.{BASE_KEY}");
-    git(&main, &["config", &key, &base], &[0])?;
+    keep_base(&main, &branch, &base)?;
     let folder = path.join(prefix);
     let worktree = Worktree {
         path: path.to_path_buf(),
@@ -77,6 +76,51 @@ pub fn create_worktree(
         main,
     };
     Ok((worktree, folder))
+}
+
+/// Makes `worktree`, which was taken away, again where it was: on its branch
+/// if that is still there, or a new one of its name from its base.
+///
+/// # Errors
+/// When its folder is there, the branch is checked out elsewhere or `git`
+/// fails.
+pub fn restore_worktree(worktree: &Worktree) -> anyhow::Result<()> {
+    let (main, branch) = (&worktree.main, worktree.branch.as_str());
+    let path = worktree.path.to_string_lossy();
+    let mut args = vec!["worktree", "add", "--quiet"];
+    if is_there(main, &format!("refs/heads/{branch}")) {
+        args.extend([&*path, branch]);
+        return git(main, &args, &[0]).map(drop);
+    }
+    // The branch it started from may be gone by now too.
+    let base = if is_there(main, &worktree.base) {
+        worktree.base.clone()
+    } else {
+        current_branch(main)?
+    };
+    args.extend(["--no-track", "-b", branch, &*path, base.as_str()]);
+    git(main, &args, &[0])?;
+    keep_base(main, branch, &base)
+}
+
+fn is_there(main: &Path, commit: &str) -> bool {
+    let commit = format!("{commit}^{{commit}}");
+    git(main, &["rev-parse", "--verify", "--quiet", &commit], &[0]).is_ok()
+}
+
+fn keep_base(main: &Path, branch: &str, base: &str) -> anyhow::Result<()> {
+    let key = base_key(branch).unwrap_or(BASE_KEY);
+    let key = format!("branch.{branch}.{key}");
+    git(main, &["config", &key, base], &[0]).map(drop)
+}
+
+/// The config key that holds the base of `branch`; `None` for one that is
+/// not Vortex's.
+fn base_key(branch: &str) -> Option<&'static str> {
+    let keys = [(BRANCH_PREFIX, BASE_KEY), (OLD_BRANCH_PREFIX, OLD_BASE_KEY)];
+    let mut keys = keys.iter();
+    let found = keys.find(|(prefix, _)| branch.starts_with(prefix));
+    found.map(|(_, key)| *key)
 }
 
 /// The top folder of the checkout the Vortex worktree at `path` was made
@@ -96,8 +140,7 @@ pub fn main_checkout_of(path: &Path) -> Option<PathBuf> {
 
 /// Whether Vortex made `branch` for a worktree, by its name.
 pub(crate) fn is_ours(branch: &str) -> bool {
-    let ours = [BRANCH_PREFIX, OLD_BRANCH_PREFIX];
-    ours.iter().any(|prefix| branch.starts_with(prefix))
+    base_key(branch).is_some()
 }
 
 /// The Vortex worktree `folder` lies in; `None` for any other folder.
@@ -120,11 +163,7 @@ pub fn worktree_of(folder: &Path) -> anyhow::Result<Option<Worktree>> {
     let Ok(branch) = current_branch(&path) else {
         return Ok(None);
     };
-    let key = if branch.starts_with(BRANCH_PREFIX) {
-        BASE_KEY
-    } else if branch.starts_with(OLD_BRANCH_PREFIX) {
-        OLD_BASE_KEY
-    } else {
+    let Some(key) = base_key(&branch) else {
         return Ok(None);
     };
     let key = format!("branch.{branch}.{key}");
@@ -261,6 +300,31 @@ fn current_branch(root: &Path) -> anyhow::Result<String> {
 #[cfg(test)]
 mod tests {
     use crate::tests::repository;
+
+    #[test]
+    fn a_worktree_taken_away_is_made_again_where_it_was() {
+        let dir = repository();
+        let into = tempfile::tempdir().expect("temp dir");
+        let path = into.path().join("back");
+        let (made, _) = super::create_worktree(dir.path(), &path, "back", None).expect("create");
+        assert!(super::remove_unused_worktree(&made).expect("remove"));
+        assert!(!path.exists());
+        super::restore_worktree(&made).expect("restore");
+        let found = super::worktree_of(&path).expect("read").expect("there");
+        assert_eq!((&found.branch, &found.base), (&made.branch, &made.base));
+
+        super::discard_worktree(&made).expect("discard");
+        let gone = super::Worktree {
+            base: "gone".to_owned(),
+            ..made
+        };
+        super::restore_worktree(&gone).expect("restore");
+        let found = super::worktree_of(&path).expect("read").expect("there");
+        assert_eq!(
+            found.base, "main",
+            "what is checked out, once the base went"
+        );
+    }
 
     #[test]
     fn a_worktree_can_start_from_a_remotes_branch() {

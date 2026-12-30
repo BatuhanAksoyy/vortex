@@ -94,6 +94,17 @@ impl Workspace {
         pickers::open_in_dialog(view, window, cx);
     }
 
+    /// Does what a command stands for, with nothing over what it shows.
+    pub(crate) fn command(
+        &mut self,
+        handler: impl FnOnce(&mut Self, &mut Window, &mut Context<Self>),
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.close_picker(window, cx);
+        handler(self, window, cx);
+    }
+
     /// A picker is drawn over everything else, so what opens in its place
     /// closes it first.
     pub(super) fn close_picker(&mut self, window: &mut Window, cx: &mut Context<Self>) {

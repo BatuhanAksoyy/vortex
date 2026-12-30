@@ -8,10 +8,10 @@ mod common;
 
 #[cfg(test)]
 mod sleep {
-    use std::time::Duration;
+    use std::time::{Duration, SystemTime};
 
     use gpui_kit::{AppContext as _, TestAppContext};
-    use vortex_agent::{AgentEvent, SessionCommand, TurnOutcome};
+    use vortex_agent::{AgentEvent, Scheduled, SessionCommand, TurnOutcome};
     use vortex_chat::Status;
 
     use super::common::Harness;
@@ -126,5 +126,21 @@ mod sleep {
         harness.emit(cx, AgentEvent::BackgroundTasks(0));
         wait(cx, AFTER);
         assert!(asleep(&harness, cx), "idle since it ended");
+    }
+
+    #[gpui_kit::test]
+    fn what_the_agent_set_itself_for_later_keeps_it_awake(cx: &mut TestAppContext) {
+        let harness = started(cx);
+        harness.emit(cx, AgentEvent::Scheduled(Scheduled::Repeating));
+        wait(cx, AFTER * 3);
+        assert!(!asleep(&harness, cx), "it would never come");
+        let due = SystemTime::now() + Duration::from_secs(3600);
+        harness.emit(cx, AgentEvent::Scheduled(Scheduled::Until(due)));
+        wait(cx, AFTER * 2);
+        assert!(!asleep(&harness, cx));
+        let passed = SystemTime::now();
+        harness.emit(cx, AgentEvent::Scheduled(Scheduled::Until(passed)));
+        wait(cx, AFTER);
+        assert!(asleep(&harness, cx), "nothing is left to come");
     }
 }

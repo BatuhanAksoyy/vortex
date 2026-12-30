@@ -10,7 +10,9 @@ use vortex_agent::{
 };
 
 use crate::{
-    Agent, content, rpc,
+    Agent, content,
+    install::too_old,
+    rpc,
     rpc::{Incoming, Refusal},
     subagents::{self, Subagents},
     trouble,
@@ -184,6 +186,13 @@ impl Translator {
 
     fn initialized(&mut self, result: &Value) -> Step {
         self.version = result["agentInfo"]["version"].as_str().map(str::to_owned);
+        let too_old = |version: &String| too_old(self.start.agent, version);
+        if let Some(why) = self.version.as_ref().and_then(too_old) {
+            return Step {
+                exit: Some(why),
+                ..Step::default()
+            };
+        }
         let mut params = json!({
             "cwd": self.start.cwd,
             "mcpServers": mcp_servers(self.start.tools.as_ref()),

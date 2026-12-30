@@ -1,6 +1,8 @@
 //! Archiving conversations: they leave the list, and nothing asks, as they
 //! show again under "Archived" at its end.
 
+use std::cmp::Reverse;
+
 use gpui_kit::prelude::*;
 use gpui_kit::{
     AnyElement, App, Context, Window,
@@ -28,8 +30,11 @@ impl ConversationPicker {
             session: session.clone(),
             worktree: None,
         });
-        let all = self.kept.iter().cloned().chain(own);
-        all.filter(|held| self.matches(held, &words))
+        let mut all: Vec<Held> = self.kept.iter().cloned().chain(own).collect();
+        // One whose worktree went stands where it would without it.
+        all.sort_by_key(|held| (!held.in_worktree(), Reverse(held.session.updated_at)));
+        all.into_iter()
+            .filter(|held| self.matches(held, &words))
             .partition(|held| !self.is_archived(held, cx))
     }
 

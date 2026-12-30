@@ -2,7 +2,9 @@
 //! files with their lines, the way to look at them, and to put them back
 //! as they were before it.
 
-use std::sync::Arc;
+mod whose;
+
+use std::{path::PathBuf, sync::Arc, time::Instant};
 
 use gpui_kit::prelude::*;
 use gpui_kit::{
@@ -25,6 +27,7 @@ use vortex_git::{ChangedFile, Checkpoint, Checkpoints, Counts, Undone};
 
 use super::{ChatPanel, ChatPanelEvent};
 use crate::{git_page::line_counts, project::ProjectEvent, repo_status::RepoStatus};
+use whose::Hands;
 
 /// Turns past the last which can still be undone, one after another.
 const KEPT: usize = 20;
@@ -35,7 +38,7 @@ const NAMED: usize = 12;
 pub(super) struct TurnChanges {
     points: Option<Arc<Checkpoints>>,
     /// The project as the running turn found it.
-    started: Option<Task<anyhow::Result<Checkpoint>>>,
+    started: Option<(Instant, Task<anyhow::Result<Checkpoint>>)>,
     /// The turns that changed files, oldest first.
     done: Vec<Turn>,
     /// The ones undone, which can be done again; the last one first.
@@ -54,6 +57,8 @@ struct Turn {
     before: Checkpoint,
     after: Checkpoint,
     files: Vec<ChangedFile>,
+    /// Those of the files that somebody else may have changed.
+    doubtful: Vec<PathBuf>,
 }
 
 /// Which way a turn's files are put.
@@ -107,16 +112,18 @@ impl ChatPanel {
         };
         let project = self.project.read(cx).root().to_path_buf();
         let read = cx.background_spawn(async move { points.take(&project) });
-        self.changes.started = Some(read);
+        self.changes.started = Some((Instant::now(), read));
         cx.notify();
     }
 
     pub(super) fn turn_ends(&mut self, cx: &mut Context<Self>) {
         let started = self.changes.started.take();
-        let Some((started, points)) = started.zip(self.changes.points.clone()) else {
+        let Some(((at, started), points)) = started.zip(self.changes.points.clone()) else {
             return;
         };
-        let read = cx.background_spawn(async move { read_turn(started.await?, &points) });
+        let edits = self.project.read(cx).edits_since(at);
+        let hands = Hands::new(edits, self.chat.entity_id());
+        let read = cx.background_spawn(async move { read_turn(started.await?, &points, hands) });
         // A message that waited starts and may end a turn of its own while the
         // last one's files are still read.
         let earlier = self.changes.reading.take();
@@ -149,7 +156,7 @@ impl ChatPanel {
                 Way::Undo => (&turn.before, &turn.after),
                 Way::Redo => (&turn.after, &turn.before),
             };
-            points.undo(from, to, anyway)
+            points.undo(from, to, &turn.files, anyway)
         });
         self.changes.writing = Some(cx.spawn_in(window, async move |this, cx| {
             let undone = write.await;
@@ -201,7 +208,8 @@ impl ChatPanel {
         let Some((turn, points)) = next.zip(self.changes.points.clone()) else {
             return;
         };
-        let read = cx.background_spawn(async move { points.patch(&turn.before, &turn.after) });
+        let read = cx
+            .background_spawn(async move { points.patch(&turn.before, &turn.after, &turn.files) });
         let page = self.project.read(cx).git_page().clone();
         cx.spawn(async move |this, cx| {
             let patch = read.await;
@@ -259,7 +267,7 @@ impl ChatPanel {
                 .disabled(busy)
                 .when(busy, |button| button.tooltip("Once the turn ends"))
                 .on_click(cx.listener(move |this, _, window, cx| {
-                    this.put_back(way, false, window, cx);
+                    this.put_back_asking(way, window, cx);
                 }))
         };
         if undone {
@@ -278,14 +286,20 @@ impl ChatPanel {
 
 /// What the turn that started at `before` changed, if anything. A branch
 /// checked out meanwhile changed files too, so then nothing is told.
-fn read_turn(before: Checkpoint, points: &Checkpoints) -> anyhow::Result<Option<Turn>> {
+fn read_turn(
+    before: Checkpoint,
+    points: &Checkpoints,
+    hands: Hands,
+) -> anyhow::Result<Option<Turn>> {
     let after = points.take(before.root())?;
-    let files = points.changed(&before, &after)?;
+    let mut files = points.changed(&before, &after)?;
+    let doubtful = hands.real().sort(before.root(), &mut files);
     let told = !files.is_empty() && !before.left_branch(&after);
     Ok(told.then_some(Turn {
         before,
         after,
         files,
+        doubtful,
     }))
 }
 

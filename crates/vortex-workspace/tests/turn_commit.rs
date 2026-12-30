@@ -17,7 +17,7 @@ mod turn_commit {
     };
     use vortex_agent::{
         AgentBackend, AgentEvent, OneShot, PastMessage, PastSession, Pending, Session,
-        SessionCommand, SessionSpec, SignIn, TurnOutcome,
+        SessionCommand, SessionSpec, SignIn, ToolCall, TurnOutcome,
     };
     use vortex_workspace::Workspace;
 
@@ -77,14 +77,36 @@ mod turn_commit {
         commands: Receiver<SessionCommand>,
     ) {
         while let Ok(command) = commands.recv().await {
-            if let SessionCommand::Send(_) = command
+            if let SessionCommand::Send(message) = command
                 && end.recv().await.is_ok()
             {
-                let _ = events
-                    .send(AgentEvent::TurnEnded(TurnOutcome::Completed))
-                    .await;
+                let ended = AgentEvent::TurnEnded(TurnOutcome::Completed);
+                let mut told = edits(&message.text).into_iter().chain([ended]);
+                told.all(|event| events.try_send(event).is_ok());
             }
         }
+    }
+
+    /// The agent tells of an edit of each file the message names.
+    fn edits(said: &str) -> Vec<AgentEvent> {
+        let files = said.split(' ').filter(|word| word.contains('.'));
+        let edit = |file: &str| {
+            let call = AgentEvent::ToolCall(ToolCall {
+                id: file.to_owned(),
+                parent: None,
+                name: "Edit".to_owned(),
+                input: serde_json::json!({ "file_path": file }),
+            });
+            let result = AgentEvent::ToolResult {
+                id: file.to_owned(),
+                output: String::new(),
+                pictures: Vec::new(),
+                is_error: false,
+                patch: Vec::new(),
+            };
+            [call, result]
+        };
+        files.flat_map(edit).collect()
     }
 
     fn git(root: &Path, args: &[&str]) -> String {

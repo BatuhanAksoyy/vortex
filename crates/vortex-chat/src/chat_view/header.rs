@@ -10,6 +10,7 @@ use gpui_kit::{
     component::{ActiveTheme, h_flex},
     div,
 };
+use vortex_agent::AgentEvent;
 
 mod customize;
 mod usage;
@@ -17,7 +18,7 @@ mod usage;
 pub(in crate::chat_view) use usage::limit_color;
 use usage::{Offers, ThisChat, UsagePanel, usage_meter};
 
-use super::{ChatView, StripPanel};
+use super::{ChatEvent, ChatView, StripPanel};
 use crate::{
     edit_diff::is_edit,
     look::Spot,
@@ -60,6 +61,19 @@ impl ChatView {
 }
 
 impl ChatView {
+    /// Says which file a tool made for it has edited.
+    pub(super) fn tell_edit(&self, event: &AgentEvent, cx: &mut Context<Self>) {
+        if let AgentEvent::ToolResult {
+            id,
+            is_error: false,
+            ..
+        } = event
+            && let Some(file) = self.transcript.file_edited_by(id)
+        {
+            cx.emit(ChatEvent::FileEdited(self.cwd.join(file)));
+        }
+    }
+
     fn usage_panel(&self, cx: &Context<Self>) -> UsagePanel {
         let agent = self.backend.name();
         UsagePanel {

@@ -22,6 +22,7 @@ use vortex_settings::WorktreeFolder;
 use crate::{
     chat_panel::ChatPanel,
     config,
+    ended_worktrees::EndedWorktrees,
     new_worktree::{self, Chosen, New, Offered},
 };
 
@@ -80,6 +81,40 @@ impl Workspace {
         let project = self.project_at(folder, window, cx);
         let chat = self.add_chat(Place::Tab, &project, window, cx);
         focus(&chat, window, cx);
+    }
+
+    /// Makes the worktree that `folder` was in again if it was taken away,
+    /// and goes on with `then` once it is there. `false` when `folder` is
+    /// there or was in none.
+    pub(super) fn back_in_worktree(
+        &mut self,
+        folder: &Path,
+        then: impl FnOnce(&mut Self, &mut Window, &mut Context<Self>) + 'static,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let ended = EndedWorktrees::in_dir(self.data_dir.as_deref());
+        let gone = (!folder.is_dir()).then(|| ended.at(folder)).flatten();
+        let Some(worktree) = gone else {
+            return false;
+        };
+        let made = cx.background_spawn(async move { vortex_git::restore_worktree(&worktree) });
+        cx.spawn_in(window, async move |this, cx| {
+            let made = made.await;
+            let _ = this.update_in(cx, |this, window, cx| match made {
+                Ok(()) => {
+                    then(this, window, cx);
+                    // Its pages may still say that the folder is gone.
+                    this.refresh_project(window, cx);
+                }
+                Err(error) => {
+                    let error = format!("The session's worktree cannot be made again: {error:#}");
+                    window.push_notification(Notification::error(error), cx);
+                }
+            });
+        })
+        .detach();
+        true
     }
 
     /// Makes a worktree of `project`, by the time when it is given no name.

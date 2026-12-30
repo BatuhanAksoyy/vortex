@@ -20,9 +20,9 @@ use crate::{
 };
 
 const SAVE_DELAY: Duration = Duration::from_millis(500);
-/// How often the Git page reads the repository while it is in view: a
-/// `git status` of a large repository costs more than a glance would.
-const GIT_POLL: Duration = Duration::from_secs(3);
+/// How often the page in view looks for what changed: a `git status` of a
+/// large repository costs more than a glance would.
+const POLL: Duration = Duration::from_secs(3);
 /// A panel's share of the window until the user sizes it.
 const DEFAULT_SHARE: f32 = 0.35;
 /// Narrower, neither the chat nor a panel can be used.
@@ -166,24 +166,25 @@ impl Workspace {
         }
     }
 
-    /// Reads the repository on a timer while the Git page is in view: a
-    /// commit in a terminal, an agent's edit or another program changes
-    /// it with nothing here to hear of it.
-    pub(super) fn watch_git(cx: &mut Context<Self>) -> Task<()> {
-        cx.spawn(async move |this, cx| {
-            while this.update(cx, Self::poll_git).is_ok() {
-                cx.background_executor().timer(GIT_POLL).await;
+    /// Looks on a timer at what the page in view shows: a command in a
+    /// terminal, an agent's edit or another program changes it with nothing
+    /// here to hear of it.
+    pub(super) fn watch_disk(window: &Window, cx: &mut Context<Self>) -> Task<()> {
+        cx.spawn_in(window, async move |this, cx| {
+            while this.update_in(cx, Self::look).is_ok() {
+                cx.background_executor().timer(POLL).await;
             }
         })
     }
 
-    fn poll_git(&mut self, cx: &mut Context<Self>) {
-        if !self.git_in_view() {
-            return;
-        }
-        let Some(project) = self.project(cx) else {
+    fn look(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(project) = self.project(cx).filter(|_| self.side_open()).cloned() else {
             return;
         };
+        if !self.git_in_view() {
+            project.update(cx, |project, cx| project.look(window, cx));
+            return;
+        }
         let project = project.read(cx);
         let (repo, page) = (project.repo().clone(), project.git_page().clone());
         repo.update(cx, RepoStatus::poll);

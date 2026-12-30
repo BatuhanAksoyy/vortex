@@ -14,6 +14,7 @@ mod config;
 mod conversation_picker;
 mod deleting;
 mod editor_pane;
+mod ended_worktrees;
 mod file_icon;
 mod files_page;
 mod git_page;

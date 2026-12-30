@@ -91,7 +91,14 @@ impl Workspace {
     /// Opens the session closed last again, where its tab was.
     pub fn reopen_closed_session(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         while let Some(ClosedSession { saved, place }) = self.tabs.closed.pop() {
-            if self.receive_session(&saved, place, window, cx) {
+            let folder = saved.folder.clone().unwrap_or_default();
+            let (again, there) = (saved.clone(), place);
+            let open = move |this: &mut Self, window: &mut Window, cx: &mut Context<Self>| {
+                this.receive_session(&again, there, window, cx);
+            };
+            if self.back_in_worktree(&folder, open, window, cx)
+                || self.receive_session(&saved, place, window, cx)
+            {
                 return;
             }
         }

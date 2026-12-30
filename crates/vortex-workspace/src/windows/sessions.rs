@@ -3,6 +3,8 @@
 
 use gpui_kit::{AnyWindowHandle, App, Entity};
 
+use vortex_bridge::Start;
+
 use super::{OpenWindows, Opening, Windows, open, workspaces};
 use crate::{
     chat_panel::ChatPanel,
@@ -28,7 +30,7 @@ pub(crate) fn open_with_session(saved: SavedChat, cx: &mut App) {
         log::warn!("cannot hand the session to its window: {error:#}");
     }
     let opening = Opening {
-        folder: None,
+        start: Start::default(),
         key,
         place: None,
         notes: None,

@@ -275,7 +275,7 @@ impl Workspace {
                 self.on_link(panel, event, window, cx);
             }
             ChatEvent::TurnEnded { .. } => self.move_if_waiting(&panel, window, cx),
-            ChatEvent::TurnStarted => {}
+            ChatEvent::TurnStarted | ChatEvent::FileEdited(_) => {}
         }
     }
 

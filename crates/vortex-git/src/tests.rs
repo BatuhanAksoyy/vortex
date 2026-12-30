@@ -204,6 +204,11 @@ fn reads_a_files_text_in_the_last_commit() {
     fs::write(&path, "changed\n").expect("write");
     assert_eq!(crate::base_text(&path), Some(committed));
     assert_eq!(crate::base_text(&dir.path().join("none.txt")), None);
+    let marked = dir.path().join("marked.txt");
+    std::fs::write(&marked, "\u{feff}one\n").unwrap();
+    run(dir.path(), &["add", "."]);
+    run(dir.path(), &["commit", "-qm", "marked"]);
+    assert_eq!(crate::base_text(&marked).as_deref(), Some("one\n"));
 }
 
 #[test]

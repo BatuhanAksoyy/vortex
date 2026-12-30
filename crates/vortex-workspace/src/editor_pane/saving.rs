@@ -172,13 +172,14 @@ impl Document {
             return Task::ready(false);
         };
         let (written, anew) = (text.clone(), !path.exists());
-        let write = cx.background_spawn(async move { write_text(&path, &text.to_string()) });
+        let to = path.clone();
+        let write = cx.background_spawn(async move { write_text(&to, &text.to_string()) });
         cx.spawn_in(window, async move |this, cx| {
             let result = write.await;
             let saved = this.update_in(cx, |this, window, cx| match result {
                 Ok(()) => {
                     this.saved_as(written, cx);
-                    cx.emit(Saved { anew });
+                    cx.emit(Saved { path, anew });
                     true
                 }
                 Err(error) => {

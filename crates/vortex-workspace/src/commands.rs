@@ -343,7 +343,7 @@ fn with_workspace(
     let (window, workspace) = (active.window, active.workspace.clone());
     cx.defer(move |cx| {
         let _ = window.update(cx, |_, window, cx| {
-            workspace.update(cx, |workspace, cx| handler(workspace, window, cx))
+            workspace.update(cx, |workspace, cx| workspace.command(handler, window, cx))
         });
     });
 }

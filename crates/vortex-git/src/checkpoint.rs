@@ -154,20 +154,31 @@ impl Checkpoints {
         Ok(text.split('\0').filter_map(changed_file).collect())
     }
 
-    /// What changed between two checkpoints, as a patch.
+    /// What changed in `files` between two checkpoints, as a patch.
     ///
     /// # Errors
     /// When `git` cannot run.
-    pub fn patch(&self, before: &Checkpoint, after: &Checkpoint) -> anyhow::Result<String> {
-        let mut args = PLAIN_DIFF.to_vec();
-        args.extend([before.tree.as_str(), after.tree.as_str()]);
+    pub fn patch(
+        &self,
+        before: &Checkpoint,
+        after: &Checkpoint,
+        files: &[ChangedFile],
+    ) -> anyhow::Result<String> {
+        let mut args = vec!["--literal-pathspecs"];
+        args.extend(PLAIN_DIFF);
+        args.extend([before.tree.as_str(), after.tree.as_str(), "--"]);
+        // Named only where some are left out: a turn may change more files
+        // than a command line holds.
+        if self.changed(before, after)?.len() > files.len() {
+            args.extend(files.iter().filter_map(|file| file.path.to_str()));
+        }
         let own = self.own(&before.root)?;
         let output = git_with(&before.root, &args, &[0], &own.variables())?;
         Ok(String::from_utf8_lossy(&output.stdout).into_owned())
     }
 
-    /// Puts the files that changed from `before` to `after` back as they
-    /// were before, and leaves the others and the index be. A file changed
+    /// Puts `files`, which changed from `before` to `after`, back as they
+    /// were before, and leaves the others and the index be. One changed
     /// again since stops it, unless `anyway`.
     ///
     /// # Errors
@@ -176,6 +187,7 @@ impl Checkpoints {
         &self,
         before: &Checkpoint,
         after: &Checkpoint,
+        files: &[ChangedFile],
         anyway: bool,
     ) -> anyhow::Result<Undone> {
         let _reading = self.reading();
@@ -183,7 +195,7 @@ impl Checkpoints {
         if after.left_branch(&now) {
             bail!("Another branch is checked out now.");
         }
-        let turn = self.paths(before, after)?;
+        let turn: BTreeSet<PathBuf> = files.iter().map(|file| file.path.clone()).collect();
         let since = self.paths(after, &now)?;
         let since: Vec<PathBuf> = turn.intersection(&since).cloned().collect();
         if !since.is_empty() && !anyway {
@@ -309,8 +321,10 @@ mod tests {
         );
         let counts = changed[0].counts.unwrap();
         assert_eq!((counts.added, counts.removed), (1, 0));
-        let patch = points.patch(&before, &after).unwrap();
+        let patch = points.patch(&before, &after, &changed).unwrap();
         assert!(patch.contains("+the agent's") && !patch.contains("+the user's"));
+        let one = points.patch(&before, &after, &changed[..1]).unwrap();
+        assert!(one.contains("kept.txt") && !one.contains("new.txt"));
         let written = dir.path().join(".git/objects");
         let count = || fs::read_dir(&written).unwrap().count();
         let objects = count();
@@ -321,15 +335,22 @@ mod tests {
     #[test]
     fn a_turn_is_undone_and_done_again() {
         let (dir, points, [before, after]) = turn();
+        let files = points.changed(&before, &after).unwrap();
         let root = dir.path();
         let staged = crate::status(root).unwrap();
-        assert_eq!(points.undo(&before, &after, false).unwrap(), Undone::All);
+        assert_eq!(
+            points.undo(&before, &after, &files, false).unwrap(),
+            Undone::All
+        );
         assert_eq!(read(root, "kept.txt").unwrap(), "the user's\n");
         assert_eq!(read(root, "mine.txt").unwrap(), "not in git\n");
         assert!(read(root, "old.txt").is_some(), "removed by the turn");
         assert!(!root.join("src").exists(), "made by the turn");
 
-        assert_eq!(points.undo(&after, &before, false).unwrap(), Undone::All);
+        assert_eq!(
+            points.undo(&after, &before, &files, false).unwrap(),
+            Undone::All
+        );
         assert_eq!(read(root, "kept.txt").unwrap(), "the user's\nthe agent's\n");
         assert_eq!(read(root, "old.txt"), None);
         assert_eq!(crate::status(root).unwrap().changes, staged.changes);
@@ -338,26 +359,42 @@ mod tests {
     #[test]
     fn a_file_changed_since_is_asked_about() {
         let (dir, points, [before, after]) = turn();
+        let files = points.changed(&before, &after).unwrap();
         let root = dir.path();
         fs::write(root.join("kept.txt"), "by hand\n").unwrap();
         fs::write(root.join("other.txt"), "beside it\n").unwrap();
         let since = Undone::ChangedSince(vec!["kept.txt".into()]);
-        assert_eq!(points.undo(&before, &after, false).unwrap(), since);
+        assert_eq!(points.undo(&before, &after, &files, false).unwrap(), since);
         assert_eq!(read(root, "kept.txt").unwrap(), "by hand\n");
         assert!(root.join("src/new.txt").exists(), "nothing was touched");
 
         fs::remove_file(root.join("src/new.txt")).unwrap();
-        assert_eq!(points.undo(&before, &after, true).unwrap(), Undone::All);
+        assert_eq!(
+            points.undo(&before, &after, &files, true).unwrap(),
+            Undone::All
+        );
         assert_eq!(read(root, "kept.txt").unwrap(), "the user's\n");
         assert_eq!(read(root, "other.txt").unwrap(), "beside it\n");
     }
 
     #[test]
+    fn a_file_left_out_stays_as_it_is() {
+        let (dir, points, [before, after]) = turn();
+        let files = points.changed(&before, &after).unwrap();
+        let undone = points.undo(&before, &after, &files[1..], false).unwrap();
+        assert_eq!(undone, Undone::All);
+        let kept = read(dir.path(), "kept.txt").unwrap();
+        assert_eq!(kept, "the user's\nthe agent's\n");
+        assert_eq!(read(dir.path(), "mine.txt").unwrap(), "not in git\n");
+    }
+
+    #[test]
     fn another_branch_is_no_work_of_the_turn() {
         let (dir, points, [before, after]) = turn();
+        let files = points.changed(&before, &after).unwrap();
         crate::tests::run(dir.path(), &["switch", "-q", "-c", "other"]);
         let later = points.take(dir.path()).unwrap();
         assert!(after.left_branch(&later) && !before.left_branch(&after));
-        assert!(points.undo(&before, &after, false).is_err());
+        assert!(points.undo(&before, &after, &files, false).is_err());
     }
 }

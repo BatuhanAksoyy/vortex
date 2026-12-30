@@ -37,6 +37,8 @@ pub enum ChatEvent {
     /// The turn ended; `completed` when the agent finished it, not when it
     /// was stopped or failed.
     TurnEnded { completed: bool },
+    /// The agent edited this file with a tool made for it.
+    FileEdited(PathBuf),
     /// The chat moved to another account.
     AccountChanged,
     /// The permission mode or effort a new process would start with

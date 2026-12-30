@@ -7,6 +7,7 @@ mod waiting;
 
 use std::{
     collections::{BTreeMap, HashSet},
+    path::PathBuf,
     time::SystemTime,
 };
 
@@ -15,6 +16,7 @@ use vortex_agent::{
 };
 
 use super::{Change, Entry, EntryId, ToolResult, Transcript};
+use crate::{edit_diff, tool_format};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Subagent {
@@ -266,6 +268,14 @@ impl Transcript {
             Entry::Tool { call, result } => Some((call.clone(), result.clone())),
             _ => None,
         }
+    }
+
+    /// The file call `id` is to edit, if it is a call that edits one.
+    pub fn file_edited_by(&self, id: &str) -> Option<PathBuf> {
+        let place = *self.tools.get(id)?;
+        let (call, _) = self.called(id, place.row, place.holder)?;
+        let file = tool_format::file_path(&call.input);
+        (file.filter(|_| edit_diff::is_edit(&call.name))).map(PathBuf::from)
     }
 
     fn replace(&mut self, id: &str, row: usize, holder: Holder, card: EntryId) {

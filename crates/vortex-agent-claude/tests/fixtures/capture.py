@@ -9,7 +9,7 @@ usage: capture.py <case> <out.jsonl>
         | nested | stop | background | compact | advisor | queued | aside
         | chrome | trouble | tasks | todos | mcp
         | types | refusal | parallel | steered
-        | signed_out
+        | signed_out | scheduled
 
 "background" has the model start a short shell command in the background and
 end its turn while it runs, to record how the CLI reports a backgrounded
@@ -131,6 +131,9 @@ does.
 "tasks" talks to the same stand-in, whose model writes its steps down with
 TaskCreate, ticks them off with TaskUpdate and drops the last one. "todos" does
 it with TodoWrite, which the CLI offers in place of the task tools when told so.
+"scheduled" does it with CronCreate, CronDelete and ScheduleWakeup: a job that
+repeats, which is deleted again, one for the next minute, whose turn is recorded
+too, and a wakeup for later.
 "mcp" sends no prompt, in a config folder of its own: with one MCP server that
 answers and one that cannot start, it asks how they stand, turns the first off
 and on again, tries the second once more and asks again.
@@ -140,7 +143,7 @@ project that has two of its own, one with a model.
 copies the record the CLI keeps of it under `<config>/sessions/` while it
 runs, which tells other clients the conversation is open.
 """
-import base64, json, os, struct, subprocess, sys, threading, time, zlib
+import base64, json, os, re, struct, subprocess, sys, threading, time, zlib
 
 STRIP = {
     "CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_SESSION_ID",
@@ -178,6 +181,7 @@ PROMPTS = {
     "steered": "Add an offline queue.",
     "tasks": "Add an offline queue.",
     "todos": "Add an offline queue.",
+    "scheduled": "Look at the build now and then.",
     "plan": "Plan how to create the file vortex-plan.txt containing the word hi. Keep the plan to one sentence and present it right away without exploring, then carry it out.",
 }
 
@@ -270,7 +274,7 @@ if case == "signed_out":
     env = {"PATH": env["PATH"], "HOME": os.path.abspath("home")}
 if case == "login":
     env["CLAUDE_SECURESTORAGE_CONFIG_DIR"] = os.path.abspath("credentials")
-STAND_IN = ("trouble", "tasks", "todos", "mcp", "types", "refusal", "parallel", "steered")
+STAND_IN = ("trouble", "tasks", "todos", "mcp", "types", "refusal", "parallel", "steered", "scheduled")
 if case in STAND_IN:
     import stand_in
     refused = {"status": 401, "type": "authentication_error", "message": "invalid x-api-key"}
@@ -281,7 +285,19 @@ if case in STAND_IN:
         listed = [{"content": name, "activeForm": doing, "status": state}
                   for (name, doing), state in zip(names, states)]
         return [("TodoWrite", {"todos": listed})]
+
+    def unschedule(body):
+        """Deletes the first job, by the id its result gives."""
+        results = json.dumps(body["messages"])
+        return [("CronDelete", {"id": re.search(r"job ([0-9a-f]{8})", results).group(1)})]
+    # Two minutes on, as the current one may end before the call is made.
+    soon = time.localtime(time.time() + 120)
+    once = f"{soon.tm_min} {soon.tm_hour} {soon.tm_mday} {soon.tm_mon} *"
     plans = {
+        "scheduled": [[("CronCreate", {"cron": "*/20 * * * *", "prompt": "Is the build green?"}),
+                       ("CronCreate", {"cron": once, "prompt": "Is it green now?", "recurring": False}),
+                       ("ScheduleWakeup", {"delaySeconds": 900, "reason": "The build", "prompt": "And now?"})],
+                      [("CronList", {})], unschedule, "Scheduled.", "It is green."],
         "trouble": [overloaded, "ok", refused, refused],
         "tasks": [[("TaskCreate", {"subject": "Add queue.js", "description": "Keep what is unsent.",
                                    "activeForm": "Adding queue.js"}),
@@ -550,7 +566,7 @@ awaiting = {request_id for request_id, _ in CONTROLS} if case == "controls" else
 
 deltas = 0
 interrupted = False
-deadline = time.time() + {"login": 600, "followup": 240}.get(case, 120)
+deadline = time.time() + {"login": 600, "followup": 240, "scheduled": 360}.get(case, 120)
 for line in proc.stdout:
     line = line.strip()
     if not line:
@@ -565,7 +581,7 @@ for line in proc.stdout:
     if kind == "control_request" and msg["request"].get("subtype") == "can_use_tool":
         req = msg["request"]
         if case in ("allow", "edit", "plan", "subagent", "attach", "followup", "nested", "stop",
-                    "background", "queued", "aside", "chrome", "steered"):
+                    "background", "queued", "aside", "chrome", "steered", "scheduled"):
             response = {"behavior": "allow", "updatedInput": req["input"]}
         elif case == "questions":
             answers = {}
@@ -704,6 +720,11 @@ for line in proc.stdout:
             send({"type": "user", "message": {"role": "user", "content": FOLLOWUP},
                   "parent_tool_use_id": None, "session_id": ""})
             continue
+    if kind == "result" and case == "scheduled" and not interrupted:
+        # The second job starts a turn of its own.
+        interrupted = True
+        deadline = time.time() + 240
+        continue
     if kind == "result" and case in ("recap", "compact") and not interrupted:
         interrupted = True
         send({"type": "user", "message": {"role": "user", "content": f"/{case}"},

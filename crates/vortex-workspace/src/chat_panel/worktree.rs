@@ -25,6 +25,7 @@ use vortex_chat::{
 use vortex_git::Worktree;
 
 use super::{ChatPanel, ChatPanelEvent};
+use crate::ended_worktrees::{Ended, Shown};
 
 /// The worktree the chat's folder lies in, once read, and an end running.
 #[derive(Default)]
@@ -62,18 +63,24 @@ impl ChatPanel {
     /// back.
     pub(super) fn drop_unused_worktree(&self, window: &Window, cx: &mut Context<Self>) {
         let folder = self.project.read(cx).root().to_path_buf();
-        let kept = cx.background_spawn(async move {
-            let kept = drop_unused(&folder);
-            kept.unwrap_or_else(|error| {
+        let (shown, sessions) = (self.shown(cx), self.project.read(cx).sessions().downgrade());
+        let left = cx.background_spawn(async move {
+            drop_unused(&folder).unwrap_or_else(|error| {
                 let folder = folder.display();
                 log::warn!("cannot remove the worktree at {folder}: {error:#}");
-                None
+                Left::Nothing
             })
         });
         window
             .spawn(cx, async move |cx| {
-                let Some(branch) = kept.await else {
-                    return;
+                let branch = match left.await {
+                    Left::Work(branch) => branch,
+                    Left::Gone(worktree) => {
+                        let ended = shown.map(|shown| Ended::new(shown, worktree));
+                        let _ = sessions.update(cx, |list, _| list.worktrees_ended(ended));
+                        return;
+                    }
+                    Left::Nothing => return,
                 };
                 let said = format!(
                     "This session's work is kept on {branch}. Open it again from the project's \
@@ -84,6 +91,18 @@ impl ChatPanel {
                 });
             })
             .detach();
+    }
+
+    /// The session the tab shows, once something was said in it.
+    fn shown(&self, cx: &App) -> Option<Shown> {
+        let chat = self.chat.read(cx);
+        let session = chat.session_id().filter(|_| !chat.is_blank())?;
+        Some(Shown {
+            session: session.to_owned(),
+            agent: chat.agent_name(),
+            title: chat.title().unwrap_or("Untitled").to_owned(),
+            folder: chat.cwd().to_owned(),
+        })
     }
 
     fn ask_discard(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -134,6 +153,11 @@ impl ChatPanel {
         self.worktree.ending = None;
         match result {
             Ok(said) => {
+                let ended = self.shown(cx).zip(self.worktree.worktree.clone());
+                if let Some((shown, worktree)) = ended {
+                    let sessions = self.project.read(cx).sessions().read(cx);
+                    sessions.worktrees_ended([Ended::new(shown, worktree)]);
+                }
                 if let Some(said) = said {
                     window.push_notification(Notification::success(said), cx);
                 }
@@ -216,12 +240,25 @@ impl ChatPanel {
     }
 }
 
-/// Removes the worktree `folder` lies in when it holds no work; otherwise
-/// the branch the work is on. `None` for any other folder too.
-fn drop_unused(folder: &Path) -> anyhow::Result<Option<String>> {
+/// What closing a tab leaves of the folder it worked in.
+enum Left {
+    /// The branch that holds the worktree's work.
+    Work(String),
+    /// The worktree, which had none, is gone.
+    Gone(Worktree),
+    /// It worked in no worktree of Vortex's.
+    Nothing,
+}
+
+/// Removes the worktree `folder` lies in when it holds no work.
+fn drop_unused(folder: &Path) -> anyhow::Result<Left> {
     let Some(worktree) = vortex_git::worktree_of(folder)? else {
-        return Ok(None);
+        return Ok(Left::Nothing);
     };
     let dropped = vortex_git::remove_unused_worktree(&worktree)?;
-    Ok((!dropped).then_some(worktree.branch))
+    Ok(if dropped {
+        Left::Gone(worktree)
+    } else {
+        Left::Work(worktree.branch)
+    })
 }

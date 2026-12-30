@@ -26,10 +26,11 @@ const PATIENCE: Duration = Duration::from_secs(2);
 const HEARD: &str = "heard";
 
 /// What a second start asks of the Vortex that runs: to come to the front,
-/// with `folder` open if one was given.
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// with `folder` open if one was given, and `file` in the editor.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Start {
     pub folder: Option<PathBuf>,
+    pub file: Option<PathBuf>,
 }
 
 /// Being the Vortex that second starts turn to, until dropped.
@@ -92,7 +93,9 @@ fn place(dir: &Path) -> PathBuf {
 fn tell(mut stream: Stream, start: &Start) -> anyhow::Result<()> {
     stream.set_read_timeout(Some(PATIENCE))?;
     let folder = start.folder.as_deref().map(Path::to_string_lossy);
-    writeln!(stream, "{}", serde_json::json!({ "folder": folder }))?;
+    let file = start.file.as_deref().map(Path::to_string_lossy);
+    let asked = serde_json::json!({ "folder": folder, "file": file });
+    writeln!(stream, "{asked}")?;
     let mut answer = String::new();
     BufReader::new(stream).read_line(&mut answer)?;
     anyhow::ensure!(answer.trim() == HEARD, "it said {answer:?}");
@@ -104,10 +107,14 @@ fn hear(mut stream: Stream, starts: &Sender<Start>) -> anyhow::Result<()> {
     let mut line = String::new();
     BufReader::new(stream.try_clone()?).read_line(&mut line)?;
     let asked: serde_json::Value = serde_json::from_str(&line)?;
-    let folder = asked["folder"].as_str().map(PathBuf::from);
+    let path = |key: &str| asked[key].as_str().map(PathBuf::from);
+    let start = Start {
+        folder: path("folder"),
+        file: path("file"),
+    };
     // Answered only once passed on: a Vortex that is ending must not take a
     // start it will not act on.
-    starts.send_blocking(Start { folder })?;
+    starts.send_blocking(start)?;
     writeln!(stream, "{HEARD}")?;
     Ok(())
 }
@@ -126,10 +133,11 @@ mod tests {
     #[test]
     fn a_second_start_is_handed_to_the_first() {
         let dir = tempfile::tempdir().unwrap();
-        let none = Start { folder: None };
+        let none = Start::default();
         let (_instance, starts) = first(Instance::claim(dir.path(), &none).unwrap());
         let folder = Start {
             folder: Some(dir.path().join("a project")),
+            file: Some(dir.path().join("a project/notes.txt")),
         };
         for second in [none, folder] {
             let claim = Instance::claim(dir.path(), &second).unwrap();
@@ -141,7 +149,7 @@ mod tests {
     #[test]
     fn the_next_start_takes_over_from_one_that_ended() {
         let dir = tempfile::tempdir().unwrap();
-        let none = Start { folder: None };
+        let none = Start::default();
         let (ended, _) = first(Instance::claim(dir.path(), &none).unwrap());
         drop(ended);
         let (crashed, _starts) = first(Instance::claim(dir.path(), &none).unwrap());

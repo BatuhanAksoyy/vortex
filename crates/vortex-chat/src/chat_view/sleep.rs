@@ -1,12 +1,13 @@
 //! A chat left idle long enough lets its agent's process go, so idle chats
 //! hold no memory or connections; the next message starts it again on the
 //! same conversation. A chat with a turn, a subagent, a background task or
-//! a question running stays awake: those would end with the process.
+//! a question running stays awake, and so does one whose agent set itself
+//! something to do later: those would end with the process.
 
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use gpui_kit::{Context, Task};
-use vortex_agent::AgentEvent;
+use vortex_agent::{AgentEvent, Scheduled};
 
 use super::ChatView;
 use crate::transcript::Status;
@@ -16,13 +17,33 @@ pub(super) struct Sleep {
     after: Option<Duration>,
     /// Tasks the agent runs in the background, as it last said.
     background: usize,
+    /// The same for what it set itself to do later.
+    scheduled: Scheduled,
     timer: Option<Task<()>>,
+}
+
+impl Sleep {
+    /// Whether something the agent scheduled is still to come.
+    fn waits(&self) -> bool {
+        match self.scheduled {
+            Scheduled::Nothing => false,
+            Scheduled::Until(due) => SystemTime::now() < due,
+            Scheduled::Repeating => true,
+        }
+    }
+
+    /// A new process has none of the last one's work, and does not say so.
+    pub(super) fn process_started(&mut self) {
+        self.background = 0;
+        self.scheduled = Scheduled::Nothing;
+    }
 }
 
 /// What an event says of sleeping, kept before the event is used up.
 #[derive(Clone, Copy)]
 pub(super) struct Signal {
     background: Option<usize>,
+    scheduled: Option<Scheduled>,
     /// The idle time counts from the turn's end, and from the last
     /// background task's.
     restart: bool,
@@ -34,9 +55,14 @@ impl Signal {
             AgentEvent::BackgroundTasks(running) => Some(*running),
             _ => None,
         };
+        let scheduled = match event {
+            AgentEvent::Scheduled(scheduled) => Some(*scheduled),
+            _ => None,
+        };
         let restart = matches!(event, AgentEvent::TurnEnded(_)) || background == Some(0);
         Self {
             background,
+            scheduled,
             restart,
         }
     }
@@ -61,6 +87,9 @@ impl ChatView {
     pub(super) fn follow_sleep(&mut self, signal: Signal, cx: &mut Context<Self>) {
         if let Some(running) = signal.background {
             self.sleep.background = running;
+        }
+        if let Some(scheduled) = signal.scheduled {
+            self.sleep.scheduled = scheduled;
         }
         self.sync_sleep(signal.restart, cx);
     }
@@ -87,9 +116,15 @@ impl ChatView {
         self.sleep.timer = None;
         let busy = self.status() == Status::Running
             || self.sleep.background > 0
+            || self.sleep.waits()
             || self.transcript.subagents().running() > 0
             || self.transcript.pending_permission().is_some();
-        if busy || self.session.is_none() {
+        if self.session.is_none() {
+            return;
+        }
+        if busy {
+            // What keeps it awake may end with no word of it.
+            self.sync_sleep(true, cx);
             return;
         }
         // Dropping the session ends the process.

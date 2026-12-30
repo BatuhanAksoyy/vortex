@@ -40,6 +40,19 @@ fn the_settings_take_the_place_of_a_picker(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn a_picker_closes_when_another_command_runs(cx: &mut TestAppContext) {
+    let dir = project();
+    let (window, _) = open_workspace(cx, dir.path().to_path_buf());
+    let window = window.into();
+    for (opens, picker) in [("shift-p", "command-palette"), ("p", "quick-open")] {
+        press(cx, window, &primary(opens));
+        assert!(has(cx, window, picker));
+        press(cx, window, &primary("n"));
+        assert!(!has(cx, window, picker), "{picker} covers the new session");
+    }
+}
+
+#[gpui_kit::test]
 async fn quick_open_finds_a_file_made_since_the_last_look(cx: &mut TestAppContext) {
     let dir = project();
     let root = vortex_sys::canonical(dir.path()).expect("canonical root");

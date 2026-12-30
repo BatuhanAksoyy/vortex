@@ -30,7 +30,7 @@ mod usage;
 pub use agent_types::{AgentType, OwnTypes, TypeSource};
 pub use command::{PermissionMode, SessionCommand};
 pub use effort::{Effort, PromptTokens, SpentTokens};
-pub use event::{AgentEvent, Compaction, TurnOutcome};
+pub use event::{AgentEvent, Compaction, Scheduled, TurnOutcome};
 pub use features::{Boosts, Features, Refusals, Steering};
 pub use harness_settings::{FieldKind, HarnessField, HarnessSettings, scalars, set_at, value_at};
 pub use hooks::{Hook, HookEdit, HookEvent, HookScope, Hooks, StoredHook};

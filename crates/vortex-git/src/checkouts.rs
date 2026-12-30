@@ -92,6 +92,15 @@ pub fn kept_worktrees(project: &Path) -> anyhow::Result<Vec<(String, PathBuf)>> 
     Ok(kept.collect())
 }
 
+/// The top folder of the main checkout of the repository `folder` is in.
+///
+/// # Errors
+/// When `git` cannot run or `folder` is not in a repository.
+pub fn main_folder(folder: &Path) -> anyhow::Result<PathBuf> {
+    let common = common_dir(folder)?;
+    Ok(common.parent().map_or(common.clone(), Path::to_path_buf))
+}
+
 /// The git folder every worktree of `folder`'s repository shares.
 pub(crate) fn common_dir(folder: &Path) -> anyhow::Result<PathBuf> {
     let common = git(

@@ -18,6 +18,7 @@ mod one_shot;
 mod outgoing;
 mod picture;
 mod recap;
+mod schedule;
 mod session;
 pub mod settings_ask;
 mod sign_in;

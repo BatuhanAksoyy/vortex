@@ -103,6 +103,18 @@ mod replay {
         assert_eq!(ready.out[0]["params"]["value"], "opencode/other");
     }
 
+    #[test]
+    fn a_session_with_opencode_1_ends_with_what_is_needed() {
+        let mut translator = Translator::new(Start::default());
+        let begin = translator.begin();
+        let initialized = serde_json::json!({
+            "jsonrpc": "2.0", "id": begin["id"], "result": { "agentInfo": { "version": "1.19.6" } }
+        });
+        let step = translator.on_line(&initialized.to_string());
+        assert_eq!(step.out, Vec::<Value>::new());
+        assert!(step.exit.is_some_and(|why| why.contains("OpenCode 2")));
+    }
+
     /// What starting a session answers once `commands` were given before it.
     fn started_after(start: Start, commands: Vec<SessionCommand>) -> Step {
         let mut translator = Translator::new(start);

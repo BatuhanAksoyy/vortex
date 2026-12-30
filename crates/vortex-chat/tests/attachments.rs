@@ -66,6 +66,24 @@ mod attachments {
     }
 
     #[gpui_kit::test]
+    fn text_with_a_picture_of_it_is_pasted_as_text(cx: &mut TestAppContext) {
+        let harness = Harness::new(cx);
+        let image = Image::from_bytes(ImageFormat::Png, PNG.to_vec());
+        let cells = ClipboardString::new("one\ttwo".to_owned());
+        cx.write_to_clipboard(ClipboardItem {
+            entries: vec![ClipboardEntry::Image(image), ClipboardEntry::String(cells)],
+        });
+        harness.with_window(cx, |window, cx| window.click("chat-composer", cx));
+        harness.with_window(cx, |window, cx| window.press("secondary-v", cx));
+        harness.with_window(cx, |window, cx| window.press("enter", cx));
+        let sent = harness.commands();
+        assert!(
+            matches!(&*sent, [SessionCommand::Send(it)] if it.text == "one\ttwo" && it.pictures.is_empty()),
+            "{sent:?}"
+        );
+    }
+
+    #[gpui_kit::test]
     fn copied_files_go_by_name_and_need_no_text(cx: &mut TestAppContext) {
         let harness = Harness::new(cx);
         let file = PathBuf::from("/tmp/vortex-attach-test/notes.txt");

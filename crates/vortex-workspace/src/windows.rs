@@ -49,7 +49,7 @@ impl Global for OpenWindows {}
 
 /// What a window opens with.
 struct Opening {
-    folder: Option<PathBuf>,
+    start: Start,
     /// The key it is kept under.
     key: String,
     /// Where it was; `None` for a new one.
@@ -64,9 +64,9 @@ struct Quitting;
 impl Global for Quitting {}
 
 /// Opens the windows left at the last quit, each with its chats where it was;
-/// `folder`, if given, is opened in the first of them.
+/// what `start` asks for is opened in the first of them.
 pub fn open_first(
-    folder: Option<PathBuf>,
+    start: Start,
     accounts: Entity<Accounts>,
     data_dir: Option<PathBuf>,
     cx: &mut App,
@@ -94,7 +94,7 @@ pub fn open_first(
     let mut opened = false;
     for (key, place) in kept {
         let opening = Opening {
-            folder: None,
+            start: Start::default(),
             key,
             place,
             notes: None,
@@ -104,7 +104,7 @@ pub fn open_first(
     // Last, so it is the one in front.
     let (key, place) = first;
     let opening = Opening {
-        folder,
+        start,
         key,
         place,
         notes: notes.take(),
@@ -161,17 +161,27 @@ pub(crate) fn stop_hearing_starts(cx: &mut App) {
 
 fn show_start(start: Start, cx: &mut App) {
     let active = cx.try_global::<ActiveWorkspace>().map(|it| it.window);
+    let file = start.file.clone();
     let showing = start.folder.as_deref().and_then(|folder| {
         let open = &cx.try_global::<OpenWindows>()?.0;
         let shows = |workspace: &WeakEntity<Workspace>| {
             let workspace = workspace.upgrade();
-            workspace.is_some_and(|it| it.read(cx).shown_folder() == Some(folder))
+            let shown = workspace.as_ref().and_then(|it| it.read(cx).shown_folder());
+            // A file of what a window shows opens there, wherever the
+            // repository it is in begins.
+            let holds = |shown| file.as_ref().is_some_and(|file| file.starts_with(shown));
+            shown.is_some_and(|shown| shown == folder || holds(shown))
         };
-        let (window, _) = open.iter().find(|(_, workspace)| shows(workspace))?;
-        Some(*window)
+        open.iter().find(|(_, workspace)| shows(workspace)).cloned()
     });
-    let window = match (showing, start.folder) {
-        (None, Some(folder)) => return open_in_new(Some(folder), cx),
+    if let (Some(file), Some((window, workspace))) = (&file, &showing) {
+        let _ = window.update(cx, |_, window, cx| {
+            workspace.update(cx, |it, cx| it.open_absolute(file.clone(), window, cx))
+        });
+    }
+    let showing = showing.map(|(window, _)| window);
+    let window = match (showing, &start.folder) {
+        (None, Some(_)) => return open_in_new(start, cx),
         (showing, _) => showing.or_else(|| to_ask_in(active, cx)),
     };
     cx.activate(true);
@@ -182,17 +192,17 @@ fn show_start(start: Start, cx: &mut App) {
 
 /// Opens another window on the folders to choose from.
 pub fn open_another(cx: &mut App) {
-    open_in_new(None, cx);
+    open_in_new(Start::default(), cx);
 }
 
-fn open_in_new(folder: Option<PathBuf>, cx: &mut App) {
+fn open_in_new(start: Start, cx: &mut App) {
     let shared = cx.try_global::<Windows>();
     let data_dir = shared.and_then(|shared| shared.data_dir.clone());
     let key = data_dir.map_or_else(String::new, |dir| {
         KeptWindows::beside(&dir.join("layouts.json")).unused_key()
     });
     let opening = Opening {
-        folder,
+        start,
         key,
         place: None,
         notes: None,
@@ -208,7 +218,7 @@ fn open(opening: Opening, cx: &mut App) -> bool {
     let options = options(opening.place.as_ref(), cx);
     let programs = crate::programs::programs(cx);
     let Opening {
-        folder, key, notes, ..
+        start, key, notes, ..
     } = opening;
     let opened = gpui_kit::open_window(options, cx, move |window, cx| {
         let backends = backends(&programs);
@@ -235,12 +245,13 @@ fn open(opening: Opening, cx: &mut App) -> bool {
             });
         }
         cx.new(|cx| {
-            let mut workspace = Workspace::new(folder, backend, accounts, window, cx)
+            let mut workspace = Workspace::new(start.folder, backend, accounts, window, cx)
                 .offering(backends)
                 .showing_cli_version("claude", claude_version, window, cx)
                 .showing_cli_version("codex", codex_version, window, cx)
                 .showing_cli_version("opencode", opencode_version, window, cx)
-                .showing_cli_version("antigravity", antigravity_version, window, cx);
+                .showing_cli_version("antigravity", antigravity_version, window, cx)
+                .showing_file(start.file, window, cx);
             if let Some(home) = std::env::home_dir() {
                 workspace = workspace.chatting_by_default_in(home.join("Vortex"));
             }

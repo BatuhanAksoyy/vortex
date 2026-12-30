@@ -146,6 +146,9 @@ pub enum AgentEvent {
     /// How many tasks the agent runs in the background now, such as shell
     /// commands it left running; they end with its process.
     BackgroundTasks(usize),
+    /// What the agent set itself to do later, which its process keeps: it
+    /// does nothing of it once it ends.
+    Scheduled(Scheduled),
     /// The steps the agent wrote down for its work, as they stand now.
     Steps(Vec<Step>),
     /// The message the user is likely to send next, predicted after a turn
@@ -155,6 +158,17 @@ pub enum AgentEvent {
     Exited {
         error: Option<String>,
     },
+}
+
+/// How long an agent waits for what it set itself to do later.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Scheduled {
+    #[default]
+    Nothing,
+    /// The last of it is due then.
+    Until(SystemTime),
+    /// Again and again, until it is told to stop.
+    Repeating,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

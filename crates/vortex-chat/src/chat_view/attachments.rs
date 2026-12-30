@@ -149,10 +149,15 @@ impl ChatView {
     /// A paste of pictures or copied files attaches them, and so does a
     /// long text; `false` lets the box paste text as usual.
     pub(super) fn paste(&mut self, item: &ClipboardItem, cx: &mut Context<Self>) -> bool {
+        // Cells of a spreadsheet come with a picture of them.
+        let written = item.entries().iter().any(
+            |entry| matches!(entry, ClipboardEntry::String(text) if !text.text().trim().is_empty()),
+        );
         let mut pictures = Vec::new();
         let mut paths = Vec::new();
         for entry in item.entries() {
             match entry {
+                ClipboardEntry::Image(_) if written => {}
                 ClipboardEntry::Image(image) => pictures.push(Attachment::Picture {
                     name: "Pasted image".into(),
                     picture: Picture {

@@ -81,6 +81,7 @@ impl ChatView {
                     // A new process says its own version; until then the last
                     // one's, maybe another harness's, would count as behind.
                     self.cli.version = None;
+                    self.sleep.process_started();
                     self.session = Some(session);
                 }
                 Err(error) => {
@@ -278,6 +279,7 @@ impl ChatView {
     /// What the chat keeps of an event beside its transcript.
     fn note(&mut self, event: &AgentEvent, exited: bool, cx: &mut Context<Self>) {
         self.follow_session(event, cx);
+        self.tell_edit(event, cx);
         if !exited {
             self.settle();
         }

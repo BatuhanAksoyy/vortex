@@ -11,7 +11,9 @@ use vortex_agent::{
 use crate::{
     Agent,
     client::{self, write},
-    config, history, providers,
+    config, history,
+    install::is_too_old,
+    providers,
     translate::{Start, Step, Translator},
     usage,
 };
@@ -212,9 +214,9 @@ async fn drive(
         instructions: _instructions,
         program,
     } = launch;
-    let title = translator.start.agent.title();
+    let agent = translator.start.agent;
     let (usage_asks, usage_rx) = async_channel::unbounded();
-    let reads_usage = translator.start.agent == Agent::Antigravity;
+    let reads_usage = agent == Agent::Antigravity;
     let (Some(mut stdin), Some(stdout), Some(stderr)) =
         (child.stdin.take(), child.stdout.take(), child.stderr.take())
     else {
@@ -263,7 +265,7 @@ async fn drive(
     let error = match refused {
         Some(error) => Some(error),
         None if left => None,
-        None => exit_error(&mut child, title, &stderr_tail).await,
+        None => exit_error(&mut child, (agent, &program), &stderr_tail).await,
     };
     let _ = events.send(AgentEvent::Exited { error }).await;
 }
@@ -323,7 +325,11 @@ async fn read_tail(stderr: async_process::ChildStderr) -> String {
 }
 
 /// `None` for a clean exit.
-async fn exit_error(child: &mut Child, title: &str, stderr_tail: &str) -> Option<String> {
+async fn exit_error(
+    child: &mut Child,
+    (agent, program): (Agent, &Path),
+    stderr_tail: &str,
+) -> Option<String> {
     let status = match child.status().await {
         Ok(status) => status,
         Err(error) => return Some(format!("cannot read exit status: {error}")),
@@ -331,8 +337,11 @@ async fn exit_error(child: &mut Child, title: &str, stderr_tail: &str) -> Option
     if status.success() {
         return None;
     }
-    if stderr_tail.is_empty() {
-        Some(format!("{title} exited with {status}"))
+    if let Some(why) = is_too_old(agent, program).await {
+        // What it says is about the settings Vortex handed it.
+        Some(why)
+    } else if stderr_tail.is_empty() {
+        Some(format!("{} exited with {status}", agent.title()))
     } else {
         Some(stderr_tail.to_owned())
     }

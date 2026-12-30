@@ -1,12 +1,16 @@
 //! Files shown as what they are rather than as text: pictures, and Markdown
 //! rendered beside its source.
 
-use std::path::{Path, PathBuf};
+use std::{
+    collections::HashMap,
+    path::{Path, PathBuf},
+    sync::Arc,
+};
 
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    App, Context, Entity, ImageSource, ScrollHandle, SharedString, SharedUri, TestSupportExt,
-    Window,
+    App, Context, Entity, Image, ImageFormat, ImageSource, ScrollHandle, SharedString, SharedUri,
+    Subscription, TestSupportExt, Window,
     component::{
         ActiveTheme as _,
         diff::DiffState,
@@ -14,7 +18,7 @@ use gpui_kit::{
     },
     div, retain_all,
 };
-use vortex_chat::{LinkTarget, link_target};
+use vortex_chat::{LinkTarget, decoded, link_target};
 
 use super::{
     OpenLink,
@@ -94,32 +98,54 @@ impl Document {
         }
     }
 
+    /// Shows a Markdown file as it reads, at `heading` if one is named.
+    pub(super) fn preview_at(&mut self, heading: Option<&str>, cx: &mut Context<Self>) {
+        self.set_preview(true, cx);
+        if let Some(heading) = heading {
+            self.go_to_heading(heading, cx);
+        }
+    }
+
     /// Scrolls to the heading a link such as `#next-steps` names.
-    fn go_to_heading(&self, anchor: &str, cx: &mut Context<Self>) {
+    pub(super) fn go_to_heading(&mut self, anchor: &str, cx: &mut Context<Self>) {
+        self.rendered.sought = None;
         let text = self.text(cx).to_string();
         let Some(heading) = heading(&text, anchor) else {
             return;
         };
-        self.rendered.state.update(cx, |rendered, cx| {
-            let shown = rendered.rendered_text().range_for_source(heading);
-            if let Some(shown) = shown
-                && let Err(error) = rendered.reveal_range(shown, cx)
-            {
+        let read = self.rendered.state.update(cx, |rendered, cx| {
+            let shown = rendered.rendered_text().range_for_source(heading)?;
+            if let Err(error) = rendered.reveal_range(shown, cx) {
                 log::warn!("cannot go to a heading: {error}");
             }
+            Some(())
         });
+        if read.is_none() {
+            // A long text is still being read when it is first shown.
+            let anchor = anchor.to_owned();
+            let again = cx.observe(&self.rendered.state, move |this, _, cx| {
+                this.go_to_heading(&anchor, cx);
+            });
+            self.rendered.sought = Some(again);
+        }
     }
 
-    fn follow_link(&self, target: &str, cx: &mut Context<Self>) {
+    fn follow_link(&mut self, target: &str, cx: &mut Context<Self>) {
         if let Some(anchor) = target.strip_prefix('#') {
-            self.go_to_heading(anchor, cx);
+            self.go_to_heading(&decoded(anchor), cx);
             return;
         }
         match link_target(target) {
             LinkTarget::File(file) => {
                 let folder = self.path().and_then(Path::parent);
                 let (path, line) = file.under(folder.unwrap_or(Path::new("")));
-                cx.emit(OpenLink { path, line });
+                let path = from_repository(&path, folder).unwrap_or(path);
+                let heading = file.heading().map(str::to_owned);
+                cx.emit(OpenLink {
+                    path,
+                    line,
+                    heading,
+                });
             }
             LinkTarget::Web => cx.open_url(target),
             LinkTarget::Nothing => {}
@@ -129,15 +155,28 @@ impl Document {
 
 /// Where the words of the heading `anchor` names are in `text`.
 fn heading(text: &str, anchor: &str) -> Option<std::ops::Range<usize>> {
+    let anchor = anchor.to_lowercase();
     let mut at = 0;
     let mut fenced = false;
+    let mut names: HashMap<String, usize> = HashMap::new();
     for line in text.split_inclusive('\n') {
         let start = at;
         at += line.len();
         let trimmed = line.trim();
         fenced ^= trimmed.starts_with("```") || trimmed.starts_with("~~~");
         let words = trimmed.trim_start_matches('#').trim();
-        if !fenced && trimmed.starts_with('#') && slug(words) == anchor.to_lowercase() {
+        if fenced || !trimmed.starts_with('#') {
+            continue;
+        }
+        let slug = slug(words);
+        let earlier = names.entry(slug.clone()).or_default();
+        // The second of one name is `name-1`.
+        let name = match *earlier {
+            0 => slug,
+            earlier => format!("{slug}-{earlier}"),
+        };
+        *earlier += 1;
+        if name == anchor {
             let start = start + line.find(words)?;
             return Some(start..start + words.len());
         }
@@ -159,6 +198,8 @@ fn slug(words: &str) -> String {
 /// A Markdown file as it reads, and how far it is scrolled.
 pub(super) struct Rendered {
     pub state: Entity<TextViewState>,
+    /// Goes to a heading once the text is read.
+    sought: Option<Subscription>,
     scroll: ScrollHandle,
 }
 
@@ -166,6 +207,7 @@ impl Rendered {
     pub fn new(cx: &mut App) -> Self {
         Self {
             state: cx.new(|cx| TextViewState::markdown("", cx)),
+            sought: None,
             scroll: ScrollHandle::new(),
         }
     }
@@ -215,14 +257,54 @@ pub fn markdown(
 /// A web address as it is; a path relative to the Markdown file's folder.
 fn image_source(uri: &SharedUri, folder: Option<&Path>) -> ImageSource {
     let text = uri.to_string();
-    if text.contains("://") || text.starts_with("data:") {
-        return ImageSource::from(uri.clone());
+    let local = match link_target(&text) {
+        LinkTarget::File(file) => file,
+        LinkTarget::Web | LinkTarget::Nothing => return ImageSource::from(uri.clone()),
+    };
+    let (path, _) = local.under(folder.unwrap_or(Path::new("")));
+    if let Some(found) = picture(&path, folder) {
+        return ImageSource::from(found);
     }
-    let path = PathBuf::from(text.strip_prefix("file://").unwrap_or(&text));
-    match folder {
-        Some(folder) if path.is_relative() => ImageSource::from(folder.join(path)),
-        _ => ImageSource::from(path),
-    }
+    missing(&text)
+}
+
+/// The picture `path` leads to: with what GitHub's own addresses have after
+/// the name, such as `?raw=true`, left out.
+fn picture(path: &Path, folder: Option<&Path>) -> Option<PathBuf> {
+    let bare = path.to_str().and_then(|path| path.split_once('?'));
+    let bare = bare.map(|(path, _)| PathBuf::from(path));
+    let mut paths = std::iter::once(path.to_owned()).chain(bare);
+    paths.find_map(|path| {
+        let there = path.is_file().then(|| path.clone());
+        there.or_else(|| from_repository(&path, folder))
+    })
+}
+
+/// `path` as one from the top of the repository `folder` is in, which is
+/// where a `/` before it begins in Markdown, when something is there.
+fn from_repository(path: &Path, folder: Option<&Path>) -> Option<PathBuf> {
+    let inside = path.strip_prefix("/").ok().filter(|_| !path.exists())?;
+    let mut above = folder?.ancestors();
+    let top = above.find(|folder| folder.join(".git").exists())?;
+    let path = top.join(inside);
+    path.exists().then_some(path)
+}
+
+/// Says that a picture is not there, which would leave nothing otherwise.
+fn missing(name: &str) -> ImageSource {
+    let said = format!("Picture not found: {name}");
+    let width = said.chars().count() * 8 + 16;
+    let said = said
+        .replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;");
+    // A gray that is read on a light and on a dark background.
+    let drawn = format!(
+        "<svg xmlns='http://www.w3.org/2000/svg' width='{width}' height='24'>\
+         <text x='2' y='16' font-size='13' font-family='sans-serif' fill='#808080'>{said}</text></svg>"
+    );
+    let image = Image::from_bytes(ImageFormat::Svg, drawn.into_bytes());
+    ImageSource::from(Arc::new(image))
 }
 
 /// Says why a file shown with its unreadable bytes replaced takes no edits.
@@ -259,5 +341,32 @@ mod tests {
         let at = heading(text, "next-steps-v20").unwrap();
         assert_eq!(&text[at], "Next steps: v2.0!");
         assert_eq!(heading(text, "next-steps"), None, "in code");
+    }
+
+    #[test]
+    fn headings_of_one_name_are_told_apart_by_number() {
+        let text = "## Kullanım\n## Riskler\n## Kullanım\n";
+        assert_eq!(heading(text, "kullanım").unwrap().start, 3);
+        let second = heading(text, "kullanım-1").unwrap();
+        assert_eq!(second.start, text.rfind("Kullanım").unwrap());
+        assert_eq!(heading(text, "kullanım-2"), None);
+    }
+
+    #[test]
+    fn pictures_are_found_as_github_finds_them() {
+        let dir = tempfile::tempdir().unwrap();
+        let docs = dir.path().join("docs");
+        std::fs::create_dir_all(dir.path().join(".git")).unwrap();
+        std::fs::create_dir_all(&docs).unwrap();
+        let file = docs.join("a b.png");
+        std::fs::write(&file, "").unwrap();
+        let found = |uri: &str| match link_target(uri) {
+            LinkTarget::File(link) => picture(&link.under(&docs).0, Some(&docs)),
+            _ => None,
+        };
+        for uri in ["a%20b.png", "a b.png?raw=true", "/docs/a%20b.png"] {
+            assert_eq!(found(uri).as_ref(), Some(&file), "{uri}");
+        }
+        assert_eq!(found("/a%20b.png"), None);
     }
 }

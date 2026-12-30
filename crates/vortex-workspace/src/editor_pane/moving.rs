@@ -44,11 +44,12 @@ impl EditorPane {
     ) {
         let subscriptions = [
             cx.observe(&document, |_, _, cx| cx.notify()),
-            cx.subscribe(&document, |_, _, saved: &Saved, cx| cx.emit(*saved)),
+            cx.subscribe(&document, |_, _, saved: &Saved, cx| cx.emit(saved.clone())),
             cx.subscribe_in(&document, window, |this, _, link: &OpenLink, window, cx| {
                 // As it was linked to: from what is read to what is read.
                 let request = Request {
                     preview: link.line.is_none(),
+                    heading: link.heading.clone(),
                     ..Request::at(link.path.clone(), link.line)
                 };
                 this.open(request, window, cx);

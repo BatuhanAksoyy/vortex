@@ -37,6 +37,15 @@ impl Workspace {
             crate::windows::show_conversation(other, session.id.clone(), cx);
             return;
         }
+        if let Some(folder) = worktree {
+            let (session, there) = (session.clone(), folder.to_path_buf());
+            let open = move |this: &mut Self, window: &mut Window, cx: &mut Context<Self>| {
+                this.open_conversation(&session, Some(&there), window, cx);
+            };
+            if self.back_in_worktree(folder, open, window, cx) {
+                return;
+            }
+        }
         let project = match worktree {
             Some(folder) => self.project_at(folder, window, cx),
             None => panel.read(cx).project().clone(),
