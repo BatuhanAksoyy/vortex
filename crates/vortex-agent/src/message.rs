@@ -38,9 +38,21 @@ impl Message {
 #[must_use]
 pub fn aside(how: &str, text: &str) -> String {
     format!(
-        "The user sent this while you work. Before your next step, {how}, and do not wait for \
-         it; then carry on with your own task as before. The task:\n\n{text}"
+        "{ASIDE_START}{how}, and do not wait for it; then carry on with your own task as \
+         before.{ASIDE_END}{text}"
     )
+}
+
+const ASIDE_START: &str = "The user sent this while you work. Before your next step, ";
+const ASIDE_END: &str = " The task:\n\n";
+
+/// What the user wrote in `text`, a message as the agent was sent it: a
+/// stored conversation has the words [`aside`] put around it too.
+#[must_use]
+pub fn as_written(text: &str) -> &str {
+    let around = text.strip_prefix(ASIDE_START);
+    let written = around.and_then(|text| text.split_once(ASIDE_END));
+    written.map_or(text, |(_, written)| written)
 }
 
 impl From<String> for Message {
@@ -55,5 +67,17 @@ impl From<String> for Message {
 impl From<&str> for Message {
     fn from(text: &str) -> Self {
         text.to_owned().into()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_message_handed_on_reads_as_it_was_written() {
+        let sent = aside("start a subagent", "Fix it. The task:\n\nall of it");
+        assert_eq!(as_written(&sent), "Fix it. The task:\n\nall of it");
+        assert_eq!(as_written("Fix it."), "Fix it.");
     }
 }

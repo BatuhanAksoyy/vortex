@@ -8,7 +8,7 @@ usage: capture.py <case> <out.jsonl>
         | running | attach | followup | models | suggestion | thinking | recap
         | nested | stop | background | compact | advisor | queued | aside
         | chrome | trouble | tasks | todos | mcp
-        | types | refusal | parallel
+        | types | refusal | parallel | steered
         | signed_out
 
 "background" has the model start a short shell command in the background and
@@ -124,6 +124,10 @@ stop twice, so the CLI has another model answer from then on.
 another text in one reply. The picture takes the CLI longest, so the results
 come back in an order of their own. It keeps its session and copies it beside the output as
 `<out>-session.jsonl`.
+"steered" talks to the same stand-in, whose model runs a short shell command;
+while it runs, two messages are sent as Vortex sends one that joins the turn,
+the second with a picture. It keeps its session and copies it as "parallel"
+does.
 "tasks" talks to the same stand-in, whose model writes its steps down with
 TaskCreate, ticks them off with TaskUpdate and drops the last one. "todos" does
 it with TodoWrite, which the CLI offers in place of the task tools when told so.
@@ -171,6 +175,7 @@ PROMPTS = {
     "trouble": "Reply with the single word ok.",
     "refusal": "Add an offline queue.",
     "parallel": "What is in the notes?",
+    "steered": "Add an offline queue.",
     "tasks": "Add an offline queue.",
     "todos": "Add an offline queue.",
     "plan": "Plan how to create the file vortex-plan.txt containing the word hi. Keep the plan to one sentence and present it right away without exploring, then carry it out.",
@@ -265,7 +270,7 @@ if case == "signed_out":
     env = {"PATH": env["PATH"], "HOME": os.path.abspath("home")}
 if case == "login":
     env["CLAUDE_SECURESTORAGE_CONFIG_DIR"] = os.path.abspath("credentials")
-STAND_IN = ("trouble", "tasks", "todos", "mcp", "types", "refusal", "parallel")
+STAND_IN = ("trouble", "tasks", "todos", "mcp", "types", "refusal", "parallel", "steered")
 if case in STAND_IN:
     import stand_in
     refused = {"status": 401, "type": "authentication_error", "message": "invalid x-api-key"}
@@ -293,6 +298,7 @@ if case in STAND_IN:
         "refusal": [{"refused": "I will"}, {"refused": "I will"}, "Done."],
         "parallel": [[("Read", {"file_path": os.path.abspath(name)})
                       for name in ("one.txt", "picture.png", "two.txt")], "A lantern each."],
+        "steered": [[("Bash", {"command": "perl -e 'sleep 3'", "description": "Waits"})], "Both done."],
         "todos": [todos("in_progress", "pending"), todos("completed", "in_progress"),
                   todos("completed", "completed"), "done"],
     }
@@ -427,7 +433,7 @@ if case == "running":
     sys.exit(0)
 resumed = first_session() if case == "resume" else None
 proc = subprocess.Popen(
-    BASE + ([] if case in ("edit", "followup", "recap", "nested", "parallel") else ["--no-session-persistence"])
+    BASE + ([] if case in ("edit", "followup", "recap", "nested", "parallel", "steered") else ["--no-session-persistence"])
     + (["--permission-mode", "plan"] if case == "plan" else [])
     + (["--forward-subagent-text"] if case in ("subagent", "followup", "nested", "stop") else [])
     + (["--prompt-suggestions"] if case == "suggestion" else [])
@@ -559,7 +565,7 @@ for line in proc.stdout:
     if kind == "control_request" and msg["request"].get("subtype") == "can_use_tool":
         req = msg["request"]
         if case in ("allow", "edit", "plan", "subagent", "attach", "followup", "nested", "stop",
-                    "background", "queued", "aside", "chrome"):
+                    "background", "queued", "aside", "chrome", "steered"):
             response = {"behavior": "allow", "updatedInput": req["input"]}
         elif case == "questions":
             answers = {}
@@ -589,6 +595,13 @@ for line in proc.stdout:
         send({"type": "user", "message": {"role": "user",
               "content": QUEUED if case == "queued" else ASIDE},
               "parent_tool_use_id": None, "session_id": ""})
+    if case == "steered" and kind == "control_request" and not followed_up:
+        followed_up = True
+        square = base64.b64encode(square_png((255, 0, 0))).decode()
+        picture = {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": square}}
+        for content in ("Also update the README.", [picture, {"type": "text", "text": "In this red."}]):
+            send({"type": "user", "message": {"role": "user", "content": content},
+                  "parent_tool_use_id": None, "session_id": ""})
     if case == "stop":
         if msg.get("subtype") == "task_started" and msg.get("task_type") == "local_agent":
             stopped_task = msg["task_id"]
@@ -749,6 +762,6 @@ def copy_session():
     print(f"no session file for {session_id}")
 
 
-if case in ("edit", "followup", "recap", "nested", "parallel"):
+if case in ("edit", "followup", "recap", "nested", "parallel", "steered"):
     copy_session()
 print(case, "exit", proc.returncode, "lines", sum(1 for _ in open(out_path)))

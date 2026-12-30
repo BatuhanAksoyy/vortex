@@ -39,6 +39,7 @@ impl ChatView {
         let own = agent == self.backend.name();
         if own && !AgentSetup::is_missing(agent, cx) && self.session.is_none() {
             self.warm_session(window, cx);
+            self.read_unread(window, cx);
         }
         cx.notify();
     }

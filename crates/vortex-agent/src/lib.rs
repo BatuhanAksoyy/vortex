@@ -36,7 +36,7 @@ pub use harness_settings::{FieldKind, HarnessField, HarnessSettings, scalars, se
 pub use hooks::{Hook, HookEdit, HookEvent, HookScope, Hooks, StoredHook};
 pub use install::{Cli, Install, Method, is_newer, parse_version};
 pub use mcp::{McpChange, McpServer, McpStatus};
-pub use message::{Message, Picture, aside};
+pub use message::{Message, Picture, as_written, aside};
 pub use one_shot::OneShot;
 pub use past::{Deletion, FoundSession, Lifespan, PastMessage, PastSession, snippet};
 pub use permission::{

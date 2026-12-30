@@ -7,7 +7,7 @@ use gpui_kit::prelude::*;
 use gpui_kit::{Context, Window};
 use vortex_agent::{AgentEvent, Boosts, Effort, SessionCommand, SessionSpec, ToolServer};
 
-use super::{ChatView, LiveSession};
+use super::{ChatView, LiveSession, history::Said};
 use crate::agent_state::AgentState;
 
 /// How long after a limit's reset time it is lifted: what waits for it is
@@ -106,6 +106,10 @@ impl ChatView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> anyhow::Result<LiveSession> {
+        let resumed = self
+            .conversation
+            .as_ref()
+            .filter(|it| it.said != Said::Nothing);
         let session = self.backend.spawn(SessionSpec {
             cwd: self.cwd.clone(),
             env: self
@@ -120,8 +124,8 @@ impl ChatView {
                 self.agent.start_effort()
             },
             boosts: self.agent.boosts,
-            resume: self.conversation.as_ref().map(|stored| stored.id.clone()),
-            fork: self.conversation.as_ref().is_some_and(|stored| stored.fork),
+            resume: resumed.map(|conversation| conversation.id.clone()),
+            fork: resumed.is_some_and(|conversation| conversation.fork),
             tools: self.agent.tools.clone(),
             handoff: self.handoff.clone(),
         })?;
@@ -153,17 +157,10 @@ impl ChatView {
                 ..
             } => {
                 self.cli.version.clone_from(cli_version);
-                // The conversation holds it from here on.
-                self.handoff = None;
                 // A copy of a conversation keeps its name until listed.
-                let before = self.conversation.take();
-                let stored = before.as_ref().is_some_and(|it| it.stored);
-                self.conversation = Some(super::Conversation {
-                    id: session_id.clone(),
-                    fork: false,
-                    title: before.and_then(|it| it.title),
-                    stored,
-                });
+                let conversation = self.conversation.get_or_insert_default();
+                conversation.id.clone_from(session_id);
+                conversation.fork = false;
             }
             AgentEvent::TurnEnded(outcome) => {
                 let completed = *outcome == vortex_agent::TurnOutcome::Completed;
@@ -258,12 +255,15 @@ impl ChatView {
         let Some(event) = self.hold_warning(event, cx) else {
             return;
         };
+        let exited = matches!(event, AgentEvent::Exited { .. });
         self.follow_session(&event, cx);
+        if !exited {
+            self.settle();
+        }
         self.keep_note(&event);
         self.start_timers(&event, cx);
         self.update_skills(&event, cx);
         self.update_hooks(&event, cx);
-        let exited = matches!(event, AgentEvent::Exited { .. });
         let sleep = super::sleep::Signal::of(&event);
         let turn_ended = matches!(event, AgentEvent::TurnEnded(_));
         let turn_ran = self.status() == crate::transcript::Status::Running;

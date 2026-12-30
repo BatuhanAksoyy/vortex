@@ -14,7 +14,7 @@ mod typed;
 
 use std::{
     fs::File,
-    io::{Read as _, Seek as _, SeekFrom},
+    io::{BufRead as _, BufReader, Read as _, Seek as _, SeekFrom},
     path::{Path, PathBuf},
     time::SystemTime,
 };
@@ -36,6 +36,8 @@ const PEEK_BYTES: u64 = 64 * 1024;
 /// The CLI cuts longer directory names and appends a hash of the path.
 const MAX_DIR_NAME: usize = 200;
 const MAX_TITLE_CHARS: usize = 200;
+/// Names a conversation of pictures alone.
+const UNTITLED: &str = "Untitled";
 
 /// Where the CLI keeps its state.
 #[must_use]
@@ -142,7 +144,7 @@ fn stored<'a>(dirs: &'a [PathBuf], id: &str) -> anyhow::Result<(&'a Path, String
 fn listed(path: &Path) -> Option<PastSession> {
     let id = path.file_name()?.to_str()?.strip_suffix(".jsonl")?;
     let (head, tail, modified) = peek(path).ok()?;
-    let title = title(&head, &tail)?;
+    let title = title(&head, &tail).or_else(|| opening(path))?;
     Some(PastSession {
         id: id.to_owned(),
         title,
@@ -188,6 +190,27 @@ fn title(head: &str, tail: &str) -> Option<String> {
         .or_else(|| first_string(tail, "ai-title", "aiTitle"))
         .or_else(|| first_prompt(head))?;
     Some(shorten(&title)).filter(|title| !title.is_empty())
+}
+
+/// The first prompt of a conversation that starts with a message too long for
+/// the part the list reads, as one with a picture is.
+fn opening(path: &Path) -> Option<String> {
+    let mut has_picture = false;
+    let lines = BufReader::new(File::open(path).ok()?).lines();
+    for line in lines.map_while(Result::ok) {
+        let Ok(line) = serde_json::from_str::<Value>(&line) else {
+            continue;
+        };
+        if line.get("isSidechain") == Some(&Value::Bool(true)) {
+            return None;
+        }
+        let prompt = messages::user_prompt(&line).map(|prompt| shorten(&prompt));
+        if let Some(prompt) = prompt.filter(|prompt| !prompt.is_empty()) {
+            return Some(prompt);
+        }
+        has_picture |= messages::has_picture(&line);
+    }
+    has_picture.then(|| UNTITLED.to_owned())
 }
 
 /// When the last message was written. Not the file's modified time: a
@@ -248,5 +271,7 @@ fn shorten(text: &str) -> String {
 mod edit_tests;
 #[cfg(test)]
 mod nested_tests;
+#[cfg(test)]
+mod steered_tests;
 #[cfg(test)]
 mod tests;

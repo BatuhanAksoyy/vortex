@@ -13,7 +13,9 @@ mod layouts {
     use vortex_accounts::{Account, Accounts};
     use vortex_agent::{Effort, PermissionMode};
 
-    use super::common::{Stored, chats, click, labels, no_accounts, open_in, pick, spawned};
+    use super::common::{
+        Stored, chats, click, labels, no_accounts, open_in, open_with, pick, spawned,
+    };
 
     mod sign_ins;
 
@@ -107,6 +109,84 @@ mod layouts {
         );
         assert_eq!(resumed(&backend), ["s-old"]);
         assert!(labels(cx, window, "Plan the release") > 0, "shown");
+    }
+
+    /// Another harness, whose CLI may be gone for a while.
+    struct Away(std::rc::Rc<std::cell::Cell<bool>>);
+
+    impl vortex_agent::AgentBackend for Away {
+        fn name(&self) -> &'static str {
+            "opencode"
+        }
+
+        fn spawn(&self, _: vortex_agent::SessionSpec) -> anyhow::Result<vortex_agent::Session> {
+            Err(std::io::Error::from(std::io::ErrorKind::NotFound).into())
+        }
+
+        fn sign_in(&self, _: Vec<(String, String)>) -> anyhow::Result<vortex_agent::SignIn> {
+            anyhow::bail!("no sign-in in this test")
+        }
+
+        fn past_sessions(
+            &self,
+            _: &std::path::Path,
+        ) -> vortex_agent::Pending<Vec<vortex_agent::PastSession>> {
+            let gone = || std::io::Error::from(std::io::ErrorKind::NotFound);
+            let listed = (!self.0.get()).then(Vec::new).ok_or_else(gone);
+            Box::pin(async move { Ok(listed?) })
+        }
+
+        fn past_messages(
+            &self,
+            _: &std::path::Path,
+            _: &str,
+        ) -> vortex_agent::Pending<Vec<vortex_agent::PastMessage>> {
+            Box::pin(async { Err(std::io::Error::from(std::io::ErrorKind::NotFound).into()) })
+        }
+    }
+
+    #[gpui_kit::test]
+    fn tabs_of_an_agent_that_is_gone_for_a_while_stay(cx: &mut TestAppContext) {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let layouts = dir.path().join("layouts.json");
+        let root = env!("CARGO_MANIFEST_DIR");
+        let kept = serde_json::json!({
+            root: {
+                "kind": "tabs",
+                "active": 1,
+                "chats": [
+                    {"session": "s-old", "agent": "claude"},
+                    {"session": "o-one", "agent": "opencode"},
+                ],
+            }
+        });
+        std::fs::write(&layouts, kept.to_string()).expect("write layouts");
+        let away = std::rc::Rc::new(std::cell::Cell::new(true));
+        let start = |cx: &mut TestAppContext| {
+            let claude = std::rc::Rc::new(Stored::default());
+            let other = std::rc::Rc::new(Away(away.clone()));
+            let offered = vortex_chat::Backends::new(claude.clone(), vec![other]);
+            let layouts = layouts.clone();
+            open_with(
+                cx,
+                (*claude).clone(),
+                no_accounts(),
+                Some(root.into()),
+                move |workspace| workspace.offering(offered).keeping_layouts_in(layouts),
+            )
+        };
+        let sessions = || {
+            let text = std::fs::read_to_string(dir.path().join("layouts.json")).expect("read");
+            ["s-old", "o-one"].map(|id| text.contains(id))
+        };
+        let window = start(cx);
+        assert_eq!(sessions(), [true, true], "kept for the next start");
+        let says = "Cannot open the session: entity not found";
+        assert!(labels(cx, window, says) > 0, "it says why it is empty");
+        // Its CLI is back and says that the conversation is gone.
+        away.set(false);
+        start(cx);
+        assert_eq!(sessions(), [true, false]);
     }
 
     /// Two added accounts kept in `dir`, and their ids.

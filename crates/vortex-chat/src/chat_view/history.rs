@@ -76,6 +76,19 @@ pub enum ChatEvent {
 
 impl EventEmitter<ChatEvent> for ChatView {}
 
+/// Whether something was said in a conversation. Codex starts one before
+/// the first message, and has nothing to resume until then.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) enum Said {
+    #[default]
+    Nothing,
+    /// Since the chat started it.
+    Here,
+    /// Before: it was opened from the agent's store.
+    Before,
+}
+
+#[derive(Default)]
 pub(super) struct Conversation {
     /// The id the agent stores it under, as it last reported it.
     pub id: String,
@@ -85,10 +98,10 @@ pub(super) struct Conversation {
     /// The name the conversations page lists it under, which the CLI keeps
     /// up to date, so the chat shows the same name.
     pub title: Option<String>,
-    /// Opened from the agent's store, so something was said in it. Codex
-    /// starts a conversation before the first message; one with nothing
-    /// said yet leaves the chat blank.
-    pub stored: bool,
+    pub said: Said,
+    /// Its messages could not be read, so what the chat shows is not all of
+    /// it; they are read again once the agent's CLI is there.
+    pub unread: bool,
 }
 
 impl ChatView {
@@ -97,6 +110,20 @@ impl ChatView {
     #[must_use]
     pub fn session_id(&self) -> Option<&str> {
         self.conversation.as_ref().map(|stored| stored.id.as_str())
+    }
+
+    /// The agent works on a message, so it keeps the conversation from here
+    /// on, with what it was told as it started.
+    pub(super) fn settle(&mut self) {
+        if self.status() != Status::Running {
+            return;
+        }
+        if let Some(conversation) = &mut self.conversation {
+            if conversation.said == Said::Nothing {
+                conversation.said = Said::Here;
+            }
+            self.handoff = None;
+        }
     }
 
     /// The folder the agent works in.
@@ -109,7 +136,8 @@ impl ChatView {
     /// another folder or harness.
     #[must_use]
     pub fn is_blank(&self) -> bool {
-        let stored = self.conversation.as_ref().is_some_and(|it| it.stored);
+        let conversation = self.conversation.as_ref();
+        let stored = conversation.is_some_and(|it| it.said == Said::Before);
         !stored && self.transcript.len() == 0
     }
 
@@ -254,7 +282,8 @@ impl ChatView {
             id: id.to_owned(),
             fork: open_elsewhere,
             title: None,
-            stored: true,
+            said: Said::Before,
+            unread: false,
         });
         self.transcript = Transcript::default();
         self.geometry.clear();
@@ -264,21 +293,7 @@ impl ChatView {
         self.recap = super::recap::RecapWatch::default();
         self.scroller
             .update(cx, |scroller, cx| scroller.reset(1, cx));
-        let load = self.backend.past_messages(&self.cwd, id);
-        let kept = self.kept_notes(id, cx);
-        self.history_load = Some(cx.spawn_in(window, async move |this, cx| {
-            let messages = cx.background_spawn(load).await;
-            let kept = kept.await;
-            let _ = this.update_in(cx, |this, window, cx| match messages {
-                Ok(messages) => this.show_history(messages, &kept, window, cx),
-                Err(error) => {
-                    let change = this
-                        .transcript
-                        .push_error(format!("Cannot open the session: {error:#}"));
-                    this.apply_change(change, cx);
-                }
-            });
-        }));
+        self.read_history(id, window, cx);
         self.restore_draft(id, window, cx);
         self.sync_prompt(window, cx);
         self.sync_spinner(cx);
@@ -287,6 +302,44 @@ impl ChatView {
         }
         cx.emit(ChatEvent::SessionChanged);
         cx.notify();
+    }
+
+    fn read_history(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let load = self.backend.past_messages(&self.cwd, id);
+        let kept = self.kept_notes(id, cx);
+        self.history_load = Some(cx.spawn_in(window, async move |this, cx| {
+            let messages = cx.background_spawn(load).await;
+            let kept = kept.await;
+            let _ = this.update_in(cx, |this, window, cx| match messages {
+                Ok(messages) => this.show_history(messages, &kept, window, cx),
+                Err(error) => {
+                    // What is added to them from now on is written with them.
+                    this.kept.restore(&kept.0, &kept.1);
+                    this.set_unread(true);
+                    let change = this
+                        .transcript
+                        .push_error(format!("Cannot open the session: {error:#}"));
+                    this.apply_change(change, cx);
+                }
+            });
+        }));
+    }
+
+    fn set_unread(&mut self, unread: bool) {
+        if let Some(conversation) = &mut self.conversation {
+            conversation.unread = unread;
+        }
+    }
+
+    /// Reads the messages again that could not be read before.
+    pub(super) fn read_unread(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let unread = self.conversation.as_ref().filter(|it| it.unread);
+        let Some(id) = unread.map(|conversation| conversation.id.clone()) else {
+            return;
+        };
+        if self.status() != Status::Running {
+            self.read_history(&id, window, cx);
+        }
     }
 
     /// Keeps what the chat shows that the agent does not store in `dir`,
@@ -311,6 +364,7 @@ impl ChatView {
         cx: &mut Context<Self>,
     ) {
         self.kept.restore(id, kept);
+        self.set_unread(false);
         let steps = messages.iter().rev().find_map(|message| match message {
             PastMessage::Agent(event @ AgentEvent::Steps(_)) => Some(event.clone()),
             _ => None,

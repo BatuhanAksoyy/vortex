@@ -47,15 +47,38 @@ enum Stored {
     Other,
 }
 
-/// A note the CLI adds to the conversation. A message that arrived while a
-/// turn ran is stored as a queued command, which is how a subagent's report
-/// is often stored.
+/// A note the CLI adds to the conversation. What reached the model while a
+/// turn ran is stored as a queued command: a message of the user's, or a
+/// subagent's report.
 #[derive(Deserialize)]
-struct Attachment {
-    #[serde(rename = "type")]
-    kind: String,
-    #[serde(default)]
-    prompt: Value,
+#[serde(tag = "type", rename_all = "snake_case")]
+enum Attachment {
+    #[serde(rename_all = "camelCase")]
+    QueuedCommand {
+        prompt: UserContent,
+        /// `prompt` for a message; older versions wrote none.
+        command_mode: Option<String>,
+        #[serde(default)]
+        is_meta: bool,
+    },
+    #[serde(other)]
+    Other,
+}
+
+impl Attachment {
+    /// The message of the user's, or the report, that it holds.
+    fn said(self) -> Option<UserContent> {
+        let Self::QueuedCommand {
+            prompt,
+            command_mode,
+            is_meta: false,
+        } = self
+        else {
+            return None;
+        };
+        let is_message = command_mode.is_none_or(|mode| mode == "prompt");
+        (is_message || prompt.is_report()).then_some(prompt)
+    }
 }
 
 #[derive(Deserialize)]
@@ -68,6 +91,23 @@ struct UserMessage {
 enum UserContent {
     Text(String),
     Blocks(Vec<UserBlock>),
+}
+
+impl UserContent {
+    fn is_report(&self) -> bool {
+        matches!(self, Self::Text(text) if text.starts_with("<task-notification>"))
+    }
+
+    /// The first text in it.
+    fn text(self) -> Option<String> {
+        match self {
+            Self::Text(text) => Some(text),
+            Self::Blocks(blocks) => blocks.into_iter().find_map(|block| match block {
+                UserBlock::Text { text } => Some(text),
+                _ => None,
+            }),
+        }
+    }
 }
 
 #[derive(Deserialize)]
@@ -135,25 +175,30 @@ pub fn messages(text: &str) -> Vec<PastMessage> {
 /// The text a user line shows in a list: `None` for a line the user did
 /// not type (tool results, the CLI's own notes, a compaction summary).
 pub fn user_prompt(line: &Value) -> Option<String> {
-    let Ok(Stored::User {
-        is_meta: false,
-        is_compact_summary: false,
-        message,
-        ..
-    }) = Stored::deserialize(line)
-    else {
-        return None;
-    };
-    let text = match message.content {
-        UserContent::Text(text) => text,
-        UserContent::Blocks(blocks) => blocks.into_iter().find_map(|block| match block {
-            UserBlock::Text { text } => Some(text),
-            _ => None,
-        })?,
-    };
-    match typed(&text)? {
+    match typed(&sent(line)?.text()?)? {
         PastMessage::User(message) => Some(message.text),
         PastMessage::Agent(_) => None,
+    }
+}
+
+/// Whether a line is a message of the user's that has a picture.
+pub fn has_picture(line: &Value) -> bool {
+    let is_picture = |block: &UserBlock| matches!(block, UserBlock::Image { .. });
+    matches!(sent(line), Some(UserContent::Blocks(blocks)) if blocks.iter().any(is_picture))
+}
+
+/// What a user line holds, or one that reached the model during a turn;
+/// `None` for the CLI's own.
+fn sent(line: &Value) -> Option<UserContent> {
+    match Stored::deserialize(line).ok()? {
+        Stored::User {
+            is_meta: false,
+            is_compact_summary: false,
+            message,
+            ..
+        } => Some(message.content),
+        Stored::Attachment { attachment } => attachment.said(),
+        _ => None,
     }
 }
 
@@ -193,9 +238,11 @@ fn conversation(lines: &[Value]) -> Vec<&Value> {
     places.into_iter().map(|at| &lines[at]).collect()
 }
 
-/// A message, or a note the CLI adds after the last one.
+/// A message, one that reached the model during a turn, or a note the CLI
+/// adds after the last one.
 fn ends_chain(line: &Value) -> bool {
-    is_main_message(line) || super::notes::is_note(line)
+    let is_queued = || line.pointer("/attachment/type") == Some(&Value::from("queued_command"));
+    is_main_message(line) || is_queued() || super::notes::is_note(line)
 }
 
 fn is_main_message(line: &Value) -> bool {
@@ -251,16 +298,10 @@ fn shown(line: Stored) -> Vec<PastMessage> {
             api_block_index,
             message,
         } => assistant_messages(&uuid, api_block_index, message),
-        Stored::Attachment { attachment } if attachment.kind == "queued_command" => attachment
-            .prompt
-            .as_str()
-            .filter(|prompt| prompt.starts_with("<task-notification>"))
-            .and_then(super::subagents::report)
-            .into_iter()
-            .collect(),
-        Stored::User { .. } | Stored::Attachment { .. } | Stored::System(_) | Stored::Other => {
-            Vec::new()
+        Stored::Attachment { attachment } => {
+            (attachment.said()).map_or_else(Vec::new, |content| user_messages(content, None))
         }
+        Stored::User { .. } | Stored::System(_) | Stored::Other => Vec::new(),
     }
 }
 

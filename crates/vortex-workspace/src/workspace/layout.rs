@@ -181,8 +181,8 @@ impl Workspace {
         Some((tabs.active_index(active), shown))
     }
 
-    /// What is left of a tab: nothing when its conversation was deleted or
-    /// another window shows it.
+    /// What is left of a tab: nothing when its conversation is known to be
+    /// deleted or another window shows it.
     fn kept_tab(
         &mut self,
         saved: &SavedChat,
@@ -201,10 +201,16 @@ impl Workspace {
         }
         let project = self.project_at(folder, window, cx);
         // A blank tab comes back blank.
-        let open_elsewhere = match session {
-            Some(id) => project.read(cx).sessions().read(cx).open_elsewhere(id)?,
-            None => false,
+        let Some(id) = session else {
+            return Some(Kept::There(project, false));
         };
+        let listed = project.read(cx).sessions().read(cx);
+        // Layouts kept before there were other agents name none.
+        let agent = saved.agent.as_deref().unwrap_or("claude");
+        // Its CLI may be back at the next start, so the tab stays and says
+        // what is wrong.
+        let unknown = (!listed.knows(agent)).then_some(false);
+        let open_elsewhere = listed.open_elsewhere(id).or(unknown)?;
         Some(Kept::There(project, open_elsewhere))
     }
 

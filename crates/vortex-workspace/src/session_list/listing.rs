@@ -13,9 +13,10 @@ pub type Listing = Pin<Box<dyn Future<Output = Listed> + Send>>;
 pub struct Listed {
     /// Most recently active first.
     pub sessions: Vec<PastSession>,
-    /// The harnesses whose conversations could not be read. One that is not
-    /// installed has none to miss.
+    /// The harnesses whose conversations could not be read.
     pub unread: Vec<&'static str>,
+    /// Those whose CLI was not found.
+    pub absent: Vec<&'static str>,
 }
 
 /// Every harness's conversations in `folder`; one that cannot list leaves
@@ -32,7 +33,7 @@ pub fn merged(backends: &Backends, folder: &Path) -> Listing {
         for (agent, listed) in futures::future::join_all(listings).await {
             match listed {
                 Ok(sessions) => all.sessions.extend(sessions),
-                Err(error) if vortex_chat::is_not_installed(&error) => {}
+                Err(error) if vortex_chat::is_not_installed(&error) => all.absent.push(agent),
                 Err(error) => {
                     log::warn!("cannot list the sessions of {agent}: {error:#}");
                     all.unread.push(agent);

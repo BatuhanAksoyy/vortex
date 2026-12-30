@@ -39,6 +39,9 @@ pub struct SessionList {
     loaded: bool,
     /// The harnesses whose conversations could not be read.
     unread: Vec<&'static str>,
+    /// Those whose CLI was not found. One that is not installed has none to
+    /// miss, so the list does not name it.
+    absent: Vec<&'static str>,
     load: Option<Task<()>>,
     names: SessionNames,
     archive: SessionArchive,
@@ -130,6 +133,12 @@ impl SessionList {
             .then(|| format!("{} sessions could not be read.", agents.join(" and ")))
     }
 
+    /// Whether `agent`'s conversations were read, so one of its that is not
+    /// listed is gone.
+    pub fn knows(&self, agent: &str) -> bool {
+        !self.unread.contains(&agent) && !self.absent.contains(&agent)
+    }
+
     /// Whether the conversation `id` is open in another process; `None`
     /// when it is not listed.
     pub fn open_elsewhere(&self, id: &str) -> Option<bool> {
@@ -153,6 +162,7 @@ impl SessionList {
         self.sessions = listed.sessions;
         self.names.apply(&mut self.sessions);
         self.unread = listed.unread;
+        self.absent = listed.absent;
         cx.emit(SessionListEvent::Loaded);
         cx.notify();
     }

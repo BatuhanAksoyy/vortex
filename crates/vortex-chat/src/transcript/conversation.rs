@@ -1,7 +1,7 @@
 //! What happens to the conversation as a whole: emptied, or compacted, which
 //! the agent's own transcript no longer shows, so a line says so.
 
-use vortex_agent::{AgentEvent, Compaction, PastMessage};
+use vortex_agent::{AgentEvent, Compaction, PastMessage, as_written};
 
 use super::{Change, Entry, Status, Tone, ToolResult, Transcript};
 use crate::agent_state::tokens;
@@ -43,7 +43,9 @@ impl Transcript {
         self.dating = Dating::Restoring(None);
         for message in messages {
             match message {
-                PastMessage::User(message) => {
+                PastMessage::User(mut message) => {
+                    let written = as_written(&message.text).to_owned();
+                    message.text = written;
                     self.push(Entry::User(message));
                 }
                 PastMessage::Agent(event) => {

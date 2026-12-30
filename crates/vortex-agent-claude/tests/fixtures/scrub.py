@@ -192,11 +192,9 @@ def session_line(line):
     if isinstance(kept.get("attachment"), dict):
         attachment = kept["attachment"]
         kept["attachment"] = {"type": attachment.get("type")}
-        # A report that arrived while a turn ran.
-        prompt = attachment.get("prompt")
-        if attachment.get("type") == "queued_command" and isinstance(prompt, str) \
-                and prompt.startswith("<task-notification>"):
-            kept["attachment"]["prompt"] = prompt
+        # A message or a report that arrived while a turn ran.
+        if attachment.get("type") == "queued_command":
+            kept["attachment"].update({k: attachment[k] for k in ("prompt", "commandMode") if k in attachment})
     if isinstance(kept.get("message"), dict):
         kept["message"] = {k: kept["message"][k] for k in MESSAGE_KEEP if k in kept["message"]}
     return kept

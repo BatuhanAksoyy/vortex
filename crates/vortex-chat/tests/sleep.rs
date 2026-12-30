@@ -10,7 +10,7 @@ mod common;
 mod sleep {
     use std::time::Duration;
 
-    use gpui_kit::TestAppContext;
+    use gpui_kit::{AppContext as _, TestAppContext};
     use vortex_agent::{AgentEvent, SessionCommand, TurnOutcome};
     use vortex_chat::Status;
 
@@ -69,6 +69,52 @@ mod sleep {
             .as_ref()
             .and_then(|spec| spec.resume.clone());
         assert_eq!(resumed.as_deref(), Some("s-1"));
+    }
+
+    /// Codex names a conversation as it starts, before anything is said.
+    #[gpui_kit::test]
+    fn a_chat_with_nothing_said_wakes_on_a_new_conversation(cx: &mut TestAppContext) {
+        let harness = Harness::new(cx);
+        let id = |id: &str| AgentEvent::Started {
+            session_id: id.into(),
+            model: "gpt-5.5".into(),
+            cli_version: None,
+        };
+        let resumed = || {
+            let script = harness.script.borrow();
+            let spec = script.last_spec.as_ref().expect("started");
+            (script.spawned, spec.resume.clone())
+        };
+        let set_fast = |cx: &mut TestAppContext, fast: bool| {
+            let window = harness.window;
+            cx.update_window(window, |_, window, cx| {
+                harness.view.update(cx, |chat, cx| {
+                    let boosts = vortex_agent::Boosts {
+                        fast,
+                        ..Default::default()
+                    };
+                    chat.set_boosts(boosts, window, cx);
+                });
+            })
+            .expect("window");
+            cx.run_until_parked();
+        };
+        cx.update(|cx| {
+            let chat = &harness.view;
+            chat.update(cx, |chat, cx| chat.set_sleep_after(Some(AFTER), cx));
+        });
+        harness.emit(cx, id("t-1"));
+        set_fast(cx, true);
+        assert_eq!(resumed(), (2, None), "restarted");
+        harness.emit(cx, id("t-2"));
+        wait(cx, AFTER);
+        assert!(asleep(&harness, cx));
+        harness.type_and_send(cx, "hello");
+        assert_eq!(resumed(), (3, None), "woken");
+        harness.emit(cx, id("t-3"));
+        harness.emit(cx, AgentEvent::TurnEnded(TurnOutcome::Completed));
+        set_fast(cx, false);
+        assert_eq!(resumed(), (4, Some("t-3".to_owned())), "spoken in");
     }
 
     #[gpui_kit::test]
