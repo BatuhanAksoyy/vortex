@@ -2,7 +2,7 @@
 //! agent waits for an answer, or its turn ended.
 
 use gpui_kit::{
-    AnyWindowHandle, App, Entity, Window,
+    AnyWindowHandle, App, Entity, EntityId, Window,
     component::{WindowExt as _, notification::Notification},
 };
 use vortex_chat::Standing;
@@ -25,7 +25,7 @@ pub(crate) fn follow(
 ) {
     match news {
         Some(news) => tell(news, panel, window, cx),
-        None if answered => take_back(panel, window, cx),
+        None if answered => take_back(panel.entity_id(), window, cx),
         None => {}
     }
 }
@@ -43,12 +43,12 @@ fn tell(news: Wake, panel: &Entity<ChatPanel>, window: AnyWindowHandle, cx: &mut
     });
 }
 
-/// Takes back what was shown of `panel`, whose question has its answer.
-fn take_back(panel: &Entity<ChatPanel>, window: AnyWindowHandle, cx: &mut App) {
-    let id = panel.entity_id();
+/// Takes back what was shown of the chat in `panel`: its question has its
+/// answer, or its tab closed.
+pub(crate) fn take_back(panel: EntityId, window: AnyWindowHandle, cx: &mut App) {
     cx.defer(move |cx| {
         let _ = window.update(cx, |_, window, cx| {
-            window.remove_notification1::<ChatNews>(("chat", id), cx);
+            window.remove_notification1::<ChatNews>(("chat", panel), cx);
         });
     });
 }
@@ -68,14 +68,17 @@ fn wanted(news: Wake, panel: &Entity<ChatPanel>, window: &Window, cx: &App) -> b
 }
 
 fn notification(news: Wake, panel: &Entity<ChatPanel>, cx: &App) -> Notification {
-    let shown = panel.clone();
+    // The system may keep it for as long as Vortex runs.
+    let shown = panel.downgrade();
     Notification::new()
         .id1::<ChatNews>(("chat", panel.entity_id()))
         .title(tab_title(panel.read(cx).chat().read(cx).title()))
         .message(says(news, panel.read(cx), cx))
         .system()
         .on_click(move |_, window, cx| {
-            crate::windows::show_chat(&shown, window.window_handle(), cx);
+            if let Some(shown) = shown.upgrade() {
+                crate::windows::show_chat(&shown, window.window_handle(), cx);
+            }
         })
 }
 

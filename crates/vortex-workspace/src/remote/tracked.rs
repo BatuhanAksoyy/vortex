@@ -108,7 +108,10 @@ impl Hub {
     }
 
     pub fn forget_chat(&mut self, id: EntityId, cx: &mut Context<Self>) {
-        self.chats.retain(|chat| chat.panel.entity_id() != id);
+        let is_it = |chat: &mut Tracked| chat.panel.entity_id() == id;
+        for closed in self.chats.extract_if(.., is_it) {
+            crate::chat_news::take_back(id, closed.window, cx);
+        }
         self.offer = None;
         self.changed(cx);
     }

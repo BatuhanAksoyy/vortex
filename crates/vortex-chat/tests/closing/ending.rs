@@ -9,7 +9,7 @@ use std::{
     },
 };
 
-use gpui_kit::TestAppContext;
+use gpui_kit::{AppContext as _, TestAppContext};
 use vortex_agent::{AgentBackend, PastMessage, PastSession, Pending, Session, SessionSpec, SignIn};
 
 use super::super::common::Harness;
@@ -68,4 +68,21 @@ fn a_process_ends_by_itself_when_its_chat_lets_it_go(cx: &mut TestAppContext) {
     assert_eq!(ended.load(Ordering::Relaxed), 1, "the first one");
     cx.quit();
     assert_eq!(ended.load(Ordering::Relaxed), 2, "with the app");
+}
+
+#[gpui_kit::test]
+fn a_chat_that_ran_a_turn_is_let_go(cx: &mut TestAppContext) {
+    let harness = Harness::new(cx);
+    harness.type_and_send(cx, "hello");
+    harness.emit(
+        cx,
+        vortex_agent::AgentEvent::TurnEnded(vortex_agent::TurnOutcome::Completed),
+    );
+    let (window, view) = (harness.window, harness.view.downgrade());
+    harness.with_window(cx, |_, _| {});
+    drop(harness);
+    cx.update_window(window, |_, window, _| window.remove_window())
+        .expect("window");
+    cx.run_until_parked();
+    assert!(view.upgrade().is_none());
 }

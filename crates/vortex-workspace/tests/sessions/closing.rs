@@ -47,6 +47,20 @@ fn chats(cx: &mut TestAppContext, window: AnyWindowHandle) -> usize {
 }
 
 #[gpui_kit::test]
+fn the_process_of_a_closed_session_ends(cx: &mut TestAppContext) {
+    let backend = Stored::default();
+    let window = open(cx, backend.clone());
+    click(cx, window, "chat-composer");
+    update(cx, window, |window, cx| window.input("done", cx));
+    update(cx, window, |window, cx| window.press("enter", cx));
+    let ended = || backend.2.load(std::sync::atomic::Ordering::Relaxed);
+    assert_eq!(ended(), 0);
+    click(cx, window, "chat-close");
+    assert_eq!(chats(cx, window), 0);
+    assert_eq!(ended(), 1);
+}
+
+#[gpui_kit::test]
 fn a_session_at_work_closes_only_once_agreed_to(cx: &mut TestAppContext) {
     let window = working(cx);
     click(cx, window, "chat-close");

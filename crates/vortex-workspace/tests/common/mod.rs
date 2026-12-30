@@ -4,7 +4,10 @@ use std::{
     cell::RefCell,
     path::{Path, PathBuf},
     rc::Rc,
-    sync::{Arc, Mutex},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicUsize, Ordering},
+    },
     time::{Duration, SystemTime},
 };
 
@@ -21,11 +24,12 @@ use vortex_agent::{
 use vortex_workspace::Workspace;
 
 /// Hands out three stored conversations and records each process start, and
-/// what it was told to delete or set.
+/// what it was told to delete or set, and counts the processes that ended.
 #[derive(Clone, Default)]
 pub struct Stored(
     pub Rc<RefCell<Vec<SessionSpec>>>,
     pub Arc<Mutex<Vec<String>>>,
+    pub Arc<AtomicUsize>,
 );
 
 /// A folder of this name has one conversation of its own, `s-tree`.
@@ -44,7 +48,7 @@ impl AgentBackend for Stored {
             pid: None,
             events,
             commands,
-            driver: Box::pin(hold(events_tx, commands_rx)),
+            driver: Box::pin(hold(events_tx, commands_rx, self.2.clone())),
         })
     }
 
@@ -123,6 +127,7 @@ impl AgentBackend for Stored {
 async fn hold(
     events: async_channel::Sender<vortex_agent::AgentEvent>,
     commands: async_channel::Receiver<vortex_agent::SessionCommand>,
+    ended: Arc<AtomicUsize>,
 ) {
     while let Ok(command) = commands.recv().await {
         match command {
@@ -142,6 +147,12 @@ async fn hold(
                     };
                     let _ = events.send(started).await;
                 }
+                // A message `done` ends the turn it starts.
+                if message.text == "done" {
+                    let ended = vortex_agent::TurnOutcome::Completed;
+                    let ended = vortex_agent::AgentEvent::TurnEnded(ended);
+                    let _ = events.send(ended).await;
+                }
                 // A message `ask:ID` is answered by asking for leave.
                 if let Some(id) = message.text.strip_prefix("ask:") {
                     let request = vortex_agent::PermissionRequest {
@@ -160,6 +171,7 @@ async fn hold(
             _ => {}
         }
     }
+    ended.fetch_add(1, Ordering::Relaxed);
 }
 
 /// No added accounts: chats run with the usual sign-in.
