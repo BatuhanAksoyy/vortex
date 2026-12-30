@@ -3,22 +3,20 @@
 
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyElement, App, BorderStyle, Bounds, Context, Entity, Font, Hsla, Pixels, Point, Rgba,
-    ShapedLine, SharedString, StrikethroughStyle, TextAlign, TextRun, UnderlineStyle, Window,
-    canvas,
+    AnyElement, App, Bounds, Context, Entity, Font, Hsla, Pixels, Point, Rgba, ShapedLine,
+    SharedString, StrikethroughStyle, TextAlign, TextRun, UnderlineStyle, Window, canvas,
     component::{ActiveTheme, Theme},
-    fill, outline, point, px, size,
+    fill, point, px, size,
 };
-use vortex_terminal::{
-    Cursor, CursorShape, Decoration, Ink, Screen, Size, Span, Spot, Stretch, Style,
-};
+use vortex_terminal::{Decoration, Ink, Screen, Size, Span, Spot, Stretch, Style};
 
 use super::{OwnFont, TerminalPanel, drawing};
+
+mod cursor;
 
 const LINE_HEIGHT: f32 = 1.3;
 /// Space between the panel's edges and the text.
 pub(super) const PADDING: f32 = 8.;
-const BAR: f32 = 2.;
 const FAINT: f32 = 0.6;
 const FOUND: f32 = 0.35;
 
@@ -29,6 +27,9 @@ pub(super) struct Grid {
     line_height: Pixels,
     /// Where the screen was laid out last, in the window.
     pub(super) bounds: Bounds<Pixels>,
+    /// The line and the column the cursor was last seen at: some programs
+    /// hide it and draw their own.
+    cursor: (usize, usize),
 }
 
 impl Grid {
@@ -45,6 +46,7 @@ impl Grid {
             cell_width,
             line_height: (font_size * LINE_HEIGHT).round(),
             bounds: Bounds::default(),
+            cursor: (0, 0),
         }
     }
 
@@ -53,6 +55,7 @@ impl Grid {
         if (self.font.family.clone(), self.font_size) != OwnFont::now(cx) {
             *self = Self {
                 bounds: self.bounds,
+                cursor: self.cursor,
                 ..Self::measure(window, cx)
             };
         }
@@ -111,6 +114,9 @@ impl Grid {
         cx: &Context<TerminalPanel>,
     ) -> AnyElement {
         self.follow_font(window, cx);
+        if let Some(cursor) = &shown.screen.cursor {
+            self.cursor = (cursor.line, cursor.column);
+        }
         let drawing = Drawing {
             shown,
             palette: Palette::of(cx.theme()),
@@ -118,12 +124,17 @@ impl Grid {
             font_size: self.font_size,
             cell_width: self.cell_width,
             line_height: self.line_height,
+            cursor: self.cursor,
             origin: Point::default(),
         };
         let panel = cx.entity();
+        let typed_in = panel.clone();
         canvas(
             move |bounds, _, cx| laid_out(&panel, bounds, cx),
-            move |bounds, (), window, cx| drawing.paint(bounds, window, cx),
+            move |bounds, (), window, cx| {
+                super::composing::listen(&typed_in, bounds, window, cx);
+                drawing.paint(bounds, window, cx);
+            },
         )
         .size_full()
         .into_any_element()
@@ -222,6 +233,8 @@ pub(super) struct Shown {
     /// What a click would open.
     pub link: Option<Vec<Stretch>>,
     pub focused: bool,
+    /// Text the input method has not finished yet.
+    pub composing: SharedString,
 }
 
 struct Drawing {
@@ -231,6 +244,7 @@ struct Drawing {
     font_size: Pixels,
     cell_width: Pixels,
     line_height: Pixels,
+    cursor: (usize, usize),
     /// The top left of the first cell, in the window.
     origin: Point<Pixels>,
 }
@@ -254,9 +268,7 @@ impl Drawing {
                 let at = point(place.origin.x, place.bottom() - px(1.));
                 window.paint_quad(fill(Bounds::new(at, under), self.palette.foreground));
             }
-            if let Some(cursor) = &self.shown.screen.cursor {
-                self.paint_cursor(cursor, window, cx);
-            }
+            self.paint_cursor(window, cx);
         });
     }
 
@@ -342,44 +354,5 @@ impl Drawing {
                 },
             ),
         }
-    }
-
-    /// A block shows the character under it in the background's color; it
-    /// is hollow while the keyboard is elsewhere.
-    fn paint_cursor(&self, cursor: &Cursor, window: &mut Window, cx: &mut App) {
-        let width = if cursor.wide { 2 } else { 1 };
-        let place = self.cell(cursor.line, cursor.column, width);
-        let color = self.palette.cursor;
-        let bar = px(BAR);
-        match (cursor.shape, self.shown.focused) {
-            (CursorShape::Block, true) => {
-                window.paint_quad(fill(place, color));
-                let ink = self.palette.background;
-                let shaped = self.shape(&cursor.text, &plain_style(), ink, window);
-                self.paint_line(&shaped, place.origin, window, cx);
-            }
-            (CursorShape::Block, false) => {
-                window.paint_quad(outline(place, color, BorderStyle::Solid));
-            }
-            (CursorShape::Beam, _) => {
-                let beam = size(bar, place.size.height);
-                window.paint_quad(fill(Bounds::new(place.origin, beam), color));
-            }
-            (CursorShape::Underline, _) => {
-                let at = point(place.origin.x, place.bottom() - bar);
-                window.paint_quad(fill(Bounds::new(at, size(place.size.width, bar)), color));
-            }
-        }
-    }
-}
-
-fn plain_style() -> Style {
-    Style {
-        foreground: Ink::Background,
-        background: Ink::Background,
-        bold: false,
-        italic: false,
-        faint: false,
-        decoration: Decoration::None,
     }
 }

@@ -70,15 +70,18 @@ impl Step {
 }
 
 /// What a request Vortex sent was for, to read its response.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Asked {
     Initialize,
     Thread,
     Models,
     Account,
     Limits,
+    Config,
     Turn,
     Compact,
+    /// For the turn under way to take this message.
+    Steer(vortex_agent::Message),
     Other,
 }
 
@@ -90,6 +93,7 @@ impl Asked {
             "model/list" => Self::Models,
             "account/read" => Self::Account,
             "account/rateLimits/read" => Self::Limits,
+            "config/read" => Self::Config,
             "turn/start" | "review/start" => Self::Turn,
             "thread/compact/start" => Self::Compact,
             _ => Self::Other,
@@ -112,6 +116,9 @@ pub struct Translator {
     asked: HashMap<i64, Asked>,
     pub(crate) thread: Option<String>,
     pub(crate) turn: Option<String>,
+    pub(crate) beginning: crate::turns::Beginning,
+    /// What `config/read` answered.
+    pub(crate) config: Value,
     /// Approvals waiting for the user: the id the chat knows them by, and
     /// the server's request id with what it asks about.
     pub(crate) approvals: HashMap<String, (Value, crate::approval::Kind)>,
@@ -135,7 +142,8 @@ pub struct Translator {
     pub(crate) compact_requested: bool,
     /// Context size when a compaction item started.
     pub(crate) compact_before: Option<u64>,
-    /// Messages sent before the thread started, sent once it has.
+    /// Messages sent before the thread started, or that the turn under way
+    /// does not take, sent once they can be.
     pub(crate) queued: Vec<vortex_agent::Message>,
     pub(crate) spent: SpentTokens,
     pub(crate) subagents: crate::subagents::Subagents,
@@ -157,9 +165,16 @@ impl Translator {
     }
 
     pub(crate) fn ask(&mut self, method: &str, params: Value) -> Value {
+        self.ask_for(method, params, Asked::of(method))
+    }
+
+    pub(crate) fn ask_for(&mut self, method: &str, params: Value, asked: Asked) -> Value {
         let id = self.next_id;
         self.next_id += 1;
-        self.asked.insert(id, Asked::of(method));
+        if matches!(asked, Asked::Turn | Asked::Compact) {
+            self.turn_asked();
+        }
+        self.asked.insert(id, asked);
         rpc::request(id, method, params)
     }
 
@@ -195,21 +210,26 @@ impl Translator {
                     ..Step::default()
                 };
             }
+            (Asked::Steer(message), Err(error)) => {
+                log::info!("the turn does not take a message: {error}");
+                return self.send_after(message);
+            }
             (Asked::Turn | Asked::Compact, Err(error)) => {
+                self.beginning = crate::turns::Beginning::No;
                 return Step::event(AgentEvent::TurnEnded(TurnOutcome::Failed(error)));
             }
             // Without them the chat still opens, with none to pick from.
-            (Asked::Account | Asked::Models, Err(_)) => Value::Null,
+            (asked @ (Asked::Account | Asked::Models), Err(_)) => (asked, Value::Null),
             (_, Err(error)) => {
                 log::warn!("a Codex request failed: {error}");
                 return Step::default();
             }
-            (_, Ok(result)) => result,
+            (asked, Ok(result)) => (asked, result),
         };
-        self.on_success(asked, result)
+        self.on_success(&result.0, result.1)
     }
 
-    fn on_success(&mut self, asked: Asked, result: Value) -> Step {
+    fn on_success(&mut self, asked: &Asked, result: Value) -> Step {
         match asked {
             Asked::Initialize => self.initialized(),
             Asked::Thread => self.thread_started(&result),
@@ -231,15 +251,21 @@ impl Translator {
                 self.compact_requested = true;
                 Step::default()
             }
-            Asked::Turn | Asked::Other => Step::default(),
+            Asked::Config => {
+                self.config = result;
+                Step::default()
+            }
+            Asked::Turn | Asked::Steer(_) | Asked::Other => Step::default(),
         }
     }
 
     fn initialized(&mut self) -> Step {
-        let thread = self.open_thread();
+        let config = crate::config::read_params(std::path::Path::new(&self.start.cwd));
         let out = vec![
             rpc::notification("initialized"),
-            thread,
+            // Before the thread, whose first turn goes by it.
+            self.ask("config/read", config),
+            self.open_thread(),
             self.ask("model/list", json!({})),
             self.ask("account/read", json!({ "refreshToken": false })),
             self.ask("account/rateLimits/read", Value::Null),
@@ -307,12 +333,7 @@ impl Translator {
             });
         self.start.effort = effort;
         step.events.push(AgentEvent::EffortChanged(effort));
-        for message in std::mem::take(&mut self.queued) {
-            step.out.extend(
-                self.on_command(vortex_agent::SessionCommand::Send(message))
-                    .out,
-            );
-        }
+        step.out = self.due();
         step
     }
 

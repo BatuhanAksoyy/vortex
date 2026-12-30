@@ -7,7 +7,7 @@ usage: capture.py <case> <out.jsonl>
         | picture | view | fast | thinking | subagent | mcp | mcp_approval | mcp_auto_review
         | question | steer | aside | login | slash | config
         | trouble | changes | plan | todo | grant | search | signed_out | stored
-        | drawing
+        | drawing | refused
 
 "controls" sends no prompt, so it spends no usage: it lists the models and
 reads the account and its rate limits, then starts a thread.
@@ -59,7 +59,7 @@ config as Vortex's settings page does, sets a key, a key in a table and
 takes the model out, then reads it again. Codex refuses a CODEX_HOME under
 /tmp, so run it in a directory under the home folder.
 
-The last eight talk to `stand_in.py`, a stand-in for the model, in a CODEX_HOME
+The last nine talk to `stand_in.py`, a stand-in for the model, in a CODEX_HOME
 of their own, so they spend no usage and need no account; what the app-server
 says is Codex's own. Run them in a directory under the home folder too.
 "trouble" starts with an MCP server that cannot start and sends two messages:
@@ -78,6 +78,11 @@ deletes one and lists what is left.
 "drawing" has the model draw a picture, and another that cannot be made. Codex
 offers its drawing tool only to a ChatGPT account, so the folder holds a
 made-up sign-in, which only the stand-in is shown.
+"refused" has a config that opens the network to a turn's sandbox, which it
+reads. While a review runs, a message with a picture is sent with `turn/steer`,
+which a review does not take, so it goes in a turn of its own once the review
+ends; the next turn is stopped as soon as it is asked for, which Codex does not
+take before it says that the turn started. It ends with the stored thread read.
 
 Run it in an empty directory outside the repository, from a plain terminal,
 then turn the result into a fixture with scrub.py.
@@ -89,7 +94,7 @@ MODEL = "gpt-6-luna"
 
 case, out_path = sys.argv[1], sys.argv[2]
 env = {k: v for k, v in os.environ.items() if k not in STRIP}
-STAND_IN = ("trouble", "changes", "plan", "todo", "grant", "search", "stored", "drawing")
+STAND_IN = ("trouble", "changes", "plan", "todo", "grant", "search", "stored", "drawing", "refused")
 if case in ("login", "config", "signed_out") + STAND_IN:
     env["CODEX_HOME"] = os.path.abspath("codex-home")
     os.makedirs(env["CODEX_HOME"], exist_ok=True)
@@ -141,9 +146,11 @@ if case in STAND_IN:
                     stand_in.message("Found it.")]],
         "drawing": [[draw("A red square on a white wall", "first")], [draw("The same at night", "second")],
                     "The first is done."],
+        "refused": [[stand_in.call("exec_command", cmd="sleep 2")], "Nothing to add.", "It is red.", "late"],
         "stored": ["A lantern hangs over the door.", "Nothing yet."],
     }
     extra = {"trouble": '[mcp_servers.linear]\ncommand = "/nonexistent/linear"\n',
+             "refused": "[sandbox_workspace_write]\nnetwork_access = true\nwritable_roots = [\"/srv/shared\"]\n",
              "todo": "[tools.update_plan]\nenabled = true\n",
              "grant": "[features]\nrequest_permissions_tool = true\n"}.get(case, "")
     env = {k: v for k, v in env.items()
@@ -451,6 +458,28 @@ def run():
         turn(server, thread(server), text("Look up how tab indexes work in gpui."))
     elif case == "drawing":
         turn(server, thread(server), text("Draw a red square, by day and at night."))
+    elif case == "refused":
+        subprocess.run(["git", "init", "-q"], check=True)
+        server.request("config/read", {"cwd": os.getcwd(), "includeLayers": False})
+        thread_id = thread(server, approvalPolicy="on-request", sandbox="workspace-write")
+        server.request("review/start", {
+            "threadId": thread_id, "target": {"type": "uncommittedChanges"}, "delivery": "inline"})
+        started = server.until("turn/started")["params"]["turn"]["id"]
+        while server.until("item/started")["params"]["item"]["type"] != "commandExecution":
+            pass
+        square = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEUlEQVR4nGP4z8DA8B+MgBgAHfAD/dPQfSYAAAAASUVORK5CYII=")
+        picture = [{"type": "image", "url": "data:image/png;base64," + base64.b64encode(square).decode()}]
+        message = text("Which colour is this?") + picture
+        server.request("turn/steer", {"threadId": thread_id, "expectedTurnId": started, "input": message})
+        server.until("turn/completed")
+        server.request("turn/start", {"threadId": thread_id, "input": message})
+        server.until("turn/completed")
+        asked = server.request("turn/start", {"threadId": thread_id, "input": text("Now paint the door.")})
+        server.request("turn/interrupt", {"threadId": thread_id, "turnId": asked["turn"]["id"]})
+        started = server.until("turn/started")["params"]["turn"]["id"]
+        server.request("turn/interrupt", {"threadId": thread_id, "turnId": started})
+        server.until("turn/completed")
+        server.request("thread/read", {"threadId": thread_id, "includeTurns": True})
     elif case == "stored":
         first = thread(server)
         turn(server, first, text("What hangs over the door?"))

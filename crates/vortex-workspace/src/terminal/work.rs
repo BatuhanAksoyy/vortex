@@ -82,6 +82,11 @@ impl Work {
         }
     }
 
+    /// The command that runs, when the shell said which.
+    pub fn named(&self) -> Option<&str> {
+        self.running().filter(|line| !line.is_empty())
+    }
+
     /// What the last command ended with, if it did.
     pub fn code(&self) -> Option<i32> {
         match self.command {
@@ -99,6 +104,7 @@ impl Work {
             Command::Ended(line, _) if for_agent => Some(line),
             _ => None,
         };
+        let command = command.filter(|line| !line.is_empty());
         let label = self.name.as_ref().or(command).or(title);
         label.cloned().unwrap_or_else(|| {
             let shell = self.told.then(shell_name).flatten();
@@ -180,6 +186,18 @@ mod tests {
         work.typed("bun dev\nmore");
         assert_eq!(work.label(true), "bun dev");
         assert_eq!((work.mark(true), work.said()), (None, None));
+    }
+
+    #[test]
+    fn a_command_the_shell_does_not_name_runs_without_one() {
+        let mut work = told();
+        let idle = work.label(false);
+        work.ran(String::new());
+        assert_eq!(work.label(false), idle);
+        assert_eq!(work.mark(false), Some(Mark::Running));
+        assert_eq!(work.named(), None, "nothing to run again");
+        work.titled(Some("vite".into()));
+        assert_eq!(work.label(false), "vite");
     }
 
     #[test]

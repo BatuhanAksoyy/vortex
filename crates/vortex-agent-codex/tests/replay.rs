@@ -38,6 +38,7 @@ mod replay {
         "aside",
         "slash",
         "drawing",
+        "refused",
     ];
 
     fn permission(events: &[AgentEvent]) -> &PermissionRequest {

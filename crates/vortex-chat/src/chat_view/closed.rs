@@ -33,7 +33,7 @@ impl ChatView {
             cx.on_release(Self::note_closed),
             cx.on_app_quit(|this, cx| {
                 this.note_closed(cx);
-                async {}
+                super::live::LiveSession::end(this.session.take())
             }),
         ]
     }

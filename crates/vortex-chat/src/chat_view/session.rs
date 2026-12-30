@@ -142,7 +142,7 @@ impl ChatView {
             renewals: account.map_or(0, |id| self.accounts.read(cx).renewals(id)),
             pid: session.pid,
             commands: session.commands,
-            _driver: cx.background_spawn(session.driver),
+            driver: Some(cx.background_spawn(session.driver)),
             _events: events_task,
         })
     }
@@ -256,14 +256,7 @@ impl ChatView {
             return;
         };
         let exited = matches!(event, AgentEvent::Exited { .. });
-        self.follow_session(&event, cx);
-        if !exited {
-            self.settle();
-        }
-        self.keep_note(&event);
-        self.start_timers(&event, cx);
-        self.update_skills(&event, cx);
-        self.update_hooks(&event, cx);
+        self.note(&event, exited, cx);
         let sleep = super::sleep::Signal::of(&event);
         let turn_ended = matches!(event, AgentEvent::TurnEnded(_));
         let turn_ran = self.status() == crate::transcript::Status::Running;
@@ -287,6 +280,18 @@ impl ChatView {
         if turn_ended || exited {
             self.send_waiting(exited, window, cx);
         }
+    }
+
+    /// What the chat keeps of an event beside its transcript.
+    fn note(&mut self, event: &AgentEvent, exited: bool, cx: &mut Context<Self>) {
+        self.follow_session(event, cx);
+        if !exited {
+            self.settle();
+        }
+        self.keep_note(event);
+        self.start_timers(event, cx);
+        self.update_skills(event, cx);
+        self.update_hooks(event, cx);
     }
 
     /// What waits for a turn to end: a restart onto a newer CLI, a recap,

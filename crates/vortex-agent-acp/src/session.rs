@@ -242,7 +242,7 @@ async fn drive(
                 }
                 Some(Input::OwnerGone) => {
                     left = true;
-                    let _ = child.kill();
+                    vortex_sys::end(&mut child).await;
                     break;
                 }
                 Some(Input::OutputClosed) | None => break,

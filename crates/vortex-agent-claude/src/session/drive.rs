@@ -50,7 +50,7 @@ pub(super) async fn drive(
                     written = forward(&mut stdin, &mut translator, command).await;
                 }
                 Some(Input::OwnerGone) => {
-                    let _ = child.kill();
+                    vortex_sys::end(&mut child).await;
                     break;
                 }
                 Some(Input::OutputClosed) | None => break,

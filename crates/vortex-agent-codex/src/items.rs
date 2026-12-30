@@ -291,6 +291,20 @@ fn tool_result(tool: &ThreadItemMcpToolCall) -> AgentEvent {
     }
 }
 
+/// The picture a `data:` address holds, as Vortex sends one; `None` for any
+/// other address.
+pub fn picture_in(url: &str) -> Option<vortex_agent::Picture> {
+    use base64::Engine as _;
+    let (media_type, data) = url.strip_prefix("data:")?.split_once(";base64,")?;
+    let data = base64::engine::general_purpose::STANDARD
+        .decode(data)
+        .ok()?;
+    Some(vortex_agent::Picture {
+        media_type: media_type.to_owned(),
+        data: data.into(),
+    })
+}
+
 /// An MCP image block's picture; `None` for another block or bad base64.
 fn picture(block: &Value) -> Option<vortex_agent::Picture> {
     use base64::Engine as _;

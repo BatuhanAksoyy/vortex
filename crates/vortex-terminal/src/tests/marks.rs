@@ -82,6 +82,32 @@ fn shells_tell_what_they_run_and_how_it_ends() {
     }
 }
 
+/// Ubuntu's own `.bashrc` keeps such lines out of the history.
+#[cfg(unix)]
+#[test]
+fn a_line_kept_out_of_the_history_is_not_called_by_the_one_before() {
+    let lines = [
+        "HISTCONTROL=ignoreboth",
+        "echo one; false",
+        " true",
+        "HISTCONTROL=ignoredups",
+        "echo two",
+        "echo two",
+    ];
+    let Some(told) = told("/bin/bash", &lines) else {
+        return;
+    };
+    let ran = told.iter().filter_map(|event| match event {
+        TerminalEvent::Ran(line) => Some(line.as_str()),
+        _ => None,
+    });
+    let ran: Vec<&str> = ran.collect();
+    assert_eq!(
+        ran,
+        [lines[0], lines[1], "", lines[3], "echo two", "echo two"]
+    );
+}
+
 #[test]
 fn a_title_that_is_no_mark_stays_a_title() {
     assert_eq!(integration::told("vim README.md"), None);

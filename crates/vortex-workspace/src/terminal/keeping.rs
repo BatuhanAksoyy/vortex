@@ -63,7 +63,7 @@ impl TerminalPanel {
         Before {
             text,
             at: Timestamp::now().as_second(),
-            command: self.work.running().map(str::to_owned),
+            command: self.work.named().map(str::to_owned),
         }
     }
 }

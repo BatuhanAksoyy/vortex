@@ -12,6 +12,8 @@ mod while_running {
 
     use super::common::{records, text, translate};
 
+    mod refused;
+
     /// The translator, fed what app-server said until Vortex steered.
     fn before_steering(name: &str) -> Translator {
         let mut translator = Translator::new(Start::default());

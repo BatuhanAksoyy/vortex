@@ -2,6 +2,7 @@
 //! `<session id>.jsonl` per conversation, listed the way the VS Code
 //! extension lists them.
 
+mod branch;
 mod cache;
 mod messages;
 mod notes;

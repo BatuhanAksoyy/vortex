@@ -39,6 +39,7 @@ impl Translator {
         };
         Step {
             events,
+            out: self.due(),
             ..Step::default()
         }
     }
@@ -194,7 +195,7 @@ impl Translator {
             events.push(compaction);
         }
         let plan = self.ask_about_plan(&outcome);
-        events.push(AgentEvent::TurnEnded(outcome));
+        events.extend(self.ends(outcome));
         events.extend(plan);
         events
     }

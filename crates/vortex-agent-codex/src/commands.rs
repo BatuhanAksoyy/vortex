@@ -6,7 +6,7 @@ use vortex_agent::{AgentEvent, Hooks, Message, SessionCommand, SlashCommand};
 
 use crate::{
     approval, report,
-    translate::{Step, Translator},
+    translate::{Asked, Step, Translator},
 };
 
 /// Commands Vortex can run directly while using the Codex app-server.
@@ -43,7 +43,7 @@ impl Translator {
                 request_id,
                 decision,
             } => self.decide(&request_id, &decision),
-            SessionCommand::Interrupt => self.interrupt().map_or_default(sending),
+            SessionCommand::Interrupt => self.stop(),
             SessionCommand::RefreshUsage => {
                 sending(self.ask("account/rateLimits/read", Value::Null))
             }
@@ -78,7 +78,7 @@ impl Translator {
 
     /// Starts a turn with `message`, or with `steer` has the running turn
     /// take it.
-    fn send(&mut self, message: &Message, steer: bool) -> Step {
+    pub(crate) fn send(&mut self, message: &Message, steer: bool) -> Step {
         let Some(thread) = self.thread.clone() else {
             self.queued.push(message.clone());
             return Step::default();
@@ -88,9 +88,10 @@ impl Translator {
         }
         let input = input(message);
         let out = if let Some(turn) = self.turn.clone().filter(|_| steer) {
-            self.ask(
+            self.ask_for(
                 "turn/steer",
                 json!({ "threadId": thread, "expectedTurnId": turn, "input": input }),
+                Asked::Steer(message.clone()),
             )
         } else {
             let mut params = self.turn_params(&thread, &input);
@@ -118,7 +119,7 @@ impl Translator {
             "input": input,
             "approvalPolicy": approval::policy(self.start.mode).0,
             "approvalsReviewer": approval::reviewer(self.start.mode),
-            "sandboxPolicy": approval::sandbox_policy(self.start.mode),
+            "sandboxPolicy": approval::sandbox_policy(self.start.mode, &self.config),
             "summary": "auto",
         });
         if let Some(model) = &self.start.model {
@@ -136,11 +137,6 @@ impl Translator {
             "turn/interrupt",
             json!({ "threadId": thread, "turnId": turn }),
         ))
-    }
-
-    fn interrupt(&mut self) -> Option<Value> {
-        let params = json!({ "threadId": self.thread.clone()?, "turnId": self.turn.clone()? });
-        Some(self.ask("turn/interrupt", params))
     }
 }
 

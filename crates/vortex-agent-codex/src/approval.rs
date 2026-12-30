@@ -55,12 +55,28 @@ pub fn reviewer(mode: PermissionMode) -> &'static str {
     }
 }
 
-/// The sandbox as `turn/start` takes it, for the same mode.
-pub fn sandbox_policy(mode: PermissionMode) -> Value {
+/// The sandbox as `turn/start` takes it, for the same mode. `config` is what
+/// `config/read` answered: Codex takes a field left out for its default, not
+/// for what the user's config says.
+pub fn sandbox_policy(mode: PermissionMode, config: &Value) -> Value {
     match policy(mode).1 {
         "read-only" => json!({ "type": "readOnly" }),
         "danger-full-access" => json!({ "type": "dangerFullAccess" }),
-        _ => json!({ "type": "workspaceWrite" }),
+        _ => {
+            let own = &config["config"]["sandbox_workspace_write"];
+            let mut policy = json!({ "type": "workspaceWrite" });
+            for (name, key) in [
+                ("writableRoots", "writable_roots"),
+                ("networkAccess", "network_access"),
+                ("excludeSlashTmp", "exclude_slash_tmp"),
+                ("excludeTmpdirEnvVar", "exclude_tmpdir_env_var"),
+            ] {
+                if let Some(value) = own.get(key).filter(|value| !value.is_null()) {
+                    policy[name] = value.clone();
+                }
+            }
+            policy
+        }
     }
 }
 

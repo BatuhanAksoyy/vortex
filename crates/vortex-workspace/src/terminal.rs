@@ -4,6 +4,7 @@
 
 mod agent;
 mod asleep;
+mod composing;
 mod drawing;
 mod finding;
 mod grid;
@@ -120,6 +121,8 @@ pub struct TerminalPanel {
     pointed: Option<(usize, usize)>,
     /// Scrolling not yet a whole line, in pixels.
     scrolled: f32,
+    /// What the input method composes, not typed yet.
+    composing: SharedString,
     finding: Option<finding::Finding>,
     /// What the mouse is over that opens.
     link: Option<linking::Leads>,
@@ -160,6 +163,7 @@ impl TerminalPanel {
             selecting: false,
             pointed: None,
             scrolled: 0.,
+            composing: SharedString::default(),
             finding: None,
             link: None,
             events: Task::ready(()),
@@ -308,6 +312,7 @@ impl TerminalPanel {
             found,
             link: self.link.as_ref().map(linking::Leads::cells),
             focused: self.focus.is_focused(window),
+            composing: self.composing.clone(),
         };
         self.grid.render(shown, window, cx)
     }

@@ -96,10 +96,16 @@ pub fn encode(key: &Key<'_>, app_cursor: bool) -> Option<Vec<u8>> {
     let text = key.text?;
     // Option on macOS types characters of its own (`å`); those are sent as
     // typed rather than as Meta.
-    if held.alt && text == key.name {
+    if held.alt && is_letter_of(key.name, text) {
         return Some(alt(held, text.as_bytes().to_vec()));
     }
     Some(text.as_bytes().to_vec())
+}
+
+/// Whether `text` is what the key `name` types by itself or with Shift. The
+/// two cases of a letter are told both ways round, for `ı` and `İ`.
+fn is_letter_of(name: &str, text: &str) -> bool {
+    text.to_lowercase().starts_with(name) || text == name.to_uppercase()
 }
 
 fn editing(name: &str, held: Modifiers) -> Option<Vec<u8>> {
@@ -252,6 +258,12 @@ mod tests {
     fn alt_is_meta_unless_it_typed_a_character() {
         assert_eq!(key("b", Some("b"), ALT), b"\x1bb");
         assert_eq!(key("a", Some("å"), ALT), "å".as_bytes());
+        let shifted = Modifiers { shift: true, ..ALT };
+        assert_eq!(key("f", Some("F"), shifted), b"\x1bF");
+        assert_eq!(key(">", Some(">"), shifted), b"\x1b>");
+        assert_eq!(key("i", Some("İ"), shifted), "\x1bİ".as_bytes());
+        assert_eq!(key("ı", Some("I"), shifted), b"\x1bI");
+        assert_eq!(key("a", Some("Å"), shifted), "Å".as_bytes());
         assert_eq!(key("backspace", None, ALT), b"\x1b\x7f");
     }
 

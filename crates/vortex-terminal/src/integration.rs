@@ -15,10 +15,14 @@ use crate::TerminalEvent;
 
 const MARK: &str = "vortex:";
 
-const BASH_PROMPT: &str =
-    r#"printf "\033]2;vortex:ended;%s;%s\007" "$?" "$PWD"; export -n PROMPT_COMMAND PS0"#;
-/// The line comes from the history, where bash puts it before it runs.
-const BASH_RUN: &str = r#"$(HISTTIMEFORMAT= history 1 | { read -r _ line; printf "\033]2;vortex:ran;%s\007" "$line"; })"#;
+const BASH_PROMPT: &str = r#"printf "\033]2;vortex:ended;%s;%s\007" "$?" "$PWD"; export -n PROMPT_COMMAND PS0; _vortex_last=$(HISTTIMEFORMAT= history 1)"#;
+/// The line comes from the history, where bash puts it before it runs. A
+/// line can be kept out of it, as one that starts with a space often is; the
+/// last one there is then another command, and no name is told. Where lines
+/// are only left out for being the same again, the last one is this one too.
+const BASH_RUN: &str = r#"$(last=$(HISTTIMEFORMAT= history 1); read -r _ line <<<"$last"
+if [[ $last == "$_vortex_last" ]] && [[ :$HISTCONTROL: == *:ignore@(space|both):* || -n $HISTIGNORE || ! -o history ]]; then line=; fi
+printf "\033]2;vortex:ran;%s\007" "$line")"#;
 const FISH: &str = r#"function __vortex_ran --on-event fish_preexec
 printf "\033]2;vortex:ran;%s\007" (string split \n -- "$argv[1]")[1]
 end

@@ -28,6 +28,7 @@ mod install_card;
 mod layout;
 mod limit_notice;
 mod limit_wait;
+mod live;
 mod lookups;
 mod mcp_panel;
 mod mention_menu;
@@ -89,18 +90,9 @@ use accounts_state::AccountsPanel;
 pub use fit::COMPACT_BELOW;
 use history::Conversation;
 pub use history::{ChatEvent, Stored};
+use live::LiveSession;
 pub use lookups::Reading;
 use slash_menu::SlashMenu;
-
-/// A running agent process. Dropping it stops the process.
-struct LiveSession {
-    /// How often its account had been signed in again as it started.
-    renewals: u32,
-    pid: Option<u32>,
-    commands: async_channel::Sender<SessionCommand>,
-    _driver: Task<()>,
-    _events: Task<()>,
-}
 
 /// What the chat knows of a usage limit it met.
 #[derive(Default)]

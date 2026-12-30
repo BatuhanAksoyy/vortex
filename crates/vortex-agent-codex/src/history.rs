@@ -175,6 +175,10 @@ fn user_message(content: &[UserInput]) -> Message {
     for input in content {
         match input {
             UserInput::Text(text) => message.text.push_str(&text.text),
+            UserInput::Image(image) => {
+                let picture = image.url.as_deref().and_then(items::picture_in);
+                message.pictures.extend(picture);
+            }
             UserInput::LocalImage(image) => message.files.push(image.path.clone().into()),
             UserInput::Mention(mention) => message.files.push(mention.path.clone().into()),
             _ => {}
@@ -214,6 +218,29 @@ mod tests {
         };
         assert_eq!(message.text, "hi");
         assert_eq!(message.sent_at, Some(report::at(1_795_701_244)));
+    }
+
+    #[test]
+    fn a_stored_message_has_its_picture() {
+        const STORED: &str = include_str!("../tests/fixtures/refused.jsonl");
+        let read = STORED.lines().last().unwrap();
+        let read: serde_json::Value = serde_json::from_str(read).unwrap();
+        let read: ThreadReadResponse =
+            serde_json::from_value(read["msg"]["result"].clone()).unwrap();
+        let mut translator = Translator::default();
+        let turns = read.thread.turns.iter();
+        let sent: Vec<Message> = turns
+            .flat_map(|turn| turn_messages(turn, &mut translator))
+            .filter_map(|message| match message {
+                PastMessage::User(message) => Some(message),
+                PastMessage::Agent(_) => None,
+            })
+            .collect();
+        let asked = sent.iter().find(|it| it.text == "Which colour is this?");
+        let pictures = &asked.unwrap().pictures;
+        assert_eq!(pictures.len(), 1);
+        assert_eq!(pictures[0].media_type, "image/png");
+        assert!(pictures[0].data.starts_with(b"\x89PNG"));
     }
 
     #[test]

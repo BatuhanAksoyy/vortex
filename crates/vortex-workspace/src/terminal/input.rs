@@ -5,11 +5,11 @@ use gpui_kit::prelude::*;
 use gpui_kit::{
     AnyElement, App, ClipboardItem, Context, CursorStyle, KeyBinding, KeyDownEvent, Keystroke,
     ModifiersChangedEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, NoAction,
-    Pixels, Point, Window, component::menu::ContextMenuExt as _, div,
+    OperatingSystem, Pixels, Point, Window, component::menu::ContextMenuExt as _, div,
 };
 use vortex_terminal::{Button, Key, Modifiers, Mouse, MouseAction};
 
-use super::{KEY_CONTEXT, TerminalPanel, screen_menu};
+use super::{KEY_CONTEXT, TerminalPanel, composing, screen_menu};
 
 /// Leaves to the shell the keys that elsewhere move the focus.
 pub fn bind_keys(cx: &mut App) {
@@ -81,6 +81,10 @@ impl TerminalPanel {
         if stroke.modifiers.platform {
             return;
         }
+        let on_windows = cx.platform_info().os == OperatingSystem::Windows;
+        if composing::follows(event, on_windows) {
+            return;
+        }
         let Some(terminal) = self.terminal() else {
             return;
         };
@@ -95,7 +99,7 @@ impl TerminalPanel {
             },
         };
         if let Some(bytes) = terminal.key(&key) {
-            terminal.write(bytes);
+            self.type_text(bytes, cx);
             cx.stop_propagation();
         }
     }

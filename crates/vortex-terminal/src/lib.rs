@@ -93,7 +93,8 @@ pub enum TerminalEvent {
     Title(Option<String>),
     /// Text a program asked to put on the clipboard.
     Copy(String),
-    /// The shell runs this line now. Only shells Vortex knows tell.
+    /// The shell runs this line now, empty when it does not say which. Only
+    /// shells Vortex knows tell.
     Ran(String),
     /// The shell waits at its prompt in `folder` again; `code` is what the
     /// last command ended with.

@@ -13,4 +13,4 @@ pub use login::through_login_shell;
 pub use path::{canonical, find_program, native, slashed, tidied};
 #[cfg(windows)]
 pub use pipes::ChildPipes;
-pub use process::{NoConsole, alive};
+pub use process::{NoConsole, alive, end};

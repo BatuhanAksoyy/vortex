@@ -21,6 +21,8 @@ mod closing {
 
     use super::common::Harness;
 
+    mod ending;
+
     fn said(text: &str) -> AgentEvent {
         AgentEvent::TextDelta {
             block: BlockKey {
